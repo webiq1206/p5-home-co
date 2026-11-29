@@ -16,15 +16,18 @@ import type { SessionUser } from "../lib/auth.ts";
 
 export type AdminSection = "dashboard" | "leads" | "scopes" | "finance" | "pricing" | "kb";
 
-type Item = { id: AdminSection; href: string; label: string; financeOnly?: boolean; administratorOnly?: boolean };
+type Item = { id: AdminSection; href: string; label: string; tab: string; icon: string; financeOnly?: boolean; administratorOnly?: boolean };
 
+/* `tab` is the short name under the icon in the phone tab bar; `label` is the
+   full name everywhere else and the link's accessible name. Icons are single
+   24px stroke paths so the bar needs no icon dependency. */
 const SECTIONS: Item[] = [
-  { id: "dashboard", href: "/admin", label: "Dashboard" },
-  { id: "leads", href: "/admin/lead-manager", label: "Lead Manager" },
-  { id: "scopes", href: "/scopes", label: "Scopes" },
-  { id: "finance", href: "/admin/finance", label: "Finance", financeOnly: true },
-  { id: "pricing", href: "/admin/pricing", label: "Pricing", administratorOnly: true },
-  { id: "kb", href: "/admin/kb", label: "Knowledge Center" },
+  { id: "dashboard", href: "/admin", label: "Dashboard", tab: "Home", icon: "M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M10 19.5v-5h4v5" },
+  { id: "leads", href: "/admin/lead-manager", label: "Lead Manager", tab: "Leads", icon: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20c.6-3.6 3.6-5.5 7.5-5.5s6.900 1.900 7.500 5.500" },
+  { id: "scopes", href: "/scopes", label: "Scopes", tab: "Scopes", icon: "M7 3.500h10a1.500 1.500 0 0 1 1.500 1.500v14a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500ZM9 8.500h6M9 12h6M9 15.500h3.500" },
+  { id: "finance", href: "/admin/finance", label: "Finance", tab: "Finance", icon: "M4 20V10M9.300 20V4M14.700 20v-7M20 20V7.500", financeOnly: true },
+  { id: "pricing", href: "/admin/pricing", label: "Pricing", tab: "Pricing", icon: "M12.500 3.500H20.500V11.500L11.500 20.500 3.500 12.500ZM16.500 7.500h.010", administratorOnly: true },
+  { id: "kb", href: "/admin/kb", label: "Knowledge Center", tab: "Guide", icon: "M12 6.500C10 5 7 4.500 4 5v13.500c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500V5c-3-.5-6 0-8 1.500ZM12 6.500V20" },
 ];
 
 export function canSeeFinance(role: SessionUser["role"]): boolean {
@@ -47,7 +50,8 @@ export default function AdminChrome({
     <>
       <header className="admin-bar">
         <Link href="/admin" className="admin-brand">
-          P5 <small>{subtitle ?? "Operations"}</small>
+          <span className="admin-mark" aria-hidden="true">P5</span>
+          <span className="admin-brand-text"><span className="sr-only">P5 </span><small>{subtitle ?? "Operations"}</small></span>
         </Link>
         <span className="admin-bar-right">
           <span className="admin-who">
@@ -68,8 +72,13 @@ export default function AdminChrome({
             href={item.href}
             className={`admin-nav-link${item.id === active ? " admin-nav-link-active" : ""}`}
             aria-current={item.id === active ? "page" : undefined}
+            aria-label={item.label}
           >
-            {item.label}
+            <svg className="admin-nav-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d={item.icon} />
+            </svg>
+            <span className="admin-nav-full">{item.label}</span>
+            <span className="admin-nav-short" aria-hidden="true">{item.tab}</span>
           </Link>
         ))}
       </nav>

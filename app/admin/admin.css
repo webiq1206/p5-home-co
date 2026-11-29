@@ -308,3 +308,251 @@
    screen - a fourteen-column chart did exactly that at phone width, pushing
    every panel beside it off the edge. */
 .dash-panel, .dash-grid > *, .dash-columns { min-width: 0; }
+
+/* ==========================================================================
+   App shell (owner, 29 November 2026: the dashboard should look, feel and
+   work like a phone app throughout). Everything below is scoped to
+   .admin-body, so the approved marketing design is untouched. Section pages
+   keep their own markup; the shell restyles the shared vocabulary they use.
+   ========================================================================== */
+
+.admin-body {
+  --app-bar-h: 56px;
+  --app-tab-h: 62px;
+  --app-radius: 16px;
+  --app-radius-sm: 12px;
+  --app-shadow: 0 1px 2px rgba(32, 35, 31, .05), 0 6px 20px rgba(32, 35, 31, .06);
+  --app-good: #2f6b4a;
+  --app-good-bg: #e7f1ea;
+  --app-bad: #9a2f2f;
+  --app-bad-bg: #fbeeee;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+.admin-body .sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+/* Top bar ---------------------------------------------------------------- */
+.admin-body .admin-bar {
+  min-height: var(--app-bar-h);
+  padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+}
+.admin-body .admin-brand { align-items: center; gap: 10px; min-height: 40px; }
+.admin-mark {
+  display: inline-grid; place-items: center; width: 36px; height: 36px;
+  border-radius: 10px; background: rgba(255, 255, 255, .14);
+  font-size: 14px; font-weight: 800; letter-spacing: .02em;
+}
+.admin-body .admin-brand small { opacity: 1; font-size: 15px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+.admin-body .admin-signout {
+  min-height: 36px; padding: 0 14px; border-radius: 999px;
+  background: rgba(255, 255, 255, .14); opacity: 1;
+  font-size: 13px; font-weight: 650; text-decoration: none;
+}
+.admin-body .admin-signout:hover, .admin-body .admin-signout:focus-visible { background: rgba(255, 255, 255, .26); }
+
+/* Section menu: a bottom tab bar on phones, a pill row from tablet up ------ */
+.admin-body .admin-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+  display: flex; flex-wrap: nowrap; gap: 0;
+  padding: 6px max(6px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px); backdrop-filter: saturate(1.4) blur(14px);
+  border-top: 1px solid var(--line); border-bottom: 0;
+}
+.admin-body .admin-nav-link {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  min-height: 50px; padding: 4px 2px;
+  border: 0; border-radius: var(--app-radius-sm);
+  color: var(--ink-2); opacity: .62;
+  font-size: 10.5px; font-weight: 650; letter-spacing: 0;
+  transition: opacity 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.admin-body .admin-nav-link:active { transform: scale(.94); }
+.admin-body .admin-nav-link:hover, .admin-body .admin-nav-link:focus-visible { background: var(--bone); opacity: 1; }
+.admin-body .admin-nav-link-active { opacity: 1; color: var(--ink); border-bottom-color: transparent; }
+.admin-body .admin-nav-link-active .admin-nav-icon { stroke-width: 2.2; }
+.admin-nav-full { display: none; }
+.admin-nav-short { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Room for the tab bar under every page, footers included. */
+.admin-body { padding-bottom: calc(var(--app-tab-h) + env(safe-area-inset-bottom)); }
+.admin-body .admin-main,
+.admin-body > main { width: min(100% - 28px, 1180px); margin: 0 auto; padding: 18px 0 40px; }
+.admin-body .admin-who { display: none; }
+
+/* Second-level menus (finance, knowledge) sit under the top bar and scroll
+   sideways as pills instead of hiding behind it. */
+.admin-body .fin-nav, .admin-body .kb-nav, .admin-body .fin-subnav {
+  flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px 14px;
+  scrollbar-width: none; scroll-snap-type: x proximity;
+}
+.admin-body .fin-nav, .admin-body .kb-nav { top: calc(var(--app-bar-h) + env(safe-area-inset-top)); }
+.admin-body .fin-nav::-webkit-scrollbar, .admin-body .kb-nav::-webkit-scrollbar, .admin-body .fin-subnav::-webkit-scrollbar { display: none; }
+.admin-body .fin-nav-link, .admin-body .kb-nav-link, .admin-body .fin-subnav-link {
+  flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px;
+  border-radius: 999px; background: var(--bone);
+  font-size: 13px; font-weight: 650; letter-spacing: 0; white-space: nowrap; scroll-snap-align: start;
+}
+.admin-body .fin-subnav-link { background: var(--paper); }
+.admin-body .fin-nav-current, .admin-body .fin-subnav-current { background: var(--ink); color: var(--paper); box-shadow: none; }
+.admin-body .fin-nav-current:hover, .admin-body .fin-subnav-current:hover { background: var(--ink); color: var(--paper); }
+.admin-body .fin-nav-back { margin-left: 0; }
+
+/* Cards, tiles and panels: one soft, rounded surface --------------------- */
+.admin-body .lead-card, .admin-body .lead-panel, .admin-body .dash-panel, .admin-body .dash-menu-group,
+.admin-body .dash-tile, .admin-body .admin-stat, .admin-body .admin-empty, .admin-body .lead-summary,
+.admin-body .admin-notice, .admin-body .dash-notes {
+  border-radius: var(--app-radius); box-shadow: var(--app-shadow);
+}
+.admin-body .lead-card, .admin-body .lead-panel, .admin-body .dash-panel, .admin-body .dash-menu-group,
+.admin-body .dash-tile, .admin-body .admin-stat { border-color: transparent; }
+.admin-body .lead-card { border-left: 0; position: relative; overflow: hidden; }
+.admin-body .lead-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--sage); }
+.admin-body .lead-card-critical::before { background: var(--app-bad); }
+.admin-body .lead-card-warn::before { background: var(--bronze); }
+.admin-body .dash-tile { border-top: 0; }
+.admin-body .dash-tile b, .admin-body .admin-stat b { font-variant-numeric: lining-nums tabular-nums; }
+.admin-body .dash-tile-alarm { box-shadow: inset 0 3px 0 var(--app-bad), var(--app-shadow); }
+.admin-body .dash-tile-good { box-shadow: inset 0 3px 0 #3f6b4f, var(--app-shadow); }
+.admin-body .lead-why, .admin-body .lead-ok, .admin-body .lead-error-block, .admin-body .dash-list li,
+.admin-body .lead-timeline li { border-radius: var(--app-radius-sm); }
+.admin-body .lead-tag, .admin-body .fin-chip { border-radius: 999px; }
+.admin-body .fin-table, .admin-body .fin-table-wrap { border-radius: var(--app-radius); }
+.admin-body .fin-table-wrap { box-shadow: var(--app-shadow); }
+.admin-body .dash-bar-track, .admin-body .dash-bar-fill, .admin-body .dash-stack { border-radius: 999px; }
+
+.admin-body .dash-tiles, .admin-body .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.admin-body .admin-h1 { font-size: clamp(26px, 7vw, 38px); }
+
+/* Tap targets ------------------------------------------------------------ */
+.admin-body .lead-action, .admin-body .dash-menu-group li a {
+  min-height: 48px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 650;
+}
+.admin-body .dash-menu-group li a { min-height: 44px; border-color: transparent; }
+.admin-body .lead-action:active, .admin-body .app-btn:active { transform: scale(.97); }
+.admin-body .lead-field input, .admin-body .lead-field select, .admin-body .lead-field textarea {
+  min-height: 50px; border-radius: var(--app-radius-sm); background: var(--paper);
+}
+.admin-body .admin-login-card { border-radius: 22px; }
+
+/* App building blocks, for screens written against the shell --------------- */
+.app-stack { display: grid; gap: 14px; }
+.app-title { margin: 6px 0 2px; font-family: var(--font-display); font-size: clamp(28px, 8vw, 40px); font-weight: 500; line-height: 1.08; }
+.app-lede { margin: 0 0 6px; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.app-card { padding: 18px; border-radius: var(--app-radius); background: var(--paper); box-shadow: var(--app-shadow); min-width: 0; }
+.app-card h2 { margin: 0 0 4px; font-size: 13px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+.app-card h3 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.app-card p { margin: 6px 0 0; font-size: 15px; line-height: 1.5; }
+.app-muted { color: var(--ink-2); font-size: 13px !important; }
+.app-card .app-big { margin: 6px 0 0; font-size: 24px; font-weight: 750; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+
+.app-badge { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 10px; border-radius: 999px; background: var(--bone); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.app-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.app-badge-good { color: var(--app-good); background: var(--app-good-bg); }
+.app-badge-wait { color: #705a45; background: #f6ecdf; }
+.app-badge-bad { color: var(--app-bad); background: var(--app-bad-bg); }
+.app-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.app-btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  width: 100%; min-height: 54px; padding: 0 20px;
+  border: 1px solid var(--ink); border-radius: 999px; background: transparent; color: var(--ink);
+  font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
+  transition: transform 120ms ease, background 160ms ease, color 160ms ease, opacity 160ms ease;
+}
+.app-btn-primary { background: var(--ink); color: var(--paper); }
+.app-btn-quiet { min-height: 46px; border-color: var(--line); font-size: 14px; font-weight: 650; }
+.app-btn[disabled] { opacity: .45; cursor: default; }
+.app-btn:focus-visible, .app-drop:focus-within { outline: 3px solid var(--sage); outline-offset: 2px; }
+.app-btns { display: grid; gap: 10px; margin-top: 14px; }
+
+.app-drop {
+  display: flex; align-items: center; gap: 14px; padding: 16px; margin-top: 12px;
+  border: 1.5px dashed var(--line); border-radius: var(--app-radius); background: var(--bone); cursor: pointer;
+}
+.app-drop input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.app-drop-icon { flex: 0 0 44px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--paper); }
+.app-drop b { display: block; font-size: 16px; overflow-wrap: anywhere; }
+.app-drop span { display: block; color: var(--ink-2); font-size: 13px; }
+
+.app-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.app-count { padding: 12px 8px; border-radius: var(--app-radius-sm); background: var(--bone); text-align: center; }
+.app-count b { display: block; font-size: 26px; font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
+.app-count span { display: block; margin-top: 5px; color: var(--ink-2); font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+
+.app-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.app-list li { padding: 12px 14px; border-radius: var(--app-radius-sm); background: var(--bone); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.app-list li b { display: block; }
+.app-list small { display: block; color: var(--ink-2); font-size: 12px; }
+.app-change { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.app-change s { color: var(--ink-2); }
+
+.app-details { margin-top: 12px; border-radius: var(--app-radius-sm); background: var(--bone); }
+.app-details > summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0 14px; font-size: 14px; font-weight: 650; cursor: pointer; list-style: none; }
+.app-details > summary::-webkit-details-marker { display: none; }
+.app-details > summary::after { content: ""; flex: 0 0 9px; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform 160ms ease; }
+.app-details[open] > summary::after { transform: rotate(-135deg); }
+.app-details > .app-list { margin: 0; padding: 0 8px 8px; }
+.app-details > .app-list li { background: var(--paper); }
+
+.app-banner { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--app-radius); font-size: 15px; font-weight: 600; line-height: 1.45; }
+.app-banner-good { background: var(--app-good-bg); color: #1f4a33; }
+.app-banner-bad { background: var(--app-bad-bg); color: #7d2626; }
+.app-banner-info { background: #f6ecdf; color: #5a4634; }
+
+.app-input { display: block; width: 100%; min-height: 50px; margin-top: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--app-radius-sm); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 16px; }
+.app-input[readonly] { background: var(--bone); color: var(--ink-2); }
+textarea.app-input { resize: vertical; line-height: 1.4; }
+.app-label { display: block; margin-top: 12px; font-size: 13px; font-weight: 700; }
+
+/* Bottom sheet: the app's confirm step ------------------------------------ */
+.app-sheet-back { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; justify-content: center; background: rgba(20, 22, 20, .46); animation: app-fade 160ms ease; }
+.app-sheet {
+  width: min(100%, 520px); max-height: 88dvh; overflow-y: auto;
+  padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0; background: var(--paper);
+  animation: app-rise 220ms cubic-bezier(.2, .8, .2, 1);
+}
+.app-sheet::before { content: ""; display: block; width: 40px; height: 5px; margin: 0 auto 14px; border-radius: 999px; background: var(--line); }
+.app-sheet h2 { margin: 0; font-family: var(--font-display); font-size: 26px; font-weight: 500; line-height: 1.15; }
+.app-sheet p { margin: 8px 0 0; font-size: 15px; line-height: 1.5; }
+@keyframes app-fade { from { opacity: 0; } }
+@keyframes app-rise { from { transform: translateY(24px); opacity: 0; } }
+.app-spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: app-turn 700ms linear infinite; }
+@keyframes app-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .app-sheet, .app-sheet-back, .app-spin { animation: none; }
+  .admin-body .admin-nav-link, .app-btn { transition: none; }
+}
+
+/* Tablet and desktop: the tab bar becomes a pill row under the top bar ----- */
+@media (min-width: 760px) {
+  .admin-body { padding-bottom: 0; }
+  .admin-body .admin-who { display: inline; }
+  .admin-body .admin-nav {
+    position: static; gap: 6px; padding: 10px 20px;
+    background: var(--paper); -webkit-backdrop-filter: none; backdrop-filter: none;
+    border-top: 0; border-bottom: 1px solid var(--line);
+  }
+  .admin-body .admin-nav-link {
+    flex: 0 0 auto; flex-direction: row; gap: 8px; min-height: 40px; padding: 0 16px;
+    border-radius: 999px; font-size: 13px; opacity: .8;
+  }
+  .admin-body .admin-nav-link-active { background: var(--ink); color: var(--paper); opacity: 1; }
+  .admin-body .admin-nav-link-active:hover, .admin-body .admin-nav-link-active:focus-visible { background: var(--ink); }
+  .admin-nav-icon { width: 18px; height: 18px; }
+  .admin-nav-full { display: inline; }
+  .admin-nav-short { display: none; }
+  .admin-body .admin-main, .admin-body > main { width: min(100% - 48px, 1180px); padding: 30px 0 80px; }
+  .admin-body .dash-tiles, .admin-body .admin-stats { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .app-sheet-back { align-items: center; }
+  .app-sheet { border-radius: 22px; padding-bottom: 18px; }
+  .app-sheet::before { display: none; }
+  .app-btns-row { grid-template-columns: 1fr 1fr; }
+  .app-btn { width: auto; min-width: 220px; }
+  .app-btns .app-btn { width: 100%; }
+}

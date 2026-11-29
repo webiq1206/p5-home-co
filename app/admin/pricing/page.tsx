@@ -18,13 +18,11 @@ export default async function PricingReleasePage() {
   if (user.role !== "administrator") redirect("/admin");
   return (
     <>
-    <AdminChrome user={user} active="pricing" subtitle="Pricing releases" />
-    <main>
-      <h1>Pricing releases</h1>
-      <p className="lead-why">
-        Every price on all five sites is computed from one approved release of the cost book and the bid rules.
-        Editing the workbook changes nothing until a version is published here. Estimates already saved keep the
-        release they were priced on.
+    <AdminChrome user={user} active="pricing" subtitle="Pricing" />
+    <main className="admin-main" style={{ maxWidth: 720 }}>
+      <h1 className="app-title">Pricing</h1>
+      <p className="app-lede">
+        One cost book prices all five sites. Nothing changes until you publish here, and estimates already saved keep their prices.
       </p>
       <PricingReleases />
     </main>
