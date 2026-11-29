@@ -38,6 +38,9 @@ import { buildEstimatePayload } from "../app/lib/scopes/estimate.ts";
 import { isDivision } from "../app/lib/scopes/divisions.ts";
 import { P5_ITEMS } from "../app/lib/scopes/qbo.ts";
 
+// The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
+process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
+
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const good = (extra: Record<string, unknown> = {}) => ({ kind: "planning-range", low: 40000, high: 55000, verified: true, ...extra });
 const sum = (amounts: number[]) => Math.round(amounts.reduce((a, b) => a + b, 0) * 100) / 100;
@@ -463,4 +466,23 @@ test("the lead page line says where an estimate came from and where it stands", 
   assert.equal(describeLeadEstimate({ ...base, txnStatus: "Accepted" }), "Website estimate 1042 · $36,000.00 · accepted");
   assert.equal(describeLeadEstimate({ ...base, txnStatus: "Deleted" }), "Website estimate 1042 · $36,000.00 · deleted in QuickBooks");
   assert.equal(describeLeadEstimate({ ...base, qboEstimateId: null, docNumber: null, total: null, txnStatus: null }), "Website estimate · not in QuickBooks yet");
+});
+
+test("a planning range from a site's own calculator is refused unless the retired path is switched on", async () => {
+  const { readSiteEstimate, planningRangesAccepted, RETIRED_PLANNING_RANGE } = await import("../app/lib/leads/intakeContract.ts");
+  const body = { kind: "planning-range", low: 10000, high: 14000, label: "Kitchen" };
+  const before = process.env.SITE_ESTIMATE_PLANNING_RANGE;
+  try {
+    delete process.env.SITE_ESTIMATE_PLANNING_RANGE;
+    assert.equal(planningRangesAccepted(), false);
+    assert.deepEqual(readSiteEstimate(body), { estimate: null, problem: RETIRED_PLANNING_RANGE });
+    assert.equal(readSiteEstimate({ ...body, kind: "range" }).estimate, null);
+    // The document estimator prices from the released cost book and is unaffected.
+    assert.equal(readSiteEstimate({ ...body, kind: "document" }).estimate?.kind, "document");
+    process.env.SITE_ESTIMATE_PLANNING_RANGE = "yes";
+    assert.equal(readSiteEstimate(body).estimate, null, "only the exact value on re-opens it");
+  } finally {
+    if (before === undefined) delete process.env.SITE_ESTIMATE_PLANNING_RANGE;
+    else process.env.SITE_ESTIMATE_PLANNING_RANGE = before;
+  }
 });

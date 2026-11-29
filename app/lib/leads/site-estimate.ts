@@ -171,6 +171,7 @@ const SERVICE_BY_BRAND: Record<Brand, string> = {
 
 /** Which tool gave the price, in words. */
 export function siteEstimateTool(kind: SiteEstimateKind, brand: Brand): string {
+  if (kind === "request-draft") return `Draft estimate for a request on ${brand}, priced at typical dimensions`;
   return kind === "document" ? `Document estimator on ${brand}` : `Planning range from the ${brand} request form`;
 }
 
@@ -482,7 +483,7 @@ async function deliver(input: SiteEstimateInput): Promise<SiteEstimateOutcome> {
 
   // In-process callers (the document estimator, a retry) do not come through
   // the intake, so the same reading, limits and ceilings are applied here.
-  const read = readSiteEstimate(input.estimate);
+  const read = readSiteEstimate(input.estimate, { internal: true });
   if (!read.estimate) return skip(read.problem ?? "The estimate could not be read.");
   const estimate: SiteEstimate = { ...read.estimate, notes: [...new Set([...(input.estimate.notes ?? []), ...read.estimate.notes])] };
   const kind = estimate.kind;
@@ -636,12 +637,21 @@ async function deliver(input: SiteEstimateInput): Promise<SiteEstimateOutcome> {
     const built = await scopes.buildPayloadFor(project, version, version.pricing, version.doc, settings);
     if (!built.payload) throw new Error(`QuickBooks is missing these products and services: ${built.missingItems.join(", ")}. Map them in Pricing setup.`);
     const origin = `${tool}. ${verifiedWords(estimate)}`;
-    built.payload.CustomerMemo = { value: [siteRangeNote(estimate), origin, built.payload.CustomerMemo?.value ?? ""].filter(Boolean).join("\n").slice(0, 1000) };
-    built.payload.PrivateNote = [
-      siteRangeNote(estimate),
-      origin,
-      `Created by the P5 website for lead ${dealId}, scope project ${projectId}, version ${version.version_no}. Customer prices only. Created unsent; review before sending.`,
-    ].join("\n").slice(0, 4000);
+    if (kind === "request-draft") {
+      // A draft priced here for a request that came with no price. The customer has seen none of it,
+      // so the message they would read keeps only the standard words; the explanation is the team's.
+      built.payload.PrivateNote = [
+        ...estimate.notes,
+        `Created by the P5 website for lead ${dealId}, scope project ${projectId}, version ${version.version_no}. Created unsent: correct the scope and dimensions, then send.`,
+      ].join("\n").slice(0, 4000);
+    } else {
+      built.payload.CustomerMemo = { value: [siteRangeNote(estimate), origin, built.payload.CustomerMemo?.value ?? ""].filter(Boolean).join("\n").slice(0, 1000) };
+      built.payload.PrivateNote = [
+        siteRangeNote(estimate),
+        origin,
+        `Created by the P5 website for lead ${dealId}, scope project ${projectId}, version ${version.version_no}. Customer prices only. Created unsent; review before sending.`,
+      ].join("\n").slice(0, 4000);
+    }
     const result = await scopes.createOrReviseEstimate({ project, version, payload: built.payload, userId: NO_EMPLOYEE });
     const stored = await store.latestEstimate(projectId);
     if (revising) await confirmWebsiteSync(projectId, revising.markerId, revising.estimateId, stored?.sync_token ?? null);

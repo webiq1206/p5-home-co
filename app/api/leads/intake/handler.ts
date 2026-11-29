@@ -30,6 +30,8 @@ import {
   readLeadDetails,
   readSiteEstimate,
   siteSentTeamEmail,
+  DOCUMENT_ESTIMATE_FORM,
+  PROJECT_REQUEST_FORM,
 } from "../../../lib/leads/intakeContract.ts";
 import { loadSettings } from "../../../lib/leads/settings.ts";
 import { BRANDS, LEAD_SOURCES, type Brand, type LeadSource } from "../../../lib/leads/types.ts";
@@ -111,14 +113,39 @@ function queueSiteEstimate(
   dealId: number,
   site: ReturnType<typeof readSiteEstimate>,
   lead: { brand: Brand; firstName: string | null; lastName: string | null; email: string | null; phone: string | null; address: string | null; source: string | null },
+  /** Set for a request that may be given a draft estimate priced here: the words that name its project. */
+  draftFrom: (string | null)[] | null = null,
 ): void {
   if (deps.skipLeadAlert || alerts.siteEstimate || !(dealId > 0)) return;
   const { estimate, problem } = site;
-  if (!estimate && !problem) return;
+  // The switch is read here, so nothing is queued at all when drafting is off (leads/request-draft.ts).
+  const drafting = !estimate && draftFrom !== null && draftFrom.some(Boolean) && process.env.REQUEST_DRAFT_QBO !== "off";
+  if (!estimate && !problem && !drafting) return;
   alerts.siteEstimate = async () => {
     try {
       // Loaded on demand: a submission with no estimate never loads the QuickBooks code.
       const siteEstimates = await import("../../../lib/leads/site-estimate.ts");
+      if (!estimate && problem) await siteEstimates.noteSiteEstimateRefused(dealId, problem);
+      if (drafting) {
+        // The request came with no price: every lead still gets an estimate in QuickBooks,
+        // priced here from the released cost book (owner, 29 November 2026).
+        const drafts = await import("../../../lib/leads/request-draft.ts");
+        if (!drafts.requestDraftsOn()) return;
+        const draft = await drafts.requestDraft(lead.brand, draftFrom!);
+        if (!draft.estimate) {
+          await siteEstimates.noteSiteEstimateRefused(dealId, draft.reason);
+          return;
+        }
+        await siteEstimates.createSiteEstimate({
+          dealId,
+          brand: lead.brand,
+          contact: { firstName: lead.firstName, lastName: lead.lastName, email: lead.email, phone: lead.phone },
+          address: lead.address,
+          estimate: draft.estimate,
+          source: lead.source,
+        });
+        return;
+      }
       if (estimate) {
         await siteEstimates.createSiteEstimate({
           dealId,
@@ -512,7 +539,12 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
       phone: str(body.phone ?? body.telephone),
       address: propertyAddress,
       source: estimateSource,
-    });
+    },
+      // A request, not a callback, and not the document estimator (its estimate is priced and published by the team).
+      extras.requestKind !== "callback" && ![DOCUMENT_ESTIMATE_FORM, PROJECT_REQUEST_FORM].includes(str(body.form) ?? "")
+        ? [str(body.projectType ?? body.project_type ?? body.project), str(body.service), str(body.summary ?? body.message ?? body.description)]
+        : null,
+    );
 
     // HubSpot right away, bounded so the visitor never waits on HubSpot. A
     // created lead, or a repeat that brought new fields, is pushed now; on a

@@ -80,7 +80,7 @@ export type SubmitDeps = {
   allow?: (request: Request) => Promise<boolean>;
 };
 
-async function defaultContext(): Promise<PriceContext> {
+export async function defaultContext(): Promise<PriceContext> {
   const [settings, finance, acknowledged, projectServiceDefaults] = await Promise.all([loadScopeSettings(), savedFinance(), globalAcknowledgements(),loadProjectServiceDefaults()]);
   return { settings, finance, acknowledged,projectServiceDefaults };
 }

@@ -121,8 +121,12 @@ export function readTeamInternalNotes(raw: unknown): string[] {
 // `estimate`: a price a website gave the visitor (site estimates into QuickBooks)
 // ---------------------------------------------------------------------------
 
-export const SITE_ESTIMATE_KINDS = ["planning-range", "document"] as const;
-/** Which tool gave the price: a request form's planning range, or the document estimator. */
+export const SITE_ESTIMATE_KINDS = ["planning-range", "document", "request-draft"] as const;
+/**
+ * Which tool gave the price: a request form's planning range (retired), the
+ * document estimator, or a draft this server priced itself for a request that
+ * came with no price (leads/request-draft.ts). The last is never read from a post.
+ */
 export type SiteEstimateKind = (typeof SITE_ESTIMATE_KINDS)[number];
 
 export type SiteEstimateLine = {
@@ -179,8 +183,17 @@ function plainText(value: unknown, max: number): string | null {
   return cleaned ? cleaned.slice(0, max) : null;
 }
 
-function siteEstimateKind(value: unknown): SiteEstimateKind | null {
+export const RETIRED_PLANNING_RANGE = "A planning range from a site's own calculator is retired. Only the instant estimator and the document estimator price work.";
+
+/** Off unless SITE_ESTIMATE_PLANNING_RANGE is exactly "on". Kept so the retired path can still be exercised in tests. */
+export function planningRangesAccepted(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  return env.SITE_ESTIMATE_PLANNING_RANGE === "on";
+}
+
+function siteEstimateKind(value: unknown, internal: boolean): SiteEstimateKind | null {
   const raw = plainText(value, 40)?.toLowerCase().replace(/[_\s]+/g, "-");
+  // Priced on this server only. A post that claims it is refused like any unknown kind.
+  if (raw === "request-draft") return internal ? "request-draft" : null;
   if (raw === "planning-range" || raw === "range") return "planning-range";
   if (raw === "document" || raw === "document-estimate") return "document";
   return null;
@@ -195,7 +208,7 @@ function siteEstimateKind(value: unknown): SiteEstimateKind | null {
  * The total is the lines' total whenever lines are sent. A `base` that
  * disagrees with them by more than a cent is replaced by their sum and noted.
  */
-export function readSiteEstimate(raw: unknown): { estimate: SiteEstimate | null; problem: string | null } {
+export function readSiteEstimate(raw: unknown, options: { internal?: boolean } = {}): { estimate: SiteEstimate | null; problem: string | null } {
   if (raw === undefined || raw === null || raw === "") return { estimate: null, problem: null };
   const refuse = (problem: string) => ({ estimate: null, problem });
   let value: unknown = raw;
@@ -209,8 +222,12 @@ export function readSiteEstimate(raw: unknown): { estimate: SiteEstimate | null;
   if (typeof value !== "object" || value === null || Array.isArray(value)) return refuse("The estimate could not be read.");
   const body = value as Record<string, unknown>;
 
-  const kind = siteEstimateKind(body.kind);
+  const kind = siteEstimateKind(body.kind, options.internal === true);
   if (!kind) return refuse("The estimate does not say which tool it came from.");
+  // Owner, 29 November 2026: "Absolutely nothing can use the old original estimators."
+  // A planning range is a figure from a brand site's own calculator, not from the cost book,
+  // so it never becomes a QuickBooks estimate. The lead itself is saved as always.
+  if (kind === "planning-range" && !planningRangesAccepted()) return refuse(RETIRED_PLANNING_RANGE);
   const low = positiveNumber(body.low);
   const high = positiveNumber(body.high);
   if (low === null || high === null) return refuse("The estimate has no usable range.");
