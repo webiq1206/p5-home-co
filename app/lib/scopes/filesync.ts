@@ -8,6 +8,9 @@
  *                record in a note. The contact is found by email; one is never
  *                created here, because contacts belong to the lead pipeline.
  *
+ *   Google Drive - copied into the client's folder (drive.ts), first, so the
+ *                folder link exists before anyone is told about the files.
+ *
  * Recordings of client conversations and typed notes stay in this platform.
  * Each file is sent once per destination (scope_asset_sync). A failure is
  * recorded with its reason and retried the next time the sync runs.
@@ -15,6 +18,7 @@
 
 import { getFreshAccessToken, qboApiHost } from "../finance/qbo/oauth.ts";
 import { ensureP5HubSpotPortal } from "../integrations/hubspot-portal.ts";
+import { releasesSiteCopy, syncProjectToDrive, type DriveSummary } from "./drive.ts";
 import { classify, readBytes } from "./files.ts";
 import {
   assetStorage,
@@ -171,19 +175,35 @@ const folderName = (p: ProjectRow) => `/P5 Scopes/${(p.title || `Project ${p.id}
 // The sync
 // ---------------------------------------------------------------------------
 
-export type SyncSummary = { quickbooks: { sent: number; failed: number; waiting: number }; hubspot: { sent: number; failed: number; waiting: number }; notes: string[] };
+export type SyncSummary = { quickbooks: { sent: number; failed: number; waiting: number }; hubspot: { sent: number; failed: number; waiting: number }; drive: DriveSummary; notes: string[] };
 
 /**
  * Send every file that has not been sent, and link files to the estimate once
  * it exists. Safe to run at any time and any number of times.
  */
 export async function syncProjectFiles(projectId: number, opts: { deadline?: number } = {}): Promise<SyncSummary> {
-  const summary: SyncSummary = { quickbooks: { sent: 0, failed: 0, waiting: 0 }, hubspot: { sent: 0, failed: 0, waiting: 0 }, notes: [] };
+  const summary: SyncSummary = {
+    quickbooks: { sent: 0, failed: 0, waiting: 0 },
+    hubspot: { sent: 0, failed: 0, waiting: 0 },
+    drive: { sent: 0, failed: 0, waiting: 0, released: 0, folder: null, note: null },
+    notes: [],
+  };
   let p = await getProject(projectId);
   if (!p) return summary;
   const deadline = opts.deadline ?? Date.now() + 200_000;
   const assets = (await listAssets(projectId)).filter(syncsToOtherSystems);
   if (!assets.length) return summary;
+  const stored = async (assetId: number) => {
+    const row = (await assetStorage(projectId, assetId))!;
+    return { row, data: await readBytes(row) };
+  };
+  // Google Drive first. The site's own copies are released only after the other systems have theirs.
+  const driveEnv = { ...process.env, P5_DRIVE_RELEASE_SITE_COPY: "off" };
+  summary.drive = await syncProjectToDrive(projectId, { assets, read: stored, deadline: opts.deadline, env: driveEnv }).catch((e) => ({
+    ...summary.drive,
+    note: (e as Error).message.slice(0, 200),
+  }));
+  if (summary.drive.note && (summary.drive.failed || summary.drive.waiting)) summary.notes.push(summary.drive.note);
   const done = new Map<string, AssetSyncRow>((await listAssetSync(projectId)).map((s) => [`${s.asset_id}:${s.target}`, s]));
   const estimate = await latestEstimate(projectId);
   const estimateId = estimate?.qbo_estimate_id && estimate.txn_status !== "Deleted" ? estimate.qbo_estimate_id : null;
@@ -263,6 +283,11 @@ export async function syncProjectFiles(projectId: number, opts: { deadline?: num
         }
       }
     } else if (h?.status !== "sent") summary.hubspot.waiting++;
+  }
+  // Release the site's copies last, and only when nothing here still needs them.
+  if (releasesSiteCopy() && !summary.quickbooks.failed && !summary.hubspot.failed && Date.now() <= deadline) {
+    const after = await syncProjectToDrive(projectId, { assets, read: stored, deadline }).catch(() => null);
+    if (after) summary.drive = { ...after, sent: summary.drive.sent + after.sent, failed: summary.drive.failed + after.failed };
   }
   return summary;
 }

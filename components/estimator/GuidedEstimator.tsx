@@ -69,6 +69,9 @@ function readAttribution(): Record<string, string> {
   return out;
 }
 
+/** Said on the opening screens, so nobody with drawings thinks the questions are the only way in. */
+const UPLOAD_HINT = "Have plans or a written scope? Answer a few questions for your range, then add your files on the estimate.";
+
 /** Start the clock at the customer's first tap, for the completion-time measure. */
 function markStart(startedAt: { current: number | null }) {
   if (startedAt.current === null) startedAt.current = Date.now();
@@ -486,9 +489,11 @@ export default function GuidedEstimator({
 
   if (step.kind === "trade") {
     title = "What type of project are you planning?";
+    help = UPLOAD_HINT;
     body = <Cards options={trades} selected={trade ?? undefined} onPick={chooseTrade} label="Kind of project" images={imageSet} />;
   } else if (step.kind === "project") {
     title = "Which project are you planning?";
+    help = UPLOAD_HINT;
     body = (
       <Cards
         options={flows.filter((f) => f.group === trade).map((f) => ({ id: f.id, label: f.title, hint: f.blurb, image: f.image }))}

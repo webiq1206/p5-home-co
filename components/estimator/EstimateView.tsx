@@ -13,6 +13,7 @@
 import { ADJUST_NOTE, BIGGER_PLAN_QUESTION, familyNote } from "@/app/lib/estimator/family";
 import { SCHEDULE_URL } from "@/app/lib/leads/scheduleLink";
 import type { CustomerEstimate } from "@/app/lib/estimator/types";
+import EstimateUploads from "./EstimateUploads";
 import styles from "./GuidedEstimator.module.css";
 
 const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -46,6 +47,7 @@ export default function EstimateView({
   phoneTel,
   fresh = false,
   onCall,
+  onFilesAdded,
 }: {
   estimate: CustomerEstimate;
   phoneDisplay: string;
@@ -54,6 +56,8 @@ export default function EstimateView({
   fresh?: boolean;
   /** Called when the customer taps Schedule now or the call button, so the request to talk is counted. */
   onCall?: () => void;
+  /** Called when the customer adds plans, a scope or photos. */
+  onFilesAdded?: () => void;
 }) {
   const date = new Date(estimate.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "America/Boise" });
   const guide = estimate.guide;
@@ -122,6 +126,8 @@ export default function EstimateView({
           </>
         )}
       </div>
+
+      <EstimateUploads token={estimate.token} onAdded={onFilesAdded} />
 
       <section className={styles.block} aria-label="Project overview">
         <h3 className={styles.blockTitle}>Project overview</h3>

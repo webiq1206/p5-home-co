@@ -448,3 +448,8 @@ details.sc-more[open] { padding-bottom: 16px; }
 .sc-dialog::backdrop { background: rgba(20, 20, 20, 0.45); }
 .sc-dialog p { margin: 8px 0; }
 .sc-dialog-row { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+
+/* Client folder in Google Drive: the "use another folder" form. */
+.sc-details { margin-top: 12px; }
+.sc-details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+.sc-inline-form { display: grid; gap: 10px; margin: 8px 0; }

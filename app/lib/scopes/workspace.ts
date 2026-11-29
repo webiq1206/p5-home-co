@@ -23,6 +23,7 @@ import {
 } from "./store.ts";
 import type { ScopeUser } from "../auth.ts";
 import { can } from "../leads/permissions.ts";
+import { clientFolder, driveCopies, driveStatus } from "./drive.ts";
 import { isHubSpotConfigured, syncsToOtherSystems } from "./filesync.ts";
 import type { Change } from "./merge.ts";
 import { anyCountyLoaded } from "./county/index.ts";
@@ -49,7 +50,7 @@ export type WorkspaceAsset = {
   usedInVersion: number | null;
   createdAt: string;
   /** Where this file has been copied to. Empty for recordings and notes, which stay here. */
-  copies: { target: "quickbooks" | "hubspot"; status: string; error: string | null }[];
+  copies: { target: "drive" | "quickbooks" | "hubspot"; status: string; error: string | null }[];
 };
 
 export type Workspace = {
@@ -65,6 +66,8 @@ export type Workspace = {
   property: { source: string; rows: [string, string][]; lookedUpAt: string } | null;
   propertyLookup: { configured: boolean; checked: boolean };
   hubspot: { configured: boolean; contactLinked: boolean };
+  /** The client's folder in Google Drive, where this project's files are copied. */
+  drive: { on: boolean; connected: boolean; account: string | null; canConnect: boolean; parentUrl: string; folder: { url: string; name: string } | null };
   versions: { id: number; versionNo: number; source: string; note: string | null; createdAt: string }[];
   version: { id: number; versionNo: number; createdAt: string } | null;
   doc: ScopeDoc;
@@ -124,6 +127,11 @@ export async function loadWorkspace(projectId: number, viewer: Pick<ScopeUser, "
   let estimate = await latestEstimate(projectId);
   if (estimate && (await applyMirroredStatus(estimate).catch(() => false))) estimate = await latestEstimate(projectId);
   const sync = await listAssetSync(projectId);
+  const [drive, driveFolder, inDrive] = await Promise.all([
+    driveStatus().catch(() => null),
+    clientFolder(projectId).catch(() => null),
+    driveCopies(projectId).catch(() => []),
+  ]);
   const [assets, versions, events, state, snapshots, isProject] = await Promise.all([
     listAssets(projectId),
     listVersions(projectId),
@@ -174,15 +182,28 @@ export async function loadWorkspace(projectId: number, viewer: Pick<ScopeUser, "
       usedInVersion: a.used_in_version,
       createdAt: iso(a.created_at)!,
       copies: syncsToOtherSystems(a)
-        ? (["quickbooks", "hubspot"] as const).map((target) => {
-            const row = sync.find((x) => x.asset_id === a.id && x.target === target);
-            return { target, status: row?.status ?? "pending", error: row?.error ?? null };
-          })
+        ? [
+            ...(drive?.mode
+              ? [{ target: "drive" as const, status: inDrive.find((x) => x.asset_id === a.id)?.status ?? "pending", error: inDrive.find((x) => x.asset_id === a.id)?.error ?? null }]
+              : []),
+            ...(["quickbooks", "hubspot"] as const).map((target) => {
+              const row = sync.find((x) => x.asset_id === a.id && x.target === target);
+              return { target, status: row?.status ?? "pending", error: row?.error ?? null };
+            }),
+          ]
         : [],
     })),
     property: project.property ? { source: project.property.source, rows: propertyRows(project.property), lookedUpAt: project.property.lookedUpAt } : null,
     propertyLookup: { configured: rentCastLimit() > 0 || (await anyCountyLoaded().catch(() => false)), checked: Boolean(project.property_checked_for) },
     hubspot: { configured: isHubSpotConfigured(), contactLinked: Boolean(project.hubspot_contact_id) },
+    drive: {
+      on: Boolean(drive?.on),
+      connected: Boolean(drive?.mode),
+      account: drive?.account ?? null,
+      canConnect: Boolean(drive?.canConnect) && internal && viewer.role === "administrator",
+      parentUrl: drive?.parentUrl ?? "",
+      folder: driveFolder && internal ? { url: driveFolder.url, name: driveFolder.name } : null,
+    },
     versions: versions.map((v) => ({ id: v.id, versionNo: v.version_no, source: v.source, note: v.note, createdAt: iso(v.created_at)! })),
     version: version ? { id: version.id, versionNo: version.version_no, createdAt: iso(version.created_at)! } : null,
     doc: internal ? computed.doc : {...computed.doc,reviewedJobTerms:undefined},

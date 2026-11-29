@@ -486,16 +486,19 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
   const setError = onError;
   const [busy, setBusy] = useState<string | null>(null);
   const [syncNotes, setSyncNotes] = useState<string[]>([]);
-  const act = async (action: string, name: string) => {
+  const [driveLink, setDriveLink] = useState("");
+  const act = async (action: string, name: string, extra: Record<string, string> = {}) => {
     setBusy(name);
     try {
-      const res = await api<{ workspace: WS; summary?: { notes?: string[]; quickbooks?: { sent: number; failed: number }; hubspot?: { sent: number; failed: number } } | null }>(`/api/scopes/${id}`, { method: "POST", json: { action } });
+      const res = await api<{ workspace: WS; summary?: { notes?: string[]; quickbooks?: { sent: number; failed: number }; hubspot?: { sent: number; failed: number }; drive?: { sent: number; failed: number } } | null }>(`/api/scopes/${id}`, { method: "POST", json: { action, ...extra } });
       onWorkspace(res.workspace);
       if (res.summary) {
         const q = res.summary.quickbooks;
         const h = res.summary.hubspot;
+        const d = res.summary.drive;
+        const failed = (q?.failed ?? 0) + (h?.failed ?? 0) + (d?.failed ?? 0);
         setSyncNotes([
-          `Sent just now: ${q?.sent ?? 0} to QuickBooks, ${h?.sent ?? 0} to HubSpot.${(q?.failed ?? 0) + (h?.failed ?? 0) ? ` ${(q?.failed ?? 0) + (h?.failed ?? 0)} could not be sent; the reason is shown on each file below.` : ""}`,
+          `Sent just now: ${ws.drive.connected ? `${d?.sent ?? 0} to Google Drive, ` : ""}${q?.sent ?? 0} to QuickBooks, ${h?.sent ?? 0} to HubSpot.${failed ? ` ${failed} could not be sent; the reason is shown on each file below.` : ""}`,
           ...(res.summary.notes ?? []),
         ]);
       }
@@ -568,10 +571,47 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
           </button>
         )}
       </section>
+      {ws.drive.on && ws.viewer.internal && (
+        <section className="sc-card">
+          <h2 className="sc-h2">Client folder</h2>
+          {ws.drive.folder ? (
+            <>
+              <p className="sc-muted">{ws.drive.folder.name}</p>
+              <a className="sc-btn sc-btn-primary" href={ws.drive.folder.url} target="_blank" rel="noreferrer">Open client folder</a>
+            </>
+          ) : ws.drive.connected ? (
+            <p className="sc-muted">The folder is made in Google Drive when the first file is added.</p>
+          ) : (
+            <>
+              <p className="sc-muted">Google Drive is not connected, so files stay on the site for now.</p>
+              {ws.drive.canConnect && <a className="sc-btn sc-btn-primary" href="/api/drive/connect">Connect Google Drive</a>}
+            </>
+          )}
+          {ws.drive.connected && (
+            <details className="sc-details">
+              <summary>{ws.drive.folder ? "Use a different folder" : "Use a folder you already have"}</summary>
+              <form
+                className="sc-inline-form"
+                onSubmit={(ev) => {
+                  ev.preventDefault();
+                  if (driveLink.trim()) void act("drive-folder", "drive-folder", { folder: driveLink.trim() }).then(() => setDriveLink(""));
+                }}
+              >
+                <label className="sc-field">
+                  <span>Google Drive folder link</span>
+                  <input value={driveLink} onChange={(ev) => setDriveLink(ev.target.value)} placeholder="https://drive.google.com/drive/folders/..." inputMode="url" />
+                </label>
+                <button type="submit" className="sc-btn" disabled={!!busy || !driveLink.trim()}>{busy === "drive-folder" ? "Saving..." : "Use this folder"}</button>
+              </form>
+              <p className="sc-small sc-muted">New files go to the folder you choose. Files already copied stay where they are.</p>
+            </details>
+          )}
+        </section>
+      )}
       <section className="sc-card">
-        <h2 className="sc-h2">Copies in QuickBooks and HubSpot</h2>
+        <h2 className="sc-h2">{ws.drive.connected ? "Copies in Google Drive, QuickBooks and HubSpot" : "Copies in QuickBooks and HubSpot"}</h2>
         <p className="sc-muted">
-          Plans, documents, photos and quotes are copied to the QuickBooks estimate or customer and to the client&apos;s HubSpot contact. Recordings and notes stay here.
+          Plans, documents, photos and quotes are copied to {ws.drive.connected ? "the client folder in Google Drive, " : ""}the QuickBooks estimate or customer and to the client&apos;s HubSpot contact. Recordings and notes stay here.
         </p>
         {syncNotes.map((n, i) => <p key={i} className="sc-small sc-muted">{n}</p>)}
         <button type="button" className="sc-btn" disabled={!!busy} onClick={() => act("sync-files", "sync")}>
@@ -597,7 +637,7 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
               </div>
               {a.copies.length > 0 && (
                 <p className="sc-small sc-muted">
-                  {a.copies.map((c) => `${c.target === "quickbooks" ? "QuickBooks" : "HubSpot"}: ${COPY_LABEL[c.status] ?? c.status}`).join(" · ")}
+                  {a.copies.map((c) => `${c.target === "drive" ? "Google Drive" : c.target === "quickbooks" ? "QuickBooks" : "HubSpot"}: ${COPY_LABEL[c.status] ?? c.status}`).join(" · ")}
                 </p>
               )}
               {a.copies.filter((c) => c.status === "failed" && c.error).map((c) => (

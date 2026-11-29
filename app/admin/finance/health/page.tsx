@@ -11,6 +11,7 @@ import { checkDatabase } from "../../../lib/db.ts";
 import { isQboConfigured, isQboConnected } from "../../../lib/finance/qbo/oauth.ts";
 import { syncNow } from "../actions.ts";
 import { healthBoard } from "../queries.ts";
+import { driveStatus } from "../../../lib/scopes/drive.ts";
 import HubSpotArchiveReview from "./HubSpotArchiveReview.tsx";
 import HubSpotLeadReview from "./HubSpotLeadReview.tsx";
 import InboxDiagnostics from "./InboxDiagnostics.tsx";
@@ -34,6 +35,7 @@ export default async function HealthPage() {
   const user = await getSessionUser();
   const [{ integrations, syncRuns, connection, writeConflicts }, configured, connected] =
     await Promise.all([healthBoard(), isQboConfigured(), isQboConnected()]);
+  const drive = await driveStatus().catch(() => null);
 
   return (
     <main className="admin-main">
@@ -83,6 +85,33 @@ export default async function HealthPage() {
           - both routes out, and what happens to records already synced.
         </p>
       </section>
+
+      {drive?.on && (
+        <section className="fin-section">
+          <h2>Google Drive client folders</h2>
+          {drive.mode ? (
+            <div className="lead-ok">
+              Connected{drive.account ? ` as ${drive.account}` : ""}. Files added to a project are copied into its client folder.
+            </div>
+          ) : (
+            <div className="admin-notice">
+              <strong>Not connected</strong>
+              {drive.canConnect
+                ? "Sign in with the Google account that owns the client projects folder. Files stay on the site until then."
+                : "Google sign-in is not set up on this site yet, so Drive cannot be connected."}
+            </div>
+          )}
+          <div className="lead-actions">
+            {user?.role === "administrator" && drive.canConnect && (
+              /* Full-page navigation; the route redirects to Google's consent screen. */
+              <a className="lead-action lead-action-primary" href="/api/drive/connect">
+                {drive.mode === "account" ? "Reconnect Google Drive" : "Connect Google Drive"}
+              </a>
+            )}
+            <a className="lead-action" href={drive.parentUrl} target="_blank" rel="noreferrer">Open client projects folder</a>
+          </div>
+        </section>
+      )}
 
       <section className="fin-section">
         <h2>Integrations</h2>

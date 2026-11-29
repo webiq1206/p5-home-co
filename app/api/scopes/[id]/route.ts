@@ -70,16 +70,21 @@ export async function DELETE(request: Request, { params }: Ctx) {
   }
 }
 
-/** Project actions that are not edits: send files to QuickBooks and HubSpot, or look the property up again. */
+/** Project actions that are not edits: send files to Google Drive, QuickBooks and HubSpot, choose the client folder, or look the property up again. */
 export async function POST(request: Request, { params }: Ctx) {
   const g = await requireProject((await params).id);
   if ("response" in g) return g.response;
   try {
-    const body = (await request.json().catch(() => ({}))) as { action?: string };
+    const body = (await request.json().catch(() => ({}))) as { action?: string; folder?: string };
     let summary: unknown = null;
     if (body.action === "sync-files") {
       const { syncProjectFiles } = await import("../../../lib/scopes/filesync.ts");
       summary = await syncProjectFiles(g.project.id, { deadline: Date.now() + 200_000 });
+    } else if (body.action === "drive-folder") {
+      // A person names the client's folder: a pasted Google Drive link.
+      if (g.user.scopesOnly) throw new Error("Only P5 employees can choose the client folder.");
+      const { linkClientFolder } = await import("../../../lib/scopes/drive.ts");
+      await linkClientFolder(g.project.id, String(body.folder ?? ""), g.user.id);
     } else if (body.action === "property") {
       const { ensureProperty } = await import("../../../lib/scopes/property.ts");
       if (!g.project.project_address) throw new Error("Save the project address first.");
