@@ -18,6 +18,8 @@ import {
 import { guidedByToken, type GuidedRow } from "../../../lib/estimator/store.ts";
 import { activeTransport } from "../../../lib/notifications/transport.ts";
 import { publicOrigin } from "../../../lib/public-url.ts";
+import { isAiConfigured } from "../../../lib/scopes/ai.ts";
+import { processProject } from "../../../lib/scopes/engine.ts";
 import { syncProjectFiles } from "../../../lib/scopes/filesync.ts";
 import { listEvents, logEvent } from "../../../lib/scopes/store.ts";
 
@@ -47,6 +49,28 @@ async function estimateFor(token: string): Promise<{ row: GuidedRow; projectId: 
     await sleep(1500);
   }
   throw new CustomerUploadError(503, "Your estimate is still being saved. Give it a moment and try again.");
+}
+
+/**
+ * Read what the customer sent and draft the scope from it, so the team opens a
+ * project that already has every line matched to the cost book and waiting as
+ * a PROPOSAL beside the estimate the customer was shown (owner, 29 November
+ * 2026). It never accepts the proposal, never changes the customer's range and
+ * never touches QuickBooks: a person reviews it. A long plan set is read page
+ * by page across rounds; whatever is not finished here continues when someone
+ * opens the project and taps Process. ESTIMATOR_READ_UPLOADS=off stops it.
+ */
+async function readCustomerFiles(projectId: number): Promise<void> {
+  if ((process.env.ESTIMATOR_READ_UPLOADS ?? "").trim().toLowerCase() === "off" || !isAiConfigured()) return;
+  const until = Date.now() + 230_000;
+  try {
+    for (let round = 0; round < 6 && Date.now() < until; round += 1) {
+      const result = await processProject(projectId, null as unknown as number);
+      if (!result.ok || !result.partial) break;
+    }
+  } catch (error) {
+    console.error("[estimator-files] reading the customer's files stopped:", (error as Error).message);
+  }
 }
 
 const limits = { accept: CUSTOMER_FILE_ACCEPT, maxBytes: CUSTOMER_FILE_BYTES, partBytes: CUSTOMER_PART_BYTES, maxFiles: CUSTOMER_FILE_LIMIT };
@@ -80,6 +104,7 @@ export async function POST(request: Request): Promise<Response> {
           if (!sent.ok) console.error("[estimator-files] team email not sent:", "error" in sent ? sent.error : "");
           // Copy the files to QuickBooks and HubSpot after the response; a failure there is recorded, never shown to the customer.
           await syncProjectFiles(projectId, { deadline: Date.now() + 120_000 }).catch(() => undefined);
+          await readCustomerFiles(projectId);
         });
       }
       return json({ ok: true, announced: fresh.length, files });

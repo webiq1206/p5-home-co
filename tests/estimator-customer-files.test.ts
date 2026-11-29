@@ -69,7 +69,9 @@ test("the customer is told a person refines the estimate, with no promise of whe
 
 test("uploads never touch the price and a customer never sees staff files", () => {
   const lib = read("app/lib/estimator/files.ts"), route = read("app/api/estimator/files/route.ts");
-  assert.ok(!/priceScope|priceEstimate|customerEstimate\(|saveVersion|recordDelivery|createOrReviseEstimate/.test(lib + route));
+  assert.ok(!/priceScope|priceEstimate|customerEstimate\(|saveVersion|recordDelivery|createOrReviseEstimate|acceptProposal/.test(lib + route));
+  // The files are read for the team as a proposal on the project; that is the only thing the upload starts.
+  assert.ok(route.includes("processProject(projectId") && route.includes("ESTIMATOR_READ_UPLOADS") && route.includes("isAiConfigured()"));
   assert.ok(lib.includes("startsWith(CUSTOMER_KEY_PREFIX)") && lib.includes('mimeType: "application/octet-stream"'));
   assert.ok(route.includes("guidedByToken") && route.includes("allowIntakeRequest") && route.includes("customer_files_announced"));
 });
