@@ -1,5 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+/**
+ * Pricing, as one flow on a phone (owner, 29 November 2026): choose the cost
+ * book, read what would change, tap Publish, confirm. No version name, reason
+ * or verification box to fill in: the server names the version for the day and
+ * writes the audit note from the preview. Restoring an earlier version is one
+ * tap and a confirmation. A banner always says, in words, what is live.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type Listing = {
   active: { version: string; digest: string; generation: number; activatedAt: string; action: string; reason: string } | null;
@@ -8,217 +15,282 @@ type Listing = {
   pricing: { version: string; digest: string; source: string };
   liveWorkbook: boolean;
 };
+type RateChange = { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number };
 type Preview = {
   ok: boolean; revision: string; digest?: string; unchanged?: boolean; issues?: string[]; error?: string;
-  diff?: { lines: number; rateChangeCount: number; rateChanges: { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number }[]; ruleChanges: { rule: string; before: string; after: string }[]; wordingChangeCount?: number; wordingChanges?: { code: string; before: string; after: string }[] };
+  diff?: { lines: number; rateChangeCount: number; rateChanges: RateChange[]; ruleChanges: { rule: string; before: string; after: string }[]; wordingChangeCount?: number; wordingChanges?: { code: string; before: string; after: string }[] };
 };
+type Sheet = { kind: "release" } | { kind: "publish" | "rollback"; version: string; digest: string };
 
 const TIERS = ["Essential", "Signature", "Premium", "Luxury"];
-const short = (digest: string) => digest.slice(0, 12);
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 const amount = (n: number, unit: string) => unit.startsWith("%") ? `${Math.round(n * 10000) / 100}%` : `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const field = { display: "block", width: "100%", maxWidth: 560, minHeight: 44, fontSize: 16, padding: 10, boxSizing: "border-box" as const, margin: "4px 0 12px" };
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+function rateRows(change: RateChange) {
+  const rows = TIERS.flatMap((tier, i) => change.before[i] === change.after[i] ? [] : [{ label: tier, before: amount(change.before[i], change.unit), after: amount(change.after[i], change.unit) }]);
+  if (change.premiumBefore !== change.premiumAfter) rows.push({ label: "Remodel adjustment", before: `${Math.round(change.premiumBefore * 100)}%`, after: `${Math.round(change.premiumAfter * 100)}%` });
+  return rows;
+}
 
 export default function PricingReleases() {
   const [listing, setListing] = useState<Listing | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [note, setNote] = useState("");
+  const top = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/pricing-release", { cache: "no-store" });
     const body = await response.json();
-    if (!response.ok) throw new Error(body.error || "Pricing releases could not be loaded.");
+    if (!response.ok) throw new Error(body.error || "Pricing could not be loaded.");
     setListing(body);
   }, []);
   useEffect(() => {
     let live = true;
     fetch("/api/admin/pricing-release", { cache: "no-store" })
       .then(async response => ({ ok: response.ok, body: await response.json() }))
-      .then(({ ok, body }) => { if (!live) return; if (ok) setListing(body); else setMessage(body.error || "Pricing releases could not be loaded."); })
-      .catch(error => { if (live) setMessage(error.message); });
+      .then(({ ok, body }) => { if (!live) return; if (ok) setListing(body); else setError(body.error || "Pricing could not be loaded."); })
+      .catch(problem => { if (live) setError(problem.message); });
     return () => { live = false; };
   }, []);
+  useEffect(() => {
+    if (!sheet) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSheet(null); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [sheet]);
 
-  async function send(fields: Record<string, string>, withFile: boolean) {
+  async function send(fields: Record<string, string>, workbook: File | null) {
     let init: RequestInit;
-    if (withFile && file) {
+    if (workbook) {
       const form = new FormData();
       for (const [key, value] of Object.entries(fields)) form.set(key, value);
-      form.set("workbook", file);
+      form.set("workbook", workbook);
       init = { method: "POST", body: form };
     } else {
       init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(fields) };
     }
     const response = await fetch("/api/admin/pricing-release", init);
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: await response.json().catch(() => ({ error: "The server did not answer. Try again." })) };
   }
 
   async function run(label: string, work: () => Promise<void>) {
-    setBusy(label); setMessage("");
-    try { await work(); } catch (error) { setMessage((error as Error).message); } finally { setBusy(""); }
+    setBusy(label); setError(""); setDone("");
+    try { await work(); } catch (problem) { setError((problem as Error).message); top.current?.scrollIntoView({ block: "start" }); } finally { setBusy(""); }
   }
 
-  const doPreview = () => run("preview", async () => {
-    const { body } = await send({ action: "preview" }, true);
+  const readWorkbook = (workbook: File | null) => run("preview", async () => {
+    setPreview(null);
+    const { body } = await send({ action: "preview" }, workbook);
     if (body.error && !body.issues) throw new Error(body.error);
     setPreview(body);
   });
 
-  const doStage = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const version = String(new FormData(event.currentTarget).get("version") || "").trim();
-    return run("stage", async () => {
-      const { status, body } = await send({ action: "stage", version, expectedDigest: preview?.digest || "" }, true);
-      if (status !== 200) { if (body.digest || body.issues) setPreview(body); throw new Error(body.error || "The version was not staged."); }
-      setMessage(`Staged ${body.staged.version}. It is not live until it is published below.`);
-      setPreview(null); await load();
-    });
+  const chooseFile = (chosen: File | null) => {
+    setFile(chosen); setPreview(null);
+    if (chosen) void readWorkbook(chosen);
   };
 
-  const doPromote = (action: "publish" | "rollback", version: string, digest: string) => (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const confirmText = action === "publish" ? `Publish ${version}? New estimates on all five sites will be priced from it.` : `Restore ${version}? New estimates on all five sites will be priced from it again.`;
-    if (!window.confirm(confirmText)) return;
-    return run(`${action}:${version}`, async () => {
-      const { status, body } = await send({
-        action, version, expectedDigest: digest, expectedGeneration: String(listing?.active?.generation ?? 0),
-        reason: String(data.get("reason") || ""), verificationReference: String(data.get("verification") || ""),
-      }, false);
-      if (status !== 200) throw new Error(body.error || "The release pointer did not move.");
-      setMessage(`${body.version} is now the active release (generation ${body.generation}).`);
+  const confirm = () => {
+    const current = sheet;
+    if (!current || !listing) return;
+    const generation = String(listing.active?.generation ?? 0);
+    return run(current.kind, async () => {
+      const { status, body } = current.kind === "release"
+        ? await send({ action: "release", expectedDigest: preview?.digest || "", expectedGeneration: generation, note }, file)
+        : await send({ action: current.kind, version: current.version, expectedDigest: current.digest, expectedGeneration: generation, reason: note }, null);
+      setSheet(null);
+      if (status !== 200) {
+        if (body.digest || body.issues) setPreview(body);
+        await load().catch(() => undefined);
+        throw new Error(body.error || "Nothing was published. Try again.");
+      }
+      setDone(`${body.version} is live. All five sites price new estimates from it.`);
+      setPreview(null); setFile(null); setNote("");
       await load();
+      top.current?.scrollIntoView({ block: "start" });
     });
   };
 
-  if (!listing) return <p role="status">{message || "Loading pricing releases."}</p>;
-  const activeVersion = listing.active?.version ?? null;
+  if (!listing) return <p role="status" className="app-card">{error || "Loading pricing."}</p>;
+
+  const active = listing.active;
+  const behind = Boolean(active && listing.pricing.digest !== active.digest);
+  const waiting = listing.releases.filter(release => !release.approved);
+  const earlier = listing.releases.filter(release => release.approved && release.version !== active?.version);
+  const diff = preview?.ok ? preview.diff : undefined;
+  const wording = diff?.wordingChangeCount ?? 0;
+  const working = busy === "release" || busy === "publish" || busy === "rollback";
 
   return (
-    <div style={{ display: "grid", gap: 20, maxWidth: 1080 }}>
-      {message && <p role="status" className="lead-card lead-card-warn">{message}</p>}
+    <div className="app-stack" ref={top}>
+      {done && <p role="status" className="app-banner app-banner-good">{done}</p>}
+      {error && <p role="alert" className="app-banner app-banner-bad">{error}</p>}
 
-      <section className="lead-card" aria-labelledby="pr-active">
-        <h2 id="pr-active" className="lead-name">Release in force</h2>
-        {listing.active ? (
-          <p>
-            <b>{listing.active.version}</b> (digest {short(listing.active.digest)}), {listing.active.action === "rollback" ? "restored" : "published"} {when(listing.active.activatedAt)}.
-            {" "}{listing.active.reason}
-          </p>
-        ) : (
-          <p>
-            No release has been published yet. Every site prices from the cost book and bid rules compiled into the current build:
-            {" "}<b>{listing.pricing.version}</b> (digest {short(listing.pricing.digest)}).
-          </p>
-        )}
-        {listing.active && listing.pricing.digest !== listing.active.digest && (
-          <p className="lead-why lead-why-critical">
-            This server is still pricing from {listing.pricing.version} ({listing.pricing.source}). The published release could not be verified here. No price moved; check the server log.
-          </p>
-        )}
+      <section className="app-card" aria-labelledby="pr-live">
+        <div className="app-row">
+          <h2 id="pr-live">Live pricing</h2>
+          <span className={`app-badge ${behind ? "app-badge-bad" : "app-badge-good"}`}>{behind ? "Needs attention" : "Live"}</span>
+        </div>
+        <p className="app-big">{active ? active.version : listing.pricing.version}</p>
+        {active
+          ? <p className="app-muted">{active.action === "rollback" ? "Restored" : "Published"} {when(active.activatedAt)}. {active.reason}</p>
+          : <p className="app-muted">Nothing has been published from the cost book yet. Every site is pricing from the rates built into the website.</p>}
+        {behind && <p className="app-banner app-banner-bad">This server is still pricing from {listing.pricing.version}. The published version could not be verified here, so no price moved.</p>}
       </section>
 
-      <section className="lead-card" aria-labelledby="pr-preview">
-        <h2 id="pr-preview" className="lead-name">Preview the workbook</h2>
+      {waiting.map(release => (
+        <section className="app-card" key={release.version} aria-label={`${release.version}, saved and not live`}>
+          <div className="app-row">
+            <h3>{release.version}</h3>
+            <span className="app-badge app-badge-wait">Saved, not live</span>
+          </div>
+          <p className="app-muted">Saved {when(release.stagedAt)}. {release.lines.toLocaleString("en-US")} lines.</p>
+          <div className="app-btns">
+            <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => { setNote(""); setSheet({ kind: "publish", version: release.version, digest: release.digest }); }}>Publish this pricing</button>
+          </div>
+        </section>
+      ))}
+
+      <section className="app-card" aria-labelledby="pr-update">
+        <h2 id="pr-update">Update pricing</h2>
         <p>
           {listing.liveWorkbook
-            ? "The live P5 Cost Book is connected. Preview reads it as it is now. You can also upload a downloaded copy."
-            : "Download the P5 Cost Book as Microsoft Excel (.xlsx) and choose it here. A preview changes nothing."}
+            ? "The P5 Cost Book is connected. Check it as it is now, or choose a downloaded copy."
+            : "Choose the P5 Cost Book file. It is checked straight away and nothing changes until you publish."}
         </p>
-        <label>Workbook file (.xlsx){listing.liveWorkbook ? ", optional" : ""}
-          <input type="file" accept=".xlsx" style={field} onChange={event => { setFile(event.target.files?.[0] ?? null); setPreview(null); }} />
+        <label className="app-drop">
+          <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={event => { chooseFile(event.target.files?.[0] ?? null); event.target.value = ""; }} />
+          <span className="app-drop-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19h14" /></svg>
+          </span>
+          <span>
+            <b>{file ? file.name : "Choose the cost book"}</b>
+            <span>{busy === "preview" ? "Checking the file" : file ? "Tap to choose a different file" : "Excel file (.xlsx)"}</span>
+          </span>
         </label>
-        <button type="button" onClick={doPreview} disabled={Boolean(busy) || (!listing.liveWorkbook && !file)}>
-          {busy === "preview" ? "Reading the workbook" : "Preview changes"}
-        </button>
+        {listing.liveWorkbook && !file && (
+          <div className="app-btns">
+            <button type="button" className="app-btn app-btn-quiet" disabled={Boolean(busy)} onClick={() => readWorkbook(null)}>
+              {busy === "preview" ? <><span className="app-spin" aria-hidden="true" />Checking the cost book</> : "Check the connected cost book"}
+            </button>
+          </div>
+        )}
+        {busy === "preview" && <p role="status" className="app-muted">Reading every line. This takes a few seconds.</p>}
 
         {preview && !preview.ok && (
           <div role="alert">
-            <h3>This workbook cannot be published yet</h3>
-            <p>The release in force stays live. Fix these in the workbook and preview again:</p>
-            <ul>{(preview.issues ?? []).map(issue => <li key={issue}>{issue}</li>)}</ul>
+            <p className="app-banner app-banner-bad">This file cannot be published yet. Live pricing is unchanged.</p>
+            <ul className="app-list">{(preview.issues ?? []).map(issue => <li key={issue}>{issue}</li>)}</ul>
           </div>
         )}
-        {preview?.ok && preview.diff && (
+
+        {diff && preview?.unchanged && (
+          <p role="status" className="app-banner app-banner-good">This file matches live pricing exactly. There is nothing to publish.</p>
+        )}
+
+        {diff && !preview?.unchanged && (
           <div>
-            <h3>{preview.unchanged ? "No changes" : `${preview.diff.rateChangeCount} rate change${preview.diff.rateChangeCount === 1 ? "" : "s"}, ${preview.diff.ruleChanges.length} rule change${preview.diff.ruleChanges.length === 1 ? "" : "s"}`}</h3>
-            <p>{preview.diff.lines} catalog lines checked. Candidate digest {short(preview.digest || "")}.</p>
-            {!preview.unchanged && (preview.diff.wordingChangeCount ?? 0) > 0 && (
-              <details>
-                <summary>{preview.diff.wordingChangeCount} wording change{preview.diff.wordingChangeCount === 1 ? "" : "s"} (division, section or item names; these move no price)</summary>
-                <ul>{(preview.diff.wordingChanges ?? []).map(change => <li key={change.code}>{change.code}: {change.before} is now {change.after}</li>)}</ul>
+            <div className="app-counts" role="status" aria-label={`${plural(diff.rateChangeCount, "price change")}, ${plural(diff.ruleChanges.length, "rule change")}, ${plural(wording, "name change")}`}>
+              <div className="app-count"><b>{diff.rateChangeCount}</b><span>Price changes</span></div>
+              <div className="app-count"><b>{diff.ruleChanges.length}</b><span>Rule changes</span></div>
+              <div className="app-count"><b>{wording}</b><span>Name changes</span></div>
+            </div>
+            <p className="app-muted">{diff.lines.toLocaleString("en-US")} lines checked, no problems found.{diff.rateChangeCount === 0 && diff.ruleChanges.length === 0 ? " Publishing this moves no price." : ""}</p>
+
+            {diff.ruleChanges.length > 0 && (
+              <details className="app-details" open>
+                <summary>{plural(diff.ruleChanges.length, "rule change")}</summary>
+                <ul className="app-list">{diff.ruleChanges.map(change => (
+                  <li key={change.rule}><b>{change.rule}</b><span className="app-change"><s>{change.before}</s><span>now {change.after}</span></span></li>
+                ))}</ul>
               </details>
             )}
-            {preview.diff.ruleChanges.length > 0 && (
-              <table><thead><tr><th scope="col">Rule</th><th scope="col">Now</th><th scope="col">After</th></tr></thead>
-                <tbody>{preview.diff.ruleChanges.map(change => <tr key={change.rule}><td>{change.rule}</td><td>{change.before}</td><td>{change.after}</td></tr>)}</tbody></table>
+            {diff.rateChanges.length > 0 && (
+              <details className="app-details" open={diff.rateChanges.length <= 12}>
+                <summary>{plural(diff.rateChangeCount, "price change")}</summary>
+                <ul className="app-list">
+                  {diff.rateChanges.map(change => (
+                    <li key={change.code}>
+                      <b>{change.item}</b><small>{change.code}, per {change.unit}</small>
+                      {rateRows(change).map(row => <span className="app-change" key={row.label}><span>{row.label}:</span><s>{row.before}</s><span>now {row.after}</span></span>)}
+                    </li>
+                  ))}
+                  {diff.rateChangeCount > diff.rateChanges.length && <li>Showing the first {diff.rateChanges.length} of {diff.rateChangeCount}.</li>}
+                </ul>
+              </details>
             )}
-            {preview.diff.rateChanges.length > 0 && (
-              <div style={{ overflowX: "auto" }}>
-                <table><thead><tr><th scope="col">Code</th><th scope="col">Item</th><th scope="col">Unit</th><th scope="col">Tier</th><th scope="col">Now</th><th scope="col">After</th></tr></thead>
-                  <tbody>{preview.diff.rateChanges.flatMap(change => [
-                    ...TIERS.flatMap((tier, i) => change.before[i] === change.after[i] ? [] : [
-                      <tr key={`${change.code}:${tier}`}><td>{change.code}</td><td>{change.item}</td><td>{change.unit}</td><td>{tier}</td><td>{amount(change.before[i], change.unit)}</td><td>{amount(change.after[i], change.unit)}</td></tr>]),
-                    ...(change.premiumBefore === change.premiumAfter ? [] : [
-                      <tr key={`${change.code}:premium`}><td>{change.code}</td><td>{change.item}</td><td>{change.unit}</td><td>Remodel adjustment</td><td>{Math.round(change.premiumBefore * 100)}%</td><td>{Math.round(change.premiumAfter * 100)}%</td></tr>]),
-                  ])}</tbody></table>
-                {preview.diff.rateChangeCount > preview.diff.rateChanges.length && <p>Showing the first {preview.diff.rateChanges.length} changed lines.</p>}
+            {wording > 0 && (
+              <details className="app-details">
+                <summary>{plural(wording, "name change")} (no price moves)</summary>
+                <ul className="app-list">{(diff.wordingChanges ?? []).map(change => <li key={change.code}><b>{change.code}</b><small>Was: {change.before}</small>Now: {change.after}</li>)}</ul>
+              </details>
+            )}
+            <div className="app-btns">
+              <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => { setNote(""); setSheet({ kind: "release" }); }}>Publish this pricing</button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {earlier.length > 0 && (
+        <section className="app-card" aria-labelledby="pr-earlier">
+          <h2 id="pr-earlier">Earlier versions</h2>
+          <ul className="app-list">{earlier.map(release => (
+            <li key={release.version}>
+              <div className="app-row">
+                <span><b>{release.version}</b><small>Saved {when(release.stagedAt)}</small></span>
+                <button type="button" className="app-btn app-btn-quiet" style={{ width: "auto", minWidth: 0 }} disabled={Boolean(busy)} onClick={() => { setNote(""); setSheet({ kind: "rollback", version: release.version, digest: release.digest }); }}>Restore</button>
               </div>
-            )}
-            {!preview.unchanged && (
-              <form onSubmit={doStage}>
-                <label>Version name for this release
-                  <input name="version" required pattern="[A-Z0-9][A-Z0-9._-]{2,79}" placeholder="P5-BID-2026-12-01" style={field} />
-                </label>
-                <button type="submit" disabled={Boolean(busy)}>{busy === "stage" ? "Staging" : "Stage this version"}</button>
-                <p>Staging stores the candidate exactly as previewed. It does not change any price.</p>
-              </form>
-            )}
-          </div>
+            </li>
+          ))}</ul>
+        </section>
+      )}
+
+      <section className="app-card" aria-labelledby="pr-history">
+        <h2 id="pr-history">History</h2>
+        {listing.history.length === 0 ? <p className="app-muted">Nothing has been published yet.</p> : (
+          <ul className="app-list">{listing.history.map(row => (
+            <li key={row.generation}>
+              <b>{row.action === "rollback" ? "Restored" : "Published"} {row.version}</b>
+              <small>{when(row.activatedAt)}{row.by ? `, ${row.by}` : ""}. Replaced {row.previousVersion ?? "the rates built into the website"}.</small>
+              {row.reason}
+              <small>{row.verificationReference}</small>
+            </li>
+          ))}</ul>
         )}
       </section>
 
-      <section className="lead-card" aria-labelledby="pr-versions">
-        <h2 id="pr-versions" className="lead-name">Versions</h2>
-        {listing.releases.length === 0 && <p>No version has been staged.</p>}
-        {listing.releases.map(release => {
-          const isActive = release.version === activeVersion;
-          const action = release.approved ? "rollback" : "publish";
-          return (
-            <article key={release.version} style={{ borderTop: "1px solid var(--line)", padding: "12px 0" }}>
-              <h3>{release.version}{isActive ? " (in force)" : release.approved ? " (approved earlier)" : " (staged, not live)"}</h3>
-              <p>Digest {short(release.digest)}. {release.lines} lines. Staged {when(release.stagedAt)}. Workbook {release.sourceRevision.slice(0, 19)}.</p>
-              {!isActive && (
-                <form onSubmit={doPromote(action, release.version, release.digest)}>
-                  <label>Reason
-                    <input name="reason" required minLength={8} maxLength={1000} style={field} placeholder={action === "publish" ? "What changed and who approved it" : "Why the earlier release is being restored"} />
-                  </label>
-                  <label>What you checked before {action === "publish" ? "publishing" : "restoring"}
-                    <input name="verification" required minLength={3} maxLength={500} style={field} placeholder="For example: previewed 12 rate changes with Nick, test estimate reviewed" />
-                  </label>
-                  <button type="submit" disabled={Boolean(busy)}>
-                    {busy === `${action}:${release.version}` ? "Working" : action === "publish" ? "Publish this version" : "Restore this version"}
-                  </button>
-                </form>
-              )}
-            </article>
-          );
-        })}
-      </section>
-
-      <section className="lead-card" aria-labelledby="pr-history">
-        <h2 id="pr-history" className="lead-name">Audit history</h2>
-        {listing.history.length === 0 ? <p>Nothing has been published.</p> : (
-          <div style={{ overflowX: "auto" }}>
-            <table><thead><tr><th scope="col">When</th><th scope="col">Action</th><th scope="col">Version</th><th scope="col">Replaced</th><th scope="col">By</th><th scope="col">Reason</th><th scope="col">Checked</th></tr></thead>
-              <tbody>{listing.history.map(row => (
-                <tr key={row.generation}><td>{when(row.activatedAt)}</td><td>{row.action === "rollback" ? "Restored" : "Published"}</td><td>{row.version}</td><td>{row.previousVersion ?? "Compiled baseline"}</td><td>{row.by ?? ""}</td><td>{row.reason}</td><td>{row.verificationReference}</td></tr>
-              ))}</tbody></table>
+      {sheet && (
+        <div className="app-sheet-back" onClick={event => { if (event.target === event.currentTarget && !working) setSheet(null); }}>
+          <div className="app-sheet" role="dialog" aria-modal="true" aria-labelledby="pr-sheet-title">
+            <h2 id="pr-sheet-title">{sheet.kind === "rollback" ? `Restore ${sheet.version}?` : "Publish this pricing?"}</h2>
+            <p>
+              {sheet.kind === "rollback"
+                ? "New estimates on all five sites will be priced from this earlier version again."
+                : "New estimates on all five sites will be priced from it within about a minute."}
+              {" "}Estimates already saved keep the prices they were given.
+            </p>
+            {sheet.kind === "release" && diff && (
+              <p className="app-muted">{plural(diff.rateChangeCount, "price change")}, {plural(diff.ruleChanges.length, "rule change")}, {plural(wording, "name change")}.</p>
+            )}
+            <label className="app-label">Note for the record (optional)
+              <input className="app-input" value={note} maxLength={600} onChange={event => setNote(event.target.value)} placeholder="For example: winter rate update" />
+            </label>
+            <div className="app-btns">
+              <button type="button" className="app-btn app-btn-primary" disabled={working} onClick={confirm}>
+                {working ? <><span className="app-spin" aria-hidden="true" />Working</> : sheet.kind === "rollback" ? "Restore now" : "Publish now"}
+              </button>
+              <button type="button" className="app-btn app-btn-quiet" disabled={working} onClick={() => setSheet(null)}>Cancel</button>
+            </div>
           </div>
-        )}
-      </section>
+        </div>
+      )}
     </div>
   );
 }
