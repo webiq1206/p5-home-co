@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./admin.css";
+import AdminEnhance from "./AdminEnhance.tsx";
 
 export const metadata: Metadata = {
   title: "P5 Operations",
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  return <div className="admin-body">{children}</div>;
+  return <div className="admin-body">{children}<AdminEnhance /></div>;
 }

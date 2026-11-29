@@ -33,6 +33,14 @@ P5 Home Co must read as the operating parent company behind Boise Construction C
 
 The admin dashboard looks and works like a phone app throughout. `AdminChrome.tsx` is the one shell: a compact top bar and, below 760px, a fixed bottom tab bar with an icon and a short name per section (Home, Leads, Scopes, Finance, Pricing, Guide; the full name is the link's accessible name), which becomes a pill row under the top bar from 760px. The styles are the "App shell" block at the end of `app/admin/admin.css`, all scoped to `.admin-body` so the approved marketing design never changes: rounded cards with one soft shadow, 48px pill buttons, 50px fields, two-across tiles on phones, safe-area insets, and second-level menus (finance, Knowledge Center) as sideways-scrolling pills that sit under the top bar. New admin screens use the `app-*` blocks there (`app-card`, `app-btn`, `app-badge`, `app-list`, `app-details`, `app-banner`, `app-sheet` for a confirmation) instead of inline styles, bare buttons or `window.confirm`. The scope platform (`/scopes`) keeps its own shell (`ScopesChrome`), because a contractor account must never see the admin menu.
 
+Every screen follows it, not only the ones written for it (owner, 29 November 2026: "complete all the other screens as well"). Three phone behaviours come from `app/admin/AdminEnhance.tsx`, mounted once in `app/admin/layout.tsx`, with their styles in the "Phone behaviours" block of `admin.css`:
+
+* A table becomes a list of cards: each cell is labelled from its column heading (`data-cards`, `data-label`).
+* An explanatory paragraph longer than about three lines shows two lines and "More", and opens on a tap (`data-clamp`).
+* A section or article taller than about a screen folds under its heading and opens on a tap (`data-fold`).
+
+Nothing is removed from a page. The script only sets attributes and never inserts or moves a node, so React's tree is untouched; without JavaScript, and from 760px up, everything is shown in full. Reading matter (Knowledge Center articles), forms, the reason a lead needs attention, an alert, a link's target and a half-filled field are never clamped or folded. Plain elements on older screens (`h1` to `h4`, fields, classless buttons, `details`, tables) take the app look through zero-specificity `:where()` rules, so a class always wins. A new admin page must render inside `AdminChrome` (or a back bar using `admin-bar`), and needs no per-page phone work. Guard: `tests/admin-app-shell.test.ts` (every page in the shell, attributes only, hiding only inside the phone media query, shell rules scoped to the admin, touch targets at least 44px).
+
 ## Development workflow
 
 Use `npm run dev` for local development. Run `npm run lint` and `npm run build` before considering any change complete.

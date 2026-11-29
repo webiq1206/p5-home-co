@@ -556,3 +556,126 @@ textarea.app-input { resize: vertical; line-height: 1.4; }
   .app-btn { width: auto; min-width: 220px; }
   .app-btns .app-btn { width: 100%; }
 }
+
+/* ==========================================================================
+   Phone behaviours (AdminEnhance.tsx sets the attributes). Below 760px a
+   table is a list of cards, a long paragraph shows two lines until tapped,
+   and a section taller than a screen folds under its heading. Nothing is
+   removed from the page, and from 760px everything is shown in full.
+   ========================================================================== */
+
+/* Plain elements on screens written before the shell: they take the app look
+   without a class. :where() keeps these at zero specificity, so any class on
+   an element still wins. */
+.admin-body main :where(h1) { margin: 6px 0 4px; font-family: var(--font-display); font-size: clamp(26px, 7vw, 38px); font-weight: 500; line-height: 1.1; }
+.admin-body main :where(h2) { margin: 22px 0 8px; font-size: 13px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+.admin-body main :where(h3) { margin: 16px 0 6px; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.admin-body main :where(h4) { margin: 14px 0 4px; font-size: 15px; font-weight: 700; }
+.admin-body main :where(p, li) { font-size: 15px; line-height: 1.5; }
+.admin-body main :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"], [type="range"]), select, textarea) {
+  width: 100%; max-width: 100%; min-height: 50px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--app-radius-sm);
+  background: var(--paper); color: var(--ink); font-family: inherit; font-size: 16px;
+}
+.admin-body main :where(textarea) { line-height: 1.4; }
+.admin-body main :where(input[type="checkbox"], input[type="radio"]) { width: 22px; height: 22px; accent-color: var(--ink); flex: 0 0 auto; }
+.admin-body main :where(button:not([class]), input[type="submit"]:not([class])) {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 999px;
+  background: var(--ink); color: var(--paper); font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.admin-body main :where(button:not([class]))[disabled] { opacity: .45; cursor: default; }
+.admin-body main :where(label:not([class])) { display: block; margin-top: 12px; font-size: 13px; font-weight: 700; }
+.admin-body main :where(details:not([class])) { margin-top: 10px; border-radius: var(--app-radius-sm); background: var(--paper); box-shadow: var(--app-shadow); }
+.admin-body main :where(details:not([class])) > :where(summary) { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 50px; padding: 0 14px; font-size: 15px; font-weight: 650; cursor: pointer; list-style: none; }
+.admin-body main :where(details:not([class])) > :where(summary)::-webkit-details-marker { display: none; }
+.admin-body main :where(details:not([class])) > :where(summary)::after { content: ""; flex: 0 0 9px; width: 9px; height: 9px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.admin-body main :where(details:not([class]))[open] > :where(summary)::after { transform: rotate(-135deg); }
+.admin-body main :where(details:not([class])) > :where(:not(summary)) { margin-left: 14px; margin-right: 14px; }
+.admin-body main :where(details:not([class]))[open] { padding-bottom: 14px; }
+.admin-body main :where(table:not([class])) { width: 100%; border-collapse: collapse; background: var(--paper); font-size: 14px; }
+.admin-body main :where(table:not([class])) :where(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.admin-body main :where(table:not([class])) :where(th) { font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.admin-body .fin-section > h2 { margin-top: 26px; }
+.admin-body .fin-inline-form button, .admin-body .fin-inline-form .lead-action { min-height: 48px; }
+
+@media (max-width: 759px) {
+  /* Tables as cards */
+  .admin-body table[data-cards] { display: block; border: 0; background: none; box-shadow: none; }
+  .admin-body table[data-cards] > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .admin-body table[data-cards] > tbody { display: grid; gap: 10px; }
+  .admin-body table[data-cards] > tbody > tr { display: block; padding: 14px 16px; border-radius: var(--app-radius); background: var(--paper); box-shadow: var(--app-shadow); }
+  .admin-body table[data-cards] > tbody > tr > td { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 5px 0; border: 0; font-size: 14px; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+  .admin-body table[data-cards] > tbody > tr > td::before { content: attr(data-label); flex: 0 0 38%; max-width: 38%; color: var(--ink-2); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
+  .admin-body table[data-cards] > tbody > tr > td:first-child { display: block; padding: 0 0 6px; font-size: 16px; font-weight: 700; text-align: left; }
+  .admin-body table[data-cards] > tbody > tr > td:first-child::before, .admin-body table[data-cards] > tbody > tr > td:not([data-label])::before { content: none; }
+  .admin-body table[data-cards] > tbody > tr > td[data-empty] { display: none; }
+  .admin-body table[data-cards] > tfoot { display: block; margin-top: 10px; }
+  .admin-body table[data-cards] > tfoot > tr { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 14px; padding: 12px 16px; border-radius: var(--app-radius); background: var(--bone); font-weight: 700; }
+  .admin-body table[data-cards] > tfoot td, .admin-body table[data-cards] > tfoot th { display: block; padding: 0; border: 0; }
+  .admin-body .fin-table-wrap { overflow: visible; box-shadow: none; }
+
+  /* Long text: two lines, then a tap */
+  .admin-body p[data-clamp] { position: relative; cursor: pointer; }
+  .admin-body p[data-clamp="closed"] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-right: 0; }
+  .admin-body p[data-clamp="closed"]::after {
+    content: "More"; position: absolute; right: 0; bottom: 0; padding-left: 28px;
+    background: linear-gradient(to right, transparent, var(--clamp-bg, var(--bone)) 38%);
+    color: var(--ink); font-size: 13px; font-weight: 750; text-decoration: underline; text-underline-offset: 3px;
+  }
+  .admin-body :is(.lead-card, .lead-panel, .dash-panel, .dash-menu-group, .app-card, .admin-empty, table[data-cards] tr) p[data-clamp] { --clamp-bg: var(--paper); }
+  .admin-body .admin-notice p[data-clamp] { --clamp-bg: #fdf6ee; }
+  .admin-body .admin-notice-error p[data-clamp], .admin-body .lead-why-critical[data-clamp] { --clamp-bg: #fbeeee; }
+  .admin-body p[data-clamp]:focus-visible, .admin-body [data-fold-head]:focus-visible { outline: 3px solid var(--sage); outline-offset: 3px; border-radius: 6px; }
+
+  /* Tall sections: fold under the heading */
+  .admin-body [data-fold] { padding: 0 16px; border-radius: var(--app-radius); background: var(--paper); box-shadow: var(--app-shadow); margin-top: 12px; margin-bottom: 0; border: 0; }
+  .admin-body [data-fold]::before { content: none; }
+  .admin-body [data-fold] > [data-fold-head] {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 58px; margin: 0; padding: 8px 0; cursor: pointer;
+    font-family: inherit; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; line-height: 1.3;
+  }
+  .admin-body [data-fold] > [data-fold-head]::after { content: ""; flex: 0 0 10px; width: 10px; height: 10px; margin-right: 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform 160ms ease; }
+  .admin-body [data-fold="open"] > [data-fold-head]::after { transform: rotate(-135deg); }
+  .admin-body [data-fold="closed"] > :not([data-fold-head]) { display: none !important; }
+  .admin-body [data-fold="open"] { padding-bottom: 16px; }
+  .admin-body [data-fold] [data-fold] { box-shadow: none; background: var(--bone); }
+  .admin-body [data-fold] table[data-cards] > tbody > tr { background: var(--bone); box-shadow: none; }
+
+  /* One column of facts becomes two, so a record fits a screen */
+  .admin-body .lead-meta, .admin-body .lead-meta-wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+  .admin-body .lead-actions .lead-action { flex: 1 1 0; white-space: nowrap; }
+  .admin-body .lead-actions .lead-action.lead-action-primary { flex: 1 1 100%; min-height: 54px; font-size: 16px; }
+  .admin-body .lead-panel .lead-form, .admin-body .lead-form [style*="grid"] { grid-template-columns: minmax(0, 1fr) !important; }
+  .admin-body .fin-inline-form { display: grid; gap: 10px; }
+  .admin-body .fin-inline-form button, .admin-body .lead-form > button, .admin-body .lead-form .lead-action { width: 100%; }
+  .admin-body .admin-notice strong { font-size: 15px; }
+  .admin-body .admin-sub { margin-bottom: 16px; }
+  .admin-body .fin-legal { font-size: 12px; }
+}
+
+/* Knowledge Center and remaining finance surfaces take the same card. */
+.admin-body .kb-section-card, .admin-body .kb-article-row, .admin-body .kb-callout, .admin-body .kb-flow-step,
+.admin-body .kb-flagged, .admin-body .fin-finding { border-radius: var(--app-radius); }
+.admin-body .kb-section-card, .admin-body .kb-article-row { border-color: transparent; box-shadow: var(--app-shadow); }
+.admin-body .kb-table-wrap { border-radius: var(--app-radius); }
+.admin-body .kb-verified { border-radius: 999px; }
+.admin-body .kb-main { padding-bottom: 40px; }
+.admin-body .kb-search-form :where(input) { min-width: 0; flex: 1 1 auto; }
+.admin-body .kb-search-form :where(button) { flex: 0 0 auto; }
+.admin-body .fin-table { border-radius: var(--app-radius); border-color: transparent; overflow: hidden; box-shadow: var(--app-shadow); border-collapse: separate; border-spacing: 0; }
+/* A tick box and its words sit on one line with a full-height target. */
+.admin-body main label:has(> input[type="checkbox"]), .admin-body main label:has(> input[type="radio"]) {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 15px; font-weight: 600; letter-spacing: 0;
+}
+@media (max-width: 759px) {
+  .admin-body table[data-cards].fin-table, .admin-body table[data-cards].kb-table { border-radius: 0; overflow: visible; box-shadow: none; }
+  .admin-body .kb-table-wrap { border: 0; overflow: visible; }
+  .admin-body .kb-sections { grid-template-columns: minmax(0, 1fr); }
+  .admin-body .kb-search-form { flex-wrap: nowrap; }
+}
+.admin-body .correction-form input[type="email"] { min-height: 50px; border-radius: var(--app-radius-sm); }
+.admin-body .correction-form button { min-height: 54px; border-radius: 999px; background: var(--ink); font-weight: 700; }
+.admin-body .kb-links { display: grid; gap: 8px; }
+.admin-body .kb-links a { display: flex; align-items: center; min-height: 48px; padding: 8px 14px; border-radius: var(--app-radius-sm); background: var(--paper); box-shadow: var(--app-shadow); font-size: 15px; font-weight: 600; }
