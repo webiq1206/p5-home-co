@@ -2,9 +2,11 @@
 /**
  * Pricing, as one flow on a phone (owner, 29 November 2026): choose the cost
  * book, read what would change, tap Publish, confirm. No version name, reason
- * or verification box to fill in: the server names the version for the day and
- * writes the audit note from the preview. Restoring an earlier version is one
+ * or verification box has to be filled in: the server names the version for
+ * the day and writes the audit note from the preview. Restoring an earlier version is one
  * tap and a confirmation. A banner always says, in words, what is live.
+ * The confirm sheet shows the version name, the reason and what was checked
+ * already filled in, and each can be edited (owner, 29 November 2026).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -18,6 +20,7 @@ type Listing = {
 type RateChange = { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number };
 type Preview = {
   ok: boolean; revision: string; digest?: string; unchanged?: boolean; issues?: string[]; error?: string;
+  suggested?: { version: string; versionFixed: boolean; reason: string; verification: string };
   diff?: { lines: number; rateChangeCount: number; rateChanges: RateChange[]; ruleChanges: { rule: string; before: string; after: string }[]; wordingChangeCount?: number; wordingChanges?: { code: string; before: string; after: string }[] };
 };
 type Sheet = { kind: "release" } | { kind: "publish" | "rollback"; version: string; digest: string };
@@ -41,7 +44,7 @@ export default function PricingReleases() {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [sheet, setSheet] = useState<Sheet | null>(null);
-  const [note, setNote] = useState("");
+  const [fields, setFields] = useState({ version: "", reason: "", check: "" });
   const top = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -96,14 +99,22 @@ export default function PricingReleases() {
     if (chosen) void readWorkbook(chosen);
   };
 
+  // The sheet opens already filled in; every field can be changed, none has to be.
+  const open = (next: Sheet) => {
+    setFields(next.kind === "release"
+      ? { version: preview?.suggested?.version ?? "", reason: preview?.suggested?.reason ?? "", check: preview?.suggested?.verification ?? "" }
+      : { version: next.version, reason: next.kind === "publish" ? "Published from the P5 Cost Book." : "Earlier approved release restored by an administrator.", check: "Confirmed on the pricing screen." });
+    setSheet(next);
+  };
+
   const confirm = () => {
     const current = sheet;
     if (!current || !listing) return;
     const generation = String(listing.active?.generation ?? 0);
     return run(current.kind, async () => {
       const { status, body } = current.kind === "release"
-        ? await send({ action: "release", expectedDigest: preview?.digest || "", expectedGeneration: generation, note }, file)
-        : await send({ action: current.kind, version: current.version, expectedDigest: current.digest, expectedGeneration: generation, reason: note }, null);
+        ? await send({ action: "release", expectedDigest: preview?.digest || "", expectedGeneration: generation, version: fields.version, reason: fields.reason, verificationReference: fields.check }, file)
+        : await send({ action: current.kind, version: current.version, expectedDigest: current.digest, expectedGeneration: generation, reason: fields.reason, verificationReference: fields.check }, null);
       setSheet(null);
       if (status !== 200) {
         if (body.digest || body.issues) setPreview(body);
@@ -111,7 +122,7 @@ export default function PricingReleases() {
         throw new Error(body.error || "Nothing was published. Try again.");
       }
       setDone(`${body.version} is live. All five sites price new estimates from it.`);
-      setPreview(null); setFile(null); setNote("");
+      setPreview(null); setFile(null);
       await load();
       top.current?.scrollIntoView({ block: "start" });
     });
@@ -152,7 +163,7 @@ export default function PricingReleases() {
           </div>
           <p className="app-muted">Saved {when(release.stagedAt)}. {release.lines.toLocaleString("en-US")} lines.</p>
           <div className="app-btns">
-            <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => { setNote(""); setSheet({ kind: "publish", version: release.version, digest: release.digest }); }}>Publish this pricing</button>
+            <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => open({ kind: "publish", version: release.version, digest: release.digest })}>Publish this pricing</button>
           </div>
         </section>
       ))}
@@ -232,7 +243,7 @@ export default function PricingReleases() {
               </details>
             )}
             <div className="app-btns">
-              <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => { setNote(""); setSheet({ kind: "release" }); }}>Publish this pricing</button>
+              <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => open({ kind: "release" })}>Publish this pricing</button>
             </div>
           </div>
         )}
@@ -245,7 +256,7 @@ export default function PricingReleases() {
             <li key={release.version}>
               <div className="app-row">
                 <span><b>{release.version}</b><small>Saved {when(release.stagedAt)}</small></span>
-                <button type="button" className="app-btn app-btn-quiet" style={{ width: "auto", minWidth: 0 }} disabled={Boolean(busy)} onClick={() => { setNote(""); setSheet({ kind: "rollback", version: release.version, digest: release.digest }); }}>Restore</button>
+                <button type="button" className="app-btn app-btn-quiet" style={{ width: "auto", minWidth: 0 }} disabled={Boolean(busy)} onClick={() => open({ kind: "rollback", version: release.version, digest: release.digest })}>Restore</button>
               </div>
             </li>
           ))}</ul>
@@ -279,8 +290,17 @@ export default function PricingReleases() {
             {sheet.kind === "release" && diff && (
               <p className="app-muted">{plural(diff.rateChangeCount, "price change")}, {plural(diff.ruleChanges.length, "rule change")}, {plural(wording, "name change")}.</p>
             )}
-            <label className="app-label">Note for the record (optional)
-              <input className="app-input" value={note} maxLength={600} onChange={event => setNote(event.target.value)} placeholder="For example: winter rate update" />
+            <p className="app-muted">These are filled in for you. Change any of them if you want.</p>
+            <label className="app-label">Version name
+              <input className="app-input" value={fields.version} maxLength={80} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                readOnly={sheet.kind !== "release" || Boolean(preview?.suggested?.versionFixed)}
+                onChange={event => setFields({ ...fields, version: event.target.value.toUpperCase().replace(/[^A-Z0-9._-]/g, "-") })} />
+            </label>
+            <label className="app-label">Reason
+              <textarea className="app-input" rows={2} value={fields.reason} maxLength={1000} onChange={event => setFields({ ...fields, reason: event.target.value })} />
+            </label>
+            <label className="app-label">What was checked
+              <textarea className="app-input" rows={2} value={fields.check} maxLength={500} onChange={event => setFields({ ...fields, check: event.target.value })} />
             </label>
             <div className="app-btns">
               <button type="button" className="app-btn app-btn-primary" disabled={working} onClick={confirm}>

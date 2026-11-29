@@ -10,8 +10,8 @@ import {
   requirePricingAdministrator, stagePricingRelease, P5_COST_BOOK_WORKBOOK_ID,
 } from "../../../lib/pricing-release/store.ts";
 import { previewWorkbook, readLiveWorkbook, readUploadedWorkbook, workbookConfigured, type WorkbookValues } from "../../../lib/pricing-release/workbook.ts";
-import { chooseReleaseVersion, releaseAudit } from "../../../lib/pricing-release/naming.ts";
-import { validPricingDigest } from "../../../../lib/p5/pricingRelease.ts";
+import { chooseReleaseVersion, DEFAULT_CHECK, defaultReason, releaseAudit } from "../../../lib/pricing-release/naming.ts";
+import { validPricingDigest, validPricingVersion } from "../../../../lib/p5/pricingRelease.ts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,7 +65,12 @@ export async function POST(request: Request) {
       const summary = { ok: true, revision: preview.revision, digest: preview.digest, unchanged: preview.unchanged, active: active.version,
         diff: { ...preview.diff, rateChanges: preview.diff.rateChanges.slice(0, 500), rateChangeCount: preview.diff.rateChanges.length,
           wordingChanges: preview.diff.wordingChanges.slice(0, 300), wordingChangeCount: preview.diff.wordingChanges.length } };
-      if (action === "preview") return json(summary);
+      // What the publish sheet is filled in with. Every field can be edited before publishing.
+      const counts = { rates: preview.diff.rateChanges.length, rules: preview.diff.ruleChanges.length,
+        wording: preview.diff.wordingChanges.length, lines: preview.diff.lines };
+      const chosen = chooseReleaseVersion(preview.digest, (await listPricingReleases()).releases);
+      const audit = releaseAudit(counts, "");
+      if (action === "preview") return json({ ...summary, suggested: { version: chosen.version, versionFixed: chosen.reuse, reason: audit.reason, verification: audit.verification } });
       // Staging stores exactly what the administrator reviewed: the workbook is read again and must compile to the same digest.
       if (!validPricingDigest(body.expectedDigest) || body.expectedDigest !== preview.digest) {
         return json({ ...summary, error: "The workbook changed since the preview. Review the new preview before staging." }, 409);
@@ -77,16 +82,18 @@ export async function POST(request: Request) {
       }
       // One tap: name the version, store exactly what was previewed, then move the pointer.
       // If the pointer does not move, the candidate stays staged and can be published from the list.
-      const listing = await listPricingReleases();
-      const chosen = chooseReleaseVersion(preview.digest, listing.releases);
-      const audit = releaseAudit({ rates: preview.diff.rateChanges.length, rules: preview.diff.ruleChanges.length,
-        wording: preview.diff.wordingChanges.length, lines: preview.diff.lines }, String(body.note ?? ""));
+      // A typed value wins; a blank or unusable one falls back to the suggestion, so publishing never stops on a text box.
+      const typedVersion = String(body.version ?? "").trim().toUpperCase();
+      const version = chosen.reuse || !validPricingVersion(typedVersion) ? chosen.version : typedVersion;
+      const typedReason = String(body.reason ?? "").trim(), typedCheck = String(body.verificationReference ?? "").trim();
       if (!chosen.reuse) {
-        await stagePricingRelease({ version: chosen.version, snapshot: preview.snapshot, workbookId: P5_COST_BOOK_WORKBOOK_ID, workbookRevision: preview.revision });
+        await stagePricingRelease({ version, snapshot: preview.snapshot, workbookId: P5_COST_BOOK_WORKBOOK_ID, workbookRevision: preview.revision });
       }
       const result = await promotePricingRelease({
-        action: "publish", version: chosen.version, expectedDigest: preview.digest,
-        expectedGeneration: Number(body.expectedGeneration), reason: audit.reason, verificationReference: audit.verification,
+        action: "publish", version, expectedDigest: preview.digest,
+        expectedGeneration: Number(body.expectedGeneration),
+        reason: (typedReason.length >= 8 ? typedReason : releaseAudit(counts, typedReason).reason).slice(0, 1000),
+        verificationReference: (typedCheck.length >= 3 ? typedCheck : audit.verification).slice(0, 500),
       });
       forgetActiveRelease();
       return json({ ok: true, ...result });
@@ -98,8 +105,8 @@ export async function POST(request: Request) {
       const result = await promotePricingRelease({
         action, version: String(body.version ?? ""), expectedDigest: String(body.expectedDigest ?? ""),
         expectedGeneration: Number(body.expectedGeneration),
-        reason: typedReason.length >= 8 ? typedReason : (action === "publish" ? "Published from the P5 Cost Book." : "Earlier approved release restored by an administrator.") + (typedReason ? ` Note: ${typedReason}` : ""),
-        verificationReference: typedCheck.length >= 3 ? typedCheck : "Confirmed on the pricing screen.",
+        reason: typedReason.length >= 8 ? typedReason : defaultReason(action) + (typedReason ? ` Note: ${typedReason}` : ""),
+        verificationReference: typedCheck.length >= 3 ? typedCheck : DEFAULT_CHECK,
       });
       forgetActiveRelease();
       return json({ ok: true, ...result });

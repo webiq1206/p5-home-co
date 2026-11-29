@@ -505,6 +505,8 @@
 .app-banner-info { background: #f6ecdf; color: #5a4634; }
 
 .app-input { display: block; width: 100%; min-height: 50px; margin-top: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--app-radius-sm); background: var(--paper); color: var(--ink); font-family: inherit; font-size: 16px; }
+.app-input[readonly] { background: var(--bone); color: var(--ink-2); }
+textarea.app-input { resize: vertical; line-height: 1.4; }
 .app-label { display: block; margin-top: 12px; font-size: 13px; font-weight: 700; }
 
 /* Bottom sheet: the app's confirm step ------------------------------------ */

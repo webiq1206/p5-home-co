@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { chooseReleaseVersion, releaseAudit, releaseDay } from "../app/lib/pricing-release/naming.ts";
+import { chooseReleaseVersion, DEFAULT_CHECK, defaultReason, releaseAudit, releaseDay } from "../app/lib/pricing-release/naming.ts";
 import { validPricingVersion } from "../lib/p5/pricingRelease.ts";
 
 const noon = new Date("2026-11-29T19:00:00Z");
@@ -43,12 +43,14 @@ test("the audit note is written from the preview and always satisfies the store"
   assert.ok(releaseAudit(counts, "x".repeat(5000)).reason.length <= 1000);
 });
 
-test("the pricing screen asks for no version name, reason or verification", () => {
+test("the pricing screen fills in the version name, reason and check, and requires none of them", () => {
   const screen = readFileSync(new URL("../app/admin/pricing/PricingReleases.tsx", import.meta.url), "utf8");
-  assert.ok(!/name="version"|name="reason"|name="verification"|window\.confirm/.test(screen));
+  assert.ok(!/\brequired\b|minLength|pattern=|window\.confirm/.test(screen));
+  assert.ok(screen.includes("preview?.suggested?.version") && screen.includes("fields.reason") && screen.includes("fields.check"));
+  assert.ok(screen.includes(defaultReason("publish")) && screen.includes(defaultReason("rollback")) && screen.includes(DEFAULT_CHECK));
   assert.ok(screen.includes('action: "release"') && screen.includes("Publish this pricing"));
   const route = readFileSync(new URL("../app/api/admin/pricing-release/route.ts", import.meta.url), "utf8");
-  assert.ok(route.includes('action === "release"') && route.includes("chooseReleaseVersion"));
+  assert.ok(route.includes('action === "release"') && route.includes("chooseReleaseVersion") && route.includes("suggested:"));
   for (const file of ["../app/admin/pricing/PricingReleases.tsx", "../app/admin/AdminChrome.tsx", "../app/admin/admin.css"]) {
     assert.ok(!readFileSync(new URL(file, import.meta.url), "utf8").includes("—"), `${file} has an em dash`);
   }
