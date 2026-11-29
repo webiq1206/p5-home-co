@@ -61,7 +61,8 @@ export async function POST(request: Request) {
       const preview = previewWorkbook(values, active);
       if (!preview.ok) return json({ ok: false, revision: preview.revision, issues: preview.issues, active: active.version }, action === "stage" ? 422 : 200);
       const summary = { ok: true, revision: preview.revision, digest: preview.digest, unchanged: preview.unchanged, active: active.version,
-        diff: { ...preview.diff, rateChanges: preview.diff.rateChanges.slice(0, 500), rateChangeCount: preview.diff.rateChanges.length } };
+        diff: { ...preview.diff, rateChanges: preview.diff.rateChanges.slice(0, 500), rateChangeCount: preview.diff.rateChanges.length,
+          wordingChanges: preview.diff.wordingChanges.slice(0, 300), wordingChangeCount: preview.diff.wordingChanges.length } };
       if (action === "preview") return json(summary);
       // Staging stores exactly what the administrator reviewed: the workbook is read again and must compile to the same digest.
       if (!validPricingDigest(body.expectedDigest) || body.expectedDigest !== preview.digest) {

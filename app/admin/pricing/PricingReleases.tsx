@@ -10,7 +10,7 @@ type Listing = {
 };
 type Preview = {
   ok: boolean; revision: string; digest?: string; unchanged?: boolean; issues?: string[]; error?: string;
-  diff?: { lines: number; rateChangeCount: number; rateChanges: { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number }[]; ruleChanges: { rule: string; before: string; after: string }[] };
+  diff?: { lines: number; rateChangeCount: number; rateChanges: { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number }[]; ruleChanges: { rule: string; before: string; after: string }[]; wordingChangeCount?: number; wordingChanges?: { code: string; before: string; after: string }[] };
 };
 
 const TIERS = ["Essential", "Signature", "Premium", "Luxury"];
@@ -145,6 +145,12 @@ export default function PricingReleases() {
           <div>
             <h3>{preview.unchanged ? "No changes" : `${preview.diff.rateChangeCount} rate change${preview.diff.rateChangeCount === 1 ? "" : "s"}, ${preview.diff.ruleChanges.length} rule change${preview.diff.ruleChanges.length === 1 ? "" : "s"}`}</h3>
             <p>{preview.diff.lines} catalog lines checked. Candidate digest {short(preview.digest || "")}.</p>
+            {!preview.unchanged && (preview.diff.wordingChangeCount ?? 0) > 0 && (
+              <details>
+                <summary>{preview.diff.wordingChangeCount} wording change{preview.diff.wordingChangeCount === 1 ? "" : "s"} (division, section or item names; these move no price)</summary>
+                <ul>{(preview.diff.wordingChanges ?? []).map(change => <li key={change.code}>{change.code}: {change.before} is now {change.after}</li>)}</ul>
+              </details>
+            )}
             {preview.diff.ruleChanges.length > 0 && (
               <table><thead><tr><th scope="col">Rule</th><th scope="col">Now</th><th scope="col">After</th></tr></thead>
                 <tbody>{preview.diff.ruleChanges.map(change => <tr key={change.rule}><td>{change.rule}</td><td>{change.before}</td><td>{change.after}</td></tr>)}</tbody></table>

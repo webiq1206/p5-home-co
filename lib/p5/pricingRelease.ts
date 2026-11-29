@@ -52,7 +52,7 @@ const TYPES = new Set([
 ]);
 const RULE_KEYS = ["minimumNetMargin", "jobPolicies", "rushMinNet", "rushCabinetMinNet", "builderMinimumDistinctBookedProjects", "projectServices"];
 /** The book lines whose selling price is fixed by policy, not derived from cost. */
-export const FIXED_CHARGE_CODES = ["01-01-01", "01-01-02", "01-01-03", "01-01-04", "01-01-05", "01-01-07", "01-01-08"] as const;
+export const FIXED_CHARGE_CODES = ["01-01-01", "01-01-02", "01-01-03", "01-01-04", "01-01-05", "01-01-07", "01-01-08", "01-31-02"] as const;
 const SERVICE_KEYS = ["code", "rate", "qboItemId", "minimumHours", "hoursPer1000"];
 
 export class PricingReleaseValidationError extends Error {

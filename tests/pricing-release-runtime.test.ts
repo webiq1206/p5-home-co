@@ -177,3 +177,20 @@ test("a workbook that is not safe to publish reports what to fix and yields no c
   assert.throws(() => compilePricingWorkbook({ workbookId: "someone-elses-sheet", costBook: [], policy: [] }, base.snapshot), (e: unknown) => /canonical/.test((e as { issues: string[] }).issues.join(" ")));
   assert.equal(CANONICAL_P5_WORKBOOK.length > 20, true);
 });
+
+test("an hourly superintendent sells at the fixed $125 an hour, whatever its book-cost cells hold", () => {
+  // Owner, 29 November 2026.
+  assert.deepEqual(fixedBookCharge("01-31-02"), { price: 125, hours: 1 });
+  assert.equal(baselinePricing().snapshot.rules.fixedCharges?.["01-31-02"], 125);
+  const base = baselinePricing();
+  const values = workbookValues(base.snapshot, costBook => {
+    const row = costBook.find(r => r[0] === "01-31-02")!;
+    for (const i of [6, 7, 8, 9]) row[i] = 77.27497527; // the workbook's historical conversion
+  });
+  const preview = previewWorkbook(values, base);
+  assert.ok(preview.ok && preview.unchanged, "the cost cells of a fixed selling price line are never read");
+  const wrong = workbookValues(base.snapshot, costBook => { const row = costBook.find(r => r[0] === "01-31-02")!; for (const i of [10, 11, 12, 13]) row[i] = 130; });
+  const refused = previewWorkbook(wrong, base);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.issues.join(" "), /P5 project services per person-hour.*disagree/);
+});

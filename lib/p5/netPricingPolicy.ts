@@ -217,6 +217,8 @@ export const FIXED_CHARGES:Readonly<Record<string,{price:number;hours?:number;ze
   "01-01-01":{price:95,hours:1},"01-01-02":{price:95,hours:1},"01-01-03":{price:95,hours:1},
   "01-01-04":{price:380,hours:4},"01-01-05":{price:760,hours:8},
   "01-01-07":{price:135,zeroDirect:true,visitMinimum:true},"01-01-08":{price:50,zeroDirect:true},
+  // Owner, 29 November 2026: an hourly superintendent is the same fixed $125 an hour as the project services.
+  "01-31-02":{price:125,hours:1},
 };
 /** The one-visit minimum and the all-in handyman hour of the release in scope. */
 export const releasedVisitMinimum=():number=>fixedBookCharge("01-01-07")!.price;

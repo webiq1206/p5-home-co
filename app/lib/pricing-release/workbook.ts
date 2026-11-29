@@ -101,6 +101,8 @@ export function workbookRevision(values: WorkbookValues): string {
 export type ReleaseDiff = {
   rateChanges: { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number }[];
   ruleChanges: { rule: string; before: string; after: string }[];
+  /** Division, section or item wording that changed. These move no price. */
+  wordingChanges: { code: string; before: string; after: string }[];
   lines: number;
 };
 
@@ -110,15 +112,24 @@ const show = (value: unknown) => value === null ? "none" : typeof value === "num
 export function diffSnapshots(active: PricingSnapshot, candidate: PricingSnapshot): ReleaseDiff {
   const before = new Map(active.lines.map(line => [line[0], line]));
   const rateChanges: ReleaseDiff["rateChanges"] = [];
+  const wordingChanges: ReleaseDiff["wordingChanges"] = [];
   for (const line of candidate.lines) {
     const old = before.get(line[0]);
     if (!old) continue;
+    if (old[1] !== line[1] || old[2] !== line[2] || old[3] !== line[3]) {
+      wordingChanges.push({ code: line[0], before: [old[1], old[2], old[3]].join(" / "), after: [line[1], line[2], line[3]].join(" / ") });
+    }
     const a = old.slice(10, 14) as number[], b = line.slice(10, 14) as number[];
     if (a.some((value, i) => value !== b[i]) || old[14] !== line[14]) {
       rateChanges.push({ code: line[0], item: line[3], unit: line[4], before: a, after: b, premiumBefore: old[14], premiumAfter: line[14] });
     }
   }
   const ruleChanges: ReleaseDiff["ruleChanges"] = [];
+  const fixedBefore = active.rules.fixedCharges ?? {}, fixedAfter = candidate.rules.fixedCharges ?? {};
+  const dollars = (value: number | undefined) => value === undefined ? "none" : "$" + value;
+  for (const code of new Set([...Object.keys(fixedBefore), ...Object.keys(fixedAfter)])) {
+    if (fixedBefore[code] !== fixedAfter[code]) ruleChanges.push({ rule: code + ": fixed selling price", before: dollars(fixedBefore[code]), after: dollars(fixedAfter[code]) });
+  }
   for (const [job, next] of Object.entries(candidate.rules.jobPolicies)) {
     const prior = active.rules.jobPolicies[job as keyof typeof active.rules.jobPolicies];
     (["gross target", "concession gross floor", "net target"] as const).forEach((label, i) => {
@@ -128,7 +139,7 @@ export function diffSnapshots(active: PricingSnapshot, candidate: PricingSnapsho
   for (const key of ["rushMinNet", "rushCabinetMinNet"] as const) {
     if (active.rules[key] !== candidate.rules[key]) ruleChanges.push({ rule: key === "rushMinNet" ? "Rush work: net floor" : "Rush cabinets: net floor", before: show(active.rules[key]), after: show(candidate.rules[key]) });
   }
-  return { rateChanges, ruleChanges, lines: candidate.lines.length };
+  return { rateChanges, ruleChanges, wordingChanges, lines: candidate.lines.length };
 }
 
 export type WorkbookPreview =
