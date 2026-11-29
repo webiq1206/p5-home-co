@@ -20,12 +20,17 @@ export default async function CorrectEmailPage({ params }: { params: Promise<{ i
       WHERE d.id=$1 AND r.reason='invalid_email' AND r.released_at IS NULL`, [dealId]);
   } catch(error) { if (!isMissingRelation(error)) throw error; unavailable=true; rows=[]; }
   const row=rows[0];
-  return <main className="admin-main correction-main">
-    <Link href={`/admin/lead/${dealId}`} className="correction-back">Back to lead {dealId}</Link>
+  return <>
+    <header className="admin-bar">
+      <Link href={`/admin/lead/${dealId}`} className="admin-brand">← <small>Back to lead {dealId}</small></Link>
+      <span className="admin-who">{user.fullName}</span>
+    </header>
+    <main className="admin-main correction-main">
     <h1>Correct email</h1>
     {row ? <><p>Save locally for the next scheduled HubSpot retry.</p>
       {Number(row.linked)>1 && <p>Updates all {row.linked} linked leads.</p>}
       <EmailCorrectionForm dealId={dealId} email={row.email ?? ''} fingerprint={row.fingerprint} />
     </> : <p>{unavailable ? "Review data is unavailable. Check migration 031 before correcting this contact." : "No open rejected-email review is available. Return to the lead or check integration health."}</p>}
-  </main>;
+    </main>
+  </>;
 }
