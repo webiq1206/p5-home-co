@@ -538,3 +538,7 @@ fake fetch), `tests/project-request-lead.test.ts` (p5homeco.com's own path) and
 ## Planning ranges are retired (29 November 2026)
 
 An `estimate` of kind `planning-range` is no longer used. It was a figure from a brand site's own calculator, and every price now comes from the instant estimator or the document estimator, both priced from the released cost book. The intake still accepts the request, saves the lead and sends the team email; the estimate is skipped with the reason on the lead's audit trail and nothing is created in QuickBooks. Brand sites should not send it. Kind `document` is unchanged.
+
+## A request with no price gets a draft estimate (29 November 2026)
+
+A request that is not a callback and does not come from the document estimator is priced on p5homeco.com after the response: the project named in `projectType`, `service` or `summary`, at the instant estimator's typical dimensions, from the released pricing. The result is an unsent QuickBooks estimate linked to the lead. Sites send nothing extra for this. Sending the estimator's own project id in `projectType` (for example `kitchen-remodel`) names the project exactly. `REQUEST_DRAFT_QBO=off` on p5homeco.com turns it off.

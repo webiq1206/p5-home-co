@@ -20,6 +20,8 @@ import { randomBytes } from "node:crypto";
 
 // The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
 process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
+// These cases are about figures a site sent. Drafting for a request with no price is switched on only by the cases that test it.
+process.env.REQUEST_DRAFT_QBO = "off";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -487,6 +489,60 @@ describe("site estimates into QuickBooks", { skip: TEST_DB ? false : "TEST_DATAB
     assert.doesNotMatch(deal.summary ?? "", /36,000|planning-range|Shaker/);
     assert.equal(sent.length, 1);
     assert.doesNotMatch(sent[0].text, /planning-range|21,?450|Shaker/);
+  });
+
+  test("a request with no price still gets an unsent estimate, drafted from the cost book (owner, 29 November 2026)", async () => {
+    process.env.REQUEST_DRAFT_QBO = "on";
+    try {
+      const drafts = await import("../app/lib/leads/request-draft.ts");
+      const expected = await drafts.requestDraft("Boise Remodeling Co", ["Kitchen remodel"]);
+      assert.ok(expected.estimate, "a kitchen remodel can be drafted");
+
+      const posted = await post(request());
+      assert.equal(posted.status, 201);
+      assert.deepEqual(qboRequests, [], "nothing on the visitor's path");
+      await posted.finish();
+
+      const customer = only(customers.values());
+      assert.equal(customer.DisplayName, "Pat Example");
+      const estimate = only(estimates.values());
+      assert.equal(estimate.EmailStatus, "NotSet");
+      assert.equal(estimate.TxnStatus, "Pending");
+      assert.equal(estimate.TotalAmt, expected.estimate!.base, "the cost book's figure, to the cent");
+      assert.equal(sales(estimate).length, expected.estimate!.lines.length, "itemized");
+      // The customer has seen no price: the message they would read does not say they were given one.
+      assert.equal(/range given online|was not shown/i.test(estimate.CustomerMemo?.value ?? ""), false);
+      assert.match(estimate.PrivateNote!, /Draft priced by the instant estimator's engine/);
+      assert.match(estimate.PrivateNote!, /was not shown this price/);
+      assert.match(estimate.PrivateNote!, /Created unsent/);
+      // Linked to the lead, which stays where the team works it from.
+      const project = only(await projects());
+      assert.equal(project.lead_deal_id, 1);
+      assert.equal((await leadRow()).stage, "New Lead");
+      assert.equal((await audits("site_estimate_created")).length, 1);
+
+      // The same request again: still one customer and one estimate.
+      await (await post(request())).finish();
+      assert.equal(customers.size, 1);
+      assert.equal(estimates.size, 1);
+    } finally {
+      process.env.REQUEST_DRAFT_QBO = "off";
+    }
+  });
+
+  test("no draft for a callback, for a request that names no project, or when drafting is switched off", async () => {
+    process.env.REQUEST_DRAFT_QBO = "on";
+    try {
+      await (await post(request({ request_kind: "callback", external_id: "cb-1", email: "cb@example.com", phone: "(208) 555-0101" }))).finish();
+      await (await post(request({ projectType: "Something else", summary: "Please call me about a project.", external_id: "x-1", email: "x@example.com", phone: "(208) 555-0102" }))).finish();
+      assert.equal(estimates.size, 0);
+      assert.ok((await audits("site_estimate_skipped")).some((row) => /does not name a project/.test(String(row.new_value.reason))), "the lead says why it has no estimate");
+      process.env.REQUEST_DRAFT_QBO = "off";
+      await (await post(request({ external_id: "off-1", email: "off@example.com", phone: "(208) 555-0103" }))).finish();
+      assert.equal(estimates.size, 0);
+    } finally {
+      process.env.REQUEST_DRAFT_QBO = "off";
+    }
   });
 
   test("a planning range without lines is one line at the midpoint, titled from its label", async () => {

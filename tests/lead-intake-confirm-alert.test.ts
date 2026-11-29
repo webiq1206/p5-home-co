@@ -5,6 +5,7 @@ import { leadDatabase } from "./fixtures/lead-db.ts";
 
 // The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
 process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
+process.env.REQUEST_DRAFT_QBO = "off";
 
 // One team email per request from a brand site (owner, 17 November 2026).
 // The brand site asks the intake to confirm its team email went

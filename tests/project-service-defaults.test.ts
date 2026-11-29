@@ -23,6 +23,7 @@ import {calculateP5Estimate,COST_CATEGORIES} from "../lib/p5/pricing.ts";
 
 // The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
 process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
+process.env.REQUEST_DRAFT_QBO = "off";
 
 // Node's native TS runner does not resolve Next's extensionless server helper.
 // Keep the actual endpoint/auth implementation; only resolve its package file.
