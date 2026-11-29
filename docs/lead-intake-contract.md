@@ -533,3 +533,8 @@ builders posting into it), `tests/p5-lead-intake.test.ts` (the shared code,
 fake fetch), `tests/project-request-lead.test.ts` (p5homeco.com's own path) and
 `tests/site-estimate.integration.test.ts` (QuickBooks, needs
 `TEST_DATABASE_URL`).
+
+
+## Planning ranges are retired (29 November 2026)
+
+An `estimate` of kind `planning-range` is no longer used. It was a figure from a brand site's own calculator, and every price now comes from the instant estimator or the document estimator, both priced from the released cost book. The intake still accepts the request, saves the lead and sends the team email; the estimate is skipped with the reason on the lead's audit trail and nothing is created in QuickBooks. Brand sites should not send it. Kind `document` is unchanged.

@@ -18,6 +18,9 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
+// The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
+process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
+
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
 type Hub = { id: string; archived: boolean; properties: Record<string, string> };

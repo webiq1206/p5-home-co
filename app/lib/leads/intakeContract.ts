@@ -179,6 +179,13 @@ function plainText(value: unknown, max: number): string | null {
   return cleaned ? cleaned.slice(0, max) : null;
 }
 
+export const RETIRED_PLANNING_RANGE = "A planning range from a site's own calculator is retired. Only the instant estimator and the document estimator price work.";
+
+/** Off unless SITE_ESTIMATE_PLANNING_RANGE is exactly "on". Kept so the retired path can still be exercised in tests. */
+export function planningRangesAccepted(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  return env.SITE_ESTIMATE_PLANNING_RANGE === "on";
+}
+
 function siteEstimateKind(value: unknown): SiteEstimateKind | null {
   const raw = plainText(value, 40)?.toLowerCase().replace(/[_\s]+/g, "-");
   if (raw === "planning-range" || raw === "range") return "planning-range";
@@ -211,6 +218,10 @@ export function readSiteEstimate(raw: unknown): { estimate: SiteEstimate | null;
 
   const kind = siteEstimateKind(body.kind);
   if (!kind) return refuse("The estimate does not say which tool it came from.");
+  // Owner, 29 November 2026: "Absolutely nothing can use the old original estimators."
+  // A planning range is a figure from a brand site's own calculator, not from the cost book,
+  // so it never becomes a QuickBooks estimate. The lead itself is saved as always.
+  if (kind === "planning-range" && !planningRangesAccepted()) return refuse(RETIRED_PLANNING_RANGE);
   const low = positiveNumber(body.low);
   const high = positiveNumber(body.high);
   if (low === null || high === null) return refuse("The estimate has no usable range.");
