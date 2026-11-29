@@ -15,7 +15,8 @@ import {newProjectServices,validateProjectServices,projectServiceHoursEditable,t
 import {loadProjectServiceDefaults} from "../../../lib/p5/projectServicePolicy.ts";
 import type { FinancePolicy } from "../../../lib/p5/pricing.ts";
 import type { FinishTier } from "../../../lib/p5/priceBook.ts";
-import { extractScope, transcribe, type SourceInput } from "./ai.ts";
+import { chooseCostCodes, extractScope, transcribe, type RematchRequest, type SourceInput } from "./ai.ts";
+import { applyRematch, correctAssemblyCodes, needsRematch, recoverStatedQuantities, shortlist, taskUnit } from "./matching.ts";
 import { supportingSuggestions } from "./checklist.ts";
 import { costBookEntry, costBookVersion } from "./costbook.ts";
 import { activeRelease, runWithPricing } from "../pricing-release/runtime.ts";
@@ -72,6 +73,44 @@ export async function savedFinance(): Promise<FinancePolicy | undefined> {
   ).catch(() => null);
   const f = row?.finance;
   return f && typeof f.annualOverhead === "number" ? f : undefined;
+}
+
+/**
+ * Match every line to the cost book: put back quantities the document printed,
+ * keep whole-project rates to what they name, then offer each line that still
+ * has no usable code the closest lines of the whole book and let the model
+ * choose. Changes the scope in place and reports what it did.
+ */
+export async function improveMatches(
+  doc: ScopeDoc,
+  choose: typeof chooseCostCodes = chooseCostCodes,
+): Promise<{ recovered: number; corrected: number; offered: number; rematched: number }> {
+  const { recovered } = recoverStatedQuantities(doc);
+  const { corrected } = correctAssemblyCodes(doc);
+  const offered = new Map<string, string[]>();
+  const requests: RematchRequest[] = [];
+  for (const task of doc.tasks) {
+    if (!needsRematch(task, doc)) continue;
+    const unit = taskUnit(task, doc);
+    const candidates = shortlist(task, unit);
+    if (!candidates.length) continue;
+    offered.set(task.id, candidates.map((c) => c.code));
+    const value = task.quantity?.measurementId ? doc.measurements.find((m) => m.id === task.quantity?.measurementId)?.value : task.quantity?.value;
+    requests.push({
+      taskId: task.id, title: task.title, description: task.description,
+      quantity: unit && typeof value === "number" ? `${value} ${unit}` : null,
+      currentCode: task.costCode ?? null,
+      candidates: candidates.map((c) => `${c.code} | ${c.item} | ${c.uom} | ${c.costType} | ${c.section}`),
+    });
+  }
+  let rematched = 0;
+  // Batches keep one answer small enough to be read back whole.
+  for (let i = 0; i < requests.length; i += 25) {
+    rematched += applyRematch(doc, offered, await choose(requests.slice(i, i + 25))).changed.length;
+  }
+  // A new code may itself be a whole-project rate picked for a part of the house.
+  const again = correctAssemblyCodes(doc).corrected.length;
+  return { recovered, corrected: corrected.length + again, offered: requests.length, rematched };
 }
 
 export async function compute(project: ProjectRow, doc: ScopeDoc, settings?: ScopeSettings): Promise<Computed> {
@@ -306,6 +345,11 @@ export async function processProject(projectId: number, userId: number): Promise
       current ? currentScope : null,
       normalizeScope(raw, { assetIds: assets.map((a) => a.id), validCostCode: (c) => Boolean(costBookEntry(c)) }),
     );
+    // Every line is matched to the cost book and its stated quantity kept (matching.ts).
+    const matching = await improveMatches(generated).catch((error) => {
+      failures.push(`The second cost book matching pass did not run (${(error as Error).message.slice(0, 120)})`);
+      return null;
+    });
 
     let message: string;
     const sourceIds = sources.map((x) => x.assetId);
@@ -331,7 +375,7 @@ export async function processProject(projectId: number, userId: number): Promise
         message = applicable ? `${applicable} proposed change(s) to review.` : "No changes to apply. Some differences were noted for review.";
       }
     }
-    await logEvent(projectId, "processed", { sources: sources.length, failures }, userId);
+    await logEvent(projectId, "processed", { sources: sources.length, failures, matching }, userId);
     return { ok: true, message: failures.length ? `${message} Could not read: ${failures.join(" ")}` : message };
   } catch (error) {
     await logEvent(projectId, "process-failed", { error: (error as Error).message }, userId).catch(() => undefined);

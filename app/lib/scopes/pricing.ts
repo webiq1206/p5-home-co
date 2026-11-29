@@ -14,6 +14,7 @@
  * labor when P5's own crew does the work.
  */
 
+import { unitsAgree } from "./matching.ts";
 import {
   DEFAULT_FINANCE,
   SERVICE_MATRIX,
@@ -228,6 +229,23 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     pushLabor(task, h.hours, h.basis);
   };
 
+  // Lump-sum material lines whose work is already priced, measured, from the same bundled cost book line.
+  const coveredBy = new Map<string, ScopeTask>();
+  for (const task of doc.tasks) {
+    if (!isPriced(task) || task.quote || task.allowance) continue;
+    const entry = costBookEntry(task.costCode);
+    const own = task.quantity;
+    if (!entry || !entry.bundled || entry.percentage || unitsAgree(entry.uom, "EA")) continue;
+    // Either a lump sum of materials, or the labor for the same work given in hours.
+    const lumpSum = Boolean(own && !own.measurementId && own.value === 1 && unitsAgree(own.unit, "EA"));
+    const hoursOnly = !own?.measurementId && typeof own?.value !== "number" && task.laborHours?.basis === "stated" && (task.laborHours.value ?? 0) > 0;
+    if (!lumpSum && !hoursOnly) continue;
+    const measured = doc.tasks.find((other) =>
+      other.id !== task.id && isPriced(other) && other.bucket === task.bucket && other.costCode === task.costCode &&
+      taskQuantity(other, doc, entry.uom).state !== "missing" && unitsAgree(taskQuantity(other, doc, entry.uom).unit, entry.uom));
+    if (measured) coveredBy.set(task.id, measured);
+  }
+
   for (const task of doc.tasks) {
     if (!isPriced(task)) continue;
     // Project-wide services are synthesized once after all rooms/scopes.
@@ -362,11 +380,39 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       continue;
     }
     // A quantity in a different unit than the cost book rate cannot be priced
-    // (linear feet against a per-square-foot rate). Ask for it in the right unit.
+    // (linear feet against a per-square-foot rate). A count is a count however
+    // it is written: one lump sum is one each (unitsAgree in matching.ts).
     let unitMismatch = false;
-    if (qty.state !== "missing" && qty.unit.toUpperCase() !== rate.unit) {
+    if (qty.state !== "missing" && !unitsAgree(qty.unit, rate.unit)) {
       unitMismatch = true;
       qty = { state: "missing", unit: rate.unit };
+    }
+    // A scope that lists labor and materials on separate lines gives the
+    // materials as one lump sum ("Joint compound, tape, screws. Qty 1 LS")
+    // and the labor in hours ("Drywall hang and finish labor. 130 HRS") beside
+    // the measured line for the same work ("Gypsum board. 6,500 SF"). When the
+    // cost book rate is labor and material together and the measured line is
+    // priced from it, the materials and the labor are already in that price.
+    // Charging them again would double count (found on a real scope, 29
+    // November 2026: the drywall labor was billed a second time); asking for
+    // a quantity would ask for something the document never had.
+    if (qty.state === "missing" && coveredBy.has(task.id)) {
+      const by = coveredBy.get(task.id)!;
+      issue({
+        key: `covered:${task.id}`,
+        taskId: task.id,
+        kind: "missing-quantity",
+        blocking: false,
+        message: `"${task.title}" is not priced separately: cost book line ${entry.code} is labor and material together and already prices "${by.title}".`,
+      });
+      continue;
+    }
+    // The document gave the work in hours and nothing this line can be measured
+    // by ("Demo kitchen cabinets, 3 hours" against a per-foot rate). Hours a
+    // source states are a price the company already stands behind: bill them.
+    if (qty.state === "missing" && task.laborHours?.basis === "stated" && (task.laborHours.value ?? 0) > 0) {
+      pushLabor(task, task.laborHours.value!, `stated in the source; cost book line ${entry.code} is priced per ${rate.unit}`);
+      continue;
     }
     if (qty.state === "missing") {
       issue({

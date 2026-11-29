@@ -302,7 +302,10 @@ const SYSTEM = `You turn a residential contractor's recorded client meetings, ho
 Rules:
 - Use only what the sources support. Never invent dimensions, quantities, prices, products or client decisions.
 - Organize work into phase "pre-construction" (design, engineering, surveys, testing, permits: usually division 00) or "construction", and into exactly one division code from the list provided.
-- For each task pick the single best matching cost book code from the catalog when one fits (costCode). Use null when nothing fits. Never pick a code from another division than the task's.
+- For each task pick the single most relevant cost book code from the catalog (costCode). The book has about 1,400 lines and covers almost all residential work, so a line is rarely an exact match in words: choose the line that prices the same work, even when it is worded differently, and choose the task's division from that line. Use null only when no line in the whole book prices this kind of work.
+- Prefer the line whose unit can price the quantity the source gives. When the source gives linear feet, pick a per-LF line over a per-EA or per-SF line for the same work; when it gives a lump sum or a count, pick an EA line.
+- Always record the quantity and unit exactly as the source states them, on the task (quantity.value and quantity.unit), even when the unit differs from the chosen line's unit. "1 LS" (lump sum) is quantity 1 with unit LS. When the source states hours for a task ("3 HRS"), put them in laborHours with basis "stated" and do not also invent a quantity.
+- A whole-project rate (division 90) prices only what its name says. "New home construction, complete" is the conditioned living area only: never use it for a garage, a porch, a patio, a deck, a shop, a basement or a bonus room over a garage, each of which has its own line (for example covered front porch and covered patio in division 06, garage area and bonus room over garage in division 90).
 - Put every measured quantity in "measurements" and reference it from tasks with quantity.measurementId, so one measurement can drive several tasks (for example backsplash length used for tile and for trim). Status: "documented" when written in a document or plan, "stated" when said in a recording, "estimated" when you inferred it (from photos, typical sizes, or arithmetic on other facts), "missing" when the work needs it and no source gives it (value null). An estimate must stay "estimated".
 - Counts (e.g. 3 doors) may go directly in quantity.value with quantity.estimated true if inferred.
 - certainty: "confirmed" decided by the client or documented; "assumed" a working assumption; "undecided" the client has not decided; "conflict" sources disagree (also add a conflicts entry quoting each statement); "suggested" only for supporting tasks you add.
@@ -463,6 +466,59 @@ export function buildExtractionContent(input: ExtractInput): Block[] {
     } else blocks.push({ type: "input_text", text: `${title}\n(${p.reason})` });
   }
   return blocks;
+}
+
+const REMATCH_SYSTEM = `You match lines of a residential contractor's scope of work to the contractor's cost book.
+
+For each task you are given its title, description, the quantity and unit the source states (when any), the code it has now (when any), and a list of candidate cost book lines (code | item | unit | cost type | section).
+
+Pick the ONE candidate that prices the same work, even when it is worded differently. When the task has a quantity, the line's unit must be able to price it: the same unit, or a count for a count (EA and LS both mean a count). Never pick a line for different work only because its unit fits. A whole-project rate (code starting 90-) prices only what its name says. When no candidate prices this work with a unit that fits, answer null: a person will price it.
+
+Answer for every task. Give a reason of a few words.`;
+
+const REMATCH_SCHEMA = {
+  type: "object",
+  properties: {
+    choices: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { taskId: { type: "string" }, code: { type: ["string", "null"] }, reason: { type: ["string", "null"] } },
+        required: ["taskId", "code", "reason"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["choices"],
+  additionalProperties: false,
+};
+
+export type RematchRequest = { taskId: string; title: string; description: string; quantity: string | null; currentCode: string | null; candidates: string[] };
+
+/** The second matching pass: the model chooses among the closest lines of the whole book. The caller validates every pick. */
+export async function chooseCostCodes(requests: readonly RematchRequest[]): Promise<{ taskId: string; code: string | null; reason?: string | null }[]> {
+  if (!requests.length) return [];
+  const text = requests.map((r) =>
+    `TASK ${r.taskId}\ntitle: ${r.title}\ndescription: ${r.description.slice(0, 400)}\nstated quantity: ${r.quantity ?? "none"}\ncurrent code: ${r.currentCode ?? "none"}\ncandidates:\n${r.candidates.join("\n")}`,
+  ).join("\n\n");
+  const answer = await askModel(
+    {
+      model: SCOPE_MODEL,
+      store: false,
+      instructions: REMATCH_SYSTEM,
+      input: [{ role: "user", content: [{ type: "input_text", text }] }],
+      max_output_tokens: 8_000,
+      ...(/^gpt-4/.test(SCOPE_MODEL) ? { temperature: 0 } : {}),
+      text: { format: { type: "json_schema", name: "cost_codes", schema: REMATCH_SCHEMA, strict: true } },
+    },
+    "match lines to the cost book",
+  );
+  try {
+    const parsed = JSON.parse(answer) as { choices?: { taskId: string; code: string | null; reason?: string | null }[] };
+    return Array.isArray(parsed.choices) ? parsed.choices : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function extractScope(input: ExtractInput): Promise<unknown> {
