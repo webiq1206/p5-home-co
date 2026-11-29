@@ -103,6 +103,7 @@ export type AssetRow = {
   file_name: string | null;
   mime_type: string | null;
   size_bytes: number | null;
+  sha256: string | null;
   recording_id: string | null;
   segment_index: number | null;
   offset_seconds: number;
@@ -401,7 +402,7 @@ export async function claimProcessing(id: number, note: string): Promise<boolean
 // Assets
 // --------------------------------------------------------------------------
 
-const ASSET_COLS = `id::int, project_id::int, client_key, kind, label, file_name, mime_type, size_bytes::int,
+const ASSET_COLS = `id::int, project_id::int, client_key, kind, label, file_name, mime_type, size_bytes::int, sha256,
   recording_id, segment_index, offset_seconds::float8 AS offset_seconds, duration_seconds::float8 AS duration_seconds,
   body_text, transcript, state, error, used_in_version::int, created_at`;
 
@@ -471,9 +472,9 @@ export async function listAssets(projectId: number): Promise<AssetRow[]> {
 export async function assetStorage(
   projectId: number,
   assetId: number,
-): Promise<{ data: Buffer | null; storage_bucket: string | null; storage_key: string | null; mime_type: string | null; file_name: string | null; sha256: string | null; size_bytes: string | null } | null> {
+): Promise<{ id: number; data: Buffer | null; storage_bucket: string | null; storage_key: string | null; mime_type: string | null; file_name: string | null; sha256: string | null; size_bytes: string | null } | null> {
   return queryOne(
-    `SELECT data, storage_bucket, storage_key, mime_type, file_name, sha256, size_bytes
+    `SELECT id::int, data, storage_bucket, storage_key, mime_type, file_name, sha256, size_bytes
        FROM scope_asset WHERE project_id = $1 AND id = $2`,
     [projectId, assetId],
   );

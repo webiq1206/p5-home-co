@@ -39,6 +39,8 @@ export async function storeBytes(
 }
 
 export async function readBytes(row: {
+  /** The file's id. With it, a file whose site copy was released is read back from Google Drive. */
+  id?: number | string | null;
   data: Buffer | null;
   storage_bucket: string | null;
   storage_key: string | null;
@@ -54,7 +56,13 @@ export async function readBytes(row: {
   } else if (row.data) {
     data = Buffer.from(row.data);
   } else {
-    throw new Error("This item has no saved file.");
+    // The site's copy was released after the file was verified in the client's Drive folder.
+    const fromDrive = row.id ? await (await import("./drive.ts")).bytesFromDrive(Number(row.id), {
+      sha256: row.sha256,
+      size: row.size_bytes === null || row.size_bytes === undefined ? null : Number(row.size_bytes),
+    }) : null;
+    if (!fromDrive) throw new Error("This item has no saved file.");
+    data = fromDrive;
   }
   if (row.sha256 && sha256(data) !== row.sha256) throw new Error("Saved file verification failed.");
   if (row.size_bytes !== null && row.size_bytes !== undefined && data.length !== Number(row.size_bytes)) {

@@ -146,7 +146,7 @@ const oneLine = (value: string | null | undefined) => (value ?? "").replace(/\s+
  * subject never starts with "New lead": the inbox sync copies that mail into
  * HubSpot, and this one is only a pointer to the project.
  */
-export function filesAddedEmail(row: GuidedRow, files: readonly CustomerFile[], scopeUrl: string): Message {
+export function filesAddedEmail(row: GuidedRow, files: readonly CustomerFile[], scopeUrl: string, folderUrl: string | null = null): Message {
   const brandName = brandConfig(row.brand as BrandId)?.name ?? row.brand;
   const name = oneLine(`${row.first_name} ${row.last_name}`) || "A customer";
   const project = oneLine(row.customer_view?.projectName) || "estimate";
@@ -156,12 +156,14 @@ export function filesAddedEmail(row: GuidedRow, files: readonly CustomerFile[], 
   const text = [
     `${name} added ${count} to their online estimate.`, "", ...lines.map((line) => `- ${line}`), "",
     `Open the project to read them and refine the scope: ${scopeUrl}`,
+    ...(folderUrl ? [`Client folder in Google Drive: ${folderUrl}`] : []),
     "The customer was told a person reads the files and refines the estimate. Their on-screen range has not changed.",
   ].join("\n");
   const html = `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#383837;max-width:560px">
 <p style="margin:0 0 12px"><strong>${escapeHtml(name)}</strong> added ${escapeHtml(count)} to their online estimate.</p>
 <ul style="margin:0 0 16px;padding-left:20px">${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
-<p style="margin:0 0 16px"><a href="${escapeHtml(scopeUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#383837;color:#fbfaf6;text-decoration:none;font-weight:700">Open the project</a></p>
+<p style="margin:0 0 16px"><a href="${escapeHtml(scopeUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#383837;color:#fbfaf6;text-decoration:none;font-weight:700">Open the project</a></p>${folderUrl ? `
+<p style="margin:0 0 16px"><a href="${escapeHtml(folderUrl)}" style="color:#383837;font-weight:700">Open client folder in Google Drive</a></p>` : ""}
 <p style="margin:0;color:#5a5a58;font-size:14px">The customer was told a person reads the files and refines the estimate. Their on-screen range has not changed.</p>
 </div>`;
   return { subject, text, html };

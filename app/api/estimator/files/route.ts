@@ -20,6 +20,7 @@ import { activeTransport } from "../../../lib/notifications/transport.ts";
 import { publicOrigin } from "../../../lib/public-url.ts";
 import { isAiConfigured } from "../../../lib/scopes/ai.ts";
 import { processProject } from "../../../lib/scopes/engine.ts";
+import { clientFolderNow } from "../../../lib/scopes/drive.ts";
 import { syncProjectFiles } from "../../../lib/scopes/filesync.ts";
 import { listEvents, logEvent } from "../../../lib/scopes/store.ts";
 
@@ -100,9 +101,11 @@ export async function POST(request: Request): Promise<Response> {
         await logEvent(projectId, "customer_files_announced", { count: fresh.length, names: fresh.map((file) => file.name).slice(0, 20) }, null);
         const origin = publicOrigin(request);
         after(async () => {
-          const sent = await activeTransport().send(TEAM_INBOX, filesAddedEmail(row, fresh, `${origin}/scopes/${projectId}`)).catch((error: Error) => ({ ok: false, error: error.message }));
+          // The client folder is found or made first, so the one email carries its link. Files are copied after.
+          const folder = await clientFolderNow(projectId);
+          const sent = await activeTransport().send(TEAM_INBOX, filesAddedEmail(row, fresh, `${origin}/scopes/${projectId}`, folder?.url ?? null)).catch((error: Error) => ({ ok: false, error: error.message }));
           if (!sent.ok) console.error("[estimator-files] team email not sent:", "error" in sent ? sent.error : "");
-          // Copy the files to QuickBooks and HubSpot after the response; a failure there is recorded, never shown to the customer.
+          // Copy the files to Google Drive, QuickBooks and HubSpot after the response; a failure there is recorded, never shown to the customer.
           await syncProjectFiles(projectId, { deadline: Date.now() + 120_000 }).catch(() => undefined);
           await readCustomerFiles(projectId);
         });

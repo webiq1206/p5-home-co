@@ -24,7 +24,7 @@ in `CLAUDE.md`; this is the map.
    - the team gets one email with the lead, the links and every cost and margin;
    - the customer gets a confirmation with a link back to the estimate.
 4. If the customer adds plans, a scope or photos on the estimate:
-   - the files are stored on the same scope project and copied to QuickBooks and HubSpot;
+   - the files are stored on the same scope project and copied to the client's Google Drive folder, QuickBooks and HubSpot;
    - the team gets one "Files added" email;
    - the files are read automatically and a drafted scope waits on the project
      as a proposal, with every line matched to the cost book.
@@ -71,7 +71,7 @@ together: sent, accepted, declined and paid each update the other two.
 | Leads and their stage | P5 lead system, mirrored to HubSpot |
 | Itemized estimates, invoices, payments | QuickBooks |
 | Scopes, versions, who changed what | Scopes tool |
-| Uploaded files | The site's storage, with a copy in QuickBooks and HubSpot |
+| Uploaded files | The client's folder in Google Drive once Drive is connected (linked from the project, the lead and the team email), the site's storage, and a copy in QuickBooks and HubSpot |
 
 ## Not built yet
 

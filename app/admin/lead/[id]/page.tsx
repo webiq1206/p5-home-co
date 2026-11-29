@@ -19,6 +19,7 @@ import { evaluateDeal, type DealSnapshot } from "../../../lib/leads/rules.ts";
 import { loadSettings } from "../../../lib/leads/settings.ts";
 import { qboWebUrl } from "../../../lib/scopes/estimate.ts";
 import type { DealStage } from "../../../lib/leads/types.ts";
+import { clientFolders, type ClientFolder } from "../../../lib/scopes/drive.ts";
 import { boiseTime, timeAgo } from "../../queries.ts";
 import { LogOutcomeForm } from "../../LogOutcomeForm.tsx";
 
@@ -118,6 +119,7 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
   // Estimates the websites made for this lead (the instant estimator, a request form's planning
   // range, the document estimator), each with its QuickBooks estimate. Customer prices only.
   const websiteEstimates: LeadEstimate[] = await estimatesForLead(dealId).catch(() => []);
+  const driveFolders = await clientFolders(websiteEstimates.map((estimate) => estimate.projectId)).catch(() => new Map<number, ClientFolder>());
 
   const settings = await loadSettings();
   const now = new Date();
@@ -273,6 +275,9 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
                   {estimate.title || `Scope project ${estimate.projectId}`}
                 </Link>
                 <span> {describeLeadEstimate(estimate)}</span>
+                {driveFolders.get(estimate.projectId) && (
+                  <> <a href={driveFolders.get(estimate.projectId)!.url} target="_blank" rel="noreferrer">Open client folder</a></>
+                )}
                 {estimate.qboEstimateId && estimate.txnStatus !== "Deleted" && (
                   <> <a href={qboWebUrl("estimate", estimate.qboEstimateId, process.env.QBO_ENV === "sandbox")} target="_blank" rel="noreferrer">Open in QuickBooks</a></>
                 )}
