@@ -975,3 +975,27 @@
     max-height: none;
   }
 }
+
+/* Plans or a written scope, added by the customer on the estimate itself. */
+.uploads { padding: 18px; border-radius: 16px; background: var(--ge-bone); }
+.uploads .blockTitle { margin-top: 0; }
+.uploadDrop {
+  position: relative; display: flex; align-items: center; gap: 14px;
+  min-height: 72px; margin-top: 12px; padding: 14px 16px;
+  border: 1.5px dashed var(--ge-line); border-radius: 14px; background: var(--ge-paper); cursor: pointer;
+}
+.uploadDrop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.uploadDrop:focus-within { outline: 3px solid var(--ge-accent); outline-offset: 2px; }
+.uploadIcon { flex: 0 0 48px; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--ge-ink); color: var(--ge-paper); }
+.uploadDrop b { display: block; font-size: 17px; line-height: 1.25; }
+.uploadDrop span span { display: block; margin-top: 2px; color: var(--ge-ink-soft); font-size: 13px; line-height: 1.4; }
+.uploadList { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.uploadList li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 12px 14px; border-radius: 12px; background: var(--ge-paper); font-size: 14px; }
+.uploadName { flex: 1 1 60%; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.uploadState { display: inline-flex; align-items: center; gap: 8px; color: var(--ge-ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.uploadBar { display: inline-block; width: 72px; height: 6px; border-radius: 999px; background: var(--ge-line); overflow: hidden; }
+.uploadBar span { display: block; height: 100%; border-radius: 999px; background: var(--ge-ink); transition: width 200ms ease; }
+.uploadError { flex: 1 1 100%; color: #7d2626; font-size: 13px; line-height: 1.45; }
+.uploadRetry { display: inline-flex; align-items: center; min-height: 44px; margin-left: 10px; padding: 0 16px; border: 1px solid var(--ge-ink); border-radius: 999px; background: transparent; color: var(--ge-ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.uploadNote { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: #e7f1ea; color: #1f4a33; font-size: 14px; font-weight: 600; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { .uploadBar span { transition: none; } }
