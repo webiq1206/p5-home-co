@@ -1,9 +1,8 @@
 /**
- * Client folders in Google Drive (owner, 29 November 2026). Server only.
+ * Client folders in Google Drive. Server only.
  *
- * "I would prefer files to be saved to our drive and a link to the client
- * folder from the site where appropriate so we can access rather than filling
- * up our site storage with files."
+ * Files for a scope project are saved in the team's Drive, and the site
+ * links to that client folder.
  *
  * One folder per scope project, inside the team's "Client Projects" folder.
  * The folder is found before it is made: the one this site made earlier, then

@@ -1,7 +1,7 @@
 /**
  * Plans, a written scope or photographs added to an instant estimate by the
- * customer (owner, 29 November 2026: "add an upload option ... it should be
- * very clear that they can upload something, plans or a scope").
+ * customer. The upload is on the estimate, and it is clear that plans or a
+ * scope can be added.
  *
  * The upload is optional and comes AFTER the range: by then the customer has
  * given a name, email and phone, and the estimate has a scope project to hold

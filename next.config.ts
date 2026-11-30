@@ -37,6 +37,14 @@ const nextConfig: NextConfig = {
         destination: "/quote",
         statusCode: 301,
       },
+      // /instant-estimate is the address the brand sites publish. This site's
+      // estimator is /estimator. A 301 consolidates the two. The destination
+      // has no query of its own, so Next forwards the incoming query string.
+      {
+        source: "/instant-estimate",
+        destination: "/estimator",
+        statusCode: 301,
+      },
     ];
   },
 };

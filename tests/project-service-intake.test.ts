@@ -10,7 +10,7 @@ import {priceEstimate} from "../app/lib/estimator/price.ts";
 import {BRAND_CONFIGS} from "../app/lib/estimator/brands.ts";
 import {PROJECT_SERVICE_ROLES,resolveProjectServiceLine} from "../lib/p5/projectServices.ts";
 
-// The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
+// The planning range path is retired. These cases exercise the retired path on purpose.
 process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
 process.env.REQUEST_DRAFT_QBO = "off";
 

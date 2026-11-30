@@ -310,8 +310,8 @@
 .dash-panel, .dash-grid > *, .dash-columns { min-width: 0; }
 
 /* ==========================================================================
-   App shell (owner, 29 November 2026: the dashboard should look, feel and
-   work like a phone app throughout). Everything below is scoped to
+   App shell. The dashboard looks, feels and works like a phone app
+   throughout. Everything below is scoped to
    .admin-body, so the approved marketing design is untouched. Section pages
    keep their own markup; the shell restyles the shared vocabulary they use.
    ========================================================================== */

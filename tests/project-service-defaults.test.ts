@@ -21,7 +21,7 @@ import {emptyScope,DEFAULT_SCOPE_SETTINGS} from "../app/lib/scopes/types.ts";
 import {priceScope} from "../app/lib/scopes/pricing.ts";
 import {calculateP5Estimate,COST_CATEGORIES} from "../lib/p5/pricing.ts";
 
-// The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
+// The planning range path is retired. These cases exercise the retired path on purpose.
 process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
 process.env.REQUEST_DRAFT_QBO = "off";
 

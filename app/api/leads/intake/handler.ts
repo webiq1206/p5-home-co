@@ -128,7 +128,7 @@ function queueSiteEstimate(
       if (!estimate && problem) await siteEstimates.noteSiteEstimateRefused(dealId, problem);
       if (drafting) {
         // The request came with no price: every lead still gets an estimate in QuickBooks,
-        // priced here from the released cost book (owner, 29 November 2026).
+        // priced here from the released cost book.
         const drafts = await import("../../../lib/leads/request-draft.ts");
         if (!drafts.requestDraftsOn()) return;
         const draft = await drafts.requestDraft(lead.brand, draftFrom!);

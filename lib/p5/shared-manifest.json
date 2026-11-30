@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "eca5fdab3a14b508f5ff03cea2c51ef5ae6e1160",
-  "generatedAt": "2026-11-29T05:22:35.269Z",
+  "commit": "ab930f3b131e2579bfe1c86e9409e10aed26df6e",
+  "generatedAt": "2026-11-30T21:23:29.760Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "34f5b27e4966fbd15aa4019f85efeb746e6e9d6957ad94364bc3357fde628bad",
@@ -164,7 +164,7 @@
     "lib/p5/mobileActionPolicy.ts": "d4386dec49f05a015e1d7a864787ae2f16654782bba33e1d6ee002389b0f3cef",
     "lib/p5/modelPolicy.ts": "303f2956edc9841031c80ca893048732b0d758b4098d246aa050ed72f215f3fd",
     "lib/p5/multipart.ts": "7a6fc7409f7d2eb79e6d95ebde4232a88f4a5c3e0b0f0eb01d6caa3cbaa991f2",
-    "lib/p5/netPricingPolicy.ts": "07bf8a84fff54000b937dff0887cf214dc5e8c0d0fb51172725c4f01d1a51e42",
+    "lib/p5/netPricingPolicy.ts": "7d2dfd558d42f8a933dbebcda14e2dfa936807e9ee26b75630c243036994caac",
     "lib/p5/objectStorage.ts": "85847be9ed74090540c80ee54a5dfb14e4bd96c796f9d1e3fee6ab29e6fcacb5",
     "lib/p5/openaiReasoning.ts": "4df761635a8b0bbd3618500e63a85c97ab35b4461ddc1888f5299a49044bba04",
     "lib/p5/origin.ts": "14590525c4e443514bd0e73ec20b8190209842631893fac5606c55de7d25924e",
@@ -197,7 +197,7 @@
     "lib/p5/pricingSources.ts": "5d7df38934e9d4d9f15cf0a3616b13e87f83303e98d1202bdc0d0cfe7ee1f3d1",
     "lib/p5/pricingSpend.ts": "a22283b37b119e84ebecd2dd27c36d1430b37fa446957e827f44dacc6672c9d9",
     "lib/p5/pricingWork.ts": "89914ec98e2af2ad3e21cee1bc5581b0bde65e7c7ffa4f9e5bc7743655178e74",
-    "lib/p5/pricingWorkbook.ts": "1e289d637569ea9c2b9b7424257e953e414d19b17933eb17e82583bad38da551",
+    "lib/p5/pricingWorkbook.ts": "a0e2a31f21df0865d62159ab24426a4e8424da2c91e2d7b9d7084d86e784be4c",
     "lib/p5/processingBudget.ts": "81a4757e195a8a633722576e301d8d4ca8bf7b023fab4d4ec864650ded8fe0b4",
     "lib/p5/processingStatus.ts": "93236d76c9044d2fb8109e0ebd86d9f71ff6fb8850e7a950c496fdb0339155af",
     "lib/p5/projectCatalog.ts": "f5af5339addde7bdcc3c65fa049161a6a87f912354cc42b69317c7521688a76f",

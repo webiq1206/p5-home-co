@@ -1,6 +1,6 @@
 /**
  * Matching scope lines to the cost book. Every case here is a line from a
- * real P5 scope of work or plan set read on 29 November 2026 (names removed),
+ * real P5 scope of work or plan set (names removed),
  * and the failure it shows is one that reading produced before these rules.
  */
 import assert from "node:assert/strict";

@@ -1,7 +1,7 @@
 "use client";
 /**
- * The phone behaviours every admin screen shares (owner, 29 November 2026:
- * minimal text, large touch targets, clear actions, on every screen). Nothing
+ * The phone behaviours every admin screen shares: minimal text, large touch
+ * targets, clear actions, on every screen. Nothing
  * here removes content: it only decides what a phone shows first.
  *
  *  - Tables become a list of cards: each cell is labelled from its column heading.

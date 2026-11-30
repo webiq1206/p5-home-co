@@ -1,6 +1,6 @@
 /**
- * A draft estimate for a request that came with no price (owner, 29 November
- * 2026: "We need to make sure that all estimates are being created in qbo").
+ * A draft estimate for a request that came with no price. Every such lead
+ * still gets an estimate in QuickBooks.
  *
  * The brand sites no longer compute a planning range of their own, so a
  * request form arrives with words and no figure. So that every lead still

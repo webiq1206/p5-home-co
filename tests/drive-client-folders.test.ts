@@ -1,5 +1,5 @@
 /**
- * Client folders in Google Drive (owner, 29 November 2026): files added to a
+ * Client folders in Google Drive: files added to a
  * project are copied into one Drive folder per client, the site links to it,
  * and the site's own copy can be released once the Drive copy is verified.
  *

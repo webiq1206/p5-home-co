@@ -1,6 +1,6 @@
 # How an estimate is made, end to end
 
-Written 29 November 2026. One page for the owner and the team: what each tool
+One page for the team: what each tool
 does, where files and prices go, and what a person still has to do. Rules live
 in `CLAUDE.md`; this is the map.
 

@@ -178,10 +178,12 @@ test("a workbook that is not safe to publish reports what to fix and yields no c
   assert.equal(CANONICAL_P5_WORKBOOK.length > 20, true);
 });
 
-test("an hourly superintendent sells at the fixed $125 an hour, whatever its book-cost cells hold", () => {
-  // Owner, 29 November 2026.
-  assert.deepEqual(fixedBookCharge("01-31-02"), { price: 125, hours: 1 });
-  assert.equal(baselinePricing().snapshot.rules.fixedCharges?.["01-31-02"], 125);
+test("an hourly superintendent sells at the fixed $120 an hour, whatever its book-cost cells hold", () => {
+  // Jared Nov 24, 2026 pricing PDF (confirmed 11/25). Project services 01-31-03, 01-31-04 and 01-31-05 stay $125.
+  assert.deepEqual(fixedBookCharge("01-31-02"), { price: 120, hours: 1 });
+  assert.equal(baselinePricing().snapshot.rules.fixedCharges?.["01-31-02"], 120);
+  const services = baselinePricing().snapshot.rules.projectServices;
+  for (const code of ["01-31-03", "01-31-04", "01-31-05"]) assert.equal(services.find(service => service.code === code)?.rate, 125);
   const base = baselinePricing();
   const values = workbookValues(base.snapshot, costBook => {
     const row = costBook.find(r => r[0] === "01-31-02")!;
@@ -189,8 +191,16 @@ test("an hourly superintendent sells at the fixed $125 an hour, whatever its boo
   });
   const preview = previewWorkbook(values, base);
   assert.ok(preview.ok && preview.unchanged, "the cost cells of a fixed selling price line are never read");
-  const wrong = workbookValues(base.snapshot, costBook => { const row = costBook.find(r => r[0] === "01-31-02")!; for (const i of [10, 11, 12, 13]) row[i] = 130; });
-  const refused = previewWorkbook(wrong, base);
+  // K:N is the selling price. A new amount is a fixed-price change, and it does not move the $125 project services.
+  const repriced = workbookValues(base.snapshot, costBook => { const row = costBook.find(r => r[0] === "01-31-02")!; for (const i of [10, 11, 12, 13]) row[i] = 130; });
+  const next = previewWorkbook(repriced, base);
+  assert.ok(next.ok && !next.unchanged);
+  if (next.ok) {
+    assert.equal(next.snapshot.rules.fixedCharges?.["01-31-02"], 130);
+    assert.equal(next.snapshot.lines.find(line => line[0] === "01-31-03")![10], 125);
+  }
+  const uneven = workbookValues(base.snapshot, costBook => { const row = costBook.find(r => r[0] === "01-31-02")!; row[10] = 130; row[11] = 120; row[12] = 120; row[13] = 120; });
+  const refused = previewWorkbook(uneven, base);
   assert.equal(refused.ok, false);
-  if (!refused.ok) assert.match(refused.issues.join(" "), /P5 project services per person-hour.*disagree/);
+  if (!refused.ok) assert.match(refused.issues.join(" "), /01-31-02: a fixed selling price/);
 });

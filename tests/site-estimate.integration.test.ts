@@ -18,7 +18,7 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
-// The planning range path is retired (owner, 29 November 2026). These cases exercise the retired path on purpose.
+// The planning range path is retired. These cases exercise the retired path on purpose.
 process.env.SITE_ESTIMATE_PLANNING_RANGE = "on";
 // These cases are about figures a site sent. Drafting for a request with no price is switched on only by the cases that test it.
 process.env.REQUEST_DRAFT_QBO = "off";
@@ -491,7 +491,7 @@ describe("site estimates into QuickBooks", { skip: TEST_DB ? false : "TEST_DATAB
     assert.doesNotMatch(sent[0].text, /planning-range|21,?450|Shaker/);
   });
 
-  test("a request with no price still gets an unsent estimate, drafted from the cost book (owner, 29 November 2026)", async () => {
+  test("a request with no price still gets an unsent estimate, drafted from the cost book", async () => {
     process.env.REQUEST_DRAFT_QBO = "on";
     try {
       const drafts = await import("../app/lib/leads/request-draft.ts");

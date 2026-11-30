@@ -224,7 +224,6 @@ export function readSiteEstimate(raw: unknown, options: { internal?: boolean } =
 
   const kind = siteEstimateKind(body.kind, options.internal === true);
   if (!kind) return refuse("The estimate does not say which tool it came from.");
-  // Owner, 29 November 2026: "Absolutely nothing can use the old original estimators."
   // A planning range is a figure from a brand site's own calculator, not from the cost book,
   // so it never becomes a QuickBooks estimate. The lead itself is saved as always.
   if (kind === "planning-range" && !planningRangesAccepted()) return refuse(RETIRED_PLANNING_RANGE);

@@ -1,8 +1,7 @@
 /**
  * A request that arrives with no price still gets a draft estimate for
  * QuickBooks, priced by the instant estimator's engine from the cost book
- * (owner, 29 November 2026: "We need to make sure that all estimates are
- * being created in qbo").
+ * so every such lead still has an estimate in QuickBooks.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";

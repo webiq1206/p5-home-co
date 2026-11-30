@@ -1,6 +1,6 @@
 /**
  * The estimator administration screens sit inside the admin app shell like
- * every other section (owner, 29 November 2026). They are reached from the
+ * every other section. They are reached from the
  * Pricing tab, so that tab is the one marked. The pages keep their own checks.
  */
 import { redirect } from "next/navigation";

@@ -84,7 +84,10 @@ export function compilePricingWorkbook(input:{workbookId:string;costBook:Values;
   if(matched.size!==Object.keys(baseline.rules.jobPolicies).length||labels.size!==Object.keys(classLabels).length)issues.push("The workbook job class matrix is incomplete.");
   const controls=new Map(input.policy.slice(16).map(row=>[flat(row[0]),row[1]]));
   if(controls.get("Hard net minimum")!==.15||controls.get("P5 project services per person-hour")!==125)issues.push("Keep the approved 15% floor and $125/hr project service rate.");
-  for(const [label,codes] of [["Boise Handyman labor per hour",["01-01-01","01-01-02","01-01-03"]],["Handyman half day",["01-01-04"]],["Handyman full day",["01-01-05"]],["Handyman minimum visit",["01-01-07"]],["Approved materials pickup",["01-01-08"]],["P5 project services per person-hour",["01-31-02"]]] as const){
+  // 01-31-02 (hourly superintendent) is a fixed selling price of its own: $120 an hour in the compiled default.
+  // Jared Nov 24, 2026 pricing PDF (confirmed 11/25). It is not one of the $125 project services, so it is not
+  // checked against that control. 01-31-03, 01-31-04 and 01-31-05 stay $125, and their K:N cells are never read.
+  for(const [label,codes] of [["Boise Handyman labor per hour",["01-01-01","01-01-02","01-01-03"]],["Handyman half day",["01-01-04"]],["Handyman full day",["01-01-05"]],["Handyman minimum visit",["01-01-07"]],["Approved materials pickup",["01-01-08"]]] as const){
     const control=controls.get(label);
     if(control!==undefined&&codes.some(code=>fixedCharges[code]!==undefined&&fixedCharges[code]!==control))
       issues.push(`${label}: the Pricing Policy value and the Cost Book fixed selling price disagree. Make them the same before publishing.`);

@@ -1,7 +1,5 @@
 /**
- * One-tap publishing (owner, 29 November 2026: "just make this easier"; "the
- * version, reason, etc should all just auto populate and be editable if I
- * want"). The administrator never has to type a version name, a reason or a
+ * One-tap publishing. The administrator never has to type a version name, a reason or a
  * verification note: the version is named for the day it is published and the
  * reason and the record of what was reviewed are written from the preview.
  * The publish sheet shows all three filled in, and each can be edited. Nothing here moves

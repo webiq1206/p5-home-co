@@ -1,12 +1,12 @@
 "use client";
 /**
- * Pricing, as one flow on a phone (owner, 29 November 2026): choose the cost
+ * Pricing, as one flow on a phone: choose the cost
  * book, read what would change, tap Publish, confirm. No version name, reason
  * or verification box has to be filled in: the server names the version for
  * the day and writes the audit note from the preview. Restoring an earlier version is one
  * tap and a confirmation. A banner always says, in words, what is live.
  * The confirm sheet shows the version name, the reason and what was checked
- * already filled in, and each can be edited (owner, 29 November 2026).
+ * already filled in, and each can be edited.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 

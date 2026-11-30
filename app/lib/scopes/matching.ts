@@ -1,11 +1,10 @@
 /**
  * Matching a line of scope to the cost book, and its quantity to that line.
  *
- * Owner, 29 November 2026: "there is absolutely no reason that line items
- * cannot be matched to our cost book ... the system needs to be intelligent
- * enough to match to the appropriate line item, the most relevant."
+ * Lines are matched by meaning to the most relevant cost book line whose
+ * unit can price the stated quantity.
  *
- * Found by running real P5 documents through the reader on that day:
+ * Found by running real P5 documents through the reader:
  *   - A scope of work with 76 lines was read complete, but 34 went unpriced.
  *     "Building Permits. Qty 1 LS" was refused because the book prices a
  *     permit EACH, and "Demo Kitchen Cabinets. Qty 3 HRS" because the book

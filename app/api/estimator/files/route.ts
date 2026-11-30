@@ -55,8 +55,7 @@ async function estimateFor(token: string): Promise<{ row: GuidedRow; projectId: 
 /**
  * Read what the customer sent and draft the scope from it, so the team opens a
  * project that already has every line matched to the cost book and waiting as
- * a PROPOSAL beside the estimate the customer was shown (owner, 29 November
- * 2026). It never accepts the proposal, never changes the customer's range and
+ * a PROPOSAL beside the estimate the customer was shown. It never accepts the proposal, never changes the customer's range and
  * never touches QuickBooks: a person reviews it. A long plan set is read page
  * by page across rounds; whatever is not finished here continues when someone
  * opens the project and taps Process. ESTIMATOR_READ_UPLOADS=off stops it.
