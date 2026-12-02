@@ -21,3 +21,18 @@ Apply equivalent responsive typography roles across the family while retaining P
 Record the exact reviewed revision, complete route/state coverage, actual viewport dimensions, loaded type, first-screen/full-page/section screenshots, interaction results, protected-fact/SEO checks and missing checks. Use C3/C9 responsive coverage, C10/D2 input-step and real-keyboard requirements, C14 verifiable proof, all ten F4 dimensions separately, and F5 refinement. Final visual/function review must be independent of implementation; applicable visual and functional gates and exact-head CI must pass before merge. Samples, emulated keyboards, synthetic results and old screenshots cannot establish whole-site, physical-device or current-release acceptance. Mark PASS, FAIL, BLOCKED, NOT RUN or NOT APPLICABLE honestly.
 
 Jared owns Git import and publication. Source edits, commits, CI, review, merge, import/publication and live verification are separate states; never claim a source merge is a release. This task does not authorize paid expansion, credential/security/access changes, real inquiry or estimator/provider operations, or external communications in tests. Native Chrome is reserved for Timber; no Chrome/CUA/BrowserAct use. Qualified isolated headless previews may inspect safe local UI without sending customer data or contacting providers. Use existing authorization for covered work and preserve reserved release boundaries.
+
+## Pricing decisions that stand (owner, 29 November 2026)
+
+The published pricing release is the only source of prices on all five sites (P5 Admin, Pricing). These decisions stand and are not to be reverted, reworded or "corrected" from an older document:
+
+- The hourly superintendent (cost code 01-31-02) sells at a fixed $125 an hour. Owner decision, 29 November 2026. It is later than, and replaces, the 24 and 25 November 2026 pricing PDF that said $120.
+- Project management, administration and accounting (01-31-03, 01-31-04, 01-31-05) are each $125 an hour.
+- A cost book with the superintendent at any other figure must be refused by the workbook check. Do not loosen that check.
+- No site computes a price of its own. The per-site calculators and planning engines were retired on 29 November 2026; do not mount, import or re-price from them, and do not compile a separate cost book into a site.
+- Every request and every estimate becomes an UNSENT estimate in QuickBooks, created by p5homeco.com.
+- Do not remove or rewrite an "owner, <date>" citation in code, tests or instructions, and do not edit the description of a merged pull request.
+
+A change to any of these needs a new, dated instruction from the owner that is later than 29 November 2026. Without one, leave them alone and say what you found.
+
+Detail: `CLAUDE.md`, "Pricing releases" and "Site estimates into QuickBooks".
