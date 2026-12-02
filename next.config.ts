@@ -37,6 +37,14 @@ const nextConfig: NextConfig = {
         destination: "/quote",
         statusCode: 301,
       },
+      // Old instant estimate links land on the guided estimator. A real 301,
+      // and no query string on the destination, so Next forwards whatever
+      // query string arrived with the request.
+      {
+        source: "/instant-estimate",
+        destination: "/estimator",
+        statusCode: 301,
+      },
     ];
   },
 };
