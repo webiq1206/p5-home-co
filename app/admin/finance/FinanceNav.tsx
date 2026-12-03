@@ -22,6 +22,7 @@ export const SECTIONS: Section[] = [
     blurb: "What needs you, and this morning's snapshot",
     items: [
       { href: "/admin/finance", label: "Needs your attention" },
+      { href: "/admin/finance/position", label: "Where we stand" },
       { href: "/admin/finance/daily-report", label: "Daily snapshot" },
       { href: "/admin/finance/data-quality", label: "QuickBooks check" },
     ],

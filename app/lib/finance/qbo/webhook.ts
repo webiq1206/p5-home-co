@@ -18,6 +18,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { query } from "../../db.ts";
 import { qboRequest } from "./client.ts";
+import { removeLines } from "./lines.ts";
+import { ensureProjectsRegistered } from "../project-registry.ts";
 import {
   TXN_ENTITIES,
   upsertAccount,
@@ -136,6 +138,7 @@ async function applyEvent(e: {
   if (operation === "Delete" || operation === "Remove") {
     if (TXN_SET.has(name)) {
       await query(`DELETE FROM qbo_txn WHERE txn_type = $1 AND qbo_id = $2`, [name, id]);
+      await removeLines(name, id).catch(() => undefined);
       // The scope platform notes an estimate deleted in QuickBooks. Loaded on
       // demand, and a failure there never fails the webhook.
       if (name === "Estimate") {
@@ -234,5 +237,7 @@ export async function processPendingWebhookEvents(
       [failed > 0 ? "degraded" : "connected", processed, failed > 0 ? `${failed} event(s) failed; will retry.` : null],
     );
   }
+  // A new project, invoice or accepted estimate reaches the registry at once.
+  if (processed > 0) await ensureProjectsRegistered();
   return { processed, failed };
 }

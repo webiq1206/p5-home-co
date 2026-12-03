@@ -225,6 +225,7 @@ export async function updateReserves(formData: FormData): Promise<void> {
   const confirmed = formData.get("confirmed") === "on";
   const taxRate = Number(formData.get("taxRate") ?? 30) / 100;
   const taxConfirmed = formData.get("taxConfirmed") === "on";
+  const laborRaw = Number(formData.get("internalLaborRate") ?? NaN);
 
   const previous = await loadFinanceSettings();
   const next = await saveFinanceSettings(
@@ -235,13 +236,19 @@ export async function updateReserves(formData: FormData): Promise<void> {
         minimumOperatingReserveConfirmed: confirmed,
       },
       taxReserve: { rate: taxRate, rateConfirmedByCpa: taxConfirmed },
+      internalLabor: {
+        costRatePerHour: Number.isFinite(laborRaw) && laborRaw >= 0 && laborRaw <= 500
+          ? laborRaw
+          : previous.internalLabor?.costRatePerHour ?? 0,
+      },
     },
     user.id,
   );
   await audit(user.id, "settings_update", "finance_settings", "reserves",
-    { reserves: previous.reserves, taxReserve: previous.taxReserve },
-    { reserves: next.reserves, taxReserve: next.taxReserve }, null);
+    { reserves: previous.reserves, taxReserve: previous.taxReserve, internalLabor: previous.internalLabor },
+    { reserves: next.reserves, taxReserve: next.taxReserve, internalLabor: next.internalLabor }, null);
   revalidatePath("/admin/finance/settings");
+  revalidatePath("/admin/finance/position");
   revalidatePath("/admin/finance/money-run");
 }
 

@@ -80,6 +80,10 @@ export type FinanceSettings = {
     pctOfContract: number;
     requiredOnEstimates: boolean;
   };
+  /** Cost of an hour of P5's own people on a job, used for hours logged in
+   *  QuickBooks time tracking that carry no cost rate of their own. Zero means
+   *  not set: the hours are shown and cost nothing until it is. */
+  internalLabor: { costRatePerHour: number };
   /** S89: automatically email the subcontractor when a required document is
    *  missing or expiring, on the complianceReminderDays ladder. The internal
    *  attention queue always fires; this controls the outbound sub-facing email. */
@@ -135,6 +139,7 @@ export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
     pctOfContract: 0.15,
     requiredOnEstimates: true,
   },
+  internalLabor: { costRatePerHour: 0 },
   vendorDocumentReminders: {
     enabled: true,
     replyToEmail: "accounting@p5homeco.com",

@@ -10,6 +10,9 @@
 
 import { query, queryOne } from "../../db.ts";
 import { qboQueryAll } from "./client.ts";
+import { storeLines } from "./lines.ts";
+import { syncReports } from "./reports.ts";
+import { ensureProjectsRegistered } from "../project-registry.ts";
 
 type QboRef = { value: string; name?: string };
 export type QboRow = Record<string, unknown> & {
@@ -188,6 +191,13 @@ export async function upsertTxn(
       JSON.stringify(r),
     ],
   );
+  // One row per line, so a cost lands on the job its line names (lines.ts).
+  // A failure here never fails the sync: the transaction itself is stored.
+  try {
+    await storeLines(entity, String(r.Id), r, ref(r.VendorRef) ?? ref(r.EntityRef));
+  } catch (error) {
+    console.error("[finance] transaction lines were not stored:", (error as Error).message);
+  }
   // The scope platform acts on estimate changes (an acceptance creates the
   // QuickBooks project). Loaded on demand so finance never depends on it, and
   // a failure there never fails the sync.
@@ -217,6 +227,51 @@ async function syncTxnEntity(entity: (typeof TXN_ENTITIES)[number]): Promise<num
   return rows.length;
 }
 
+/**
+ * Hours logged against jobs in QuickBooks time tracking. A company that does
+ * not use time tracking has none, and one whose plan does not offer the entity
+ * answers with an error: both mean "no hours", never a failed sync.
+ */
+export async function upsertTimeActivity(r: QboRow): Promise<void> {
+  const worker = (r.EmployeeRef ?? r.VendorRef) as QboRef | undefined;
+  const hours = (num(r.Hours) ?? 0) + (num(r.Minutes) ?? 0) / 60;
+  await query(
+    `INSERT INTO qbo_time_activity (qbo_id, txn_date, customer_qbo_id, worker_name, item_name, class_name,
+                                    hours, cost_rate, bill_rate, billable, description, raw, synced_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb, now())
+     ON CONFLICT (qbo_id) DO UPDATE SET
+       txn_date=EXCLUDED.txn_date, customer_qbo_id=EXCLUDED.customer_qbo_id, worker_name=EXCLUDED.worker_name,
+       item_name=EXCLUDED.item_name, class_name=EXCLUDED.class_name, hours=EXCLUDED.hours,
+       cost_rate=EXCLUDED.cost_rate, bill_rate=EXCLUDED.bill_rate, billable=EXCLUDED.billable,
+       description=EXCLUDED.description, raw=EXCLUDED.raw, synced_at=now()`,
+    [
+      r.Id,
+      str(r.TxnDate),
+      ref(r.CustomerRef),
+      str(worker?.name),
+      str((r.ItemRef as QboRef | undefined)?.name),
+      str((r.ClassRef as QboRef | undefined)?.name),
+      Math.round(hours * 100) / 100,
+      num(r.CostRate),
+      num(r.HourlyRate),
+      str(r.BillableStatus),
+      str(r.Description),
+      JSON.stringify(r),
+    ],
+  );
+}
+
+async function syncTimeActivities(): Promise<number> {
+  try {
+    const rows = await qboQueryAll<QboRow>("TimeActivity");
+    for (const r of rows) await upsertTimeActivity(r);
+    return rows.length;
+  } catch (error) {
+    console.error("[finance] time activities were not read:", (error as Error).message);
+    return 0;
+  }
+}
+
 export type SyncSummary = {
   status: "succeeded" | "failed";
   counts: Record<string, number>;
@@ -239,6 +294,12 @@ export async function runQboSync(
     for (const entity of TXN_ENTITIES) {
       counts[entity] = await syncTxnEntity(entity);
     }
+    // Added for the dashboard. Each is optional: a failure is logged and the
+    // sync still succeeds, because the transactions above are the record.
+    counts.TimeActivity = await syncTimeActivities();
+    counts.Report = await syncReports();
+    const registry = await ensureProjectsRegistered();
+    counts.ProjectsRegistered = registry.created;
 
     const processed = Object.values(counts).reduce((a, b) => a + b, 0);
     await query(

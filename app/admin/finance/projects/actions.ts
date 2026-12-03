@@ -1,0 +1,283 @@
+"use server";
+
+/**
+ * What a person adds to a project that QuickBooks cannot say: the payment
+ * schedule, change orders, a line's forecast, vendor, dates and status, and
+ * which budget line an unmatched cost belongs to. Every change re-checks the
+ * role and writes a finance_audit row. Nothing here writes to QuickBooks.
+ */
+
+import { revalidatePath } from "next/cache";
+
+import { getSessionUser, type SessionUser } from "../../../lib/auth.ts";
+import { query, queryOne } from "../../../lib/db.ts";
+
+async function user(): Promise<SessionUser> {
+  const u = await getSessionUser();
+  if (!u || (u.role !== "administrator" && u.role !== "manager")) {
+    throw new Error("Finance access requires an administrator or manager session.");
+  }
+  return u;
+}
+
+async function audit(actor: number, action: string, kind: string, id: string, next: unknown): Promise<void> {
+  await query(
+    `INSERT INTO finance_audit (actor_id, action, object_kind, object_id, previous, next, reason)
+     VALUES ($1,$2,$3,$4,NULL,$5::jsonb,NULL)`,
+    [actor, action, kind, id, JSON.stringify(next)],
+  );
+}
+
+const text = (f: FormData, k: string): string | null => {
+  const v = String(f.get(k) ?? "").trim();
+  return v ? v : null;
+};
+/** A money or number field. Blank is null (not set), which is different from zero. */
+const num = (f: FormData, k: string): number | null => {
+  const raw = String(f.get(k) ?? "").replace(/[$,\s]/g, "");
+  if (!raw) return null;
+  const v = Number(raw);
+  if (!Number.isFinite(v)) throw new Error(`"${k}" is not a number.`);
+  return Math.round(v * 100) / 100;
+};
+const date = (f: FormData, k: string): string | null => {
+  const v = text(f, k);
+  return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+};
+const projectId = (f: FormData): number => {
+  const id = Number(f.get("projectId"));
+  if (!Number.isInteger(id) || id <= 0) throw new Error("No project.");
+  return id;
+};
+const done = (id: number): void => {
+  revalidatePath(`/admin/finance/projects/${id}`);
+  revalidatePath("/admin/finance/projects");
+  revalidatePath("/admin/finance/position");
+};
+
+// ---------------------------------------------------------------------------
+// Payment schedule
+// ---------------------------------------------------------------------------
+
+export async function saveMilestone(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const id = Number(f.get("id") ?? 0);
+  const name = text(f, "name");
+  if (!name) throw new Error("A payment needs a name.");
+  const values = [name, text(f, "requirements"), num(f, "amount") ?? 0, date(f, "invoiceOn"), date(f, "expectedOn"),
+    num(f, "expensesToReach"), num(f, "internalLabor")];
+  if (id) {
+    // Once QuickBooks has the invoice, its amount is the invoice's; the plan around it stays editable.
+    await query(
+      `UPDATE project_milestone SET name=$3, requirements=$4,
+              amount = CASE WHEN qbo_invoice_id IS NULL THEN $5 ELSE amount END,
+              invoice_on=$6, expected_on=$7, expenses_to_reach=$8, internal_labor=$9, updated_at=now()
+        WHERE id=$1 AND project_id=$2`,
+      [id, pid, ...values],
+    );
+  } else {
+    await query(
+      `INSERT INTO project_milestone (project_id, seq, name, requirements, amount, invoice_on, expected_on, expenses_to_reach, internal_labor)
+       VALUES ($1, COALESCE((SELECT max(seq) FROM project_milestone WHERE project_id=$1),0)+10, $2,$3,$4,$5,$6,$7,$8)`,
+      [pid, ...values],
+    );
+  }
+  await audit(u.id, id ? "milestone_update" : "milestone_add", "p5_project", String(pid), { id, name, amount: values[2] });
+  done(pid);
+}
+
+export async function removeMilestone(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const id = Number(f.get("id"));
+  // A payment QuickBooks has invoiced is a fact, not a plan, and stays.
+  const gone = await query(
+    `DELETE FROM project_milestone WHERE id=$1 AND project_id=$2 AND qbo_invoice_id IS NULL RETURNING name`,
+    [id, pid],
+  );
+  if (gone.length) await audit(u.id, "milestone_remove", "p5_project", String(pid), { id, ...gone[0] });
+  done(pid);
+}
+
+// ---------------------------------------------------------------------------
+// Change orders
+// ---------------------------------------------------------------------------
+
+export async function saveChangeOrder(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const id = Number(f.get("id") ?? 0);
+  const title = text(f, "title");
+  if (!title) throw new Error("A change order needs a title.");
+  const status = ["pending", "approved", "rejected"].includes(String(f.get("status"))) ? String(f.get("status")) : "pending";
+  const price = num(f, "price") ?? 0;
+  const cost = num(f, "cost") ?? 0;
+  let coId = id;
+  if (id) {
+    await query(
+      `UPDATE project_change_order SET title=$3, price=$4, cost=$5, status=$6, note=$7,
+              decided_on = CASE WHEN $6 = 'pending' THEN NULL ELSE COALESCE(decided_on, CURRENT_DATE) END, updated_at=now()
+        WHERE id=$1 AND project_id=$2`,
+      [id, pid, title, price, cost, status, text(f, "note")],
+    );
+  } else {
+    const number = text(f, "number") ??
+      `CO-${String(Number((await queryOne<{ n: string }>(`SELECT count(*) AS n FROM project_change_order WHERE project_id=$1`, [pid]))?.n ?? 0) + 1).padStart(2, "0")}`;
+    const row = await queryOne<{ id: string }>(
+      `INSERT INTO project_change_order (project_id, number, title, price, cost, status, decided_on, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $6 = 'pending' THEN NULL ELSE CURRENT_DATE END, $7, $8)
+       ON CONFLICT (project_id, number) DO NOTHING RETURNING id`,
+      [pid, number, title, price, cost, status, text(f, "note"), u.id],
+    );
+    if (!row) throw new Error(`Change order ${number} already exists on this project.`);
+    coId = Number(row.id);
+  }
+  // An approved change order is work to be done: it gets a budget line of its
+  // own (once), so its cost is tracked like every other line. A project with no
+  // budget lines carries the cost in its total budget instead.
+  if (status === "approved") {
+    const hasLines = await queryOne(`SELECT 1 FROM project_budget_line WHERE project_id=$1 LIMIT 1`, [pid]);
+    if (hasLines) {
+      await query(
+        `INSERT INTO project_budget_line (project_id, sort, origin, change_order_id, division, title, price, original_cost)
+         SELECT $1, COALESCE((SELECT max(sort) FROM project_budget_line WHERE project_id=$1),0)+10, 'change_order', $2, $3, $4, $5, $6
+          WHERE NOT EXISTS (SELECT 1 FROM project_budget_line WHERE change_order_id=$2)`,
+        [pid, coId, /^\d{2}$/.test(String(f.get("division") ?? "")) ? String(f.get("division")) : "01", `Change order: ${title}`, price, cost],
+      );
+    }
+  }
+  await query(
+    `UPDATE p5_project SET approved_change_orders =
+            COALESCE((SELECT sum(price) FROM project_change_order WHERE project_id=$1 AND status='approved'),0), updated_at=now()
+      WHERE id=$1`,
+    [pid],
+  );
+  await audit(u.id, id ? "change_order_update" : "change_order_add", "p5_project", String(pid), { id: coId, title, price, cost, status });
+  done(pid);
+}
+
+// ---------------------------------------------------------------------------
+// Budget lines
+// ---------------------------------------------------------------------------
+
+export async function saveBudgetLine(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const id = Number(f.get("id"));
+  const progress = ["upcoming", "in_progress", "complete"].includes(String(f.get("progress"))) ? String(f.get("progress")) : "upcoming";
+  const vendorId = text(f, "vendorId");
+  const vendor = vendorId
+    ? await queryOne<{ display_name: string }>(`SELECT display_name FROM qbo_vendor WHERE qbo_id=$1`, [vendorId])
+    : null;
+  const next = {
+    revisedCost: num(f, "revisedCost"), projectedCost: num(f, "projectedCost"),
+    vendorId: vendor ? vendorId : null, vendorName: vendor?.display_name ?? null,
+    startsOn: date(f, "startsOn"), endsOn: date(f, "endsOn"), progress,
+  };
+  // The original budget is never rewritten here: a change goes in the revised figure.
+  await query(
+    `UPDATE project_budget_line SET revised_cost=$3, projected_cost=$4, vendor_qbo_id=$5, vendor_name=$6,
+            starts_on=$7, ends_on=$8, progress=$9, updated_at=now()
+      WHERE id=$1 AND project_id=$2`,
+    [id, pid, next.revisedCost, next.projectedCost, next.vendorId, next.vendorName, next.startsOn, next.endsOn, progress],
+  );
+  await audit(u.id, "budget_line_update", "project_budget_line", String(id), next);
+  done(pid);
+}
+
+export async function addBudgetLine(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const title = text(f, "title");
+  if (!title) throw new Error("A line needs a name.");
+  const division = /^\d{2}$/.test(String(f.get("division") ?? "")) ? String(f.get("division")) : "01";
+  const code = text(f, "costCode");
+  const row = await queryOne<{ id: string }>(
+    `INSERT INTO project_budget_line (project_id, sort, origin, division, cost_code, title, quantity, unit, price, original_cost, internal)
+     VALUES ($1, COALESCE((SELECT max(sort) FROM project_budget_line WHERE project_id=$1),0)+10, 'manual', $2,$3,$4,$5,$6,$7,$8,$9)
+     RETURNING id`,
+    [pid, division, code && /^\d{2}-\d{2}-\d{2}$/.test(code) ? code : null, title, num(f, "quantity"), text(f, "unit"),
+      num(f, "price") ?? 0, num(f, "originalCost"), f.get("internal") === "on"],
+  );
+  await audit(u.id, "budget_line_add", "project_budget_line", String(row?.id ?? ""), { title, division });
+  done(pid);
+}
+
+// ---------------------------------------------------------------------------
+// A cost QuickBooks holds that no line claimed
+// ---------------------------------------------------------------------------
+
+export async function assignCost(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const [txnType, qboId, lineNo] = String(f.get("key") ?? "").split(":");
+  const lineId = Number(f.get("budgetLineId") ?? 0);
+  if (!txnType || !qboId || !Number.isInteger(Number(lineNo))) throw new Error("No cost line.");
+  if (!lineId) {
+    await query(`DELETE FROM project_cost_assignment WHERE txn_type=$1 AND qbo_id=$2 AND line_no=$3`, [txnType, qboId, Number(lineNo)]);
+  } else {
+    const owned = await queryOne(`SELECT 1 FROM project_budget_line WHERE id=$1 AND project_id=$2`, [lineId, pid]);
+    if (!owned) throw new Error("That budget line is not on this project.");
+    await query(
+      `INSERT INTO project_cost_assignment (txn_type, qbo_id, line_no, budget_line_id, assigned_by)
+       VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (txn_type, qbo_id, line_no) DO UPDATE SET budget_line_id=EXCLUDED.budget_line_id, assigned_by=EXCLUDED.assigned_by, assigned_at=now()`,
+      [txnType, qboId, Number(lineNo), lineId, u.id],
+    );
+  }
+  await audit(u.id, "cost_assign", "qbo_txn_line", `${txnType}:${qboId}:${lineNo}`, { budgetLineId: lineId || null });
+  done(pid);
+}
+
+// ---------------------------------------------------------------------------
+// The project itself
+// ---------------------------------------------------------------------------
+
+const DIVISIONS = ["P5 Corporate / Shared", "Boise Construction Co", "Boise Remodeling Co", "Boise ADU Co", "Boise Handyman Co", "Boise Cabinet Co"];
+const STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending", "Ready to Start", "Active", "On Hold",
+  "Substantial Completion", "Closeout", "Warranty", "Closed", "Cancelled"];
+
+export async function saveProjectBasics(f: FormData): Promise<void> {
+  const u = await user();
+  const pid = projectId(f);
+  const status = STATUSES.includes(String(f.get("status"))) ? String(f.get("status")) : null;
+  const division = DIVISIONS.includes(String(f.get("division"))) ? String(f.get("division")) : null;
+  const pctField = (k: string): number | null => {
+    const v = num(f, k);
+    if (v === null) return null;
+    if (v < 0 || v >= 100) throw new Error(`"${k}" must be a percentage under 100.`);
+    return v;
+  };
+  const overhead = pctField("otherCostPct");
+  const etc = num(f, "etc");
+  const next = {
+    contract: num(f, "contract"), status, division, projectType: text(f, "projectType"),
+    plannedStart: date(f, "plannedStart"), plannedCompletion: date(f, "plannedCompletion"),
+    targetGrossPct: pctField("targetGrossPct"), targetNetPct: pctField("targetNetPct"),
+    otherCostRate: overhead === null ? null : overhead / 100,
+    originalBudget: num(f, "originalBudget"), etc,
+  };
+  await query(
+    `UPDATE p5_project SET
+        contract_amount = COALESCE($2, contract_amount),
+        status = COALESCE($3, status),
+        division = COALESCE($4, division),
+        project_type = COALESCE($5, project_type),
+        planned_start = $6, planned_completion = $7,
+        target_gp_pct = COALESCE($8, target_gp_pct),
+        target_net_pct = $9,
+        other_cost_rate = $10,
+        original_budget = CASE WHEN original_budget = 0 THEN COALESCE($11, 0) ELSE original_budget END,
+        current_budget  = COALESCE($11, current_budget),
+        etc_amount = COALESCE($12, 0),
+        etc_updated_at = CASE WHEN $12::numeric IS NULL THEN NULL ELSE now() END,
+        closed_at = CASE WHEN COALESCE($3, status) = 'Closed' THEN COALESCE(closed_at, now()) ELSE closed_at END,
+        updated_at = now()
+      WHERE id = $1`,
+    [pid, next.contract, status, division, next.projectType, next.plannedStart, next.plannedCompletion,
+      next.targetGrossPct, next.targetNetPct, next.otherCostRate, next.originalBudget, etc],
+  );
+  await audit(u.id, "project_update", "p5_project", String(pid), next);
+  done(pid);
+}
