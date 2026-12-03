@@ -1,125 +1,119 @@
 /**
- * Project financial health (S150): contract, budget, actuals from QBO,
- * commitments, forecast, margin health and funding per project.
+ * Projects: every job with its contract, budget, profit and whether its own
+ * cash reaches the next customer payment. Tap one for every division, line,
+ * milestone and transaction. The list builds itself from QuickBooks projects.
  */
 
+import Link from "next/link";
+
 import { checkDatabase } from "../../../lib/db.ts";
-import {
-  forecastIsStale,
-  forecastToComplete,
-  marginHealth,
-} from "../../../lib/finance/engines.ts";
-import { projectRollup } from "../../../lib/finance/reporting.ts";
+import { loadPnl, loadPortfolio, type ProjectView } from "../../../lib/finance/dashboard.ts";
+import { ensureProjectsRegistered } from "../../../lib/finance/project-registry.ts";
+import { backfillLines } from "../../../lib/finance/qbo/lines.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
-import { money, projectBoard } from "../queries.ts";
+import { HealthBadge, Meter, pct, Stat, usd } from "../dash-ui.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProjectsPage() {
+type Search = { q?: string; show?: string; sort?: string };
+
+function arrange(list: ProjectView[], s: Search): ProjectView[] {
+  const q = (s.q ?? "").trim().toLowerCase();
+  let out = list.filter((p) => {
+    if (q && ![p.head.name, p.head.p5Id, p.head.division, p.head.status].some((t) => t.toLowerCase().includes(q))) return false;
+    if (s.show === "attention") return p.health !== "good";
+    if (s.show === "over") return p.result.revisedBudget > 0 && p.result.budgetVariance < 0;
+    if (s.show === "short") return p.coverage.short;
+    return true;
+  });
+  const by = (pick: (p: ProjectView) => number): ProjectView[] => [...out].sort((a, b) => pick(a) - pick(b));
+  if (s.sort === "margin") out = by((p) => p.result.projectedNetPct ?? 999);
+  if (s.sort === "variance") out = by((p) => p.result.budgetVariance);
+  if (s.sort === "cash") out = by((p) => p.coverage.surplus);
+  if (s.sort === "contract") out = by((p) => -p.result.revisedContract);
+  return out;
+}
+
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const search = await searchParams;
   const db = await checkDatabase();
   if (!db.ok) {
     return (
-      <main className="admin-main">
-        <h1 className="admin-h1">Projects</h1>
-        <div className="admin-notice admin-notice-error">
-          <strong>Database unavailable</strong>
-          {db.detail}
-        </div>
+      <main className="admin-main app-stack fd-page">
+        <h1 className="app-title">Projects</h1>
+        <div className="app-banner app-banner-bad">Database unavailable. {db.detail}</div>
       </main>
     );
   }
-
+  await backfillLines().catch(() => 0);
+  await ensureProjectsRegistered(5 * 60_000);
   const settings = await loadFinanceSettings();
-  const projects = await projectBoard();
-  const today = new Date();
+  const pnl = await loadPnl();
+  const all = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, { all: search.show === "all" });
+  const projects = arrange(all, search);
 
-  const enriched = await Promise.all(
-    projects.map(async (p) => {
-      const rollup = p.qboCustomerId ? await projectRollup(p.qboCustomerId) : null;
-      const revised = p.contractAmount + p.approvedCos;
-      const forecast = forecastToComplete({
-        revisedContract: revised,
-        actualCost: rollup?.billed ?? 0,
-        remainingCommitments: rollup?.openCommitments ?? 0,
-        additionalEtc: p.etcAmount,
-      });
-      const health = marginHealth(forecast.projectedGpPct, p.targetGpPct, settings, {
-        projectedLoss: forecast.projectedGrossProfit < 0,
-      });
-      const stale = forecastIsStale(
-        p.etcUpdatedAt ? new Date(p.etcUpdatedAt) : null,
-        today,
-        settings,
-      );
-      return { p, rollup, revised, forecast, health, stale };
-    }),
-  );
+  const filtered = Boolean(search.q || search.show || search.sort);
+  const needLook = all.filter((p) => p.health !== "good").length;
 
   return (
-    <main className="admin-main">
-      <h1 className="admin-h1">Projects</h1>
-      <p className="admin-sub">
-        Financial health per project. Actuals and commitments come from
-        QuickBooks; forecasts add the P5 estimate-to-complete (S48).
-      </p>
+    <main className="admin-main app-stack fd-page">
+      <div>
+        <h1 className="app-title">Jobs</h1>
+        <p className="app-lede">
+          {all.length === 0 ? "Every job, and whether it is making money."
+            : needLook === 0 ? `All ${all.length} on track.`
+              : `${needLook} of ${all.length} ${needLook === 1 ? "needs" : "need"} a look.`}
+        </p>
+      </div>
 
-      {enriched.length === 0 ? (
-        <div className="admin-empty">
-          <h2>No projects registered</h2>
-          <p>
-            Projects appear here once created in the P5 registry with a link to
-            their QuickBooks project.
-          </p>
-        </div>
-      ) : (
-        <div className="admin-cards">
-          {enriched.map(({ p, rollup, revised, forecast, health, stale }) => (
-            <article
-              key={p.id}
-              className={
-                health === "red"
-                  ? "lead-card lead-card-critical"
-                  : health === "yellow"
-                    ? "lead-card lead-card-warn"
-                    : "lead-card"
-              }
-            >
-              <div className="lead-top">
-                <h3 className="lead-name">
-                  {p.p5Id} · {p.name}
-                </h3>
-                <span className={`fin-chip ${health === "green" ? "fin-chip-green" : health === "yellow" ? "fin-chip-warning" : "fin-chip-critical"}`}>
-                  {health}
-                </span>
-              </div>
-              <div className="lead-tags">
-                <span className="lead-tag lead-tag-brand">{p.division}</span>
-                <span className="lead-tag">{p.projectType}</span>
-                <span className="lead-tag">{p.status}</span>
-                {stale && <span className="fin-chip fin-chip-warning">Forecast stale (S49)</span>}
-              </div>
-              <div className="lead-meta lead-meta-wide">
-                <div><b>Revised contract</b>{money(revised)}</div>
-                <div><b>Current budget</b>{money(p.currentBudget)}</div>
-                <div><b>Actual cost</b>{money(rollup?.billed ?? 0)}</div>
-                <div><b>Open commitments</b>{money(rollup?.openCommitments ?? 0)}</div>
-                <div><b>ETC</b>{money(p.etcAmount)}</div>
-                <div><b>Projected final</b>{money(forecast.projectedFinalCost)}</div>
-                <div><b>Projected GP</b>{money(forecast.projectedGrossProfit)}</div>
-                <div>
-                  <b>Projected GP%</b>
-                  {forecast.projectedGpPct === null
-                    ? "—"
-                    : `${forecast.projectedGpPct.toFixed(1)}% (target ${p.targetGpPct}%)`}
-                </div>
-                <div><b>Invoiced</b>{money(rollup?.invoiced ?? 0)}</div>
-                <div><b>Collected</b>{money(rollup?.collected ?? 0)}</div>
-                <div><b>Open AR</b>{money(rollup?.arOpen ?? 0)}</div>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      <details className="app-details" open={filtered}>
+        <summary><span>Find, filter or sort</span></summary>
+        <form method="get" className="fd-filter fd-pad">
+          <label className="app-label fd-wide">Search<input className="app-input" name="q" defaultValue={search.q ?? ""} placeholder="Job name or company" /></label>
+          <label className="app-label">Show
+            <select className="app-input" name="show" defaultValue={search.show ?? ""}>
+              <option value="">Open jobs</option><option value="attention">Needing a look</option>
+              <option value="over">Over budget</option><option value="short">Short of cash</option><option value="all">Finished jobs too</option>
+            </select>
+          </label>
+          <label className="app-label">Order
+            <select className="app-input" name="sort" defaultValue={search.sort ?? ""}>
+              <option value="">Newest first</option><option value="margin">Lowest profit first</option><option value="variance">Most over budget first</option>
+              <option value="cash">Shortest of cash first</option><option value="contract">Largest first</option>
+            </select>
+          </label>
+          <button className="app-btn app-btn-quiet" type="submit">Show</button>
+        </form>
+        {filtered && <p className="fd-pad"><Link className="fd-link" href="/admin/finance/projects">Clear and show every open job</Link></p>}
+      </details>
+
+      {projects.length === 0 ? (
+        <section className="app-card">
+          <h3>No jobs to show</h3>
+          <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
+        </section>
+      ) : projects.map(({ head: h, result: r, coverage, health, warnings }) => {
+        const over = r.revisedBudget > 0 && r.budgetVariance < 0;
+        return (
+          <section className="app-card" key={h.id}>
+            <div className="app-row">
+              <h3><Link href={`/admin/finance/projects/${h.id}`}>{h.name}</Link></h3>
+              <HealthBadge health={health} />
+            </div>
+            <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
+            <div className="fd-grid fd-grid-3">
+              <Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />
+              <Stat label="Budget" value={!r.revisedBudget ? "Not set" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
+              <Stat label="Cash to next payment" value={coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
+            </div>
+            <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />
+            <p className="app-muted">{Math.round(r.percentComplete * 100)}% done, {usd(r.collected)} received</p>
+            <div className="app-btns">
+              <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}`}>Open</Link>
+            </div>
+          </section>
+        );
+      })}
     </main>
   );
 }

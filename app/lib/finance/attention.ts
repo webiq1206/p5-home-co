@@ -558,6 +558,58 @@ async function scanAssetsAndDebt(today: Date): Promise<void> {
   await resolveStale("debt_payment", debtKeys);
 }
 
+/**
+ * Money on the jobs (finance dashboard): a job projected under the 15% net
+ * floor or to lose money, and a job whose cash does not reach its next
+ * customer payment. Read from the same figures the dashboard shows; a failure
+ * here never stops the rest of the scan.
+ */
+async function scanProjectMoney(settings: FinanceSettings): Promise<void> {
+  try {
+    const { loadPnl, loadPortfolio } = await import("./dashboard.ts");
+    const pnl = await loadPnl();
+    const projects = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0);
+    const marginKeys: string[] = [];
+    const cashKeys: string[] = [];
+    for (const p of projects) {
+      const key = String(p.head.id);
+      const url = `/admin/finance/projects/${p.head.id}`;
+      const bad = p.warnings.filter((w) => w.level === "bad");
+      if (bad.length) {
+        marginKeys.push(key);
+        await upsert({
+          kind: "project_margin",
+          subjectKey: key,
+          severity: p.result.projectedGrossProfit < 0 ? "critical" : "urgent",
+          title: `${p.head.name}: ${bad[0].text}`,
+          detail: bad.map((w) => w.text).join(" "),
+          amount: p.result.projectedGrossProfit,
+          entityUrl: url,
+          recommendedAction: "Open the job, find the lines over budget, and decide on a change order or a cost correction.",
+        });
+      }
+      if (p.coverage.short && p.result.remainingCost + p.result.unpaidCost > 0) {
+        cashKeys.push(key);
+        await upsert({
+          kind: "project_cash_short",
+          subjectKey: key,
+          severity: "warning",
+          title: `${p.head.name}: cash on the job does not reach the next customer payment`,
+          detail: "Bills owed and the work still to do before the next payment come to more than this job has collected and not spent. Company cash carries the difference.",
+          amount: p.coverage.surplus,
+          entityUrl: url,
+          dueOn: p.coverage.next?.expectedOn ?? null,
+          recommendedAction: "Check the payment schedule: invoice the next draw as soon as its requirements are met, or hold the bills that can wait.",
+        });
+      }
+    }
+    await resolveStale("project_margin", marginKeys);
+    await resolveStale("project_cash_short", cashKeys);
+  } catch {
+    // The dashboard tables may not exist yet (migration 034); nothing to report.
+  }
+}
+
 export async function runAttentionScan(settings: FinanceSettings): Promise<number> {
   const today = new Date();
   await scanVendorDocuments(today, settings);
@@ -572,6 +624,7 @@ export async function runAttentionScan(settings: FinanceSettings): Promise<numbe
   await scanMissingBudgets();
   await scanUnassignedBills();
   await scanAssetsAndDebt(today);
+  await scanProjectMoney(settings);
   const row = await query<{ n: string }>(
     `SELECT COUNT(*)::text AS n FROM attention_item WHERE resolved_at IS NULL`,
   );

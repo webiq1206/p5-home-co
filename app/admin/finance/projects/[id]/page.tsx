@@ -1,0 +1,520 @@
+/**
+ * One project, from the contract down to the single QuickBooks line.
+ *
+ * Contract and change orders, budget and actuals, the payment schedule and
+ * whether the job's own cash reaches the next payment, then every cost book
+ * division and line with what was charged, budgeted, spent, committed and is
+ * projected. Each cost links to its QuickBooks transaction.
+ */
+
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { checkDatabase, query } from "../../../../lib/db.ts";
+import { loadProject, qboLink, type BudgetLineView, type CostRow } from "../../../../lib/finance/dashboard.ts";
+import { loadFinanceSettings } from "../../../../lib/finance/settings.ts";
+import { DIVISIONS, divisionName } from "../../../../lib/scopes/divisions.ts";
+import { day, FlagBadge, HealthBadge, Meter, pct, Stat, usd } from "../../dash-ui.tsx";
+import {
+  addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
+} from "../actions.ts";
+
+export const dynamic = "force-dynamic";
+
+const STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending", "Ready to Start", "Active", "On Hold",
+  "Substantial Completion", "Closeout", "Warranty", "Closed", "Cancelled"];
+const BRANDS = ["P5 Corporate / Shared", "Boise Construction Co", "Boise Remodeling Co", "Boise ADU Co", "Boise Handyman Co", "Boise Cabinet Co"];
+
+function Field({ label, name, value, type = "text", wide, hint }: {
+  label: string; name: string; value?: string | number | null; type?: string; wide?: boolean; hint?: string;
+}) {
+  return (
+    <label className={`app-label${wide ? " fd-wide" : ""}`}>
+      {label}
+      <input className="app-input" name={name} type={type} defaultValue={value ?? ""} inputMode={type === "text" && /cost|amount|price|budget|contract|labor|expenses|etc|pct/i.test(name) ? "decimal" : undefined} />
+      {hint ? <small className="app-muted">{hint}</small> : null}
+    </label>
+  );
+}
+
+function CostList({ costs }: { costs: CostRow[] }) {
+  return (
+    <ul className="app-list">
+      {costs.map((c) => {
+        const link = qboLink(c.txnType, c.qboId);
+        const what = c.txnType === "PurchaseOrder" ? "Purchase order" : c.txnType === "TimeActivity" ? "Time" : c.txnType === "Purchase" ? "Expense" : c.txnType === "VendorCredit" ? "Vendor credit" : c.txnType === "JournalEntry" ? "Journal entry" : "Bill";
+        return (
+          <li key={c.key}>
+            <b>{usd(c.amount, true)} {c.vendor ?? ""}</b>
+            {what}{c.docNumber ? ` ${c.docNumber}` : ""}, {day(c.date)}
+            {c.committed ? ", ordered, not billed yet" : c.unpaid ? `, ${usd(c.unpaid, true)} unpaid` : ", paid"}
+            <small>{[c.description, c.itemName].filter(Boolean).join(", ") || c.accountName || "No description"}</small>
+            {link ? <a className="fd-link" href={link} target="_blank" rel="noreferrer">Open in QuickBooks</a> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type Search = { q?: string; show?: string; sort?: string; tab?: string };
+
+function visible(lines: BudgetLineView[], s: Search): BudgetLineView[] {
+  const q = (s.q ?? "").trim().toLowerCase();
+  let out = lines.filter((l) => {
+    if (q && ![l.title, l.scope, l.costCode, l.vendorName].some((t) => (t ?? "").toLowerCase().includes(q))) return false;
+    if (s.show === "over") return l.flags.includes("over budget");
+    if (s.show === "risk") return l.flags.includes("at risk") || l.flags.includes("over budget");
+    if (s.show === "open") return !l.flags.includes("complete");
+    if (s.show === "done") return l.flags.includes("complete");
+    if (s.show === "internal") return l.internal;
+    return true;
+  });
+  if (s.sort === "variance") out = [...out].sort((a, b) => (a.variance ?? 0) - (b.variance ?? 0));
+  if (s.sort === "cost") out = [...out].sort((a, b) => b.projected - a.projected);
+  if (s.sort === "profit") out = [...out].sort((a, b) => a.projectedProfit - b.projectedProfit);
+  if (s.sort === "start") out = [...out].sort((a, b) => (a.startsOn ?? "9999").localeCompare(b.startsOn ?? "9999"));
+  return out;
+}
+
+export default async function ProjectPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<Search>;
+}) {
+  const { id } = await params;
+  const search = await searchParams;
+  const db = await checkDatabase();
+  if (!db.ok) {
+    return <main className="admin-main app-stack fd-page"><div className="app-banner app-banner-bad">Database unavailable. {db.detail}</div></main>;
+  }
+  const settings = await loadFinanceSettings();
+  const v = Number.isInteger(Number(id)) ? await loadProject(Number(id), settings) : null;
+  if (!v) notFound();
+  const vendors = await query<{ qbo_id: string; display_name: string }>(
+    `SELECT qbo_id, display_name FROM qbo_vendor WHERE active ORDER BY display_name`,
+  );
+  const r = v.result;
+  const h = v.head;
+  const pid = h.id;
+  const filtered = Boolean(search.q || search.show || search.sort);
+  const shown = visible(v.lines, search);
+  const shownIds = new Set(shown.map((l) => l.id));
+  const lineOptions = v.lines.map((l) => ({ id: l.id, label: `${l.division} ${l.title}`.slice(0, 80) }));
+
+  const tab = ["payments", "costs", "setup"].includes(search.tab ?? "") ? (search.tab as string) : "summary";
+  const here = `/admin/finance/projects/${pid}`;
+  const tabs = [
+    { id: "summary", label: "Summary", href: here },
+    { id: "payments", label: "Payments", href: `${here}?tab=payments` },
+    { id: "costs", label: "Costs", href: `${here}?tab=costs` },
+    { id: "setup", label: "Setup", href: `${here}?tab=setup` },
+  ];
+  const hasBudget = r.revisedBudget > 0;
+  const overBudget = hasBudget && r.budgetVariance < 0;
+  const paidCount = v.milestones.filter((m) => m.invoiceStatus === "paid").length;
+  const unassignedTotal = v.unassigned.reduce((a, c) => a + c.paid + c.unpaid + c.committed, 0);
+
+  return (
+    <main className="admin-main app-stack fd-page">
+      <div>
+        <Link className="fd-link" href="/admin/finance/projects">All jobs</Link>
+        <div className="app-row">
+          <h1 className="app-title">{h.name}</h1>
+          <HealthBadge health={v.health} />
+        </div>
+        <p className="app-lede">{h.division}, {h.status}</p>
+      </div>
+
+      <nav className="fd-tabs" aria-label="Sections of this job">
+        {tabs.map((t) => (
+          <Link key={t.id} href={t.href} className={t.id === tab ? "fd-tab fd-tab-on" : "fd-tab"} aria-current={t.id === tab ? "page" : undefined}>{t.label}</Link>
+        ))}
+      </nav>
+
+      {tab === "summary" && (
+        <>
+          {v.warnings.length > 0 ? (
+            <div className={`app-banner ${v.warnings.some((w) => w.level === "bad") ? "app-banner-bad" : "app-banner-info"}`} role="status">
+              <ul className="fd-plain">{v.warnings.map((w) => <li key={w.text}>{w.text}</li>)}</ul>
+            </div>
+          ) : r.revisedContract > 0 ? (
+            <div className="app-banner app-banner-good" role="status">This job is on track: on budget, above its profit target and able to reach its next payment.</div>
+          ) : null}
+
+          <section className="app-card" data-keep>
+            <h2>Will this job make money?</h2>
+            <p className={`fd-hero${r.projectedNetProfit < 0 || (r.projectedNetPct !== null && r.projectedNetPct < 15) ? " fd-hero-bad" : ""}`}>{usd(r.projectedNetProfit)}</p>
+            <p className="app-muted">
+              Profit expected when the job is finished, {pct(r.projectedNetPct)} of the price.
+              {r.targetNetPct === null ? " The floor is 15%." : ` It was priced to make ${pct(r.targetNetPct)}; the floor is 15%.`}
+            </p>
+            <ul className="fd-fall">
+              <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
+              <li><span>What the job will cost<small>{hasBudget ? `Budget ${usd(r.revisedBudget)}: ${overBudget ? `${usd(-r.budgetVariance)} over` : `${usd(r.budgetVariance)} under`}` : "No budget set"}</small></span><b>-{usd(r.estimateAtCompletion)}</b></li>
+              <li><span>Its share of company overhead<small>{(v.companyOverheadRateUsed * 100).toFixed(1)}% of the price</small></span><b>-{usd(r.companyCost)}</b></li>
+              <li className="fd-fall-total"><span>Profit</span><b>{usd(r.projectedNetProfit)}</b></li>
+            </ul>
+          </section>
+
+          <section className="app-card" data-keep>
+            <h2>How far along is it?</h2>
+            <p className="fd-answer">{Math.round(r.percentComplete * 100)}% done</p>
+            <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done by cost`} tone={overBudget ? "bad" : "good"} />
+            <p className="app-muted">{usd(r.actualCost)} spent of {usd(r.estimateAtCompletion)} expected{h.plannedCompletion ? `. Planned finish ${day(h.plannedCompletion)}.` : ". No finish date set."}</p>
+            <p className="fd-sub">Paid by the customer</p>
+            <Meter value={r.collected} of={r.revisedContract} label={`${usd(r.collected)} received of ${usd(r.revisedContract)}`} />
+            <p className="app-muted">{usd(r.collected)} received of {usd(r.revisedContract)}{r.outstanding > 0 ? `. ${usd(r.outstanding)} is invoiced and unpaid.` : "."}</p>
+          </section>
+
+          <section className="app-card" data-keep>
+            <h2>Can it reach the next payment?</h2>
+            <p className={`fd-answer${v.coverage.short ? " fd-hero-bad" : ""}`}>{v.coverage.short ? `No: short by ${usd(-v.coverage.surplus)}` : `Yes: ${usd(v.coverage.surplus)} to spare`}</p>
+            <p className="app-muted">
+              {v.coverage.next ? `Next payment: ${usd(v.coverage.next.amount)}, expected ${day(v.coverage.next.expectedOn)}. ` : "No further payment is due. "}
+              {v.coverage.short ? "Company cash carries the gap until the customer pays." : ""}
+            </p>
+            <details className="app-details">
+              <summary><span>See how this is worked out</span></summary>
+              <ul className="fd-fall fd-pad">
+                <li><span>Cash on the job<small>Customer payments less costs already paid</small></span><b>{usd(v.coverage.jobCash)}</b></li>
+                <li><span>Bills waiting to be paid</span><b>-{usd(v.coverage.billsOwed)}</b></li>
+                <li><span>Work to do before the next payment<small>{v.coverage.basis === "entered" ? "As entered on the payment" : v.coverage.basis === "schedule" ? "Lines scheduled to start by then" : v.coverage.basis === "all remaining work" ? "All the work that is left" : "An estimate. Enter the real figure on the payment to make it exact."}</small></span><b>-{usd(v.coverage.workToReach)}</b></li>
+                <li className="fd-fall-total"><span>{v.coverage.short ? "Short by" : "To spare"}</span><b>{usd(Math.abs(v.coverage.surplus))}</b></li>
+              </ul>
+            </details>
+          </section>
+
+          <section className="app-card">
+            <details className="app-details">
+              <summary><span>All the numbers</span></summary>
+              <ul className="fd-fall fd-pad">
+                <li><span>Original contract</span><b>{usd(r.originalContract, true)}</b></li>
+                <li><span>Approved changes</span><b>{usd(r.approvedChanges, true)}</b></li>
+                <li><span>Changes waiting for approval</span><b>{usd(r.pendingChanges, true)}</b></li>
+                <li><span>Invoiced</span><b>{usd(r.invoiced, true)}</b></li>
+                <li><span>Received</span><b>{usd(r.collected, true)}</b></li>
+                <li><span>Still to invoice</span><b>{usd(r.remainingToBill, true)}</b></li>
+                <li><span>Original budget</span><b>{usd(r.originalBudget, true)}</b></li>
+                <li><span>Current budget</span><b>{usd(r.revisedBudget, true)}</b></li>
+                <li><span>Spent so far<small>{usd(r.paidCost, true)} paid, {usd(r.unpaidCost, true)} billed and unpaid</small></span><b>{usd(r.actualCost, true)}</b></li>
+                <li><span>Ordered, not billed yet</span><b>{usd(r.committed, true)}</b></li>
+                <li><span>Still to spend</span><b>{usd(r.remainingCost, true)}</b></li>
+                <li><span>Profit before overhead<small>{pct(r.projectedGrossPct)}{r.targetGrossPct === null ? "" : `, target ${pct(r.targetGrossPct)}`}</small></span><b>{usd(r.projectedGrossProfit, true)}</b></li>
+                <li><span>Work done, at contract value</span><b>{usd(r.earned, true)}</b></li>
+                <li><span>{r.overbilled > 0 ? "Paid for ahead of the work" : "Work done ahead of billing"}</span><b>{usd(r.overbilled > 0 ? r.overbilled : r.underbilled, true)}</b></li>
+                <li><span>P5 hours logged<small>{settings.internalLabor.costRatePerHour ? `Costed at ${usd(settings.internalLabor.costRatePerHour)} an hour` : "No hourly cost set on Setup, so they cost nothing here"}</small></span><b>{v.laborHours}</b></li>
+              </ul>
+            </details>
+          </section>
+        </>
+      )}
+
+      {tab === "payments" && (
+        <>
+          <section className="app-card" data-keep>
+            <h2>Payments from the customer</h2>
+            <p className="fd-answer">{usd(r.collected)} of {usd(r.revisedContract)}</p>
+            <Meter value={r.collected} of={r.revisedContract} label={`${usd(r.collected)} received of ${usd(r.revisedContract)}`} />
+            <p className="app-muted">
+              {v.milestones.length === 0 ? "No payments planned or invoiced yet." : `${paidCount} of ${v.milestones.length} payments received.`} Invoices appear here by themselves from QuickBooks. Add the ones still to come so the forecast knows about them.
+            </p>
+            {v.milestones.map((m) => (
+              <details className="app-details" key={m.id}>
+                <summary>
+                  <span>{m.name}<br /><small>{usd(m.amount)}{m.invoiceStatus === "paid" ? "" : m.invoiceStatus === "not invoiced" ? `, expected ${day(m.expectedOn)}` : `, due ${day(m.expectedOn)}`}</small></span>
+                  <span className={`app-badge ${m.invoiceStatus === "paid" ? "app-badge-good" : m.invoiceStatus === "not invoiced" ? "" : "app-badge-wait"}`}>{m.invoiceStatus === "paid" ? "Paid" : m.invoiceStatus === "not invoiced" ? "To come" : "Invoiced"}</span>
+                </summary>
+                <ul className="app-list">
+                  <li><b>{usd(m.received, true)} received</b>{usd(m.open, true)} still to come<small>{m.requirements ?? "Nothing written about what must be done first"}</small></li>
+                  {m.expensesToReach !== null && <li><b>{usd(m.expensesToReach)} of costs to reach it</b><small>{m.projectedProfit === null ? "" : `Leaves ${usd(m.projectedProfit)} from this payment`}</small></li>}
+                  {m.qboInvoiceId ? <li><a className="fd-link" href={qboLink("Invoice", m.qboInvoiceId) ?? "#"} target="_blank" rel="noreferrer">Open the invoice in QuickBooks</a></li> : null}
+                </ul>
+                <details className="app-details">
+                  <summary><span>Change this payment</span></summary>
+                  <form action={saveMilestone} className="fd-form">
+                    <input type="hidden" name="projectId" value={pid} /><input type="hidden" name="id" value={m.id} />
+                    <Field label="Name" name="name" value={m.name} wide />
+                    <Field label="Amount" name="amount" value={m.amount} hint={m.qboInvoiceId ? "Set by the QuickBooks invoice" : undefined} />
+                    <Field label="Payment expected" name="expectedOn" type="date" value={m.expectedOn} />
+                    <Field label="Invoice date" name="invoiceOn" type="date" value={m.invoiceOn} />
+                    <Field label="Costs to reach it" name="expensesToReach" value={m.expensesToReach} hint="What we must spend before this is paid" />
+                    <Field label="Of that, P5 labor" name="internalLabor" value={m.internalLabor} />
+                    <Field label="What must be done first" name="requirements" value={m.requirements} wide />
+                    <button className="app-btn app-btn-primary" type="submit">Save</button>
+                  </form>
+                  {!m.qboInvoiceId && (
+                    <form action={removeMilestone} className="fd-form">
+                      <input type="hidden" name="projectId" value={pid} /><input type="hidden" name="id" value={m.id} />
+                      <button className="app-btn app-btn-quiet" type="submit">Remove this payment</button>
+                    </form>
+                  )}
+                </details>
+              </details>
+            ))}
+            <details className="app-details">
+              <summary><span>Add a payment still to come</span></summary>
+              <form action={saveMilestone} className="fd-form">
+                <input type="hidden" name="projectId" value={pid} />
+                <Field label="Name" name="name" wide hint="For example: Draw 3, cabinets set" />
+                <Field label="Amount" name="amount" />
+                <Field label="Payment expected" name="expectedOn" type="date" />
+                <Field label="Costs to reach it" name="expensesToReach" hint="What we must spend before this is paid" />
+                <Field label="What must be done first" name="requirements" wide />
+                <button className="app-btn app-btn-primary" type="submit">Add payment</button>
+              </form>
+            </details>
+          </section>
+
+          <section className="app-card">
+            <h2>Changes to the contract</h2>
+            {v.changeOrders.length === 0 && <p className="app-muted">None. A change added to this job as an estimate in QuickBooks appears here by itself.</p>}
+            {v.changeOrders.map((c) => (
+              <details className="app-details" key={c.id}>
+                <summary>
+                  <span>{c.title}<br /><small>{usd(c.price)} to the customer, costs us {usd(c.cost)}</small></span>
+                  <span className={`app-badge ${c.status === "approved" ? "app-badge-good" : c.status === "rejected" ? "app-badge-bad" : "app-badge-wait"}`}>{c.status === "pending" ? "Waiting" : c.status[0].toUpperCase() + c.status.slice(1)}</span>
+                </summary>
+                <form action={saveChangeOrder} className="fd-form">
+                  <input type="hidden" name="projectId" value={pid} /><input type="hidden" name="id" value={c.id} />
+                  <Field label="What changed" name="title" value={c.title} wide />
+                  <Field label="Price to the customer" name="price" value={c.price} />
+                  <Field label="Our cost" name="cost" value={c.cost} />
+                  <label className="app-label">Status
+                    <select className="app-input" name="status" defaultValue={c.status}>
+                      <option value="pending">Waiting for approval</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
+                    </select>
+                  </label>
+                  <label className="app-label">Division
+                    <select className="app-input" name="division" defaultValue="01">{DIVISIONS.map((d) => <option key={d.code} value={d.code}>{d.code} {d.name}</option>)}</select>
+                  </label>
+                  <Field label="Note" name="note" value={c.note} wide />
+                  <button className="app-btn app-btn-primary" type="submit">Save</button>
+                </form>
+              </details>
+            ))}
+            <details className="app-details">
+              <summary><span>Add a change</span></summary>
+              <form action={saveChangeOrder} className="fd-form">
+                <input type="hidden" name="projectId" value={pid} />
+                <Field label="What changed" name="title" wide />
+                <Field label="Price to the customer" name="price" />
+                <Field label="Our cost" name="cost" />
+                <label className="app-label">Status
+                  <select className="app-input" name="status" defaultValue="pending"><option value="pending">Waiting for approval</option><option value="approved">Approved</option></select>
+                </label>
+                <label className="app-label">Division
+                  <select className="app-input" name="division" defaultValue="01">{DIVISIONS.map((d) => <option key={d.code} value={d.code}>{d.code} {d.name}</option>)}</select>
+                </label>
+                <Field label="Note" name="note" wide />
+                <button className="app-btn app-btn-primary" type="submit">Add change</button>
+              </form>
+            </details>
+          </section>
+        </>
+      )}
+
+      {tab === "costs" && (
+        <>
+          <section className="app-card" data-keep>
+            <h2>Are we on budget?</h2>
+            <p className={`fd-answer${overBudget ? " fd-hero-bad" : ""}`}>
+              {!hasBudget ? "No budget set" : overBudget ? `No: ${usd(-r.budgetVariance)} over` : `Yes: ${usd(r.budgetVariance)} under`}
+            </p>
+            <ul className="fd-fall">
+              <li><span>Budget</span><b>{usd(r.revisedBudget)}</b></li>
+              <li><span>Spent so far</span><b>{usd(r.actualCost)}</b></li>
+              <li><span>Ordered, not billed yet</span><b>{usd(r.committed)}</b></li>
+              <li><span>Still to spend</span><b>{usd(r.remainingCost)}</b></li>
+              <li className="fd-fall-total"><span>Expected final cost</span><b>{usd(r.estimateAtCompletion)}</b></li>
+            </ul>
+            {v.linesWithoutBudget > 0 && (
+              <p className="app-muted">{v.linesWithoutBudget} line{v.linesWithoutBudget === 1 ? " has" : "s have"} no budget yet. Open {v.linesWithoutBudget === 1 ? "it" : "each"} below and enter one.</p>
+            )}
+          </section>
+
+          {v.unassigned.length > 0 && (
+            <section className="app-card">
+              <h2>Costs to sort</h2>
+              <p>{usd(unassignedTotal)} is counted in the job total but is not on a line yet. Pick its line.</p>
+              {v.unassigned.map((c) => (
+                <details className="app-details" key={c.key}>
+                  <summary><span>{usd(c.amount, true)} {c.vendor ?? ""}<br /><small>{day(c.date)}, {c.description ?? c.itemName ?? c.accountName ?? "No description"}</small></span></summary>
+                  <CostList costs={[c]} />
+                  {lineOptions.length > 0 && (
+                    <form action={assignCost} className="fd-form">
+                      <input type="hidden" name="projectId" value={pid} /><input type="hidden" name="key" value={c.key} />
+                      <label className="app-label fd-wide">Which line is this for?
+                        <select className="app-input" name="budgetLineId" defaultValue="">
+                          <option value="">Choose a line</option>
+                          {lineOptions.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                        </select>
+                      </label>
+                      <button className="app-btn app-btn-primary" type="submit">Put it on this line</button>
+                    </form>
+                  )}
+                </details>
+              ))}
+            </section>
+          )}
+
+          <section className="app-card">
+            <h2>Every line of the job</h2>
+            <p className="app-muted">Grouped the way the cost book is. Tap a group, then a line, to see what was charged, budgeted and spent, and the QuickBooks bills behind it.</p>
+            <details className="app-details" open={filtered}>
+              <summary><span>Find a line</span></summary>
+              <form method="get" className="fd-filter fd-pad">
+                <input type="hidden" name="tab" value="costs" />
+                <label className="app-label fd-wide">Search<input className="app-input" name="q" defaultValue={search.q ?? ""} placeholder="Line, cost code or vendor" /></label>
+                <label className="app-label">Show
+                  <select className="app-input" name="show" defaultValue={search.show ?? ""}>
+                    <option value="">Every line</option><option value="over">Over budget</option><option value="risk">At risk or over</option>
+                    <option value="open">Not finished</option><option value="done">Finished</option><option value="internal">P5 labor and services</option>
+                  </select>
+                </label>
+                <label className="app-label">Order
+                  <select className="app-input" name="sort" defaultValue={search.sort ?? ""}>
+                    <option value="">Cost book order</option><option value="variance">Most over budget first</option><option value="cost">Largest cost first</option>
+                    <option value="profit">Lowest profit first</option><option value="start">Start date</option>
+                  </select>
+                </label>
+                <button className="app-btn app-btn-quiet" type="submit">Show</button>
+              </form>
+              {filtered && <p className="fd-pad"><Link className="fd-link" href={`${here}?tab=costs`}>Clear and show every line</Link></p>}
+            </details>
+            {v.lines.length === 0 && (
+              <p className="app-muted">This job has no budget lines. They come from the scope the job was sold on. For a job estimated by hand in QuickBooks, add lines below or set one total budget on the Setup tab.</p>
+            )}
+            {(filtered ? [{ code: "", lines: shown, loose: [], price: 0, budget: 0, actual: 0, committed: 0, projected: 0, variance: 0 }] : v.divisions).map((d) => (
+              <details className="app-details" key={d.code || "filtered"} open={filtered}>
+                <summary>
+                  <span>{d.code ? divisionName(d.code) : `${shown.length} matching line${shown.length === 1 ? "" : "s"}`}{d.code ? <><br /><small>{usd(d.actual)} spent of {usd(d.budget)}</small></> : null}</span>
+                  {d.code ? <span className={`app-badge ${d.variance < 0 ? "app-badge-bad" : "app-badge-good"}`}>{d.variance < 0 ? `${usd(-d.variance)} over` : d.variance > 0 ? `${usd(d.variance)} under` : "On budget"}</span> : null}
+                </summary>
+                {d.lines.filter((l) => !filtered || shownIds.has(l.id)).map((l) => (
+                  <details className="app-details" key={l.id}>
+                    <summary>
+                      <span>{l.title}<br /><small>{usd(l.actual)} spent of {usd(l.budget)}{l.vendorName ? `, ${l.vendorName}` : ""}</small></span>
+                      <FlagBadge flag={l.flags.find((f) => f === "over budget") ?? l.flags.find((f) => f === "at risk") ?? l.flags[0] ?? "upcoming"} />
+                    </summary>
+                    <div className="fd-grid">
+                      <Stat label="Charged to the customer" value={usd(l.price)} />
+                      <Stat label="Budget" value={usd(l.budget)} />
+                      <Stat label="Spent so far" value={usd(l.actual)} note={l.committed + l.unpaid > 0 ? `${usd(l.committed + l.unpaid)} more ordered or unpaid` : undefined} />
+                      <Stat label="Expected final cost" value={usd(l.projected)} note={l.variance === null ? undefined : l.variance < 0 ? `${usd(-l.variance)} over budget` : l.variance > 0 ? `${usd(l.variance)} under budget` : "On budget"} tone={l.variance !== null && l.variance < 0 ? "bad" : l.variance !== null && l.variance > 0 ? "good" : undefined} />
+                    </div>
+                    {l.scope ? <p className="app-muted fd-pad">{l.scope}</p> : null}
+                    {l.costs.length > 0 && (
+                      <details className="app-details">
+                        <summary><span>QuickBooks bills and costs</span><span>{l.costs.length}</span></summary>
+                        <CostList costs={l.costs} />
+                      </details>
+                    )}
+                    <details className="app-details">
+                      <summary><span>More figures</span></summary>
+                      <ul className="fd-fall fd-pad">
+                        <li><span>Cost code</span><b>{l.costCode ?? `Division ${l.division}`}</b></li>
+                        <li><span>Quantity</span><b>{l.quantity !== null ? `${l.quantity} ${l.unit ?? ""}` : "Not set"}</b></li>
+                        <li><span>Original budget</span><b>{usd(l.originalCost, true)}</b></li>
+                        <li><span>Paid</span><b>{usd(l.paid, true)}</b></li>
+                        <li><span>Billed, not paid</span><b>{usd(l.unpaid, true)}</b></li>
+                        <li><span>Ordered, not billed</span><b>{usd(l.committed, true)}</b></li>
+                        <li><span>Still to spend</span><b>{usd(l.remaining, true)}</b></li>
+                        <li><span>Profit expected<small>{pct(l.projectedMarginPct)}</small></span><b>{usd(l.projectedProfit, true)}</b></li>
+                        <li><span>Profit made</span><b>{l.actualProfit === null ? "When finished" : usd(l.actualProfit, true)}</b></li>
+                        <li><span>Scheduled</span><b>{l.startsOn ? `${day(l.startsOn)}${l.endsOn ? ` to ${day(l.endsOn)}` : ""}` : "No dates"}</b></li>
+                      </ul>
+                    </details>
+                    <details className="app-details">
+                      <summary><span>Change this line</span></summary>
+                      <form action={saveBudgetLine} className="fd-form">
+                        <input type="hidden" name="projectId" value={pid} /><input type="hidden" name="id" value={l.id} />
+                        <label className="app-label">Status
+                          <select className="app-input" name="progress" defaultValue={l.progress}>
+                            <option value="upcoming">Not started</option><option value="in_progress">In progress</option><option value="complete">Finished</option>
+                          </select>
+                        </label>
+                        <label className="app-label">Who is doing it
+                          <select className="app-input" name="vendorId" defaultValue={l.vendorId ?? ""}>
+                            <option value="">Not assigned</option>
+                            {vendors.map((x) => <option key={x.qbo_id} value={x.qbo_id}>{x.display_name}</option>)}
+                          </select>
+                        </label>
+                        <Field label="New budget" name="revisedCost" value={l.revisedCost} hint="Blank keeps the original" />
+                        <Field label="Expected final cost" name="projectedCost" value={l.projectedEntry} hint="Blank works it out" />
+                        <Field label="Start" name="startsOn" type="date" value={l.startsOn} />
+                        <Field label="Finish" name="endsOn" type="date" value={l.endsOn} />
+                        <button className="app-btn app-btn-primary" type="submit">Save</button>
+                      </form>
+                    </details>
+                  </details>
+                ))}
+                {d.loose.length > 0 && (
+                  <details className="app-details">
+                    <summary><span>In this group, not on a line yet</span><span>{d.loose.length}</span></summary>
+                    <CostList costs={d.loose} />
+                  </details>
+                )}
+              </details>
+            ))}
+            <details className="app-details">
+              <summary><span>Add a line</span></summary>
+              <form action={addBudgetLine} className="fd-form">
+                <input type="hidden" name="projectId" value={pid} />
+                <Field label="Name" name="title" wide />
+                <label className="app-label">Division
+                  <select className="app-input" name="division" defaultValue="01">{DIVISIONS.map((x) => <option key={x.code} value={x.code}>{x.code} {x.name}</option>)}</select>
+                </label>
+                <Field label="Cost code" name="costCode" hint="For example 06-20-26" />
+                <Field label="Charged to the customer" name="price" />
+                <Field label="Budget" name="originalCost" />
+                <Field label="Quantity" name="quantity" />
+                <Field label="Unit" name="unit" />
+                <label className="app-label fd-wide"><input type="checkbox" name="internal" /> This is P5&apos;s own labor, management or office work</label>
+                <button className="app-btn app-btn-primary" type="submit">Add line</button>
+              </form>
+            </details>
+          </section>
+
+          <p className="fd-foot"><a className="fd-link" href={`/api/admin/finance/export?report=project&id=${pid}`}>Download every line as a spreadsheet</a></p>
+        </>
+      )}
+
+      {tab === "setup" && (
+        <>
+          <section className="app-card">
+            <h2>Where this job comes from</h2>
+            <ul className="fd-checks">
+              <li className={h.qboCustomerId ? "fd-yes" : "fd-no"}>{h.qboCustomerId ? "Linked to its QuickBooks project. Invoices, payments and bills arrive by themselves." : "Not linked to a QuickBooks project, so no invoices or costs arrive."}</li>
+              <li className={h.scopeProjectId ? "fd-yes" : "fd-todo"}>{h.scopeProjectId ? "Linked to its scope. The budget lines came from it." : "No scope linked. Budget lines are added by hand on the Costs tab."}</li>
+            </ul>
+            <p className="app-muted">{h.p5Id}{h.jobClass ? `, priced as ${h.jobClass.replace(/-/g, " ")}` : ""}</p>
+            {h.scopeProjectId ? <div className="app-btns"><Link className="app-btn app-btn-quiet" href={`/scopes/${h.scopeProjectId}`}>Open the scope</Link></div> : null}
+          </section>
+
+          <section className="app-card">
+            <h2>Job details</h2>
+            <p className="app-muted">Most of this fills itself in. Change it only when it is wrong.</p>
+            <form action={saveProjectBasics} className="fd-form fd-form-flat">
+              <input type="hidden" name="projectId" value={pid} />
+              <label className="app-label">Status
+                <select className="app-input" name="status" defaultValue={h.status}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
+              </label>
+              <label className="app-label">Company
+                <select className="app-input" name="division" defaultValue={h.division}>{BRANDS.map((s) => <option key={s}>{s}</option>)}</select>
+              </label>
+              <Field label="Planned start" name="plannedStart" type="date" value={h.plannedStart} />
+              <Field label="Planned finish" name="plannedCompletion" type="date" value={h.plannedCompletion} />
+              <Field label="Contract" name="contract" value={h.contract} hint="Set from the accepted estimate" />
+              <Field label="Total budget" name="originalBudget" value={h.currentBudget || h.originalBudget} hint="Only used when there are no budget lines" />
+              <Field label="Type of job" name="projectType" value={h.projectType} />
+              <Field label="Cost still to come" name="etc" value={h.etc} hint="Only used when there are no budget lines" />
+              <Field label="Profit target before overhead, %" name="targetGrossPct" value={h.targetGrossPct} />
+              <Field label="Profit target after overhead, %" name="targetNetPct" value={h.targetNetPct} />
+              <Field label="Overhead share, % of price" name="otherCostPct" value={h.otherCostRate === null ? null : Math.round(h.otherCostRate * 10000) / 100} hint="Blank uses the company rate" />
+              <button className="app-btn app-btn-primary" type="submit">Save</button>
+            </form>
+          </section>
+        </>
+      )}
+    </main>
+  );
+}

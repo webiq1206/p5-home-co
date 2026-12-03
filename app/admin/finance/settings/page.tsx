@@ -88,6 +88,20 @@ export default async function SettingsPage() {
               Methodology confirmed by CPA
             </span>
           </label>
+          <label className="lead-field">
+            <span>
+              What an hour of P5&apos;s own labor costs us, $ <small>(wages and burden; prices logged hours on a job)</small>
+            </span>
+            <input
+              name="internalLaborRate"
+              type="number"
+              step="0.01"
+              min="0"
+              max="500"
+              defaultValue={s.internalLabor?.costRatePerHour ?? 0}
+              disabled={!isAdmin}
+            />
+          </label>
           {isAdmin ? (
             <button className="lead-action lead-action-primary" type="submit">
               Save
