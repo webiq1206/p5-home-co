@@ -39,7 +39,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const db = await checkDatabase();
   if (!db.ok) {
     return (
-      <main className="admin-main app-stack">
+      <main className="admin-main app-stack fd-page">
         <h1 className="app-title">Projects</h1>
         <div className="app-banner app-banner-bad">Database unavailable. {db.detail}</div>
       </main>
@@ -52,58 +52,68 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const all = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, { all: search.show === "all" });
   const projects = arrange(all, search);
 
+  const filtered = Boolean(search.q || search.show || search.sort);
+  const needLook = all.filter((p) => p.health !== "good").length;
+
   return (
-    <main className="admin-main app-stack">
+    <main className="admin-main app-stack fd-page">
       <div>
-        <h1 className="app-title">Projects</h1>
-        <p className="app-lede">Contract, budget, profit and cash for every job. Actuals come from QuickBooks; budgets from the scope each job was sold on.</p>
+        <h1 className="app-title">Jobs</h1>
+        <p className="app-lede">
+          {all.length === 0 ? "Every job, and whether it is making money."
+            : needLook === 0 ? `All ${all.length} on track.`
+              : `${needLook} of ${all.length} ${needLook === 1 ? "needs" : "need"} a look.`}
+        </p>
       </div>
 
-      <section className="app-card">
-        <form method="get" className="fd-filter">
-          <label className="app-label fd-wide">Search<input className="app-input" name="q" defaultValue={search.q ?? ""} placeholder="Name, number or company" /></label>
+      <details className="app-details" open={filtered}>
+        <summary><span>Find, filter or sort</span></summary>
+        <form method="get" className="fd-filter fd-pad">
+          <label className="app-label fd-wide">Search<input className="app-input" name="q" defaultValue={search.q ?? ""} placeholder="Job name or company" /></label>
           <label className="app-label">Show
             <select className="app-input" name="show" defaultValue={search.show ?? ""}>
-              <option value="">Open projects</option><option value="attention">Needing attention</option>
-              <option value="over">Over budget</option><option value="short">Short of next payment</option><option value="all">Closed too</option>
+              <option value="">Open jobs</option><option value="attention">Needing a look</option>
+              <option value="over">Over budget</option><option value="short">Short of cash</option><option value="all">Finished jobs too</option>
             </select>
           </label>
-          <label className="app-label">Sort
+          <label className="app-label">Order
             <select className="app-input" name="sort" defaultValue={search.sort ?? ""}>
-              <option value="">Newest first</option><option value="margin">Lowest net margin</option><option value="variance">Most over budget</option>
-              <option value="cash">Shortest of cash</option><option value="contract">Largest contract</option>
+              <option value="">Newest first</option><option value="margin">Lowest profit first</option><option value="variance">Most over budget first</option>
+              <option value="cash">Shortest of cash first</option><option value="contract">Largest first</option>
             </select>
           </label>
-          <button className="app-btn app-btn-quiet" type="submit">Apply</button>
+          <button className="app-btn app-btn-quiet" type="submit">Show</button>
         </form>
-      </section>
+        {filtered && <p className="fd-pad"><Link className="fd-link" href="/admin/finance/projects">Clear and show every open job</Link></p>}
+      </details>
 
       {projects.length === 0 ? (
         <section className="app-card">
-          <h3>No projects to show</h3>
-          <p>Projects are created here from QuickBooks projects each time QuickBooks syncs. If none appear after a sync, no customer in QuickBooks is set up as a project yet.</p>
+          <h3>No jobs to show</h3>
+          <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
-      ) : projects.map(({ head: h, result: r, coverage, health, warnings }) => (
-        <section className="app-card" key={h.id}>
-          <div className="app-row">
-            <h3><Link href={`/admin/finance/projects/${h.id}`}>{h.name}</Link></h3>
-            <HealthBadge health={health} />
-          </div>
-          <p className="app-muted">{h.p5Id}, {h.division}, {h.status}</p>
-          {warnings.slice(0, 2).map((w) => <p key={w.text} className="app-muted">{w.text}</p>)}
-          <div className="fd-grid">
-            <Stat label="Revised contract" value={usd(r.revisedContract)} note={r.pendingChanges ? `${usd(r.pendingChanges)} pending` : undefined} />
-            <Stat label="Cost at completion" value={usd(r.estimateAtCompletion)} note={r.revisedBudget ? `Budget ${usd(r.revisedBudget)}` : "No budget set"} tone={r.revisedBudget > 0 && r.budgetVariance < 0 ? "bad" : undefined} />
-            <Stat label="Projected net" value={pct(r.projectedNetPct)} note={`${usd(r.projectedNetProfit)}, gross ${pct(r.projectedGrossPct)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />
-            <Stat label="Cash to next payment" value={usd(coverage.surplus)} note={coverage.next ? `Next: ${usd(coverage.next.amount)}` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
-          </div>
-          <p className="app-muted">{Math.round(r.percentComplete * 100)}% complete by cost, {Math.round(r.percentBilled * 100)}% billed, {usd(r.collected)} received</p>
-          <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent complete`} tone={r.revisedBudget > 0 && r.budgetVariance < 0 ? "bad" : "good"} />
-          <div className="app-btns">
-            <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}`}>Open project</Link>
-          </div>
-        </section>
-      ))}
+      ) : projects.map(({ head: h, result: r, coverage, health, warnings }) => {
+        const over = r.revisedBudget > 0 && r.budgetVariance < 0;
+        return (
+          <section className="app-card" key={h.id}>
+            <div className="app-row">
+              <h3><Link href={`/admin/finance/projects/${h.id}`}>{h.name}</Link></h3>
+              <HealthBadge health={health} />
+            </div>
+            <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
+            <div className="fd-grid fd-grid-3">
+              <Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />
+              <Stat label="Budget" value={!r.revisedBudget ? "Not set" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
+              <Stat label="Cash to next payment" value={coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
+            </div>
+            <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />
+            <p className="app-muted">{Math.round(r.percentComplete * 100)}% done, {usd(r.collected)} received</p>
+            <div className="app-btns">
+              <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}`}>Open</Link>
+            </div>
+          </section>
+        );
+      })}
     </main>
   );
 }

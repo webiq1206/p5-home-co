@@ -337,7 +337,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
 
   const warnings = marginWarnings(result);
   if (coverage.short && result.remainingCost + result.unpaidCost > 0) {
-    warnings.push({ level: "watch", text: "The cash on this job does not reach the next customer payment." });
+    warnings.push({ level: "watch", text: "This job does not have the cash to reach its next customer payment." });
   }
   return {
     head: h, result, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
@@ -557,16 +557,16 @@ export async function loadCompany(settings: FinanceSettings): Promise<CompanyVie
   };
 
   const gaps: string[] = [];
-  if (!pnl) gaps.push("Profit, overhead and runway need the profit and loss report. It is read on the next QuickBooks sync.");
-  if (!projects.length) gaps.push("No open projects are registered yet. They are created from QuickBooks projects on the next sync.");
+  if (!pnl) gaps.push("Profit and overhead have not been read from QuickBooks yet. Tap Update now.");
+  if (!projects.length) gaps.push("No open jobs yet. They appear by themselves from QuickBooks projects.");
   const noBudget = projects.filter((p) => p.result.revisedBudget === 0 && p.result.revisedContract > 0).length;
-  if (noBudget) gaps.push(`${noBudget} project${noBudget === 1 ? " has" : "s have"} a contract and no budget, so profit and money held for the job cannot be worked out for ${noBudget === 1 ? "it" : "them"}.`);
+  if (noBudget) gaps.push(`${noBudget} job${noBudget === 1 ? " has" : "s have"} no budget, so ${noBudget === 1 ? "its" : "their"} profit cannot be worked out. Open ${noBudget === 1 ? "it" : "each"} and set one.`);
   const noContract = projects.filter((p) => p.result.revisedContract === 0).length;
-  if (noContract) gaps.push(`${noContract} project${noContract === 1 ? " has" : "s have"} no contract amount (no accepted estimate in QuickBooks).`);
-  if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} job cost line${n(counts?.unplaced) === 1 ? "" : "s"} in QuickBooks name no customer or project, so no job carries them.`);
-  if (n(counts?.owners) === 0) gaps.push("Owner pay is not set up (Company, Owners), so it is not in the runway.");
-  if (!settings.reserves.minimumOperatingReserveConfirmed) gaps.push("The minimum operating reserve has not been confirmed (Setup, Settings); it counts as zero.");
-  if (!settings.taxReserve.rateConfirmedByCpa) gaps.push(`The tax set-aside uses ${Math.round(settings.taxReserve.rate * 100)}% of net income, not yet confirmed by the CPA.`);
+  if (noContract) gaps.push(`${noContract} job${noContract === 1 ? " has" : "s have"} no contract amount. Mark the estimate accepted in QuickBooks, or enter it on the job.`);
+  if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} job cost${n(counts?.unplaced) === 1 ? "" : "s"} in QuickBooks ${n(counts?.unplaced) === 1 ? "has" : "have"} no project chosen, so no job shows ${n(counts?.unplaced) === 1 ? "it" : "them"}.`);
+  if (n(counts?.owners) === 0) gaps.push("Owner pay has not been entered yet (Company, then Owners).");
+  if (!settings.reserves.minimumOperatingReserveConfirmed) gaps.push("The safety cushion has not been set, so it counts as zero.");
+  if (!settings.taxReserve.rateConfirmedByCpa) gaps.push(`The tax set-aside uses ${Math.round(settings.taxReserve.rate * 100)}% of profit until the CPA confirms the rate.`);
 
   return {
     cash, liabilities, position, pnl, projects,

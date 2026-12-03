@@ -37,15 +37,16 @@ export function Stat({ label, value, note, tone }: { label: string; value: strin
 
 export function HealthBadge({ health }: { health: Health }) {
   if (health === "good") return <span className="app-badge app-badge-good">On track</span>;
-  if (health === "watch") return <span className="app-badge app-badge-wait">Watch</span>;
-  return <span className="app-badge app-badge-bad">Needs action</span>;
+  if (health === "watch") return <span className="app-badge app-badge-wait">Keep an eye on</span>;
+  return <span className="app-badge app-badge-bad">Needs a look</span>;
 }
 
 export function FlagBadge({ flag }: { flag: LineFlag }) {
   const tone = flag === "over budget" ? "app-badge-bad"
     : flag === "at risk" || flag === "in progress" ? "app-badge-wait"
       : flag === "complete" || flag === "under budget" ? "app-badge-good" : "";
-  return <span className={`app-badge ${tone}`}>{flag[0].toUpperCase() + flag.slice(1)}</span>;
+  const word = flag === "upcoming" ? "Not started" : flag === "complete" ? "Finished" : flag[0].toUpperCase() + flag.slice(1);
+  return <span className={`app-badge ${tone}`}>{word}</span>;
 }
 
 /** A filled bar. `value` and `of` are any two amounts; the label says what they are. */

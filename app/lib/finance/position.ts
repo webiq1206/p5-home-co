@@ -32,7 +32,7 @@ export type LiabilityGroup =
 
 export const LIABILITY_GROUPS: Record<LiabilityGroup, { label: string; meaning: string }> = {
   customer_deposits: {
-    label: "Customer deposits and unearned revenue",
+    label: "Customers' money, paid ahead of the work",
     meaning: "Money customers have paid for work we have not done yet. It becomes ours as the work is completed.",
   },
   accounts_payable: {
@@ -60,7 +60,7 @@ export const LIABILITY_GROUPS: Record<LiabilityGroup, { label: string; meaning: 
     meaning: "Money the company owes its owners: loans from owners and amounts due to them.",
   },
   other: {
-    label: "Other liabilities",
+    label: "Other money owed",
     meaning: "Liability accounts that fit none of the groups above. Open each one to see what it is.",
   },
 };
@@ -420,23 +420,23 @@ export function marginWarnings(
   const out: MarginWarning[] = [];
   const one = (n: number): string => `${n.toFixed(1)}%`;
   if (p.projectedGrossProfit < 0) {
-    out.push({ level: "bad", text: "Projected to lose money: the cost at completion is above the contract." });
+    out.push({ level: "bad", text: "This job is set to lose money: it will cost more than the customer is paying." });
   }
   if (p.projectedNetPct !== null) {
     if (p.projectedNetPct < NET_FLOOR_PCT) {
-      out.push({ level: "bad", text: `Projected net margin ${one(p.projectedNetPct)} is under the ${NET_FLOOR_PCT}% floor.` });
+      out.push({ level: "bad", text: `Profit is tracking at ${one(p.projectedNetPct)}, under the ${NET_FLOOR_PCT}% floor.` });
     } else if (p.projectedNetPct < NET_FLOOR_PCT + NET_FLOOR_NEAR_POINTS) {
-      out.push({ level: "watch", text: `Projected net margin ${one(p.projectedNetPct)} is within ${NET_FLOOR_NEAR_POINTS} points of the ${NET_FLOOR_PCT}% floor.` });
+      out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, within ${NET_FLOOR_NEAR_POINTS} points of the ${NET_FLOOR_PCT}% floor.` });
     }
     if (p.targetNetPct !== null && p.projectedNetPct < p.targetNetPct && p.projectedNetPct >= NET_FLOOR_PCT) {
-      out.push({ level: "watch", text: `Projected net margin ${one(p.projectedNetPct)} is below the ${one(p.targetNetPct)} this job was priced to.` });
+      out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, below the ${one(p.targetNetPct)} this job was priced to make.` });
     }
   }
   if (p.projectedGrossPct !== null && p.targetGrossPct !== null && p.projectedGrossPct < p.targetGrossPct) {
-    out.push({ level: "watch", text: `Projected gross margin ${one(p.projectedGrossPct)} is below the ${one(p.targetGrossPct)} target.` });
+    out.push({ level: "watch", text: `Profit before overhead is ${one(p.projectedGrossPct)}, below the ${one(p.targetGrossPct)} target.` });
   }
   if (p.revisedBudget > 0 && p.budgetVariance < 0) {
-    out.push({ level: "watch", text: "Projected cost is over the budget." });
+    out.push({ level: "watch", text: "The job is heading over the budget." });
   }
   return out;
 }

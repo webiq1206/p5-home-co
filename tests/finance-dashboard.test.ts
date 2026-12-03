@@ -222,7 +222,7 @@ test("warnings fire below target, near the 15% floor, under it and at a loss", (
   assert.equal(healthOf(at(17.5)), "watch");
   assert.match(at(14.9)[0].text, /under the 15% floor/);
   assert.equal(healthOf(at(14.9)), "bad");
-  assert.ok(at(20, 30).some((w) => /gross margin 30\.0% is below the 32\.0% target/.test(w.text)));
+  assert.ok(at(20, 30).some((w) => /before overhead is 30\.0%, below the 32\.0% target/.test(w.text)));
   const loss = marginWarnings({ projectedNetPct: -5, projectedGrossPct: -1, targetNetPct: 18, targetGrossPct: 32, projectedGrossProfit: -500, budgetVariance: -900, revisedBudget: 100 });
   assert.match(loss[0].text, /lose money/);
   assert.ok(loss.some((w) => /over the budget/.test(w.text)));

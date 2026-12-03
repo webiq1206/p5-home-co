@@ -187,3 +187,44 @@
   .fd-filter .fd-wide { grid-column: auto; }
   .fd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 }
+
+/* Finance dashboard, simple pass: one question to a card. */
+.fd-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; color: var(--ink-2); font-size: 13px; }
+.fd-sync-bad { color: #9a2f2f; font-weight: 700; }
+.fd-sync-btn { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.fd-answer { margin: 6px 0 0; font-size: clamp(22px, 6.4vw, 30px); font-weight: 750; line-height: 1.15; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.fd-sub { margin: 18px 0 0; color: var(--ink-2); font-size: 12px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+.fd-pad { padding-left: 14px; padding-right: 14px; }
+.fd-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fd-grid-3 .fd-stat { padding: 10px; }
+.fd-grid-3 .fd-stat b { font-size: 16px; }
+.fd-checks { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.fd-checks li { position: relative; padding-left: 28px; font-size: 15px; line-height: 1.4; }
+.fd-checks li::before { content: ""; position: absolute; left: 4px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink-2); }
+.fd-checks .fd-yes::before { background: #2f6b4a; }
+.fd-checks .fd-no::before { background: #9a2f2f; }
+.fd-checks .fd-todo::before { background: #b98a3c; }
+.fd-jobs { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.fd-jobs li { border-bottom: 1px solid var(--line); }
+.fd-jobs a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 0; color: inherit; text-decoration: none; }
+.fd-jobs a span:first-child { min-width: 0; }
+.fd-jobs b { display: block; font-size: 15px; }
+.fd-jobs small { display: block; color: var(--ink-2); font-size: 13px; line-height: 1.35; }
+.fd-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 999px; background: var(--bone); }
+.fd-tab { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 999px; color: var(--ink-2); font-size: 14px; font-weight: 700; text-decoration: none; }
+.fd-tab-on { background: var(--ink); color: var(--paper); }
+.fd-plain { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.fd-foot { margin: 0; text-align: center; }
+.fd-form-flat { padding: 0; }
+@media (min-width: 760px) {
+  .fd-tabs { max-width: 520px; }
+}
+.app-card .fd-hero { margin: 6px 0 0; font-size: clamp(36px, 11vw, 56px); line-height: 1.05; }
+.app-card .fd-answer { margin: 6px 0 0; font-size: clamp(22px, 6.4vw, 30px); line-height: 1.15; }
+.app-card .fd-sub { margin-top: 18px; font-size: 12px; }
+.fd-page .app-details > summary > span:first-child { flex: 1 1 auto; min-width: 0; }
+.fd-page .fd-hero-bad { color: #9a2f2f; }
+@media (min-width: 760px) {
+  .fd-page .fd-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .fd-page { max-width: 880px; }
+}
