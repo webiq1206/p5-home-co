@@ -599,6 +599,6 @@ describe("the registry and the project view against a database", { skip: TEST_DB
     assert.ok(v.projects.some((x) => x.head.qboCustomerId === JOB));
     assert.equal(v.outlook.weeks.length, 13);
     assert.ok(Number.isFinite(v.position.availableToOperate));
-    assert.ok(v.pnl !== null || v.gaps.some((g) => /profit and loss report/.test(g)));
+    assert.ok(v.pnl !== null || v.gaps.some((g) => /have not been read from QuickBooks yet/.test(g)));
   });
 });
