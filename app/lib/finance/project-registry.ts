@@ -201,9 +201,9 @@ async function contractsAndChangeOrders(): Promise<number> {
     }
     await query(
       `UPDATE p5_project SET approved_change_orders =
-              COALESCE((SELECT sum(price) FROM project_change_order WHERE project_id = $1 AND status = 'approved'), 0)
+              COALESCE((SELECT sum(price) FROM project_change_order WHERE project_id = $1 AND status = $2), 0)
         WHERE id = $1`,
-      [p.id],
+      [p.id, "approved"],
     );
   }
   return changes;

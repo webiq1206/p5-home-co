@@ -149,9 +149,9 @@ export async function saveChangeOrder(f: FormData): Promise<void> {
   }
   await query(
     `UPDATE p5_project SET approved_change_orders =
-            COALESCE((SELECT sum(price) FROM project_change_order WHERE project_id=$1 AND status='approved'),0), updated_at=now()
+            COALESCE((SELECT sum(price) FROM project_change_order WHERE project_id=$1 AND status=$2),0), updated_at=now()
       WHERE id=$1`,
-    [pid],
+    [pid, "approved"],
   );
   await audit(u.id, id ? "change_order_update" : "change_order_add", "p5_project", String(pid), { id: coId, title, price, cost, status });
   done(pid);
