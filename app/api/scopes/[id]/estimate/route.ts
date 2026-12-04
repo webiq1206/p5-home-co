@@ -25,6 +25,7 @@ import {
 import { getProject, latestEstimate, loadScopeSettings } from "../../../../lib/scopes/store.ts";
 import { can } from "../../../../lib/leads/permissions.ts";
 import { qboRequest } from "../../../../lib/finance/qbo/client.ts";
+import { attachEstimatePdfs } from "../../../../lib/scopes/estimatePdfSync.ts";
 import { loadWorkspace } from "../../../../lib/scopes/workspace.ts";
 
 export const dynamic = "force-dynamic";
@@ -151,6 +152,11 @@ export async function POST(request: Request, { params }: Ctx) {
     // A newly chosen customer or a new estimate gives the project's files somewhere to go in QuickBooks.
     if (body.action === "customer" || body.action === "create") {
       after(() => syncProjectFiles(project.id, { deadline: Date.now() + 120_000 }).catch(() => undefined));
+    }
+    // The internal pricing PDF and the client PDF follow the estimate into QuickBooks,
+    // and the internal one onto the project as soon as there is one.
+    if (body.action === "create" || body.action === "link-project" || body.action === "create-project") {
+      after(() => attachEstimatePdfs(project.id, g.user.id).then(() => undefined));
     }
     return ok({ workspace: await loadWorkspace(project.id, g.user) });
   } catch (error) {

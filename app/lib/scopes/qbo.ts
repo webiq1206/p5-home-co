@@ -507,6 +507,8 @@ export async function settleAccepted(projectId: number): Promise<void> {
   try {
     const made = await createProjectInQbo(p, null);
     await logEvent(p.id, "qbo-project-auto", { qboId: made.qboId, because: status }, null);
+    // The internal pricing PDF moves onto the new project (loaded on demand: that module reads this one).
+    await import("./estimatePdfSync.ts").then((m) => m.attachEstimatePdfs(p.id, null)).catch(() => undefined);
   } catch (error) {
     await logEvent(p.id, "qbo-project-auto-failed", { error: (error as Error).message.slice(0, 300) }, null).catch(() => undefined);
   }

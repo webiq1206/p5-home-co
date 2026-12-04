@@ -9,6 +9,7 @@
 
 import { divisionLabel, groupByPhaseDivision, phaseName } from "../../lib/scopes/divisions.ts";
 import JobPricingTerms from "./JobPricingTerms.tsx";
+import EstimatePdfs from "./EstimatePdfs.tsx";
 import Link from "next/link";
 
 import { money, type Workspace } from "./client.ts";
@@ -41,6 +42,7 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
           <div><dt>Optional upgrades (separate)</dt><dd>{money(p.totals.optionalPrice)}</dd></div>
           <div><dt>P5 labor hours</dt><dd>{p.totals.laborHours}</dd></div>
         </dl>
+        <EstimatePdfs ws={ws} />
         {internal && <ProfitPanel ws={ws} />}
         {ws.viewer.canManagePricing && ws.doc.pricingVersion && !ws.estimate && <JobPricingTerms key={ws.version?.id} ws={ws} onSave={onWorkspace}/>}
         {blocking.length > 0 && (

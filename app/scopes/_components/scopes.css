@@ -453,3 +453,7 @@ details.sc-more[open] { padding-bottom: 16px; }
 .sc-details { margin-top: 12px; }
 .sc-details > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
 .sc-inline-form { display: grid; gap: 10px; margin: 8px 0; }
+
+/* The two estimate PDFs (EstimatePdfs.tsx). */
+.sc-pdfs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0 4px; }
+.sc-pdfs p { flex-basis: 100%; margin: 0; }

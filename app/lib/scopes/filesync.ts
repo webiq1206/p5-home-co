@@ -50,7 +50,7 @@ export function isHubSpotConfigured(): boolean {
 // QuickBooks
 // ---------------------------------------------------------------------------
 
-type Ref = { type: "Estimate" | "Customer"; value: string };
+export type Ref = { type: "Estimate" | "Customer"; value: string };
 
 async function qboFetch(path: string, init: RequestInit): Promise<Record<string, unknown>> {
   const conn = await getFreshAccessToken();
@@ -72,11 +72,16 @@ export function qboParent(p: Pick<ProjectRow, "qbo_customer_id" | "qbo_project_i
   return customer ? { type: "Customer", value: customer } : null;
 }
 
-async function qboUpload(name: string, mime: string, data: Buffer, ref: Ref): Promise<string> {
+/**
+ * One file attached to one or more QuickBooks records. `includeOnSend` says
+ * whether QuickBooks adds the file to the email when a person sends that
+ * record: false for anything the client must not receive.
+ */
+export async function qboAttach(name: string, mime: string, data: Buffer, refs: { ref: Ref; includeOnSend: boolean }[]): Promise<string> {
   const form = new FormData();
   form.append(
     "file_metadata_01",
-    new Blob([JSON.stringify({ AttachableRef: [{ EntityRef: ref, IncludeOnSend: false }], FileName: name, ContentType: mime })], { type: "application/json" }),
+    new Blob([JSON.stringify({ AttachableRef: refs.map((r) => ({ EntityRef: r.ref, IncludeOnSend: r.includeOnSend })), FileName: name, ContentType: mime })], { type: "application/json" }),
     "metadata.json",
   );
   form.append("file_content_01", new Blob([new Uint8Array(data)], { type: mime }), name);
@@ -87,6 +92,8 @@ async function qboUpload(name: string, mime: string, data: Buffer, ref: Ref): Pr
   if (!first?.Attachable?.Id) throw new Error(first?.Fault?.Error?.[0]?.Detail || first?.Fault?.Error?.[0]?.Message || "QuickBooks did not accept the file.");
   return first.Attachable.Id;
 }
+
+const qboUpload = (name: string, mime: string, data: Buffer, ref: Ref): Promise<string> => qboAttach(name, mime, data, [{ ref, includeOnSend: false }]);
 
 /** Add the estimate to a file that was attached to the customer before the estimate existed. */
 async function qboLink(attachableId: string, refs: Ref[]): Promise<void> {
