@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import {STANDING_NET_POLICY_VERSION,NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,allocatePrice,netQuotePrice,quoteForScope,residualRate,type ReviewedJobTerms} from "../lib/p5/netPricingPolicy.ts";
 import {newProjectServices,projectServiceLines,resolveProjectServiceLine} from "../lib/p5/projectServices.ts";
 import {priceEstimate,customerEstimate,priceWithheld} from "../app/lib/estimator/price.ts";
@@ -32,23 +33,53 @@ test("verified terms, owner return, unallocated sales expenses and protected quo
 test("standing prices apply to new quotes, including verified builder orders",()=>{
   const base={direct:7000,otherCostDollars:1400,otherCostRate:0};
   assert.equal(netQuotePrice({...base,policyVersion:STANDING_NET_POLICY_VERSION,jobClass:"builder-cabinets",competitive}).price,11200);
-  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets"}).price,12000);
-  assert.equal(netQuotePrice({...base,jobClass:"installed-cabinets",competitive}).price,12000);
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets"}).price,10500);
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets"}).jobClass,"retail-cabinets");
+  assert.equal(netQuotePrice({...base,jobClass:"installed-cabinets",competitive}).price,10500);
   assert.equal(netQuotePrice({...base,jobClass:"simple-addition",competitive}).netTarget,.18);
   assert.equal(netQuotePrice({...base,jobClass:"complex-remodel",competitive}).grossTarget,.35);
 });
 test("private bid and builder eligibility match released cost-book rules",()=>{
   const base={direct:7000,otherCostDollars:1400,otherCostRate:0,competitive};
   for(const builder of [{steady:false,priorBookedProjects:2},{steady:true,priorBookedProjects:0}])
-    assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder}).price,10770);
-  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:1}}).price,12000);
+    assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder}).price,10244);
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:1}}).price,10500);
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:1}}).jobClass,"retail-cabinets");
+  const firstBid={steady:false,priorBookedProjects:0,production:true,dealerCostRef:" dealer-portal-cost "};
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:firstBid}).jobClass,"builder-cabinets");
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:firstBid}).price,10244);
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:0,production:true}}).jobClass,"retail-cabinets");
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:0,production:true,dealerCostRef:"  "}}).price,10500);
   const eligible={...base,jobClass:"standard-remodel" as const,direct:67000,otherCostDollars:15000};
   assert.equal(netQuotePrice(eligible).price,100000);
   const ownerConcession={approvedBy:"Nick",netTarget:.15};
   assert.equal(netQuotePrice({...eligible,ownerConcession}).price,96471);
-  assert.throws(()=>netQuotePrice({...eligible,jobClass:"installed-cabinets",ownerConcession}));
+  const installed=netQuotePrice({...base,jobClass:"installed-cabinets",ownerConcession:{approvedBy:"Jared",netTarget:.15}});
+  assert.equal(installed.jobClass,"installed-cabinets");
+  assert.equal(installed.netTarget,.15);
+  assert.equal(installed.price,10000);
+  assert.throws(()=>netQuotePrice({...base,jobClass:"installed-cabinets",ownerConcession:{approvedBy:"Jared",netTarget:.20}}));
+  assert.throws(()=>netQuotePrice({...base,jobClass:"installed-cabinets",ownerConcession:{approvedBy:"Jared",netTarget:.149}}));
+  assert.throws(()=>netQuotePrice({...base,jobClass:"installed-cabinets",ownerConcession:{approvedBy:"",netTarget:.15}}));
   assert.throws(()=>netQuotePrice({...eligible,jobClass:"protected",ownerConcession}));
   assert.throws(()=>netQuotePrice({...eligible,ownerConcession:{approvedBy:"Nick",netTarget:.14}}));
+  const rushTerms:ReviewedJobTerms={jobClass:"installed-cabinets",otherCostDollars:1400,otherCostRate:0,costSource:"Book",rush:true,competitive};
+  assert.throws(()=>quoteForScope("cabinet-install","Kitchen cabinets",[],7000,0,0,0,{...rushTerms,ownerConcession:{approvedBy:"Jared",netTarget:.15}}));
+  const rushed=quoteForScope("cabinet-install","Kitchen cabinets",[],7000,0,0,0,rushTerms);
+  assert.equal(rushed.jobClass,"protected");
+  assert.equal(rushed.netTarget,.30);
+  assert.equal(rushed.price,12000);
+});
+
+test("the pricing review offers a cabinet concession down to 15% and the production-builder first bid",()=>{
+  const screen=readFileSync(new URL("../app/scopes/_components/JobPricingTerms.tsx",import.meta.url),"utf8");
+  assert.match(screen,/or from the first bid for a production builder with a dealer-portal cost attached/);
+  assert.match(screen,/on defined routine work or cabinet supply and installation/);
+  assert.match(screen,/name="production"/);
+  assert.match(screen,/name="dealerCostRef"/);
+  assert.match(screen,/max=\{concessionMax\}/);
+  assert.doesNotMatch(screen,/max="17\.99"/);
+  assert.doesNotMatch(screen,/—/);
 });
 test("every guided brand and project returns a protected range or withholds pricing",()=>{
   for(const brand of Object.values(BRAND_CONFIGS)) for(const project of brand.projects){

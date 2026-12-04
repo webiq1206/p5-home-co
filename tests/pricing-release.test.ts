@@ -86,6 +86,39 @@ test("a release cannot undercut floor, builder eligibility, protected cabinet pr
   }
 });
 
+test("the cabinet release live today still validates, and the approved reset does too",()=>{
+  const current=validatePricingSnapshot(workbook());
+  assert.deepEqual(current.rules.jobPolicies["builder-cabinets"],[.25,null,.22]);
+  assert.equal(current.rules.jobPolicies["retail-cabinets"][1],null);
+  assert.equal(current.rules.jobPolicies["installed-cabinets"][2],.30);
+  const reset=workbook();
+  reset.rules.jobPolicies["builder-cabinets"]=[.25,.25,.18];
+  reset.rules.jobPolicies["retail-cabinets"]=[.30,.30,.20];
+  reset.rules.jobPolicies["installed-cabinets"]=[.32,.30,.20];
+  const approved=validatePricingSnapshot(reset);
+  assert.deepEqual(approved.rules.jobPolicies["builder-cabinets"],[.25,.25,.18]);
+  assert.deepEqual(approved.rules.jobPolicies["retail-cabinets"],[.30,.30,.20]);
+  assert.deepEqual(approved.rules.jobPolicies["installed-cabinets"],[.32,.30,.20]);
+  const open=workbook();
+  open.rules.jobPolicies["retail-cabinets"]=[.30,null,.20];
+  assert.equal(validatePricingSnapshot(open).rules.jobPolicies["retail-cabinets"][1],null);
+});
+
+test("a cabinet concession is only the approved reset, and only down to its floor",()=>{
+  const retailNet=workbook();
+  retailNet.rules.jobPolicies["retail-cabinets"]=[.30,null,.19];
+  includesIssue(()=>validatePricingSnapshot(retailNet),/retail-cabinets: gross floor or net target/);
+  const installedLow=workbook();
+  installedLow.rules.jobPolicies["installed-cabinets"]=[.32,.29,.20];
+  includesIssue(()=>validatePricingSnapshot(installedLow),/installed-cabinets: invalid or prohibited concession/);
+  const builderOld=workbook();
+  builderOld.rules.jobPolicies["builder-cabinets"]=[.25,.25,.22];
+  includesIssue(()=>validatePricingSnapshot(builderOld),/builder-cabinets: invalid or prohibited concession/);
+  const installedHigh=workbook();
+  installedHigh.rules.jobPolicies["installed-cabinets"]=[.32,.33,.20];
+  includesIssue(()=>validatePricingSnapshot(installedHigh),/installed-cabinets: invalid or prohibited concession/);
+});
+
 test("workbook compiler accepts unformatted direct-cost edits, ignores reference sells and holds bad versions",()=>{
   const baseline=workbook();
   const h=["ID","Division","Section","Item","Unit","Cost type","Essential\nbook cost","Signature\nbook cost","Premium\nbook cost","Luxury\nbook cost","Essential reference sell","Signature reference sell","Premium reference sell","Luxury reference sell","Remodel\npremium"];

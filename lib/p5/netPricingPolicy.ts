@@ -19,11 +19,13 @@ const HISTORICAL_POLICIES = {
   "verified-conversion": [0.32, 0.30, 0.18],
   "protected": [0, 0, 0.20],
 } as const;
-/** Released from the cost book Pricing Policy tab. A null concession floor protects the class. */
+/** Released from the cost book Pricing Policy tab. A null concession floor protects the class.
+ * Cabinet nets are the approved reset, owner, 4 December 2026. A published release still wins:
+ * releasedJobPolicies() reads the release in scope, and these rows apply only when none is active. */
 export const JOB_POLICIES = {
-  "builder-cabinets": [0.25, null, 0.22],
-  "retail-cabinets": [0.3, null, 0.3],
-  "installed-cabinets": [0.32, null, 0.3],
+  "builder-cabinets": [0.25, 0.25, 0.18],
+  "retail-cabinets": [0.3, 0.3, 0.2],
+  "installed-cabinets": [0.32, 0.3, 0.2],
   "same-layout-kitchen": [0.3, 0.28, 0.18],
   "standard-remodel": [0.32, 0.3, 0.18],
   "complex-remodel": [0.35, null, 0.2],
@@ -54,7 +56,7 @@ export type ReviewedJobTerms = {
   approvedSameScopePrice?: number;
   rush?: boolean;
   bundledVisit?: boolean;
-  builder?: { priorBookedProjects: number; steady: boolean };
+  builder?: { priorBookedProjects: number; steady: boolean; production?: boolean; dealerCostRef?: string };
   ownerConcession?: { netTarget: number; approvedBy: string };
   competitive?: {
     costsVerified: boolean; scopeDefined: boolean; capacityOrRepeat: boolean;
@@ -81,8 +83,16 @@ export function validateReviewedTerms(value: ReviewedJobTerms): ReviewedJobTerms
       (value.approvedSameScopePrice !== undefined && (!Number.isFinite(value.approvedSameScopePrice) || value.approvedSameScopePrice <= 0))) {
     throw new Error("Document the job class, cost basis and valid nonduplicating expense allocations.");
   }
-  if (value.builder && (!Number.isSafeInteger(value.builder.priorBookedProjects) || value.builder.priorBookedProjects < 0 ||
-      typeof value.builder.steady !== "boolean")) throw new Error("Enter the number of distinct prior booked cabinet projects.");
+  if (value.builder) {
+    const builder = value.builder;
+    const ref = builder.dealerCostRef;
+    if (!Number.isSafeInteger(builder.priorBookedProjects) || builder.priorBookedProjects < 0 ||
+        typeof builder.steady !== "boolean" ||
+        (builder.production !== undefined && typeof builder.production !== "boolean") ||
+        (ref !== undefined && (typeof ref !== "string" || ref.length > 160))) {
+      throw new Error("Enter the number of distinct prior booked cabinet projects.");
+    }
+  }
   return value;
 }
 
@@ -119,10 +129,12 @@ export function netQuotePrice(input: QuoteEconomics) {
   const verified = approval?.costsVerified===true && approval.scopeDefined===true &&
     approval.capacityOrRepeat===true && approval.ownerReturnConfirmed===true && approval.cashCovered===true && Boolean(approval.reason?.trim());
   // Builder stock pricing is only available after staff document the order terms.
+  // Owner, 4 December 2026: a production builder qualifies from the first bid when a dealer cost is attached.
   const current = version === NET_POLICY_VERSION;
   if (!isNetPricingVersion(version)) throw new Error("Unknown bid pricing version.");
   const relationship = input.builder;
-  const qualifiedBuilder = verified && (!current || relationship?.steady === true ||
+  const firstBid = relationship?.production === true && Boolean(relationship.dealerCostRef?.trim());
+  const qualifiedBuilder = verified && (!current || relationship?.steady === true || firstBid ||
     (Number.isInteger(relationship?.priorBookedProjects) && (relationship?.priorBookedProjects ?? 0) >= 2));
   const jobClass = !legacy && input.jobClass === "builder-cabinets" && !qualifiedBuilder
     ? "retail-cabinets" : input.jobClass;
