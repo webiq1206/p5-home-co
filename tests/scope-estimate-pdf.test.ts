@@ -130,3 +130,15 @@ test("a job from a child site prints that site's letterhead; anything else print
   assert.match(text, /Nick Perkins, Owner/);
   assert.doesNotMatch(text, /hello@p5homeco\.com/);
 });
+
+test("final audit: a client PDF is never made from a scope with work still open, and sending from QuickBooks states what its form prints", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync("app/api/scopes/[id]/estimate/pdf/route.ts", "utf8");
+  assert.match(route, /kind === "client" && ws\.readiness\.status !== "ready"/);
+  const buttons = readFileSync("app/scopes/_components/EstimatePdfs.tsx", "utf8");
+  assert.match(buttons, /ready \? <a className="sc-btn" href=\{`\$\{base\}\?kind=client`\}/);
+  const panel = readFileSync("app/scopes/_components/EstimatePanel.tsx", "utf8");
+  assert.match(panel, /Rate and Amount columns are off/);
+  assert.match(panel, /disabled=\{!!busy \|\| qboDown \|\| !columnsOff\}/);
+  assert.doesNotMatch(panel, /Send estimate to client/);
+});

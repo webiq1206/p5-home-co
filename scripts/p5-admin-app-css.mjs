@@ -45,7 +45,7 @@ export const BRAND_FRAME=`/* Written by p5-home-co scripts/p5-admin-app-css.mjs.
 }
 .admin-body.p5-admin-app *, .admin-body.p5-admin-app *::before, .admin-body.p5-admin-app *::after { box-sizing: border-box; }
 .admin-body.p5-admin-app main { max-width: 760px; margin: 0 auto; padding: 0; }
-.admin-body.p5-admin-app h2, .admin-body.p5-admin-app h3 { margin: 0; }
+.admin-body.p5-admin-app :where(h1, h2, h3, h4) { margin: 0; color: var(--ink); }
 .admin-body.p5-admin-app a { color: inherit; }
 .admin-body.p5-admin-app .app-tabs, .admin-body.p5-admin-app .app-savebar { position: static; }
 `;

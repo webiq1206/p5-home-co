@@ -26,6 +26,11 @@ export async function GET(request: Request, { params }: Ctx) {
   const ws = Number.isSafeInteger(id) && id > 0 ? await loadWorkspace(id, g.user) : null;
   if (!ws) return fail(new Error("Project not found."), 404);
   if (!ws.pricing.lines.length) return fail(new Error("There is no priced scope to print yet."), 409);
+  // A client file with a total must hold the whole job: work still waiting on a
+  // price or a quantity would be missing from it, with nothing to say so.
+  if (kind === "client" && ws.readiness.status !== "ready") {
+    return fail(new Error(`The client PDF is ready when nothing is left open on the scope. Still open: ${ws.readiness.blockers.slice(0, 5).join(" ") || "see the Pricing screen."}`), 409);
+  }
   try {
     const clientName = [ws.project.client_first_name, ws.project.client_last_name].filter(Boolean).join(" ").trim();
     const bytes = await renderScopeEstimatePdf({
