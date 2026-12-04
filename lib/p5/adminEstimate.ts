@@ -77,7 +77,8 @@ export function buildAdminSummary(input:{id:string;record:any;brand:EstimateBran
     build,contractPrice:money(r.contractPrice),customerPrice:doc.total?.amount||'Not released',
     trades:[...byTrade.entries()].sort((a,b)=>b[1].cost-a[1].cost).map(([trade,g])=>({trade,lines:g.lines,cost:money(g.cost),share:direct>0?`${Math.round(g.cost/direct*100)}%`:''})),
     lines:lines.map(l=>{const cost=Number(l.cost)||0,price=typeof l.sellingAmount==='number'&&Number.isFinite(l.sellingAmount)?l.sellingAmount as number:null;
-      return {item:clean(String(l.description||'')).replace(/\s+/g,' ').slice(0,160),qty:`${Number(l.quantity).toLocaleString('en-US')} ${l.unit||''}`.trim(),unitCost:money(l.unitCost,true),cost:money(l.cost,true),basis:basisOf(l),
+      const words=clean(String(l.description||'')).replace(/\s+/g,' ');
+      return {item:words.length>160?`${words.slice(0,157).replace(/\s+\S*$/,'')}...`:words,qty:`${Number(l.quantity).toLocaleString('en-US')} ${l.unit||''}`.trim(),unitCost:money(l.unitCost,true),cost:money(l.cost,true),basis:basisOf(l),
         trade:String(l.trade||TRADE_LABEL(String(l.category||'Other'))),unitPrice:price===null?'':money(typeof l.sellingUnitPrice==='number'?l.sellingUnitPrice:price/(Number(l.quantity)||1),true),price:price===null?'':money(price,true),
         margin:price===null||price<=0?'':pct((price-cost)/price),costValue:cost,priceValue:price};}),
     checks:groupedChecks(r.warnings),
