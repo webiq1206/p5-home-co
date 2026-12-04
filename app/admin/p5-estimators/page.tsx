@@ -4,6 +4,7 @@ import P5EstimateDetails from '@/components/P5EstimateDetails';
 import estimateStyles from '@/components/P5Estimator.module.css';
 import {useEffect,useState} from "react";
 import {P5OverheadReview} from "@/components/P5OverheadReview";
+import {P5CostEditor} from "@/components/P5CostEditor";
 import {P5LinePricing} from "@/components/P5LinePricing";
 import {P5PriceReferences} from "@/components/P5PriceReferences";
 import ProjectServiceEditor from "@/components/ProjectServiceEditor";
@@ -96,7 +97,7 @@ export default function EstimatorAdministration(){
           <div className="app-btns"><button type="button" className="app-btn app-btn-quiet" onClick={async()=>{setBusy(true);try{const r=await fetch("/api/admin/p5-estimators",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"process-delivery"})});if(!r.ok)throw new Error((await r.json()).error);await load();}catch(e){setError(String(e));}finally{setBusy(false);}}} disabled={busy}>Send what is due now</button></div>
         </section>
         <details className="app-details app-details-card"><summary>Past prices to compare</summary><div className="app-details-body app-plain"><P5PriceReferences review={review}/></div></details>
-        <details className="app-details app-details-card"><summary>Advanced settings</summary><div className="app-details-body">
+        <details className="app-details app-details-card" data-clarity-mask="true"><summary>Advanced settings</summary><div className="app-details-body">
           <label className="app-label" htmlFor="p5-admin-config">Forecast, cost evidence, quantity rules and scope coverage, as saved</label>
           <textarea id="p5-admin-config" className="app-input app-code" value={config} onChange={e=>setConfig(e.target.value)} rows={18}/>
           <div className="app-btns"><button type="button" className="app-btn app-btn-quiet" onClick={save} disabled={busy}>Save advanced settings</button></div>
@@ -121,12 +122,11 @@ export default function EstimatorAdministration(){
         taskCount={(serviceInput.lines??[]).filter((l:any)=>!projectServiceCode(l.id)).length}
         disabled={busy||selected.reference?.historical||selected.estimate.status==="submitted"}
         onSave={plan=>{setCostInput(JSON.stringify({...serviceInput,projectServices:plan},null,2));setReview(null);setConfirmed(false);setStatus("Hours updated below. Save and price the costs to keep them; nothing already published has changed.");}}/>}
-      <fieldset disabled={busy||selected.reference?.historical} className="app-fieldset app-stack">
+      <fieldset disabled={busy||selected.reference?.historical} className="app-fieldset app-stack" data-clarity-mask="true">
         <div className="app-card"><h2>Step 1 · Costs</h2>
-          <p className="app-muted">List today&rsquo;s direct costs with quantities and where each figure comes from. Say why any cost category does not apply. Overhead, contingency and profit are added for you.</p>
-          <label className="app-label" htmlFor="p5-review-costs">Itemized costs and assumptions</label><textarea id="p5-review-costs" rows={14} className="app-input app-code" value={costInput} onChange={e=>{setCostInput(e.target.value);setReview(null);setConfirmed(false);}}/>
+          <p className="app-muted">Tap a line to change it. Each line needs a quantity, a cost and where both come from. Overhead, contingency and profit are added for you.</p>
+          <P5CostEditor json={costInput} onChange={value=>{setCostInput(value);setReview(null);setConfirmed(false);}}/>
           <label className="app-label" htmlFor="p5-review-notes">Notes on scope, files, risks and warnings</label><textarea id="p5-review-notes" rows={3} className="app-input" value={reviewNotes} onChange={e=>{setReviewNotes(e.target.value);setReview(null);setConfirmed(false);}}/>
-          <details className="app-details"><summary>Builder and private bid pricing</summary><div className="app-details-body"><p>In reviewedJobTerms, record the job class, allocated costs, cost source and all five competitive checks with a reason. For stock cabinets, set builder.priorBookedProjects and builder.steady. Project three or steady status qualifies. For a single bundled repair visit set bundledVisit to true. Mark rush work with rush. For an eligible private bid, a signed-in owner may add ownerConcession with a netTarget such as 0.16. The server records the approving owner.</p></div></details>
           <div className="app-btns"><button type="button" className="app-btn app-btn-primary" onClick={reviewCosts}>Save and price these costs</button></div>
         </div>
         {review&&<div className="app-card"><h2>Step 2 · Check the price</h2>

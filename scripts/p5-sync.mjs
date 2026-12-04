@@ -41,6 +41,8 @@ export const P5_ONLY=[
   'tests/p5-project-local-pages.test.ts','tests/p5-project-page-evidence.test.ts','tests/p5-project-record.test.ts','tests/p5-project-source-contract.test.ts',
   // The pricing ledger is active by default on P5 alone, and saved-analysis reuse is a P5 path.
   'tests/p5-pricing-production-errors.test.ts','tests/p5-saved-analysis-handler.test.ts',
+  // Reads this site's admin stylesheet to write the brand sites' copy of the app blocks.
+  'scripts/p5-admin-app-css.mjs',
   // Prices the guided estimator and the scope platform, which exist only in this repo.
   'tests/p5-cost-book-v2-calculators.test.ts','tests/p5-net-pricing-policy.test.ts'];
 /** Site modules every brand provides at the same path, so shared files may import them. */

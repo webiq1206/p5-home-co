@@ -93,9 +93,9 @@ export default async function SubcontractsPage() {
                     <td>{s.reference}</td>
                     <td>{s.scope}</td>
                     <td>{money(s.originalAmount)}</td>
-                    <td>{s.approvedChanges ? money(s.approvedChanges) : "—"}</td>
+                    <td>{s.approvedChanges ? money(s.approvedChanges) : "-"}</td>
                     <td><strong>{money(s.revisedAmount)}</strong></td>
-                    <td>{s.retainagePct ? `${s.retainagePct}%` : "—"}</td>
+                    <td>{s.retainagePct ? `${s.retainagePct}%` : "-"}</td>
                     <td><span className="fin-chip">{s.status}</span></td>
                   </tr>
                 ))}

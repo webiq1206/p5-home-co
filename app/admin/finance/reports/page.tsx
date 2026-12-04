@@ -70,7 +70,7 @@ export default async function ReportsPage() {
       {(wip.totals.overbilled > 0 || wip.totals.underbilled > 0) && (
         <div className="admin-notice">
           <strong>Over- and under-billing are reported separately, never netted</strong>
-          Overbilling is money billed beyond what has been earned — a liability, not
+          Overbilling is money billed beyond what has been earned: a liability, not
           profit. Underbilling means P5 has earned more than it has billed and is
           carrying the difference. A portfolio with both has two problems, not none.
         </div>
@@ -123,10 +123,10 @@ export default async function ReportsPage() {
                       <td>{money(r.earnedRevenue)}</td>
                       <td>{money(r.billedToDate)}</td>
                       <td className={r.overbilled ? "fin-negative" : ""}>
-                        {r.overbilled ? money(r.overbilled) : "—"}
+                        {r.overbilled ? money(r.overbilled) : "-"}
                       </td>
                       <td className={r.underbilled ? "fin-negative" : ""}>
-                        {r.underbilled ? money(r.underbilled) : "—"}
+                        {r.underbilled ? money(r.underbilled) : "-"}
                       </td>
                       <td>{r.projectedGrossMarginPct}%</td>
                     </tr>
@@ -136,18 +136,18 @@ export default async function ReportsPage() {
                     <td><strong>{money(wip.totals.revisedContract)}</strong></td>
                     <td><strong>{money(wip.totals.costToDate)}</strong></td>
                     <td><strong>{money(wip.totals.projectedFinalCost)}</strong></td>
-                    <td>—</td>
+                    <td>-</td>
                     <td><strong>{money(wip.totals.earnedRevenue)}</strong></td>
                     <td><strong>{money(wip.totals.billedToDate)}</strong></td>
                     <td><strong>{money(wip.totals.overbilled)}</strong></td>
                     <td><strong>{money(wip.totals.underbilled)}</strong></td>
-                    <td>—</td>
+                    <td>-</td>
                   </tr>
                 </tbody>
               </table>
             </div>
             <p className="fin-footnote">
-              Percent complete is cost based — cost to date over projected final cost — not
+              Percent complete is cost based (cost to date over projected final cost), not
               an estimate of how finished the work looks.
               {wip.staleCount > 0 &&
                 ` ${wip.staleCount} project${wip.staleCount === 1 ? " has" : "s have"} a stale estimate to complete, so those rows are only as good as their last forecast.`}
@@ -156,8 +156,9 @@ export default async function ReportsPage() {
         )}
       </section>
 
-      <section className="fin-section">
-        <h2>Aging summary</h2>
+      <details className="app-details app-details-card">
+        <summary>Who owes what, by age</summary>
+        <div className="app-details-body">
         <div className="fin-table-wrap">
           <table className="fin-table">
             <thead>
@@ -185,7 +186,8 @@ export default async function ReportsPage() {
             </tbody>
           </table>
         </div>
-      </section>
+        </div>
+      </details>
 
       <section className="fin-section">
         <h2>Scheduled reports</h2>
@@ -199,7 +201,7 @@ export default async function ReportsPage() {
                 <tr key={s.name}>
                   <td>{s.name}</td>
                   <td>{s.cadence}</td>
-                  <td>{s.lastRun ?? "—"}</td>
+                  <td>{s.lastRun ?? "-"}</td>
                   <td>
                     <span
                       className={`fin-chip ${
@@ -221,7 +223,7 @@ export default async function ReportsPage() {
         </div>
         <p className="fin-footnote">
           This table reports what actually ran, not what is configured to run. Monthly
-          statements — P&amp;L, balance sheet, cash flow — are produced in QuickBooks,
+          statements (P&amp;L, balance sheet, cash flow) are produced in QuickBooks,
           which holds the posted truth.
         </p>
       </section>

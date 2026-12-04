@@ -107,7 +107,7 @@ export default async function DailyReportPage() {
         <div className="admin-notice">
           <strong>This report predates the QuickBooks connection</strong>
           It was generated while QuickBooks was still disconnected, so it carries no
-          financial figures. The connection is live now — regenerate above for current
+          financial figures. The connection is live now. Regenerate above for current
           numbers, or wait for tomorrow&rsquo;s scheduled pass.
         </div>
       )}

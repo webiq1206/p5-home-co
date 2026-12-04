@@ -653,7 +653,7 @@ export default async function AdminDashboard() {
           {financeOk && (
             <>
               <Tile
-                value={financeOk.safeCash ? moneyShort(financeOk.safeCash.amount) : "—"}
+                value={financeOk.safeCash ? moneyShort(financeOk.safeCash.amount) : "-"}
                 label={
                   financeOk.safeCash?.provisional ? "Safe cash (provisional)" : "Safe cash"
                 }
@@ -668,7 +668,7 @@ export default async function AdminDashboard() {
                 href="/admin/finance/money-run"
               />
               <Tile
-                value={financeOk.cash.hasData ? moneyShort(financeOk.cash.total) : "—"}
+                value={financeOk.cash.hasData ? moneyShort(financeOk.cash.total) : "-"}
                 label="Cash in the bank"
                 tone={financeOk.cash.hasData ? undefined : "muted"}
                 note={financeOk.cash.hasData ? "all accounts" : "nothing synced"}

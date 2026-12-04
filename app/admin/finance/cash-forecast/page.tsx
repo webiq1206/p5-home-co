@@ -84,8 +84,8 @@ export default async function CashForecastPage() {
               {forecast.weeks.map((w) => (
                 <tr key={w.weekStart}>
                   <td>{w.weekStart}</td>
-                  <td>{w.inflow ? money(w.inflow) : "—"}</td>
-                  <td>{w.outflow ? money(w.outflow) : "—"}</td>
+                  <td>{w.inflow ? money(w.inflow) : "-"}</td>
+                  <td>{w.outflow ? money(w.outflow) : "-"}</td>
                   <td className={w.net < 0 ? "fin-negative" : ""}>{money(w.net)}</td>
                   <td className={w.closing < 0 ? "fin-negative" : ""}>
                     <strong>{money(w.closing)}</strong>

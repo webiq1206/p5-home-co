@@ -84,7 +84,7 @@ function Card({ card, timeZone, now }: { card: LeadCard; timeZone: string; now: 
         <div>
           <b>Next action</b>
           {card.nextAction
-            ? `${card.nextAction}${card.nextActionAt ? ` — ${boiseTime(card.nextActionAt, timeZone)}` : ""}`
+            ? `${card.nextAction}${card.nextActionAt ? ` · ${boiseTime(card.nextActionAt, timeZone)}` : ""}`
             : "None set"}
         </div>
         <div>
@@ -95,7 +95,7 @@ function Card({ card, timeZone, now }: { card: LeadCard; timeZone: string; now: 
               ? "Arrived after hours"
               : evaluation.slaStatus === "not_applicable"
                 ? "Closed"
-                : `${evaluation.responseMinutes} min waiting`}
+                : `Waiting ${evaluation.responseMinutes < 90 ? `${evaluation.responseMinutes} min` : evaluation.responseMinutes < 2880 ? `${Math.round(evaluation.responseMinutes / 60)} hours` : `${Math.round(evaluation.responseMinutes / 1440)} days`}`}
         </div>
         <div>
           <b>Last activity</b>
@@ -172,7 +172,7 @@ export default async function LeadManagerBoard() {
         </p>
         {user.role === "administrator" && (
           <p style={{ margin: "-10px 0 22px" }}>
-            <Link className="lead-action" href="/admin/lead-manager/meta">Meta intake readiness</Link>
+            <Link className="lead-action" href="/admin/lead-manager/meta">Meta lead intake</Link>
           </p>
         )}
 

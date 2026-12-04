@@ -15,10 +15,14 @@ import { driveStatus } from "../../../lib/scopes/drive.ts";
 import HubSpotArchiveReview from "./HubSpotArchiveReview.tsx";
 import HubSpotLeadReview from "./HubSpotLeadReview.tsx";
 import InboxDiagnostics from "./InboxDiagnostics.tsx";
+import AppTabs, { pickTab } from "../../AppTabs.tsx";
 
 export const dynamic = "force-dynamic";
 
-export default async function HealthPage() {
+type Search = { tab?: string };
+
+export default async function HealthPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const search = await searchParams;
   const db = await checkDatabase();
   if (!db.ok) {
     return (
@@ -36,19 +40,27 @@ export default async function HealthPage() {
   const [{ integrations, syncRuns, connection, writeConflicts }, configured, connected] =
     await Promise.all([healthBoard(), isQboConfigured(), isQboConnected()]);
   const drive = await driveStatus().catch(() => null);
+  const failing = integrations.filter((i) => i.state === "degraded" || i.state === "failed").length + writeConflicts.length;
+  const tabs = [{ id: "connections", label: "Connections" }, { id: "activity", label: "Activity", count: failing }, { id: "checks", label: "Checks" }];
+  const tab = pickTab(tabs, search.tab);
 
   return (
     <main className="admin-main">
-      <h1 className="admin-h1">Automation health</h1>
+      <h1 className="admin-h1">System health</h1>
       <p className="admin-sub">
-        Every integration and scheduled job, with its last success and failure.
+        Is everything connected and running? What is connected, what ran last, and the checks an administrator can make.
       </p>
 
+      <AppTabs base="/admin/finance/health" tabs={tabs} current={tab} label="Sections of system health" />
+
+      {tab === "checks" && <>
       {user?.role === "administrator" && <InboxDiagnostics />}
 
       <HubSpotArchiveReview />
       <HubSpotLeadReview canCorrect={user?.role === "administrator"} />
+      </>}
 
+      {tab === "connections" && <>
       <section className="fin-section">
         <h2>QuickBooks connection</h2>
         {connected ? (
@@ -113,6 +125,9 @@ export default async function HealthPage() {
         </section>
       )}
 
+      </>}
+
+      {tab === "activity" && <>
       <section className="fin-section">
         <h2>Integrations</h2>
         <div className="fin-table-wrap">
@@ -137,9 +152,9 @@ export default async function HealthPage() {
                       {i.state}
                     </span>
                   </td>
-                  <td>{i.last_success_at ? new Date(i.last_success_at).toLocaleString() : "—"}</td>
+                  <td>{i.last_success_at ? new Date(i.last_success_at).toLocaleString() : "-"}</td>
                   <td>{i.records_processed}</td>
-                  <td>{i.last_error ?? "—"}</td>
+                  <td>{i.last_error ?? "-"}</td>
                 </tr>
               ))}
               {integrations.length === 0 && (
@@ -167,7 +182,7 @@ export default async function HealthPage() {
                     </span>
                   </td>
                   <td>{r.trigger}</td>
-                  <td>{r.error ?? "—"}</td>
+                  <td>{r.error ?? "-"}</td>
                 </tr>
               ))}
               {syncRuns.length === 0 && <tr><td colSpan={4}>No sync runs yet.</td></tr>}
@@ -190,7 +205,7 @@ export default async function HealthPage() {
                 resolve
               </strong>
               A write marked <em>needs review</em> may or may not have reached QuickBooks.
-              Check the company file before retrying — retrying blindly is how one bill
+              Check the company file before retrying. Retrying blindly is how one bill
               becomes two payments.
             </div>
             <div className="fin-table-wrap">
@@ -217,7 +232,7 @@ export default async function HealthPage() {
                         </span>
                       </td>
                       <td>{w.attempts}</td>
-                      <td>{w.last_error ?? "—"}</td>
+                      <td>{w.last_error ?? "-"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -226,6 +241,7 @@ export default async function HealthPage() {
           </>
         )}
       </section>
+      </>}
     </main>
   );
 }

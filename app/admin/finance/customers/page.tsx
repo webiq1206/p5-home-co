@@ -44,7 +44,7 @@ export default async function CustomersPage() {
         </div>
         <div className="admin-stat">
           <span>Oldest</span>
-          <b>{aging.oldestDays > 0 ? `${aging.oldestDays} days` : "—"}</b>
+          <b>{aging.oldestDays > 0 ? `${aging.oldestDays} days` : "-"}</b>
         </div>
       </div>
 
@@ -101,8 +101,8 @@ export default async function CustomersPage() {
                     {c.invoices.map((i) => (
                       <tr key={i.qboId}>
                         <td>{i.docNumber ?? i.qboId}</td>
-                        <td>{i.txnDate ?? "—"}</td>
-                        <td>{i.dueDate ?? "—"}</td>
+                        <td>{i.txnDate ?? "-"}</td>
+                        <td>{i.dueDate ?? "-"}</td>
                         <td>{money(i.openBalance)}</td>
                         <td className={i.daysOverdue > 0 ? "fin-negative" : ""}>
                           {i.daysOverdue > 0 ? `${i.daysOverdue}d overdue` : "current"}
