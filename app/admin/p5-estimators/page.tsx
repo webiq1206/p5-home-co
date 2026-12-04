@@ -104,7 +104,7 @@ export default function EstimatorAdministration(){
           <div className="app-btns"><button type="button" className="app-btn app-btn-quiet" onClick={save} disabled={busy}>Save advanced settings</button></div>
         </div></details>
         {/* The qualification workspace runs on p5homeco.com only. */}
-        {brand.id==="p5"&&<a className="app-nav-row app-card" href="/admin/p5-estimators/project-review"><span><b>Project record checks</b><small>The qualification workspace</small></span></a>}
+        {String(brand.id)==="p5"&&<a className="app-nav-row app-card" href="/admin/p5-estimators/project-review"><span><b>Project record checks</b><small>The qualification workspace</small></span></a>}
       </>}
     </div>}
     {selected&&<section className="app-stack" aria-label="Estimate">
