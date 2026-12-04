@@ -48,5 +48,6 @@ test("administrator permission and scopes-only denial guard the QBO provider bef
   assert.match(route, /version\.pricing/);
   assert.match(route, /linked\?\.IsProject !== true/);
   assert.match(route, /live\.EmailStatus !== "NotSet"/);
-  assert.match(route, /live\.CustomerRef\?\.value !== latest\.qbo_project_id/);
+  // A draft belongs to this job: its project, or its customer (a website's draft, moved on revision).
+  assert.match(route, /live\.CustomerRef\?\.value !== latest\.qbo_project_id && live\.CustomerRef\?\.value !== latest\.qbo_customer_id/);
 });

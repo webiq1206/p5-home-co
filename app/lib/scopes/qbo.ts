@@ -16,7 +16,7 @@ import { isQboConfigured, isQboConnected } from "../finance/qbo/oauth.ts";
 import { EVERY_RECORD, upsertCustomer, type QboRow } from "../finance/qbo/sync.ts";
 import { qboWrite } from "../finance/qbo/write.ts";
 import { DIVISIONS } from "./divisions.ts";
-import { buildEstimatePayload, compareEstimate, estimateStatus, qboAddress, type EstimatePayload } from "./estimate.ts";
+import { buildEstimatePayload, clientFieldsDiffer, compareEstimate, estimateStatus, qboAddress, type EstimatePayload } from "./estimate.ts";
 import type { ItemKey, PricingResult, ScopeDoc, ScopeSettings } from "./types.ts";
 import {
   applyEstimateStatus,
@@ -349,6 +349,24 @@ export async function buildPayloadFor(
 }
 
 /**
+ * Who a revised estimate belongs to. It stays where QuickBooks has it, unless
+ * it sits on the customer and this job's project (a child of that customer)
+ * is linked and is what the new payload names: then it moves under the
+ * project, so the job's costs and payments are reported together. Any other
+ * difference is left alone, and shows as a difference.
+ */
+export function revisionCustomerRef(
+  live: { value: string } | undefined,
+  wanted: { value: string },
+  p: Pick<ProjectRow, "qbo_customer_id" | "qbo_project_id">,
+): { value: string } {
+  if (!live?.value) return wanted;
+  const underCustomer = Boolean(p.qbo_customer_id) && live.value === p.qbo_customer_id;
+  const toProject = Boolean(p.qbo_project_id) && wanted.value === p.qbo_project_id;
+  return underCustomer && toProject ? { value: wanted.value } : live;
+}
+
+/**
  * Create the project's estimate, or revise it to the current scope version.
  * One QuickBooks estimate per project; the create is keyed by project, so no
  * number of taps or retries can make a second one.
@@ -388,19 +406,21 @@ export async function createOrReviseEstimate(input: {
     await applyEstimateStatus(existing.id, { raw: live, source: "pre-revision", drift });
     throw new Error("The estimate was changed in QuickBooks since it was sent. Review the differences, then confirm to replace them.");
   }
-  if (existing.version_id === v.id && !drift.changed) {
-    // Same scope version, nothing changed in QuickBooks: a repeat tap, not a revision.
+  if (existing.version_id === v.id && !drift.changed && !clientFieldsDiffer(existing.sent_payload as never, input.payload as never)) {
+    // Same scope version, same client details, nothing changed in QuickBooks: a repeat tap, not a revision.
     await applyEstimateStatus(existing.id, { raw: live, source: "refresh", drift });
     return { estimateId: existing.id, qboId: existing.qbo_estimate_id, revised: false, reused: true };
   }
   // Sparse update: the lines given replace all lines, and every field not sent
   // (estimate number, dates, terms, anything set in QuickBooks) is left alone.
-  // The customer and the sent / not sent flag stay whatever QuickBooks has.
+  // The customer and the sent / not sent flag stay whatever QuickBooks has,
+  // with one exception: a draft a website filed under the customer moves to
+  // the job's own project once that project is linked (`revisionCustomerRef`).
   const { EmailStatus: _email, CustomerRef: _customer, ...changes } = input.payload;
   void _email;
   const payload = {
     ...changes,
-    CustomerRef: (live.CustomerRef as { value: string } | undefined) ?? _customer,
+    CustomerRef: revisionCustomerRef(live.CustomerRef as { value: string } | undefined, _customer, p),
     Id: existing.qbo_estimate_id,
     SyncToken: String(live.SyncToken ?? ""),
     sparse: true as const,

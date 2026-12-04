@@ -6,9 +6,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { sheetNotesText } from "../app/lib/scopes/ai.ts";
-import { isAudioSource } from "../app/lib/scopes/engine.ts";
-import { buildEstimatePayload, compareEstimate, qboAddress } from "../app/lib/scopes/estimate.ts";
+import { ScopeTooLong, buildExtractionContent, divisionGroups, extractScope, mergeScopeParts, sheetNotesText, type ExtractInput, type ScopePart } from "../app/lib/scopes/ai.ts";
+import { DIVISIONS } from "../app/lib/scopes/divisions.ts";
+import { batches, continueFrom, isAudioSource } from "../app/lib/scopes/engine.ts";
+import { buildEstimatePayload, clientFieldsDiffer, clientFieldsFor, compareEstimate, qboAddress } from "../app/lib/scopes/estimate.ts";
+import { revisionCustomerRef } from "../app/lib/scopes/qbo.ts";
 import { cellText } from "../app/lib/scopes/files.ts";
 import { applyAnswer, reconcileMeasurements } from "../app/lib/scopes/gaps.ts";
 import { COMPANY_COSTS_MESSAGE, taskQuantity } from "../app/lib/scopes/pricing.ts";
@@ -116,4 +118,81 @@ test("the company cost blocker tells a person where to clear it", () => {
   assert.match(COMPANY_COSTS_MESSAGE, /^Company costs are not confirmed yet/);
   assert.match(COMPANY_COSTS_MESSAGE, /P5 estimator setup/);
   assert.doesNotMatch(COMPANY_COSTS_MESSAGE, /\u2014/);
+});
+
+const extractInput = (current: ScopeDoc | null = null): ExtractInput => ({
+  project: { title: "Nelson", service: "whole-home", finishTier: "mid", client: {} },
+  current, sources: [], customerRecords: [], productionRateCodes: [],
+});
+
+test("a scope too long for one answer is written in parts by division and joined, nothing dropped", async () => {
+  assert.deepEqual(divisionGroups().flat(), DIVISIONS.map((d) => d.code), "every division is in exactly one part");
+  const asked: ScopePart[] = [];
+  const once = async (_: ExtractInput, part?: ScopePart) => {
+    if (!part) throw new ScopeTooLong("max_output_tokens");
+    // One part is itself too long until it is halved.
+    if (part.divisions.includes("06") && part.divisions.length > 2) throw new ScopeTooLong("max_output_tokens");
+    asked.push(part);
+    return {
+      summary: part.first ? "Whole home remodel" : "",
+      exclusions: part.first ? ["Appliances"] : [],
+      measurements: [{ id: "floor", label: "Floor area", value: 900, unit: "SF" }],
+      tasks: part.divisions.map((d) => ({ id: d === "09" || d === "06" ? "shared-id" : `t-${d}`, title: `Work in ${d}`, division: d })),
+    };
+  };
+  const out = (await extractScope(extractInput(), once)) as { summary: string; exclusions: string[]; tasks: { id: string; division: string }[]; measurements: unknown[] };
+  assert.equal(asked.filter((p) => p.first).length, 1, "exactly one part carries the project-wide lists");
+  assert.deepEqual(asked.flatMap((p) => p.divisions).sort(), DIVISIONS.map((d) => d.code).sort());
+  assert.equal(out.tasks.length, DIVISIONS.length, "every task of every part is kept");
+  assert.equal(new Set(out.tasks.map((t) => t.id)).size, out.tasks.length, "ids stay unique");
+  assert.equal(out.summary, "Whole home remodel");
+  assert.deepEqual(out.exclusions, ["Appliances"]);
+  assert.equal(out.measurements.length, 1, "one measurement named in several parts is one measurement");
+});
+
+test("a single division that is still too long says so, and any other failure is not retried in parts", async () => {
+  await assert.rejects(extractScope(extractInput(), async () => { throw new ScopeTooLong("max_output_tokens"); }), /too long to write in one answer/);
+  let calls = 0;
+  await assert.rejects(extractScope(extractInput(), async () => { calls++; throw new Error("network"); }), /network/);
+  assert.equal(calls, 1);
+});
+
+test("a part is told its divisions and sees only its own tasks of the current scope", () => {
+  const current = doc({ summary: "S", tasks: [task("fr", "Frame wall", { division: "06" }), task("pl", "Set toilet", { division: "22" })] });
+  const text = (buildExtractionContent(extractInput(current), { divisions: ["06", "07"], first: false })[0] as { text: string }).text;
+  assert.match(text, /Include ONLY tasks whose division is one of: 06, 07/);
+  assert.match(text, /Frame wall/);
+  assert.doesNotMatch(text, /Set toilet/);
+  assert.deepEqual(mergeScopeParts([{ tasks: [{ id: "a" }] }, null, { tasks: [{ id: "a", division: "09" }] }]).tasks, [{ id: "a" }, { id: "a-09", division: "09" }]);
+});
+
+test("photos are read thirty at a time, and an update continues from a waiting proposal", () => {
+  assert.deepEqual(batches([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.equal(batches(Array.from({ length: 75 }, (_, i) => i), 30).length, 3);
+  const current = doc({ summary: "saved" });
+  const proposed = doc({ summary: "saved plus the first thirty photos" });
+  const waiting = { changes: [], generated: proposed, createdAt: "2026-12-04T00:00:00Z", sourceIds: [11, 12] };
+  const next = continueFrom(current, waiting);
+  assert.equal(next.base, proposed, "the model builds on what the first photos already gave");
+  assert.deepEqual([...next.alreadyRead], [11, 12], "and does not open them again");
+  assert.equal(continueFrom(current, null).base, current);
+  assert.equal(continueFrom(null, waiting).base, null, "a first scope has nothing to continue");
+  assert.equal(continueFrom(current, { ...waiting, sourceIds: undefined }).base, current);
+});
+
+test("a draft a website filed under the customer moves to the job's project on revision, and nothing else moves", () => {
+  const p = { qbo_customer_id: "10", qbo_project_id: "77" };
+  assert.deepEqual(revisionCustomerRef({ value: "10" }, { value: "77" }, p), { value: "77" });
+  assert.deepEqual(revisionCustomerRef({ value: "77" }, { value: "77" }, p), { value: "77" });
+  assert.deepEqual(revisionCustomerRef({ value: "55" }, { value: "77" }, p), { value: "55" }, "another customer's estimate is never moved");
+  assert.deepEqual(revisionCustomerRef({ value: "10" }, { value: "10" }, { qbo_customer_id: "10", qbo_project_id: null }), { value: "10" });
+  assert.deepEqual(revisionCustomerRef(undefined, { value: "77" }, p), { value: "77" });
+});
+
+test("a corrected client email or address is noticed; the same address in another form is not", () => {
+  const project = { client_email: "pat@example.com", billing_address: null, project_address: "2002 Primrose Dr, Nampa, ID 83686" };
+  const old = { BillEmail: { Address: "Pat@Example.com" }, BillAddr: { Line1: "2002 Primrose Dr, Nampa, ID 83686" }, ShipAddr: { Line1: "2002 Primrose Dr, Nampa, ID 83686" } };
+  assert.equal(clientFieldsDiffer(old, clientFieldsFor(project)), false);
+  assert.equal(clientFieldsDiffer(old, clientFieldsFor({ ...project, client_email: "pat.nelson@example.com" })), true);
+  assert.equal(clientFieldsDiffer(old, clientFieldsFor({ ...project, project_address: "2004 Primrose Dr, Nampa, ID 83686" })), true);
 });

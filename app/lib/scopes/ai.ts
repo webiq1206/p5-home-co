@@ -447,7 +447,31 @@ function clock(seconds: number): string {
 
 type Block = { type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "high" | "low" } | { type: "input_file"; filename: string; file_data: string };
 
-export function buildExtractionContent(input: ExtractInput): Block[] {
+/** One part of a scope too long for a single answer: the divisions it writes, and whether it carries the project-wide lists. */
+export type ScopePart = { divisions: string[]; first: boolean };
+
+export function partInstruction(part: ScopePart): string {
+  return [
+    "",
+    "THIS ANSWER IS ONE PART OF A LONG SCOPE. The whole scope does not fit in one answer, so it is written in parts by division.",
+    `Include ONLY tasks whose division is one of: ${part.divisions.join(", ")}. Include the measurements those tasks use, and conflicts about them.`,
+    "Read every source in full, and leave out the tasks of every other division: another part writes them. Do not shorten, merge or drop a task of your divisions to save room.",
+    "Keep the ids the current scope uses.",
+    part.first
+      ? "This part also carries the project name, summary, client and every list (goals, priorities, areas, site conditions, access, schedule, inclusions, exclusions, assumptions, open questions)."
+      : "Leave projectName null, summary empty, client empty and every list other than measurements, tasks and conflicts empty: another part carries them.",
+  ].join("\n");
+}
+
+/** The current scope as one part sees it: its own divisions' tasks, and the lists only in the first part. */
+function currentForPart(current: ScopeDoc, part: ScopePart): unknown {
+  const tasks = current.tasks.filter((t) => part.divisions.includes(t.division));
+  const used = new Set(tasks.map((t) => t.quantity?.measurementId).filter(Boolean));
+  const mine = { tasks, measurements: current.measurements.filter((m) => used.has(m.id)) };
+  return part.first ? { ...current, ...mine } : mine;
+}
+
+export function buildExtractionContent(input: ExtractInput, part?: ScopePart): Block[] {
   const blocks: Block[] = [];
   const header = [
     `PROJECT: ${input.project.title || "(untitled)"}`,
@@ -458,7 +482,8 @@ export function buildExtractionContent(input: ExtractInput): Block[] {
     `\nDIVISIONS (code name):\n${DIVISIONS.map((d) => `${d.code} ${d.name}`).join("\n")}`,
     input.productionRateCodes.length ? `\nCost codes with approved production rates (do not propose hours): ${input.productionRateCodes.join(", ")}` : "",
     `\nCOST BOOK (code | item | unit | cost type | allowance):\n${catalogForPrompt()}`,
-    input.current ? `\nCURRENT SCOPE (keep ids; update with the sources below):\n${JSON.stringify(input.current)}` : "\nThere is no scope yet. Build it from the sources below.",
+    input.current ? `\nCURRENT SCOPE (keep ids; update with the sources below):\n${JSON.stringify(part ? currentForPart(input.current, part) : input.current)}` : "\nThere is no scope yet. Build it from the sources below.",
+    part ? partInstruction(part) : "",
   ];
   blocks.push({ type: "input_text", text: header.filter(Boolean).join("\n") });
 
@@ -541,12 +566,94 @@ export async function chooseCostCodes(requests: readonly RematchRequest[]): Prom
   }
 }
 
-export async function extractScope(input: ExtractInput): Promise<unknown> {
+/**
+ * Division groups a long scope is written in. Four parts to begin with, cut
+ * where a house naturally divides: site and structure, the envelope and
+ * finishes, fixtures and the trades, and everything outside.
+ */
+export function divisionGroups(): string[][] {
+  const codes = DIVISIONS.map((d) => d.code);
+  const cuts = ["06", "10", "26"];
+  const groups: string[][] = [[]];
+  for (const code of codes) {
+    if (cuts.includes(code)) groups.push([]);
+    groups[groups.length - 1].push(code);
+  }
+  return groups.filter((g) => g.length);
+}
+
+const LISTS = ["goals", "priorities", "areas", "siteConditions", "access", "schedule", "inclusions", "exclusions", "assumptions", "openQuestions"] as const;
+
+/**
+ * Put the parts of a long scope back together. Nothing is dropped: every task
+ * of every part is kept (a second task with an id already used gets its
+ * division added to the id), measurements and conflicts are joined by id, and
+ * the lists are joined without repeats. The first part's summary and client win.
+ */
+export function mergeScopeParts(parts: unknown[]): Record<string, unknown> {
+  type Any = Record<string, unknown>;
+  const docs = parts.filter((p): p is Any => Boolean(p) && typeof p === "object");
+  const arr = (d: Any, k: string) => (Array.isArray(d[k]) ? (d[k] as unknown[]) : []);
+  const out: Any = { ...(docs[0] ?? {}) };
+  for (const k of LISTS) out[k] = [...new Set(docs.flatMap((d) => arr(d, k)).filter((x) => typeof x === "string" && x.trim()))];
+  const byId = (k: string) => {
+    const seen = new Map<string, unknown>();
+    for (const d of docs) for (const x of arr(d, k)) {
+      const id = String((x as Any)?.id ?? "");
+      if (id && !seen.has(id)) seen.set(id, x);
+    }
+    return [...seen.values()];
+  };
+  out.measurements = byId("measurements");
+  out.conflicts = byId("conflicts");
+  const tasks: Any[] = [];
+  const ids = new Set<string>();
+  for (const d of docs) for (const x of arr(d, "tasks") as Any[]) {
+    if (!x || typeof x !== "object") continue;
+    let id = String(x.id ?? "");
+    if (id && ids.has(id)) id = `${id}-${String(x.division ?? "x")}`;
+    while (id && ids.has(id)) id = `${id}-2`;
+    if (id) ids.add(id);
+    tasks.push(id && id !== x.id ? { ...x, id } : x);
+  }
+  out.tasks = tasks;
+  if (!out.summary) out.summary = docs.map((d) => d.summary).find((x) => typeof x === "string" && x) ?? "";
+  return out;
+}
+
+type ExtractOnce = (input: ExtractInput, part?: ScopePart) => Promise<unknown>;
+
+/**
+ * The scope from the sources. One answer when it fits; when the model runs
+ * out of room, the scope is written in parts by division, side by side, and
+ * joined. A part that is still too long is halved until it is one division.
+ */
+export async function extractScope(input: ExtractInput, once: ExtractOnce = extractScopeOnce): Promise<unknown> {
+  try {
+    return await once(input);
+  } catch (error) {
+    if (!(error instanceof ScopeTooLong)) throw error;
+  }
+  const part = async (divisions: string[], first: boolean): Promise<unknown[]> => {
+    try {
+      return [await once(input, { divisions, first })];
+    } catch (error) {
+      if (!(error instanceof ScopeTooLong) || divisions.length < 2) throw error;
+      const half = Math.ceil(divisions.length / 2);
+      const [a, b] = await Promise.all([part(divisions.slice(0, half), first), part(divisions.slice(half), false)]);
+      return [...a, ...b];
+    }
+  };
+  const parts = await Promise.all(divisionGroups().map((g, i) => part(g, i === 0)));
+  return mergeScopeParts(parts.flat());
+}
+
+async function extractScopeOnce(input: ExtractInput, part?: ScopePart): Promise<unknown> {
   const body = {
     model: SCOPE_MODEL,
     store: false,
     instructions: SYSTEM,
-    input: [{ role: "user", content: buildExtractionContent(input) }],
+    input: [{ role: "user", content: buildExtractionContent(input, part) }],
     max_output_tokens: 32_000,
     ...(/^gpt-4/.test(SCOPE_MODEL) ? { temperature: 0.1 } : {}),
     text: { format: { type: "json_schema", name: "scope", schema: SCHEMA, strict: false } },
@@ -600,8 +707,8 @@ export async function extractScope(input: ExtractInput): Promise<unknown> {
   throw explain("Scope generation", failures);
 }
 
-class ScopeTooLong extends Error {
+export class ScopeTooLong extends Error {
   constructor(reason: string) {
-    super(`The scope was too long to generate in one pass (${reason}).`);
+    super(`This part of the scope is too long to write in one answer (${reason}). Split the work into more lines or add the material in smaller batches.`);
   }
 }

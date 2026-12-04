@@ -56,6 +56,9 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
     }
   }
 
+  const needsProject = Boolean(p.qbo_customer_id) && !p.qbo_project_id;
+  const release = ws.pricing.policy?.pricingRelease?.version ?? ws.pricing.policy?.costBookVersion ?? null;
+
   const estimateAction = (body: Record<string, unknown>) =>
     api<{ workspace?: Workspace; candidates?: Candidate[]; projects?: typeof projects }>(`/api/scopes/${p.id}/estimate`, { method: "POST", json: body });
 
@@ -259,22 +262,39 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
                 Earlier QuickBooks versions are kept under History.
               </div>
             )}
-            {behind && ["created_unsent", "sent"].includes(e.status) && (
+            {e.status === "created_unsent" && (behind || e.clientBehind) && (
               <div className="sc-revise">
-                <p>The scope has changed since this estimate was created (now version {ws.version?.versionNo}).</p>
+                <p>
+                  {behind
+                    ? `The scope has changed since this estimate was created (now version ${ws.version?.versionNo}).`
+                    : "The client's email or address was changed after this estimate was created."}
+                  {e.underCustomer && " It was made by the website and sits on the customer; updating it files it under this job's QuickBooks project."}
+                </p>
+                {needsProject && !qboDown && (
+                  <p>
+                    <button type="button" className="sc-btn" disabled={!!busy} onClick={() => act("create-project", async () => {
+                      const res = await estimateAction({ action: "create-project" });
+                      if (res.workspace) onWorkspace(res.workspace);
+                      setNotice("QuickBooks project created. You can update the estimate now.");
+                    })}>{busy === "create-project" ? "Creating..." : "First, create the QuickBooks project"}</button>
+                  </p>
+                )}
                 {e.drift?.changed && (
                   <label className="sc-check">
                     <input type="checkbox" checked={confirmOverwrite} onChange={(ev) => setConfirmOverwrite(ev.target.checked)} /> Replace the changes made in QuickBooks
                   </label>
                 )}
-                <button type="button" className="sc-btn sc-btn-primary" disabled={!ready || !!busy || qboDown || (e.drift?.changed && !confirmOverwrite)} onClick={() => act("revise", async () => {
+                <button type="button" className="sc-btn sc-btn-primary" disabled={!ready || needsProject || !!busy || qboDown || (e.drift?.changed && !confirmOverwrite)} onClick={() => act("revise", async () => {
                   const res = await estimateAction({ action: "create", overwrite: confirmOverwrite });
                   if (res.workspace) onWorkspace(res.workspace);
-                  setNotice("The QuickBooks estimate now matches the current scope. It is still unsent.");
+                  setNotice("The QuickBooks estimate now matches the current scope and client details. It is still unsent.");
                 })}>
-                  {busy === "revise" ? "Updating..." : `Update the estimate to version ${ws.version?.versionNo}`}
+                  {busy === "revise" ? "Updating..." : behind ? `Update the estimate to version ${ws.version?.versionNo}` : "Update the client details on the estimate"}
                 </button>
               </div>
+            )}
+            {behind && e.status === "sent" && (
+              <p className="sc-muted">This estimate was already sent, so it keeps the price the client received. Record the change in QuickBooks as a new estimate or a change order.</p>
             )}
             {behind && !["created_unsent", "sent"].includes(e.status) && (
               <p className="sc-muted">This estimate is {e.statusLabel.toLowerCase()}. Record further changes as a change order in QuickBooks.</p>
@@ -289,6 +309,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
             )}
             <p className="sc-muted">
               Creates the estimate in QuickBooks. It is not sent until you send it.
+              {release && ` Priced from cost book ${release}.`}
             </p>
             <button
               type="button"

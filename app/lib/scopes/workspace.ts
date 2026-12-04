@@ -5,7 +5,7 @@
  */
 
 import { compute, currentDoc, lockedPricing } from "./engine.ts";
-import { ESTIMATE_STATUS_LABEL, estimateStatus, qboWebUrl, type EstimateStatusName } from "./estimate.ts";
+import { ESTIMATE_STATUS_LABEL, clientFieldsDiffer, clientFieldsFor, estimateStatus, qboWebUrl, type EstimateStatusName } from "./estimate.ts";
 import { applyMirroredStatus, isSandbox, projectIsProject, qboState } from "./qbo.ts";
 import {
   estimateSnapshots,
@@ -96,6 +96,10 @@ export type Workspace = {
     lastSyncedAt: string | null;
     error: string | null;
     stale: boolean;
+    /** The client's email or address was corrected after the estimate was made. */
+    clientBehind: boolean;
+    /** The estimate sits on the customer, not yet on the job's QuickBooks project (a website made it). */
+    underCustomer: boolean;
     snapshots: { syncToken: string | null; source: string; capturedAt: string; total: number | null }[];
   };
   qbo: { configured: boolean; connected: boolean; lastSuccess: string | null; error: string | null; sandbox: boolean };
@@ -240,6 +244,9 @@ export async function loadWorkspace(projectId: number, viewer: Pick<ScopeUser, "
           lastSyncedAt: iso(estimate.last_synced_at),
           error: estimate.status_error,
           stale: status !== "deleted" && (!estimate.last_synced_at || Date.now() - new Date(estimate.last_synced_at).getTime() > 15 * 60_000),
+          clientBehind: status === "created_unsent" && clientFieldsDiffer(estimate.sent_payload as never, clientFieldsFor(project)),
+          underCustomer: Boolean(project.qbo_customer_id) &&
+            (estimate.qbo_snapshot as { CustomerRef?: { value?: string } } | null)?.CustomerRef?.value === project.qbo_customer_id,
           snapshots: snapshots.map((s) => ({ syncToken: s.sync_token, source: s.source, capturedAt: iso(s.captured_at)!, total: s.total })),
         }
       : null,
