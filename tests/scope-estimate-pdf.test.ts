@@ -94,3 +94,39 @@ test("the route gives the internal PDF to P5 employees only and saves nothing", 
   const ui = readFileSync(new URL("../app/scopes/_components/EstimatePdfs.tsx", import.meta.url), "utf8");
   assert.match(ui, /ws\.viewer\.internal && <a[^>]*kind=internal/);
 });
+
+test("in QuickBooks the internal PDF is never attached to an email, and sits on the estimate and the project", async () => {
+  const { estimatePdfKey, estimatePdfTargets, estimatePdfsToQuickBooks } = await import("../app/lib/scopes/estimatePdfSync.ts");
+  const both = estimatePdfTargets("77", "501");
+  assert.deepEqual(both.internal, [
+    { ref: { type: "Estimate", value: "77" }, includeOnSend: false },
+    { ref: { type: "Customer", value: "501" }, includeOnSend: false },
+  ]);
+  assert.deepEqual(both.client, [{ ref: { type: "Estimate", value: "77" }, includeOnSend: true }]);
+  // Before the project exists the internal file is on the estimate alone, still never sent.
+  assert.deepEqual(estimatePdfTargets("77", null).internal, [{ ref: { type: "Estimate", value: "77" }, includeOnSend: false }]);
+  // A new version, or a project created later, is a new pair of files.
+  assert.notEqual(estimatePdfKey("77", 4, null), estimatePdfKey("77", 5, null));
+  assert.notEqual(estimatePdfKey("77", 4, null), estimatePdfKey("77", 4, "501"));
+  const saved = process.env.SCOPE_PDFS_QBO;
+  process.env.SCOPE_PDFS_QBO = "off";
+  assert.equal(estimatePdfsToQuickBooks(), false);
+  delete process.env.SCOPE_PDFS_QBO;
+  assert.equal(estimatePdfsToQuickBooks(), true);
+  if (saved !== undefined) process.env.SCOPE_PDFS_QBO = saved;
+  // The internal file goes straight to QuickBooks and is never a project file, so it cannot reach Drive or HubSpot.
+  const source = readFileSync(new URL("../app/lib/scopes/estimatePdfSync.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /insertAsset|createAsset|syncProjectFiles\(|from "[^"]*(hubspot|drive)/i);
+});
+
+test("a job from a child site prints that site's letterhead; anything else prints P5 Home Co", async () => {
+  const { letterheadFor } = await import("../app/lib/scopes/letterhead.ts");
+  assert.equal(letterheadFor("Boise Handyman Co").logo, "/brands/letterhead/boise-handyman-co.png");
+  assert.equal(letterheadFor("Boise ADU Co").name, "Boise Construction Co");
+  for (const unknown of [null, undefined, "", "Somebody Else"]) assert.equal(letterheadFor(unknown).name, "P5 Home Co");
+  const text = await words(await renderScopeEstimatePdf({ ...input("client"), brand: letterheadFor("Boise Cabinet Co") }));
+  assert.match(text, /hello@boisecabinet\.co/);
+  assert.match(text, /A P5 HOME CO COMPANY/);
+  assert.match(text, /Nick Perkins, Owner/);
+  assert.doesNotMatch(text, /hello@p5homeco\.com/);
+});

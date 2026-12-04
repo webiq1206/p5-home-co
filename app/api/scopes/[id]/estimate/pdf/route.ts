@@ -1,8 +1,9 @@
 /**
  * The two PDFs of a scope estimate: `?kind=client` (the whole scope, one
  * total) and `?kind=internal` (our cost and the client price on every line,
- * totals and margin). Read only: nothing is saved, sent or copied anywhere,
- * so the internal file cannot reach the client folder, HubSpot or QuickBooks.
+ * totals and margin). Read only: nothing is saved as a project file, so the
+ * internal file cannot reach the client folder or HubSpot. The copies kept on
+ * the job in QuickBooks are made by lib/scopes/estimatePdfSync.ts.
  */
 
 import { fail, requireEmployee, seesInternal } from "../../../../../lib/scopes/http.ts";
