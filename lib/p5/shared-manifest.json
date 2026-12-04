@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "0c48f0eec7b6a52a5b929b461e9dcf0bba46beac",
-  "generatedAt": "2026-12-04T15:47:27.830Z",
+  "commit": "b0cb12e30aa5817518e2639706f866409a7ac213",
+  "generatedAt": "2026-12-04T17:34:27.486Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -48,7 +48,7 @@
     "components/ProjectServiceEditor.tsx": "60bddaa7b4733a0b59649edbb655b795b8b58851dfb41a2d985c5f4ab2d5be6c",
     "lib/p5/adaptive.ts": "d874b26921c2c77a028d6609d2530a084e193699b0e9786d06e44a03f52430f4",
     "lib/p5/adminEndpoint.ts": "a43a2a2b841567a87f16dd63d7d1bd6e5555a9de1f0ce21c7fd4864332469754",
-    "lib/p5/adminEstimate.ts": "0a324a6dfaa166e9369705381f4ce45b7d89d5b960ac9bccb125adcf51d2f024",
+    "lib/p5/adminEstimate.ts": "7b3a1457052266e8818e2355df9760495b4dc941bbab89249faea774cc302bf0",
     "lib/p5/advisoryProvenance.ts": "460df392ecd625d9dbe037309367eef65b2b52b1e5b43889a0eb9dd746ac1fcc",
     "lib/p5/analysisProgress.ts": "2f41c2b12c5b6551241967b63c6f36479e5b41f799811b81b55e92ab8a6eb539",
     "lib/p5/analysisReuse.ts": "ff2ddb4e4afa143d829b0822a07a12ff50dbf7bf9a3d8c6240dce4b8fbe3ff10",
@@ -105,7 +105,7 @@
     "lib/p5/estimateDriver.ts": "7e86bb8c32ba9e07680d45d3d4327d4f73521925c7d469f5669e900bca0245e9",
     "lib/p5/estimateEmail.ts": "c4fd711063b6bc2f9521baa182fc7095cce6061362a8f6195fe0fcda77260673",
     "lib/p5/estimateLinks.ts": "9dacd407e7c541e370670a7daa5650e8ebf792e534dd10f4b32899764520b6d5",
-    "lib/p5/estimatePdf.ts": "c452f48dd5c72ed79eca6641cc24347423aba2b321f9a2e7546172c4ce54d9b9",
+    "lib/p5/estimatePdf.ts": "59404706924e85a34604ff4d642c3c9c03c93f58e52f58c7022a43ace775af27",
     "lib/p5/estimateRevisions.ts": "8215ffd84e99684078b279cbaa96c5a9ec250f48721d728f31073a1be6212e58",
     "lib/p5/estimatorModelClient.ts": "fed7d6304b3e966229390090e3f331774bf5368ce83a11a607a24606c0b3a5c7",
     "lib/p5/estimatorNotifications.ts": "8ad83cefa2fec3677ebe388b0022ca7d6e4678f6bcebaa59b0af6ac4aaf1f061",
