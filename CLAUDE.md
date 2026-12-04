@@ -152,6 +152,17 @@ Owner: "a 100% complete and accurate estimate". The whole path was read end to e
 * The Estimate screen says which cost book release the scope is priced from.
 * Not done, owner's call: an edit to a scope priced under an older release reprices the whole job on the current one. The database-backed tests are skipped in CI (no `TEST_DATABASE_URL` there), which is how one sat stale; adding a Postgres service to the workflow would run them. None of the model calls (reading, transcription, matching) can be run outside production: no key exists in tests.
 
+## Scope estimate PDFs (owner, 4 December 2026)
+
+Owner: "it creates 2 PDFs": one for the client with the entire scope line by line and only the total price, and one for us with our cost and the client price on every line, totals and margin.
+
+* `app/lib/scopes/estimatePdf.ts` (`renderScopeEstimatePdf()`, pure, pdf-lib standard fonts) builds both from the same priced lines the Pricing screen shows (`loadWorkspace().pricing`), so the PDFs, the screen and the QuickBooks estimate cannot disagree. Nothing is re-priced for a PDF.
+* Client PDF: the scope by division (title, wording, quantity and unit), ONE "Total for the project", optional work listed apart with one total, then included, not included and assumptions. No line, unit or division price, no cost book code, and never a cost, margin, markup, profit, overhead, reserve or credit. A credit line is arithmetic, not work, and is left out of the scope list (the total already holds it).
+* Internal PDF: every line with quantity, our unit cost, our cost, client unit price, client price and margin, a total per division and for the job, gross profit and margin from `pricing.totals`, "Where the money goes" from the saved `ProfitCheck`, the cost book release, and open pricing items. A cost that is not known reads "unknown", never $0. Every page footer says internal and not to send it.
+* `GET /api/scopes/<id>/estimate/pdf?kind=client|internal` (`&download=1` to save). The internal file is refused to a scopes-only account before anything is loaded. The route is read only: neither PDF is stored as a project file, so the internal one can never be copied to the client's Drive folder, QuickBooks or HubSpot by `syncProjectFiles`. Do not start saving it as a `scope_asset`.
+* Buttons: `EstimatePdfs.tsx`, on the Pricing summary and at the top of the Estimate screen.
+* Guard: `tests/scope-estimate-pdf.test.ts` reads the drawn text back out of both files.
+
 ## Client folders in Google Drive (`app/lib/scopes/drive.ts`)
 
 Owner, 29 November 2026: "I would prefer files to be saved to our drive and a link to the client folder from the site where appropriate so we can access rather than filling up our site storage with files."

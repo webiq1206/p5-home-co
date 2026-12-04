@@ -6,6 +6,7 @@
  * separately: scope, QuickBooks estimate, and QuickBooks project.
  */
 
+import EstimatePdfs from "./EstimatePdfs.tsx";
 import { useEffect, useRef, useState } from "react";
 
 import AddressField from "./AddressField.tsx";
@@ -104,6 +105,12 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
 
   return (
     <div className="sc-estimate">
+      {ws.pricing.lines.length > 0 && (
+        <section className="sc-card">
+          <h2 className="sc-h2">Estimate PDFs</h2>
+          <EstimatePdfs ws={ws} />
+        </section>
+      )}
 
       {!ready && (
         <section className="sc-card sc-card-warn">
