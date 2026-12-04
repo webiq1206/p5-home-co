@@ -115,7 +115,7 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
     ? `Estimate ${links.estimateNumber ?? ""}: ${links.status}.`.replace("Estimate :", "Estimate:")
     : `${links.status.replace(/\.$/, "")}.`;
   const rangeLine = r.range
-    ? `${money(r.range.low)} to ${money(r.range.high)} (${(r.range.width * 100).toFixed(1)}% each way; risks: ${r.range.risks.join(", ") || "none"})`
+    ? `${money(r.range.low)} to ${money(r.range.high)} (${(r.range.width * 100).toFixed(1)}% above the base price; risks: ${r.range.risks.join(", ") || "none"})`
     : "";
 
   const property = row.property as Record<string, unknown> | null;

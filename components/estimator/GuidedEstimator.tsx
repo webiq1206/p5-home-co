@@ -139,6 +139,42 @@ function Cards({
   );
 }
 
+/**
+ * A number a person can type. The field holds what was typed until they leave
+ * it or press Enter; only then is it brought inside the limits and onto the
+ * step. Clamping on every keystroke turned "3" into the minimum before the
+ * rest of "3000" could be typed.
+ */
+function TypedNumber({ value, min, max, step, className, onCommit }: { value: number; min: number; max: number; step: number; className: string; onCommit: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const n = Number(text);
+    if (text.trim() === "" || !Number.isFinite(n)) return setText(String(value));
+    onCommit(n);
+    setText(String(value));
+  };
+  return (
+    <input
+      className={className}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={step}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        }
+      }}
+    />
+  );
+}
+
 export default function GuidedEstimator({
   brand,
   images,
@@ -614,19 +650,7 @@ export default function GuidedEstimator({
               <span className={styles.srOnly}>
                 {q.prompt} ({q.unit})
               </span>
-              <input
-                className={styles.stepInput}
-                type="number"
-                inputMode="numeric"
-                min={q.min}
-                max={q.max}
-                step={q.step}
-                value={value}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (Number.isFinite(n)) answer(q.id, n, false);
-                }}
-              />
+              <TypedNumber className={styles.stepInput} min={q.min} max={q.max} step={q.step} value={value} onCommit={set} />
               <span className={styles.stepUnit}>{q.unit}</span>
             </label>
             <button type="button" className={styles.stepButton} aria-label={`More ${q.unit}`} onClick={() => set(value + q.step)} disabled={value >= q.max}>

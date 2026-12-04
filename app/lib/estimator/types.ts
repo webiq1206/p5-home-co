@@ -206,12 +206,24 @@ export const WHOLE_PROJECT_NOTE =
  * division; this rebuilds the view from named fields so those prices never
  * reach a page, a link or an email again. The stored row is not changed.
  */
+/**
+ * How one line of work reads to a customer. Our own project hours are part of
+ * the work, not a quantity the customer buys, so they show as words alone; the
+ * balance that brings a small visit up to the minimum is named plainly.
+ */
+export function customerItem(i: { text: string; quantity: number; unit: string; allowance: boolean }): { text: string; quantity: number; unit: string; allowance: boolean } {
+  const text = String(i.text);
+  if (/^Project (management|administration|accounting)$/i.test(text)) return { text, quantity: 1, unit: "LS", allowance: false };
+  if (/^(Balance to the minimum service charge|One-hour minimum, balance)$/i.test(text)) return { text: "Visit minimum", quantity: 1, unit: "LS", allowance: false };
+  return { text, quantity: Number(i.quantity), unit: String(i.unit), allowance: Boolean(i.allowance) };
+}
+
 export function publicEstimate(view: CustomerEstimate): CustomerEstimate {
   const divisions = Array.isArray(view.divisions)
     ? view.divisions.map((d) => ({
         code: String(d.code),
         name: String(d.name),
-        items: (Array.isArray(d.items) ? d.items : []).map((i) => ({ text: String(i.text), quantity: Number(i.quantity), unit: String(i.unit), allowance: Boolean(i.allowance) })),
+        items: (Array.isArray(d.items) ? d.items : []).map((i) => customerItem(i)),
       }))
     : [];
   // The note on older estimates described "division amounts", which are no longer shown.

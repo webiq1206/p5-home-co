@@ -257,3 +257,38 @@ test("handyman: the customer sees how the visit minimum applies", () => {
     assert.ok(e.range.low >= 120, `${project} starts at ${e.range.low}`);
   }
 });
+
+// ------------------------------------------------- final audit, 4 December 2026
+
+test("a size chip is priced as the size it says: every preset and limit sits on the question's step", () => {
+  for (const flow of FLOWS) {
+    for (const q of flow.questions) {
+      if (q.kind !== "number") continue;
+      for (const n of [q.min, q.max, q.default, ...(q.presets ?? [])]) {
+        assert.equal((n - q.min) % q.step, 0, `${flow.id}.${q.id}: ${n} is not on the step of ${q.step} from ${q.min}`);
+      }
+    }
+  }
+  const shop = view(price("garage-shop", { sqft: 1500 }));
+  assert.ok(JSON.stringify(shop).includes("1,500"), "a 1,500 sq ft shop is described as 1,500 sq ft");
+});
+
+test("the customer's scope shows our own hours as words, and the small-visit balance as the visit minimum", () => {
+  const kitchen = view(price("kitchen-remodel", {}));
+  const items = kitchen.divisions.flatMap((d) => d.items);
+  const ours = items.filter((i) => /^Project (management|administration|accounting)$/.test(i.text));
+  assert.ok(ours.length > 0, "the project hours are still listed as work");
+  for (const i of ours) assert.deepEqual([i.quantity, i.unit, i.allowance], [1, "LS", false], `${i.text} shows hours or an allowance tag`);
+  const picture = view(price("handyman", { tasks: { "hang-art": 1 } }));
+  const texts = picture.divisions.flatMap((d) => d.items.map((i) => i.text));
+  assert.ok(!texts.some((t) => /balance/i.test(t)), `an internal line name reached the customer: ${texts.join(" | ")}`);
+  const stored = publicEstimate({ ...kitchen, divisions: [{ code: "01", name: "General", items: [{ text: "Project management", quantity: 13.74, unit: "HR", allowance: true }] }] });
+  assert.deepEqual(stored.divisions[0].items[0], { text: "Project management", quantity: 1, unit: "LS", allowance: false });
+});
+
+test("a plain room or sunroom addition lists no plumbing it does not include", () => {
+  for (const kind of ["room", "sunroom"]) {
+    const v = view(price("addition", { kind }));
+    assert.ok(!v.divisions.some((d) => d.code === "22"), `${kind} addition lists plumbing`);
+  }
+});
