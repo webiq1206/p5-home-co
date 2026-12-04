@@ -193,6 +193,26 @@ export async function currentDoc(project: ProjectRow): Promise<{ version: Versio
 
 const TEXT_BUDGET = 400_000;
 const MAX_IMAGES = 30;
+/** Further batches of photographs are started only this early in a request, so the answer always arrives. */
+const PHOTO_BATCH_WINDOW_MS = 120_000;
+
+/** Split a list into batches of at most `size`. */
+export function batches<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * What the model builds on, and which files it need not open again. While a
+ * proposal waits for review its files are not yet "in the scope", so an update
+ * made meanwhile continues from the proposal instead of reading the same
+ * files a second time and never reaching the rest.
+ */
+export function continueFrom(current: ScopeDoc | null, pending: Proposal | null): { base: ScopeDoc | null; alreadyRead: Set<number> } {
+  if (!current || !pending?.generated || !pending.sourceIds?.length) return { base: current, alreadyRead: new Set() };
+  return { base: pending.generated, alreadyRead: new Set(pending.sourceIds) };
+}
 
 /** How long one request spends reading pages before handing back so the next request can continue. */
 const SHEET_BUDGET_MS = 200_000;
@@ -239,7 +259,9 @@ export async function processProject(projectId: number, userId: number): Promise
     //    sent again (the current scope carries what they said); all text is.
     await setProjectState(projectId, { processing_state: "running", processing_note: "Building the scope" });
     const { version: current, doc: currentScope } = await currentDoc(project);
+    const { base: modelBase, alreadyRead } = continueFrom(current ? currentScope : null, project.pending_proposal);
     const sources: SourceInput[] = [];
+    const laterPhotos: SourceInput[] = [];
     const unfinished: string[] = [];
     let stalled = 0;
     let budget = TEXT_BUDGET;
@@ -259,7 +281,7 @@ export async function processProject(projectId: number, userId: number): Promise
       }
       // A recording that has no transcript yet is not a document to open.
       if (isAudioSource(a)) continue;
-      if (["document", "photo", "quote"].includes(a.kind) && !a.used_in_version) {
+      if (["document", "photo", "quote"].includes(a.kind) && !a.used_in_version && !alreadyRead.has(a.id)) {
         const store = await assetStorage(projectId, a.id);
         try {
           const data = await readBytes(store!);
@@ -292,7 +314,8 @@ export async function processProject(projectId: number, userId: number): Promise
           }
           const prepared = await prepareForModel(a.file_name ?? "file", a.mime_type ?? "", data);
           if (prepared.kind === "image" && ++images > MAX_IMAGES) {
-            failures.push(`${a.label || a.file_name}: more than ${MAX_IMAGES} photos in one update; run Update scope again to read the rest.`);
+            // Read after the first batch, thirty at a time, building on what the earlier ones gave.
+            laterPhotos.push({ ...base, prepared, bodyText: a.body_text });
             continue;
           }
           if (prepared.kind === "none") {
@@ -314,6 +337,9 @@ export async function processProject(projectId: number, userId: number): Promise
     if (unfinished.length) {
       const stuck = stalled > 0 && Date.now() <= started + SHEET_BUDGET_MS;
       return { ok: true, partial: !stuck, message: `${unfinished.join(" ")}${stuck ? " Tap Update scope to try those pages again." : " Still reading."}` };
+    }
+    if (!sources.length && alreadyRead.size) {
+      return { ok: true, message: "Everything added so far is already in the proposed changes waiting for review." };
     }
     if (!sources.length) {
       return { ok: false, message: failures.length ? `Nothing could be read. ${failures.join(" ")}` : "Add a recording, note or file first." };
@@ -341,7 +367,7 @@ export async function processProject(projectId: number, userId: number): Promise
           billingAddress: project.billing_address,
         },
       },
-      current: current ? currentScope : null,
+      current: modelBase,
       sources,
       customerRecords: customerRecords.map((c) => `${c.display_name} ${JSON.stringify({ email: (c.raw as { PrimaryEmailAddr?: { Address?: string } }).PrimaryEmailAddr?.Address, address: (c.raw as { BillAddr?: unknown }).BillAddr })}`),
       productionRateCodes: Object.keys(settings.productionRates),
@@ -360,10 +386,30 @@ export async function processProject(projectId: number, userId: number): Promise
       });
       failures.push(`PDFs were read as text only (${(error as Error).message.slice(0, 120)})`);
     }
-    const generated = carryForward(
-      current ? currentScope : null,
-      normalizeScope(raw, { assetIds: assets.map((a) => a.id), validCostCode: (c) => Boolean(costBookEntry(c)) }),
-    );
+    const normalize = (x: unknown) => normalizeScope(x, { assetIds: assets.map((a) => a.id), validCostCode: (c) => Boolean(costBookEntry(c)) });
+    let generated = carryForward(modelBase, normalize(raw));
+    const readIds = sources.map((x) => x.assetId);
+    // The rest of the photographs, thirty at a time, each batch adding to the scope so far.
+    const photoBatches = batches(laterPhotos, MAX_IMAGES);
+    let unreadPhotos = 0;
+    for (let i = 0; i < photoBatches.length; i++) {
+      const batch = photoBatches[i];
+      if (Date.now() > started + PHOTO_BATCH_WINDOW_MS) {
+        unreadPhotos = photoBatches.slice(i).reduce((n, b) => n + b.length, 0);
+        break;
+      }
+      await setProjectState(projectId, { processing_state: "running", processing_note: `Reading photos ${MAX_IMAGES * (i + 1) + 1} to ${MAX_IMAGES * (i + 1) + batch.length}` });
+      try {
+        generated = carryForward(generated, normalize(await extractScope({ ...extractInput, current: generated, sources: batch })));
+        readIds.push(...batch.map((x) => x.assetId));
+      } catch (error) {
+        unreadPhotos = photoBatches.slice(i).reduce((n, b) => n + b.length, 0);
+        failures.push(`${unreadPhotos} photos were not read yet (${(error as Error).message.slice(0, 120)})`);
+        break;
+      }
+    }
+    // Continuing from a waiting proposal: what a person set on the saved scope since then still wins.
+    if (current && alreadyRead.size) generated = carryForward(currentScope, generated);
     // Every line is matched to the cost book and its stated quantity kept (matching.ts).
     const matching = await improveMatches(generated).catch((error) => {
       failures.push(`The second cost book matching pass did not run (${(error as Error).message.slice(0, 120)})`);
@@ -371,7 +417,7 @@ export async function processProject(projectId: number, userId: number): Promise
     });
 
     let message: string;
-    const sourceIds = sources.map((x) => x.assetId);
+    const sourceIds = [...new Set([...alreadyRead, ...readIds])];
     const markUsed = async (versionId: number) => {
       for (const id of sourceIds) await updateAsset(id, { used_in_version: versionId });
     };
@@ -394,7 +440,10 @@ export async function processProject(projectId: number, userId: number): Promise
         message = applicable ? `${applicable} proposed change(s) to review.` : "No changes to apply. Some differences were noted for review.";
       }
     }
-    await logEvent(projectId, "processed", { sources: sources.length, failures, matching }, userId);
+    await logEvent(projectId, "processed", { sources: sources.length, laterPhotos: laterPhotos.length, unreadPhotos, failures, matching }, userId);
+    if (unreadPhotos && !failures.some((f) => f.includes("photos were not read yet"))) {
+      message = `${message} ${unreadPhotos} more photos are waiting: tap Update scope to read them. Nothing read so far is lost.`;
+    }
     return { ok: true, message: failures.length ? `${message} Could not read: ${failures.join(" ")}` : message };
   } catch (error) {
     await logEvent(projectId, "process-failed", { error: (error as Error).message }, userId).catch(() => undefined);

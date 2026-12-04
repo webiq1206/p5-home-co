@@ -104,6 +104,30 @@ export function buildEstimatePayload(input: {
   };
 }
 
+type ClientFields = { BillEmail?: { Address?: string } | null; BillAddr?: Partial<QboAddress> | null; ShipAddr?: Partial<QboAddress> | null };
+
+/**
+ * Do two estimates name a different client email or address? Compared as
+ * words, so an address saved whole on one line and the same address in
+ * street, city, state and ZIP fields are the same address.
+ */
+export function clientFieldsDiffer(a: ClientFields | null | undefined, b: ClientFields | null | undefined): boolean {
+  const flat = (x?: Partial<QboAddress> | null) =>
+    [x?.Line1, x?.City, x?.CountrySubDivisionCode, x?.PostalCode].filter(Boolean).join(" ").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const email = (x?: { Address?: string } | null) => (x?.Address ?? "").trim().toLowerCase();
+  return email(a?.BillEmail) !== email(b?.BillEmail) || flat(a?.BillAddr) !== flat(b?.BillAddr) || flat(a?.ShipAddr) !== flat(b?.ShipAddr);
+}
+
+/** The client email and addresses an estimate for this project carries today. */
+export function clientFieldsFor(p: { client_email?: string | null; billing_address?: string | null; project_address?: string | null }): ClientFields {
+  const bill = p.billing_address || p.project_address;
+  return {
+    ...(p.client_email ? { BillEmail: { Address: p.client_email } } : {}),
+    ...(bill ? { BillAddr: qboAddress(bill) } : {}),
+    ...(p.project_address ? { ShipAddr: qboAddress(p.project_address) } : {}),
+  };
+}
+
 export type QboAddress = { Line1: string; City?: string; CountrySubDivisionCode?: string; PostalCode?: string };
 
 /**

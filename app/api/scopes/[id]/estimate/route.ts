@@ -101,7 +101,8 @@ export async function POST(request: Request, { params }: Ctx) {
               live.TxnStatus !== "Pending" || live.EmailStatus !== "NotSet") {
             throw new Error("Only an unsent QuickBooks draft can be updated. Issued estimates stay at their original pricing.");
           }
-          if (live.CustomerRef?.value !== latest.qbo_project_id) {
+          // A draft a website made sits under the customer; the revision files it under the job's project.
+          if (live.CustomerRef?.value !== latest.qbo_project_id && live.CustomerRef?.value !== latest.qbo_customer_id) {
             throw new Error("The saved QuickBooks draft belongs to a different customer or project. It was not updated.");
           }
         }
