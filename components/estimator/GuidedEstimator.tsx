@@ -659,7 +659,7 @@ export default function GuidedEstimator({
         </div>
       );
       primary = (
-        <button type="button" className={styles.primary} onClick={forward}>
+        <button key="continue" type="button" className={styles.primary} onClick={forward}>
           Continue
         </button>
       );
@@ -714,7 +714,7 @@ export default function GuidedEstimator({
         </div>
       );
       primary = (
-        <button type="button" className={styles.primary} onClick={forward} disabled={total === 0}>
+        <button key="continue-count" type="button" className={styles.primary} onClick={forward} disabled={total === 0}>
           {total === 0 ? "Choose at least one" : `Continue with ${total} ${total === 1 ? "item" : "items"}`}
         </button>
       );
@@ -793,7 +793,7 @@ export default function GuidedEstimator({
       </form>
     );
     primary = (
-      <button type="submit" form="ge-contact" className={styles.primary} disabled={sending}>
+      <button key="submit" type="submit" form="ge-contact" className={styles.primary} disabled={sending}>
         {sending ? "Preparing your estimate..." : "Show my estimate"}
       </button>
     );
@@ -809,7 +809,7 @@ export default function GuidedEstimator({
           <span style={{ width: `${progress}%` }} />
         </div>
         <span className={styles.count} aria-hidden="true">
-          {flow ? `${index + 1} of ${steps.length}` : ""}
+          {flow ? `Step ${index + 1}` : ""}
         </span>
       </div>
       <div key={`${flow?.id ?? "start"}-${stepName}-${property ? "p" : ""}`} className={styles.screen} data-direction={direction}>
