@@ -1,19 +1,24 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {PDFDocument,PDFName,PDFString,rgb,type PDFFont,type PDFPage,type RGB} from 'pdf-lib';
+import {PDFDocument,PDFName,PDFString,rgb,setCharacterSpacing,type PDFFont,type PDFPage,type RGB} from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import type {EstimateDocument} from './estimateDocument.ts';
 import {BRAND_CHARCOAL} from './brand.ts';
 /**
  * The customer estimate as a US Letter PDF, in the template the owner approved on 4 December 2026
- * (the Scopes client PDF, app/lib/scopes/estimatePdf.ts): a short accent bar, the brand, who it is
- * for and where, the whole scope of work by category and line by line with quantities, ONE price for
- * the project, then what is not included, what the estimate assumes and the next steps.
+ * (the Scopes client PDF, app/lib/scopes/estimatePdf.ts), on the company letterhead: who it is for
+ * and where, the whole scope of work by category and line by line with quantities, ONE price for the
+ * project, then what is not included, what the estimate assumes and the next steps.
  *
  * No line, unit or category price is ever drawn here, and no cost or margin: the document model
- * carries none (customerProjection.ts) and this file prints no amount but the total. Each site keeps
- * its own logo and accent; the small P5 mark and "A P5 Home Co brand" sit in the footer of every
- * brand except P5 itself. adminEstimate.ts draws the internal file on the same sheet.
+ * carries none (customerProjection.ts) and this file prints no amount but the total.
+ *
+ * The letterhead (owner, 4 December 2026: "they must include our actual logo ... the same design as
+ * our letterhead") is drawn on every page by openSheet(), measured from the owner's letterhead files:
+ * the site's own logo top left, the contact block top right, a thin rule in the site's accent, and a
+ * footer rule with the company name on the left and its family line on the right. A child site prints
+ * its own logo, accent and contacts and says it is a P5 Home Co company. adminEstimate.ts and the
+ * Scopes PDFs draw on the same sheet.
  */
 export const ASSETS='p5-estimate';
 export const hex=(h:string):RGB=>rgb(parseInt(h.slice(1,3),16)/255,parseInt(h.slice(3,5),16)/255,parseInt(h.slice(5,7),16)/255);
@@ -31,10 +36,12 @@ export function wrap(text:string,font:PDFFont,size:number,width:number,firstInde
   }
   if(line||!lines.length)lines.push(line);return lines;
 }
-const W=612,H=792,M=48,RIGHT=W-M,WIDTH=W-2*M,FLOOR=74;
+const W=612,H=792,M=36,RIGHT=W-M,WIDTH=W-2*M,FLOOR=66,BODY_TOP=H-118;
+/** The name on the owner's letterhead, above the phone, email and site. */
+export const LETTERHEAD_CONTACT='Nick Perkins, Owner';
 const BAND=rgb(.95,.94,.91),RULE=rgb(.82,.8,.76),MUTED=rgb(.42,.41,.39);
 type TextOpts={size?:number;bold?:boolean;color?:RGB;right?:number};
-type SheetBrand={logo:string;accent:string;ink?:string;endorsed?:boolean;name:string;domain:string};
+export type SheetBrand={logo:string;accent:string;ink?:string;endorsed?:boolean;name:string;domain:string;phone:string;email:string};
 /** One sheet for the customer and the internal PDF, so the two cannot drift apart in look. */
 export interface PdfSheet {
   pdf:PDFDocument;page:PDFPage;y:number;regular:PDFFont;bold:PDFFont;ink:RGB;muted:RGB;accent:RGB;band:RGB;
@@ -49,9 +56,10 @@ export interface PdfSheet {
   heading(value:string):void;
   list(items:string[],opts?:{color?:RGB;size?:number}):void;
   link(x:number,y:number,w:number,h:number,uri:string):void;
-  /** The accent bar, the logo, the label on the right and the two columns of facts. */
-  header(label:string,sub:[string,string][],left:[string,string[]][],right:[string,string[]][],labelColor?:RGB):void;
-  bytes(footer:{left:string;right:string;mark?:boolean}):Promise<Buffer>;
+  /** Under the letterhead on the first page: what the document is, then the two columns of facts. */
+  header(label:string,left:[string,string[]][],right:[string,string[]][],labelColor?:RGB):void;
+  /** `note` sits in the middle of the footer of every page, before the page number. */
+  bytes(note:string):Promise<Buffer>;
 }
 export async function openSheet(brand:SheetBrand):Promise<PdfSheet>{
   const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
@@ -62,10 +70,9 @@ export async function openSheet(brand:SheetBrand):Promise<PdfSheet>{
   const bold=await pdf.embedFont(await asset(`${ASSETS}/estimate-sans-bold.ttf`),{subset:true});
   const logoBytes=await asset(brand.logo.replace(/^\//,''));
   const logo=/\.jpe?g$/i.test(brand.logo)?await pdf.embedJpg(logoBytes):await pdf.embedPng(logoBytes);
-  const mark=brand.endorsed?await pdf.embedPng(await asset(`${ASSETS}/p5-mark.png`)):null;
   const s:PdfSheet={pdf,page:undefined as unknown as PDFPage,y:0,regular,bold,ink:hex(brand.ink||BRAND_CHARCOAL),muted:MUTED,accent:hex(brand.accent),band:BAND,
     left:M,right:RIGHT,width:WIDTH,repeat:null,
-    need(height){if(s.y-height>=FLOOR)return false;s.page=pdf.addPage([W,H]);s.y=H-M-10;s.repeat?.();return true;},
+    need(height){if(s.y-height>=FLOOR)return false;addPage();s.repeat?.();return true;},
     text(value,x,o={}){const size=o.size??9.5,font=o.bold?bold:regular,t=clean(value);
       s.page.drawText(t,{x:o.right!==undefined?o.right-font.widthOfTextAtSize(t,size):x,y:s.y,size,font,color:o.color??s.ink});},
     para(value,x,width,o={}){const size=o.size??9.5,lead=size*1.38;
@@ -80,43 +87,48 @@ export async function openSheet(brand:SheetBrand):Promise<PdfSheet>{
       const ref=pdf.context.register(annot);const annots=s.page.node.lookup(PDFName.of('Annots'));
       if(annots&&'push' in (annots as object))(annots as unknown as {push:(r:unknown)=>void}).push(ref);else s.page.node.set(PDFName.of('Annots'),pdf.context.obj([ref]));
     },
-    header(label,sub,left,right,labelColor=MUTED){
-      s.page.drawRectangle({x:M,y:s.y-2,width:28,height:3,color:s.accent});s.y-=14;
-      const scale=Math.min(220/logo.width,30/logo.height),lh=logo.height*scale;
-      s.page.drawImage(logo,{x:M,y:s.y-lh,width:logo.width*scale,height:lh});
-      const top=s.y;s.y=top-12;s.text(label,0,{size:11,bold:true,color:labelColor,right:RIGHT});
-      // Contacts under the label, each one a link.
-      s.y=top-25;let x=RIGHT;
-      for(const [value,uri] of [...sub].reverse()){const w=regular.widthOfTextAtSize(clean(value),8.5);x-=w;s.text(value,x,{size:8.5,color:MUTED});if(uri)s.link(x,s.y-2,w,11,uri);x-=regular.widthOfTextAtSize('   ',8.5);}
-      s.y=top-Math.max(lh,30)-20;
+    header(label,left,right,labelColor=s.ink){
+      s.text(label,M,{size:13,bold:true,color:labelColor});s.y-=24;
       const start=s.y;
       const column=(rows:[string,string[]][],cx:number,cw:number)=>{s.y=start;
         for(const [k,values] of rows){const shown=values.filter(v=>clean(v).trim());if(!shown.length)continue;
           s.text(k.toUpperCase(),cx,{size:7.5,bold:true,color:MUTED});s.y-=12;shown.forEach(v=>s.para(v,cx,cw,{size:10}));s.y-=5;}
         return s.y;};
       const a=column(left,M,250),b=column(right,M+290,WIDTH-290);
-      s.y=Math.min(a,b)-4;s.rule(s.ink);s.y-=18;
+      s.y=Math.min(a,b)-4;s.rule();s.y-=18;
     },
-    async bytes(footer){
+    async bytes(note){
       const pages=pdf.getPages();
+      // The letterhead footer: the accent rule, the company name spaced out on the left, its family line on the right.
+      const name=clean(brand.name).replace(/[.,]/g,'').toUpperCase(),family=brand.endorsed?'A P5 HOME CO COMPANY':'THE HOME COMPANY';
       pages.forEach((p,i)=>{
-        p.drawLine({start:{x:M,y:58},end:{x:RIGHT,y:58},thickness:.5,color:RULE});
-        const fx=footer.mark&&mark?M+26:M;if(footer.mark&&mark)p.drawImage(mark,{x:M,y:34,width:18,height:18});
-        p.drawText(clean(footer.left),{x:fx,y:40,size:7.5,font:regular,color:MUTED});
-        const n=`${footer.right}  |  Page ${i+1} of ${pages.length}`;
-        p.drawText(clean(n),{x:RIGHT-regular.widthOfTextAtSize(clean(n),7.5),y:40,size:7.5,font:regular,color:MUTED});
+        p.drawLine({start:{x:M,y:46},end:{x:RIGHT,y:46},thickness:.75,color:s.accent});
+        p.pushOperators(setCharacterSpacing(1.6));p.drawText(name,{x:M,y:31,size:7.5,font:regular,color:MUTED});p.pushOperators(setCharacterSpacing(0));
+        p.drawText(family,{x:RIGHT-regular.widthOfTextAtSize(family,7.5),y:31,size:7.5,font:regular,color:MUTED});
+        const mid=clean(`${note}  |  Page ${i+1} of ${pages.length}`);
+        p.drawText(mid,{x:(W-regular.widthOfTextAtSize(mid,7))/2,y:31,size:7,font:regular,color:MUTED});
       });
       return Buffer.from(await pdf.save());
     },
   };
-  s.page=pdf.addPage([W,H]);s.y=H-M;
+  /** Every page is the letterhead: logo, contacts and the accent rule, exactly where the owner's file has them. */
+  const addPage=()=>{
+    const page=pdf.addPage([W,H]);s.page=page;
+    const scale=Math.min(300/logo.width,36/logo.height),lh=logo.height*scale;
+    page.drawImage(logo,{x:M+2,y:H-42-lh,width:logo.width*scale,height:lh});
+    const contacts:[string,string][]=[[LETTERHEAD_CONTACT,''],[brand.phone,`tel:${brand.phone.replace(/[^0-9+]/g,'')}`],[brand.email,`mailto:${brand.email}`],[brand.domain,`https://${brand.domain}`]];
+    const cx=RIGHT-Math.max(...contacts.map(([v])=>regular.widthOfTextAtSize(clean(v),8.5)));
+    contacts.forEach(([value,uri],i)=>{s.y=H-39-i*12;s.text(value,cx,{size:8.5});if(uri)s.link(cx,s.y-2,regular.widthOfTextAtSize(clean(value),8.5),11,uri);});
+    page.drawLine({start:{x:M,y:H-95},end:{x:RIGHT,y:H-95},thickness:.75,color:s.accent});
+    s.y=BODY_TOP;
+  };
+  addPage();
   return s;
 }
 export async function renderEstimatePdf(doc:EstimateDocument):Promise<Buffer>{
   const s=await openSheet(doc.brand);
   const {left:L,right:R,width:WD}=s;
   s.header('Preliminary online estimate',
-    [[doc.brand.phone,doc.review.tel],[doc.brand.email,`mailto:${doc.brand.email}`],[doc.brand.domain,`https://${doc.brand.domain}`]],
     [['Prepared for',[doc.customer.name,doc.customer.email,doc.customer.phone]],['Job site',doc.location.length?doc.location:['To be confirmed']]],
     [['Project',[doc.title,doc.projectName]],['Date',[doc.issuedLabel]],['Estimate',[doc.reference]]]);
 
@@ -179,11 +191,11 @@ export async function renderEstimatePdf(doc:EstimateDocument):Promise<Buffer>{
    s.link(L+10,s.y-3,s.regular.widthOfTextAtSize(e,9.5),13,doc.review.mailto);s.link(L+10+s.regular.widthOfTextAtSize(e+sep,9.5),s.y-3,s.regular.widthOfTextAtSize(p,9.5),13,doc.review.tel);
    s.y-=30;}
   s.para(doc.notice.lead,L,WD,{size:9,bold:true});s.para(doc.notice.text,L,WD,{size:9,color:s.muted});
-  if(doc.legalLine){s.y-=4;s.para(doc.legalLine,L,WD,{size:8,color:s.muted});}
+  if(doc.legalLine||doc.brand.endorsed){s.y-=4;s.para([doc.brand.endorsed?`${doc.brand.name}: A P5 Home Co brand.`:'',doc.legalLine].filter(Boolean).join(' '),L,WD,{size:8,color:s.muted});}
 
   const pdf=s.pdf;
   pdf.setTitle(`${doc.brand.name} preliminary online estimate ${doc.reference}`);pdf.setAuthor(doc.brand.name);
   pdf.setSubject('Preliminary estimate, not a contract');pdf.setKeywords([doc.templateVersion,doc.service]);
   if(doc.issuedAt&&Number.isFinite(Date.parse(doc.issuedAt))){pdf.setCreationDate(new Date(doc.issuedAt));pdf.setModificationDate(new Date(doc.issuedAt));}
-  return s.bytes({left:doc.brand.endorsed?'A P5 Home Co brand':`${doc.brand.name}  |  ${doc.brand.domain}`,right:`Estimate ${doc.reference}`,mark:doc.brand.endorsed});
+  return s.bytes(`Estimate ${doc.reference}`);
 }

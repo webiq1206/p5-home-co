@@ -8,11 +8,17 @@
  *             totals, gross profit and margin, and where the money goes.
  *
  * Both are built from the same priced lines the Pricing screen shows, so the
- * PDFs, the screen and the QuickBooks estimate cannot disagree. Pure: no
- * database, no network. The route decides who may ask for which.
+ * PDFs, the screen and the QuickBooks estimate cannot disagree. No database,
+ * no network. The route decides who may ask for which.
+ *
+ * Both are drawn on the company letterhead (`openSheet()` in
+ * lib/p5/estimatePdf.ts: the real logo, the contact block, the accent rule and
+ * the footer), P5 Home Co's unless the caller passes a child site's.
  */
 
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { rgb, type PDFFont } from "pdf-lib";
+
+import { openSheet, wrap as wrapWords, type PdfSheet, type SheetBrand } from "../../../lib/p5/estimatePdf.ts";
 
 import { divisionName, divisionOrder, unitLabel, withoutDivisionPrefix } from "./divisions.ts";
 import type { EstimateLine, PricingResult, ScopeDoc } from "./types.ts";
@@ -33,18 +39,18 @@ export type EstimatePdfInput = {
   dateLabel: string;
   doc: Pick<ScopeDoc, "summary" | "inclusions" | "exclusions" | "assumptions">;
   pricing: PricingResult;
+  /** Whose letterhead: the site the job came from. P5 Home Co when left out. */
+  brand?: SheetBrand;
 };
 
-const W = 612;
-const H = 792;
-const M = 48;
-const INK = rgb(0.13, 0.13, 0.12);
-const MUTED = rgb(0.42, 0.41, 0.39);
-const RULE = rgb(0.82, 0.8, 0.76);
-const BAND = rgb(0.95, 0.94, 0.91);
-const TAN = rgb(0.72, 0.6, 0.42);
+const P5: SheetBrand = {
+  name: "P5 Home Co", domain: "p5homeco.com", accent: "#A58C72", phone: "(208) 477-1169", email: "hello@p5homeco.com",
+  logo: "/brands/p5-home-co-lockup-dark.png", endorsed: false,
+};
 
-/** The standard fonts hold Windows-1252 only: anything else would throw. */
+const MUTED = rgb(0.42, 0.41, 0.39);
+
+/** Plain punctuation and no control characters, whatever a source document carried. */
 export function pdfText(value: unknown): string {
   return String(value ?? "")
     .replace(/[‐-―]/g, "-")
@@ -62,27 +68,8 @@ export const usd = (n: number) =>
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const qty = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
-  const out: string[] = [];
-  for (const para of pdfText(text).split("\n")) {
-    let line = "";
-    for (const word of para.split(" ").filter(Boolean)) {
-      let w = word;
-      // A word wider than the column is cut, never allowed to run off the page.
-      while (font.widthOfTextAtSize(w, size) > width && w.length > 1) {
-        let n = w.length - 1;
-        while (n > 1 && font.widthOfTextAtSize(w.slice(0, n), size) > width) n--;
-        if (line) { out.push(line); line = ""; }
-        out.push(w.slice(0, n));
-        w = w.slice(n);
-      }
-      const next = line ? `${line} ${w}` : w;
-      if (font.widthOfTextAtSize(next, size) > width && line) { out.push(line); line = w; } else line = next;
-    }
-    if (line) out.push(line);
-  }
-  return out;
-}
+const wrap = (text: string, font: PDFFont, size: number, width: number): string[] =>
+  pdfText(text).split("\n").flatMap((para) => (para.trim() ? wrapWords(para, font, size, width) : []));
 
 /** What a line is called: its title, then its wording, never with a division in front. */
 function lineWords(l: Pick<EstimateLine, "title" | "description">): { title: string; body: string } {
@@ -102,122 +89,22 @@ function byDivision(lines: EstimateLine[]): { code: string; lines: EstimateLine[
   return codes.map((code) => ({ code, lines: lines.filter((l) => l.division === code) }));
 }
 
-class Sheet {
-  pdf!: PDFDocument;
-  font!: PDFFont;
-  bold!: PDFFont;
-  page!: PDFPage;
-  y = 0;
-  footer = "";
-  /** Drawn again at the top of every new page (a table heading). */
-  repeat: (() => void) | null = null;
+type Sheet = PdfSheet;
 
-  static async open(footer: string): Promise<Sheet> {
-    const s = new Sheet();
-    s.pdf = await PDFDocument.create();
-    s.font = await s.pdf.embedFont(StandardFonts.Helvetica);
-    s.bold = await s.pdf.embedFont(StandardFonts.HelveticaBold);
-    s.footer = footer;
-    s.addPage();
-    return s;
-  }
-  addPage() {
-    this.page = this.pdf.addPage([W, H]);
-    this.y = H - M;
-  }
-  need(height: number) {
-    if (this.y - height >= M + 24) return;
-    this.addPage();
-    this.repeat?.();
-  }
-  text(value: string, x: number, opts: { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; right?: number } = {}) {
-    const size = opts.size ?? 9.5;
-    const font = opts.bold ? this.bold : this.font;
-    const t = pdfText(value);
-    const at = opts.right !== undefined ? opts.right - font.widthOfTextAtSize(t, size) : x;
-    this.page.drawText(t, { x: at, y: this.y, size, font, color: opts.color ?? INK });
-  }
-  para(value: string, x: number, width: number, opts: { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; gap?: number } = {}) {
-    const size = opts.size ?? 9.5;
-    const lead = size * 1.38;
-    for (const line of wrap(value, opts.bold ? this.bold : this.font, size, width)) {
-      this.need(lead);
-      this.text(line, x, opts);
-      this.y -= lead;
-    }
-    this.y -= opts.gap ?? 0;
-  }
-  rule(color = RULE) {
-    this.page.drawLine({ start: { x: M, y: this.y }, end: { x: W - M, y: this.y }, thickness: 0.6, color });
-  }
-  band(height: number) {
-    this.page.drawRectangle({ x: M, y: this.y - height + 13, width: W - 2 * M, height, color: BAND });
-  }
-  heading(value: string) {
-    this.need(90);
-    this.y -= 8;
-    this.text(value.toUpperCase(), M, { size: 8.5, bold: true, color: MUTED });
-    this.y -= 6;
-    this.rule();
-    this.y -= 14;
-  }
-  list(items: string[]) {
-    for (const item of items.filter((i) => pdfText(i).trim())) {
-      const lines = wrap(item, this.font, 9.5, W - 2 * M - 12);
-      lines.forEach((line, i) => {
-        this.need(13);
-        if (i === 0) this.text("-", M);
-        this.text(line, M + 12);
-        this.y -= 13;
-      });
-    }
-  }
-  async bytes(): Promise<Uint8Array> {
-    const pages = this.pdf.getPages();
-    pages.forEach((p, i) => {
-      p.drawLine({ start: { x: M, y: M + 6 }, end: { x: W - M, y: M + 6 }, thickness: 0.5, color: RULE });
-      p.drawText(pdfText(this.footer), { x: M, y: M - 6, size: 7.5, font: this.font, color: MUTED });
-      const n = `Page ${i + 1} of ${pages.length}`;
-      p.drawText(n, { x: W - M - this.font.widthOfTextAtSize(n, 7.5), y: M - 6, size: 7.5, font: this.font, color: MUTED });
-    });
-    return this.pdf.save();
-  }
-}
-
-function header(s: Sheet, input: EstimatePdfInput, label: string) {
-  s.page.drawRectangle({ x: M, y: s.y - 2, width: 28, height: 3, color: TAN });
-  s.y -= 22;
-  s.text("P5 Home Co", M, { size: 18, bold: true });
-  s.text(label, 0, { size: 11, bold: true, color: MUTED, right: W - M });
-  s.y -= 26;
-  const left: [string, string][] = [
-    ["Prepared for", input.project.clientName || "Client"],
-    ["Job site", input.project.projectAddress || "Not recorded"],
+function header(s: Sheet, input: EstimatePdfInput, label: string, color?: ReturnType<typeof rgb>) {
+  const left: [string, string[]][] = [
+    ["Prepared for", [input.project.clientName || "Client"]],
+    ["Job site", [input.project.projectAddress || "Not recorded"]],
   ];
   if (input.kind === "internal") {
-    if (input.project.clientEmail) left.push(["Email", input.project.clientEmail]);
-    if (input.project.clientPhone) left.push(["Phone", input.project.clientPhone]);
+    left.push(["Email", [input.project.clientEmail ?? ""]], ["Phone", [input.project.clientPhone ?? ""]]);
   }
-  const right: [string, string][] = [
-    ["Project", input.project.title],
-    ["Date", input.dateLabel],
+  const right: [string, string[]][] = [
+    ["Project", [input.project.title]],
+    ["Date", [input.dateLabel]],
   ];
-  if (input.versionNo !== null) right.push(["Scope version", String(input.versionNo)]);
-  const top = s.y;
-  const column = (rows: [string, string][], x: number, width: number) => {
-    s.y = top;
-    for (const [k, v] of rows) {
-      s.text(k.toUpperCase(), x, { size: 7.5, bold: true, color: MUTED });
-      s.y -= 12;
-      s.para(v, x, width, { size: 10, gap: 5 });
-    }
-    return s.y;
-  };
-  const a = column(left, M, 250);
-  const b = column(right, M + 290, W - 2 * M - 290);
-  s.y = Math.min(a, b) - 4;
-  s.rule(INK);
-  s.y -= 18;
+  if (input.versionNo !== null) right.push(["Scope version", [String(input.versionNo)]]);
+  s.header(label, left, right, color);
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +112,9 @@ function header(s: Sheet, input: EstimatePdfInput, label: string) {
 // ---------------------------------------------------------------------------
 
 async function clientPdf(input: EstimatePdfInput): Promise<Uint8Array> {
-  const s = await Sheet.open(`P5 Home Co  |  Estimate for ${input.project.clientName || "client"}  |  ${input.dateLabel}`);
+  const s = await openSheet(input.brand ?? P5);
+  const M = s.left;
+  const W = s.right + s.left;
   header(s, input, "Estimate");
   const p = input.pricing;
   const base = p.lines.filter((l) => !l.optional && isWork(l));
@@ -238,7 +127,7 @@ async function clientPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   const scope = (lines: EstimateLine[]) => {
     for (const d of byDivision(lines)) {
       s.need(46);
-      s.band(20);
+      s.shade(20);
       s.text(divisionName(d.code), M + 8, { size: 10, bold: true });
       s.y -= 24;
       for (const l of d.lines) {
@@ -265,7 +154,7 @@ async function clientPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   // One price for the whole project. Nothing above this line carries a figure.
   s.need(70);
   s.y -= 6;
-  s.rule(INK);
+  s.rule(s.ink);
   s.y -= 26;
   s.text("Total for the project", M, { size: 12, bold: true });
   s.text(usd(p.totals.basePrice), 0, { size: 16, bold: true, right: W - M });
@@ -293,7 +182,7 @@ async function clientPdf(input: EstimatePdfInput): Promise<Uint8Array> {
     s.list(items);
     s.y -= 6;
   }
-  return s.bytes();
+  return s.bytes(`Estimate for ${input.project.clientName || "client"}  |  ${input.dateLabel}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -322,16 +211,18 @@ export function costTotals(lines: Pick<EstimateLine, "cost" | "price">[]): { cos
 }
 
 async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
-  const s = await Sheet.open(`INTERNAL  |  P5 Home Co pricing for ${input.project.title}  |  ${input.dateLabel}  |  Do not send to the client`);
-  header(s, input, "Internal pricing");
+  const s = await openSheet(input.brand ?? P5);
+  const M = s.left;
+  const W = s.right + s.left;
+  header(s, input, "Internal pricing", rgb(0.62, 0.2, 0.14));
   const p = input.pricing;
-  s.band(22);
+  s.shade(22);
   s.text("For P5 only. This file shows our costs and margin. The client receives the other PDF.", M + 8, { size: 9, bold: true });
   s.y -= 28;
 
   // Columns: description | qty | our unit cost | our cost | client unit price | client price | margin
-  const X = { desc: M, qty: 300, ucost: 352, cost: 408, uprice: 462, price: 520, margin: W - M };
-  const DESC_W = 200;
+  const X = { desc: M, qty: 312, ucost: 366, cost: 424, uprice: 478, price: 534, margin: W - M };
+  const DESC_W = 216;
   const tableHead = () => {
     s.text("LINE", X.desc, { size: 7, bold: true, color: MUTED });
     s.text("QTY", 0, { size: 7, bold: true, color: MUTED, right: X.qty });
@@ -362,11 +253,11 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
       s.y -= 14;
       for (const l of d.lines) {
         const words = lineWords(l);
-        const title = wrap(words.title, s.font, 8.5, DESC_W);
+        const title = wrap(words.title, s.regular, 8.5, DESC_W);
         const label = BASIS[l.basis] ?? l.basis;
         // The source often opens with the same words ("Written quote from ..."): say it once.
         const note = !l.source ? label : l.source.toLowerCase().startsWith(label.toLowerCase()) ? l.source : `${label}: ${l.source}`;
-        const notes = wrap(note, s.font, 7, DESC_W);
+        const notes = wrap(note, s.regular, 7, DESC_W);
         s.need(11 * title.length + 9 * notes.length + 6);
         const margin = l.cost === null || l.price <= 0 ? null : (l.price - l.cost) / l.price;
         title.forEach((line, i) => {
@@ -392,7 +283,7 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
       s.y -= 18;
     }
     s.need(24);
-    s.rule(INK);
+    s.rule(s.ink);
     s.y -= 14;
     s.text(total, X.desc, { size: 9.5, bold: true });
     figures(costTotals(lines), true);
@@ -449,7 +340,7 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
     s.heading("Still open on this pricing");
     s.list(p.issues.map((i) => `${i.blocking ? "Must be settled: " : ""}${i.message}`));
   }
-  return s.bytes();
+  return s.bytes(`INTERNAL  |  Do not send to the client  |  ${input.dateLabel}`);
 }
 
 export async function renderScopeEstimatePdf(input: EstimatePdfInput): Promise<Uint8Array> {

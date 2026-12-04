@@ -98,7 +98,7 @@ export async function renderAdminPdf(s:AdminSummary):Promise<Buffer>{
   const doc=s.doc;const sh=await openSheet(doc.brand);
   const {left:L,right:R}=sh;
   const alert=rgb(.62,.2,.14),alertTint=rgb(.98,.93,.91);
-  sh.header('Internal pricing',[],
+  sh.header('Internal pricing',
     [['Prepared for',[doc.customer.name,doc.customer.email,doc.customer.phone]],['Job site',doc.location.length?doc.location:['Not stated']]],
     [['Project',[doc.title,doc.projectName]],['Date',[doc.issuedLabel]],['Estimate',[doc.reference]],['Finish',[`${doc.finish.name} (${adminBasis(doc)})`]]],alert);
   sh.shade(22);sh.text('INTERNAL ESTIMATE RECORD. For the team only: this file shows our costs and margin. Do not send it to the customer.',L+8,{size:8.5,bold:true,color:alert});sh.y-=26;
@@ -107,7 +107,7 @@ export async function renderAdminPdf(s:AdminSummary):Promise<Buffer>{
 
   // Columns: line | qty | our unit cost | our cost | client unit price | client price | margin
   if(s.lines.length){
-    const X={qty:300,ucost:352,cost:408,uprice:462,price:520,margin:R},DESC=200;
+    const X={qty:312,ucost:366,cost:424,uprice:478,price:534,margin:R},DESC=216;
     const cell=(t:string,right:number,bold=false)=>sh.text(t||'-',0,{size:8.5,bold,right});
     const head=()=>{const o={size:7,bold:true,color:sh.muted};
       sh.text('LINE',L,o);sh.text('QTY',0,{...o,right:X.qty});sh.text('OUR UNIT',0,{...o,right:X.ucost});sh.text('OUR COST',0,{...o,right:X.cost});
@@ -151,6 +151,6 @@ export async function renderAdminPdf(s:AdminSummary):Promise<Buffer>{
   bullets('Not included, as shown to the customer',doc.exclusions.slice(0,10));
 
   sh.pdf.setTitle(`${doc.brand.name} internal estimate record ${doc.reference}`);sh.pdf.setAuthor(doc.brand.name);sh.pdf.setSubject('Confidential internal estimate record');
-  return sh.bytes({left:`INTERNAL  |  ${doc.brand.name} pricing record  |  Do not send to the customer`,right:doc.reference});
+  return sh.bytes(`INTERNAL  |  Do not send to the customer  |  ${doc.reference}`);
 }
 export {estimateReference};

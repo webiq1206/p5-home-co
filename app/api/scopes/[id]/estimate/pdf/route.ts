@@ -7,6 +7,7 @@
 
 import { fail, requireEmployee, seesInternal } from "../../../../../lib/scopes/http.ts";
 import { estimatePdfFileName, renderScopeEstimatePdf, type EstimatePdfKind } from "../../../../../lib/scopes/estimatePdf.ts";
+import { projectLetterhead } from "../../../../../lib/scopes/letterhead.ts";
 import { loadWorkspace } from "../../../../../lib/scopes/workspace.ts";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,8 @@ export async function GET(request: Request, { params }: Ctx) {
       dateLabel: new Intl.DateTimeFormat("en-US", { timeZone: "America/Boise", dateStyle: "long" }).format(new Date()),
       doc: ws.doc,
       pricing: ws.pricing,
+      // The site the job came from: its logo, accent and contacts.
+      brand: await projectLetterhead(id),
     });
     const name = estimatePdfFileName(kind, clientName, ws.project.title);
     const inline = new URL(request.url).searchParams.get("download") !== "1";

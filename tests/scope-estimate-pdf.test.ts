@@ -6,10 +6,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { inflateSync } from "node:zlib";
 
 import { PDFDocument } from "pdf-lib";
 
+import { pdfTextLayers } from "../lib/p5/pdfText.ts";
 import { costTotals, estimatePdfFileName, pdfText, renderScopeEstimatePdf, usd, type EstimatePdfInput } from "../app/lib/scopes/estimatePdf.ts";
 import type { EstimateLine, PricingResult } from "../app/lib/scopes/types.ts";
 
@@ -39,26 +39,11 @@ const input = (kind: "client" | "internal"): EstimatePdfInput => ({
   pricing,
 });
 
-/** Every string a PDF draws, read back out of its content streams. */
-function words(bytes: Uint8Array): string {
-  const raw = Buffer.from(bytes);
-  let out = "";
-  let at = 0;
-  for (;;) {
-    const start = raw.indexOf("stream\n", at);
-    if (start < 0) break;
-    const end = raw.indexOf("endstream", start);
-    const body = raw.subarray(start + 7, end);
-    let text = "";
-    try { text = inflateSync(body).toString("latin1"); } catch { text = body.toString("latin1"); }
-    for (const m of text.matchAll(/<([0-9A-Fa-f]+)>\s*Tj/g)) out += Buffer.from(m[1], "hex").toString("latin1") + "\n";
-    at = end + 9;
-  }
-  return out;
-}
+/** Every string a PDF draws, read back out of its text layer. */
+const words = async (bytes: Uint8Array): Promise<string> => (await pdfTextLayers(Buffer.from(bytes))).join("\n");
 
 test("the client PDF shows the whole scope and one total, and no other figure", async () => {
-  const text = words(await renderScopeEstimatePdf(input("client")));
+  const text = await words(await renderScopeEstimatePdf(input("client")));
   for (const s of ["Kitchen: drywall", "Hang and finish drywall on the new wall", "Frame the new wall", "Finishes", "Total for the project", "$757.97", "Electrical changes", "Work in normal hours"]) {
     assert.ok(text.includes(s), `client PDF is missing "${s}"`);
   }
@@ -71,7 +56,7 @@ test("the client PDF shows the whole scope and one total, and no other figure", 
 });
 
 test("the internal PDF shows our cost and the client price on every line, totals and margin", async () => {
-  const text = words(await renderScopeEstimatePdf(input("internal")));
+  const text = await words(await renderScopeEstimatePdf(input("internal")));
   for (const s of ["Do not send to the client", "OUR COST", "CLIENT PRICE", "MARGIN",
     "$2.11", "$253.20", "$4.37", "$524.40", "$9.13", "$127.82", "$18.91", "$264.74", "-$31.17", "$88.03", "$181.19",
     "Finishes total", "Base estimate total", "$381.02", "$757.97", "49.7%", "Gross profit", "$376.95",
@@ -84,7 +69,7 @@ test("a missing cost reads unknown, never zero", async () => {
   assert.deepEqual(costTotals([{ cost: null, price: 100 }, { cost: 10, price: 50 }]), { cost: null, price: 150, profit: null, margin: null });
   assert.deepEqual(costTotals([{ cost: 40, price: 100 }]), { cost: 40, price: 100, profit: 60, margin: 0.6 });
   const p = { ...pricing, lines: lines.map((l) => ({ ...l, cost: null, unitCost: null })), totals: { ...pricing.totals, baseCost: null, margin: null, profit: null, costGaps: { laborHours: 6, lines: 2 } } };
-  const text = words(await renderScopeEstimatePdf({ ...input("internal"), pricing: p }));
+  const text = await words(await renderScopeEstimatePdf({ ...input("internal"), pricing: p }));
   assert.ok(text.includes("unknown"));
   assert.ok(!text.includes("$0.00"));
 });
