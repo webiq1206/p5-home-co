@@ -5,7 +5,7 @@
  *
  * Runs only with TEST_DATABASE_URL pointing at a throwaway, migrated database
  * with at least one app_user:
- *   TEST_DATABASE_URL=postgres://localhost/scope_test npm run db:migrate -- --seed-admin a@b.c
+ *   TEST_DATABASE_URL=postgres://localhost/scope_test npm run db:migrate -- --seed-admin admin@example.com
  *   TEST_DATABASE_URL=postgres://localhost/scope_test node --experimental-strip-types --test tests/scope-platform.db.test.ts
  */
 import assert from "node:assert/strict";

@@ -139,6 +139,41 @@ function Cards({
   );
 }
 
+/**
+ * A number a person can type. The field holds what was typed until they leave
+ * it or press Enter; only then is it brought inside the limits and onto the
+ * step. Clamping on every keystroke turned "3" into the minimum before the
+ * rest of "3000" could be typed.
+ */
+function TypedNumber({ value, min, max, step, className, onCommit }: { value: number; min: number; max: number; step: number; className: string; onCommit: (n: number) => void }) {
+  // What is being typed, or null when the field simply shows the answer.
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    const n = Number(draft);
+    if (draft !== null && draft.trim() !== "" && Number.isFinite(n)) onCommit(n);
+    setDraft(null);
+  };
+  return (
+    <input
+      className={className}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max}
+      step={step}
+      value={draft ?? String(value)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+        }
+      }}
+    />
+  );
+}
+
 export default function GuidedEstimator({
   brand,
   images,
@@ -614,19 +649,7 @@ export default function GuidedEstimator({
               <span className={styles.srOnly}>
                 {q.prompt} ({q.unit})
               </span>
-              <input
-                className={styles.stepInput}
-                type="number"
-                inputMode="numeric"
-                min={q.min}
-                max={q.max}
-                step={q.step}
-                value={value}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (Number.isFinite(n)) answer(q.id, n, false);
-                }}
-              />
+              <TypedNumber className={styles.stepInput} min={q.min} max={q.max} step={q.step} value={value} onCommit={set} />
               <span className={styles.stepUnit}>{q.unit}</span>
             </label>
             <button type="button" className={styles.stepButton} aria-label={`More ${q.unit}`} onClick={() => set(value + q.step)} disabled={value >= q.max}>
@@ -636,7 +659,7 @@ export default function GuidedEstimator({
         </div>
       );
       primary = (
-        <button type="button" className={styles.primary} onClick={forward}>
+        <button key="continue" type="button" className={styles.primary} onClick={forward}>
           Continue
         </button>
       );
@@ -691,7 +714,7 @@ export default function GuidedEstimator({
         </div>
       );
       primary = (
-        <button type="button" className={styles.primary} onClick={forward} disabled={total === 0}>
+        <button key="continue-count" type="button" className={styles.primary} onClick={forward} disabled={total === 0}>
           {total === 0 ? "Choose at least one" : `Continue with ${total} ${total === 1 ? "item" : "items"}`}
         </button>
       );
@@ -770,7 +793,7 @@ export default function GuidedEstimator({
       </form>
     );
     primary = (
-      <button type="submit" form="ge-contact" className={styles.primary} disabled={sending}>
+      <button key="submit" type="submit" form="ge-contact" className={styles.primary} disabled={sending}>
         {sending ? "Preparing your estimate..." : "Show my estimate"}
       </button>
     );
@@ -786,7 +809,7 @@ export default function GuidedEstimator({
           <span style={{ width: `${progress}%` }} />
         </div>
         <span className={styles.count} aria-hidden="true">
-          {flow ? `${index + 1} of ${steps.length}` : ""}
+          {flow ? `Step ${index + 1}` : ""}
         </span>
       </div>
       <div key={`${flow?.id ?? "start"}-${stepName}-${property ? "p" : ""}`} className={styles.screen} data-direction={direction}>

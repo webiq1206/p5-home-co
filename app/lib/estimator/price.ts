@@ -17,7 +17,7 @@
  * customer saw.
  */
 
-import {NET_POLICY_VERSION, allocatePrice} from "../../../lib/p5/netPricingPolicy.ts";
+import {NET_POLICY_VERSION, allocatePrice, releasedVisitMinimum} from "../../../lib/p5/netPricingPolicy.ts";
 import type { FinancePolicy } from "../../../lib/p5/pricing.ts";
 import {newProjectServices,projectServiceCode,projectServiceDefaults,isSuperintendentCode,type ProjectServiceDefaults} from "../../../lib/p5/projectServices.ts";
 import { COST_BOOK_SOURCE, costBookVersion, costBookEntry, costBookRate } from "../scopes/costbook.ts";
@@ -38,6 +38,7 @@ import {
   type Answers,
   type BrandId,
   publicEstimate,
+  customerItem,
   type CustomerEstimate,
   type EstimateGuide,
   type EstimateClass,
@@ -327,7 +328,7 @@ export function priceEstimate(input: PriceInput, ctx: PriceContext = {}): Priced
   // Handyman one-hour minimum: the low end of the range the customer sees is
   // never under one hour at the labor rate. When it would be, the balance on
   // the minimum service charge line is raised until it is not.
-  const oneHour = 135;
+  const oneHour = releasedVisitMinimum();
   const hourlyVisit = flow.service === "handyman" && recipe.lines.length > 0 && oneHour > 0;
   if(pricing.netPricing && ranged.low<pricing.netPricing.price && ranged.divisions.length) {
     const low=pricing.netPricing.price;
@@ -404,7 +405,7 @@ export function customerEstimate(
     : estimate.divisions.map((d) => ({
         code: d.code,
         name: d.name,
-        items: d.items.map((i) => ({ text: i.text, quantity: i.quantity, unit: i.unit, allowance: i.allowance })),
+        items: d.items.map((i) => customerItem(i)),
       }));
   const g = estimate.guide;
   const guide: EstimateGuide = withheld
@@ -494,7 +495,7 @@ export function internalReport(estimate: PricedEstimate): InternalReport {
   const adjustments: string[] = [];
   const p = estimate.pricing.policy;
   adjustments.push(
-    `Customer price = direct cost x ${(1 + p.contingencyRate).toFixed(2)} project reserve / (1 - ${(p.overheadRate * 100).toFixed(1)}% overhead - ${(p.profitRate * 100).toFixed(1)}% profit)`,
+    `Customer price is at least direct cost x ${(1 + p.contingencyRate).toFixed(2)} project reserve / (1 - ${(p.overheadRate * 100).toFixed(1)}% overhead - ${(p.profitRate * 100).toFixed(1)}% profit). The job class's own minimum margin or protected price applies when that is higher.`,
   );
   if(base.some(l=>l.sku))adjustments.push(`Project service exception: final $${estimate.doc.projectServices?.hourlyRate ?? 120}/person-hour, no markup. Frozen defaults: ${Object.entries(projectServiceDefaults(estimate.doc.projectServices?.defaults)).map(([code,d])=>`${code}: ${d.hoursPer1000} hours per $1,000 outside costs, whole-project minimum ${d.minimumHours} hours`).join("; ")}. Milestone cost shares or equal allocation; internal overrides prevail. Owner-salary overlap is credited once; distinct outside supervision remains chargeable.`);
   if (estimate.usesFinish) adjustments.push(`Cost book finish tier: ${p.finishTier}`);

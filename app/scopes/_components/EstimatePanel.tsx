@@ -38,6 +38,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [confirmSend, setConfirmSend] = useState(false);
+  const [columnsOff, setColumnsOff] = useState(false);
 
   const missingClient = CLIENT_FIELDS.filter(([k]) => !String(p[k] ?? "").trim()).map(([, l]) => l);
   const dirty = CLIENT_FIELDS.some(([k]) => (form[k] ?? "") !== String(p[k] ?? "")) || (billingDifferent ? form.billing_address : "") !== (p.billing_address ?? "");
@@ -228,8 +229,15 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
                     <p>
                       QuickBooks will email estimate {e.docNumber ? `#${e.docNumber} ` : ""}for <b>{money(e.total)}</b> to <b>{p.client_email}</b> now.
                     </p>
+                    <p className="sc-small">
+                      QuickBooks sends its own estimate form, which prints the amount of every line unless the Rate and Amount columns are turned off in the estimate form style. The client PDF, with one total, goes with it.
+                    </p>
+                    <label className="sc-small">
+                      <input type="checkbox" checked={columnsOff} onChange={(ev) => setColumnsOff(ev.target.checked)} />{" "}
+                      The Rate and Amount columns are off in our QuickBooks estimate form
+                    </label>
                     <div className="sc-actions">
-                      <button type="button" className="sc-btn sc-btn-primary" disabled={!!busy || qboDown} onClick={() => act("send", async () => {
+                      <button type="button" className="sc-btn sc-btn-primary" disabled={!!busy || qboDown || !columnsOff} onClick={() => act("send", async () => {
                         const res = await estimateAction({ action: "send", email: p.client_email });
                         if (res.workspace) onWorkspace(res.workspace);
                         setConfirmSend(false);
@@ -239,8 +247,8 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
                     </div>
                   </div>
                 ) : (
-                  <button type="button" className={`sc-btn${e.status === "sent" ? "" : " sc-btn-primary sc-btn-big"}`} disabled={!!busy || qboDown} onClick={() => setConfirmSend(true)}>
-                    {e.status === "sent" ? "Send again" : "Send estimate to client"}
+                  <button type="button" className="sc-btn" disabled={!!busy || qboDown} onClick={() => setConfirmSend(true)}>
+                    {e.status === "sent" ? "Send again from QuickBooks" : "Send from QuickBooks"}
                   </button>
                 )}
               </div>

@@ -66,7 +66,12 @@ export function pdfText(value: unknown): string {
 export const usd = (n: number) =>
   `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
-const qty = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100));
+const qty = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+/** A rate to the cent when that reproduces the line, otherwise to four places so quantity times rate is the amount shown. */
+const rate = (unit: number, quantity: number, amount: number) =>
+  Math.abs((Math.round(unit * 100) / 100) * quantity - amount) < 0.005
+    ? usd(unit)
+    : `$${unit.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`;
 
 const wrap = (text: string, font: PDFFont, size: number, width: number): string[] =>
   pdfText(text).split("\n").flatMap((para) => (para.trim() ? wrapWords(para, font, size, width) : []));
@@ -78,7 +83,10 @@ function lineWords(l: Pick<EstimateLine, "title" | "description">): { title: str
   if (!title) return { title: description, body: "" };
   const plain = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (plain(description) === plain(title)) return { title, body: "" };
-  return { title, body: description };
+  // "Kitchen: Remove cabinets" over "Kitchen: Remove and haul away..." says the room twice.
+  const room = /^([^:]{2,40}):\s+/.exec(title)?.[1];
+  const body = room && description.toLowerCase().startsWith(`${room.toLowerCase()}:`) ? description.slice(room.length + 1).trim() : description;
+  return { title, body };
 }
 
 /** A credit is arithmetic on the price, not work: it has no place in a scope of work. */
@@ -132,13 +140,16 @@ async function clientPdf(input: EstimatePdfInput): Promise<Uint8Array> {
       s.y -= 24;
       for (const l of d.lines) {
         const words = lineWords(l);
-        const amount = `${qty(l.quantity)} ${unitLabel(l.unit)}`;
+        // Our own project hours are part of the work, not a quantity or an allowance the client chooses.
+        const ours = l.basis.startsWith("project-service");
+        const amount = ours ? "" : `${qty(l.quantity)} ${unitLabel(l.unit)}`;
         const width = W - 2 * M - 110;
-        const title = wrap(words.title + (l.allowance && !/allowance/i.test(words.title) ? " (allowance)" : ""), s.bold, 9.5, width);
-        s.need(13 * title.length + 4);
+        const title = wrap(words.title + (l.allowance && !ours && !/allowance/i.test(words.title) ? " (allowance)" : ""), s.bold, 9.5, width);
+        // A title never sits alone at the foot of a page with its wording on the next.
+        s.need(13 * title.length + 4 + (words.body ? 14 : 0));
         title.forEach((line, i) => {
           s.text(line, M + 8, { bold: true });
-          if (i === 0) s.text(amount, 0, { color: MUTED, right: W - M - 8 });
+          if (i === 0 && amount) s.text(amount, 0, { color: MUTED, right: W - M - 8 });
           s.y -= 13;
         });
         if (words.body) s.para(words.body, M + 8, width, { size: 9, color: MUTED });
@@ -266,7 +277,7 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
             s.text(`${qty(l.quantity)} ${pdfText(l.unit)}`, 0, { size: 8.5, right: X.qty });
             s.text(money(l.unitCost), 0, { size: 8.5, right: X.ucost });
             s.text(money(l.cost), 0, { size: 8.5, right: X.cost });
-            s.text(usd(l.unitPrice), 0, { size: 8.5, right: X.uprice });
+            s.text(rate(l.unitPrice, l.quantity, l.price), 0, { size: 8.5, right: X.uprice });
             s.text(usd(l.price), 0, { size: 8.5, right: X.price });
             s.text(margin === null ? "-" : pct(margin), 0, { size: 8.5, right: X.margin });
           }

@@ -702,7 +702,7 @@ export const FLOWS: ProjectFlow[] = [
         unit: "sq ft",
         min: 200,
         max: 5000,
-        step: 24,
+        step: 4,
         default: 576,
         presets: [576, 864, 1200, 1500, 2400],
       },

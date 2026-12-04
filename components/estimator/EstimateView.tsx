@@ -109,7 +109,7 @@ export default function EstimateView({
         {held ? (
           <>
             <p className={styles.totalLabel}>Your estimate is in review</p>
-            <p className={styles.help}>The combination you chose is one our team prices by hand, so the range we give you is one we stand behind. We have your details and will be in touch shortly.</p>
+            <p className={styles.help}>The combination you chose is one our team prices by hand, so the range we give you is one we stand behind. We have your details and will contact you with your estimate.</p>
           </>
         ) : (
           <>

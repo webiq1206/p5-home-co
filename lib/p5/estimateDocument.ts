@@ -148,6 +148,10 @@ export function buildEstimateDocument(input:{id:string;result:unknown;brand:Esti
   // No category carries an amount: the customer sees one price for the whole project (owner
   // decision, 16 November 2026). The internal record keeps the breakdown.
   const lines:any[]=result.lineItems||[];const tasks:any[]=result.scopeTasks||[];
+  // Which cost lines a structured allowance covers. The customer projection drops these ids (they
+  // are internal), so they are read from the saved record here and used only to place the words.
+  const allowanceLineIds=new Map<string,string[]>(((((input.result as any)?.allowances)||[]) as any[]).filter(a=>a&&typeof a==='object'&&Array.isArray(a.costLineIds))
+    .map(a=>[clean(String(a.description||'')),a.costLineIds.map(String)] as [string,string[]]));
   const names=[...new Set<string>(lines.map(l=>l.category))];
   const categories:EstimateCategory[]=names.map((name,i)=>{
     const own=lines.filter(l=>l.category===name);
@@ -161,8 +165,13 @@ export function buildEstimateDocument(input:{id:string;result:unknown;brand:Esti
     // off (shown as a small tag) so the line matches its task; before, each task printed twice (owner
     // report 2026-09-22: the text "just kind of mixes together").
     const item=(l:any)=>{const {where,rest:d}=splitWhere(clean(l.description,Infinity));const task=allTasks.find(t=>d.startsWith(`${t}:`)||d===t);const detail=task?d.slice(task.length+1).trim():d;return {task,where,detail:detail.replace(/\s*\((?:labor|material|installed|fee)[^)]*\)\s*$/i,'').replace(/\.$/,''),qty:lineQty(l),text:lineText({...l,description:task?detail||d:d})};};
-    const allowanceLines=own.filter(l=>l.pricingStatus==='estimated-allowance');
-    const priced=own.filter(l=>l.pricingStatus!=='estimated-allowance').map(item);
+    // Our own project hours (management, administration, accounting) are work we do, not an
+    // allowance the customer selects, and their hours are not a quantity the customer buys.
+    const ourHours=(l:any)=>/(?:^|PB-)01-31-0[345](?:$|[^0-9])/.test(String(l.id));
+    // A line a structured allowance already covers is described once, by that allowance.
+    const covered=new Set<string>([...allowanceLineIds.values()].flat());
+    const allowanceLines=own.filter(l=>l.pricingStatus==='estimated-allowance'&&!ourHours(l)&&!covered.has(String(l.id)));
+    const priced=[...own.filter(l=>l.pricingStatus!=='estimated-allowance').map(item),...own.filter(ourHours).filter(l=>l.pricingStatus==='estimated-allowance').map(l=>({...item(l),qty:''}))];
     const items:EstimateWorkItem[]=[];
     for(const t of taskTexts)items.push({task:t,where:'',details:[],added:added.includes(t)});
     for(const x of priced){
@@ -184,7 +193,13 @@ export function buildEstimateDocument(input:{id:string;result:unknown;brand:Esti
   for(const a of (result.allowances||[]) as any[]){
     if(typeof a==='string'||!categories.length)continue;
     const words=new Set(clean(a.description).toLowerCase().split(/\W+/).filter(w=>w.length>3));
-    const target=categories.map(c=>({c,score:c.title.toLowerCase().split(/\W+/).filter(w=>words.has(w)).length})).sort((x,y)=>y.score-x.score)[0].c;
+    // The category of the cost line it covers, when it names one; otherwise the best match by words,
+    // singular and plural alike ("countertop" belongs under "Countertops").
+    const stem=(w:string)=>w.replace(/s$/,'');
+    const stems=new Set([...words].map(stem));
+    const linked=lines.find(l=>(allowanceLineIds.get(clean(a.description))||[]).includes(String(l.id)));
+    const byLine=linked?categories[names.indexOf(linked.category)]:undefined;
+    const target=byLine||categories.map(c=>({c,score:c.title.toLowerCase().split(/\W+/).filter(w=>w.length>3&&stems.has(stem(w))).length})).sort((x,y)=>y.score-x.score)[0].c;
     const covers=[['materials',true],['installation',a.installationIncluded],['tax',a.taxIncluded],['delivery',a.deliveryIncluded||a.freightIncluded]].map(([k,v])=>`${k} ${v?'included':'not included'}`).join(', ');
     target.allowances.push(`${clean(a.description)} (included in the overall price); ${covers}.`);
   }

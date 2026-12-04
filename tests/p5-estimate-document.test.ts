@@ -210,3 +210,17 @@ test('repeated verification paragraphs appear once without removing quantities o
  assert.deepEqual(doc.assumptionRows.find(([key])=>key==='Assumptions')?.[1],['Existing walls are sound.']);
  assert.equal(doc.assumptionRows.find(([key])=>key==='To confirm')?.[1].filter(value=>value===note).length,1);
 });
+test('final audit: our own project hours read as work, and a structured allowance sits once under the category of the line it covers',()=>{
+ const doc=buildEstimateDocument({id:ID,brand:brand('remodeling'),issue:{service:'kitchen'},result:{range:{low:30000,high:34000},
+  categoryRanges:[{category:'Cabinets',low:1,high:1},{category:'Countertops',low:1,high:1},{category:'General',low:1,high:1}],scopeTasks:[],
+  allowances:[{id:'a1',description:'Quartz countertop selection',costLineIds:['top'],installationIncluded:true,taxIncluded:true,deliveryIncluded:true}],
+  lineItems:[line('cab','Cabinets','Base cabinets.',12,'LF',1,1),line('top','Countertops','Quartz countertop.',40,'SF',1,1,{pricingStatus:'estimated-allowance'}),
+   line('01-31-03','General','Project management.',23.888,'HR',1,1,{pricingStatus:'estimated-allowance'})]}});
+ const by=(t:string)=>doc.categories.find(c=>c.title===t)!;
+ assert.deepEqual(by('General').allowances,[]);
+ assert.match(JSON.stringify(by('General').items),/Project management/);
+ assert.doesNotMatch(JSON.stringify(by('General')),/23\.888|HR/);
+ assert.deepEqual(by('Cabinets').allowances,[]);
+ assert.equal(by('Countertops').allowances.length,1);
+ assert.match(by('Countertops').allowances[0],/^Quartz countertop selection/);
+});

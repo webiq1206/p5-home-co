@@ -326,6 +326,16 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* Six rows on a phone leave each row too short for two lines of hint: show one
+   whole line, never half of a second. */
+.cards[data-layout="rows"] .card {
+  container-type: size;
+}
+@container (max-height: 66px) {
+  .cards[data-layout="rows"] .cardHint {
+    -webkit-line-clamp: 1;
+  }
+}
 .cards[data-layout="rows"] .card::after {
   content: "\203A";
   align-self: center;
