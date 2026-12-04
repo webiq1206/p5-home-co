@@ -71,7 +71,7 @@ export default async function PortalAdminPage() {
                 <div className="lead-top">
                   <h3 className="lead-name">
                     {s.scope ?? s.contact_name}: {s.kind.replaceAll("_", " ")}
-                    {s.reference ? ` — ${s.reference}` : ""}
+                    {s.reference ? ` · ${s.reference}` : ""}
                   </h3>
                   <span className="lead-age">{new Date(s.created_at).toLocaleString()}</span>
                 </div>
@@ -99,7 +99,7 @@ export default async function PortalAdminPage() {
           <label className="lead-field">
             <span>Vendor <small>(vendor invites)</small></span>
             <select name="vendorId">
-              <option value="">—</option>
+              <option value="">Choose</option>
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>{v.display_name}</option>
               ))}
@@ -108,7 +108,7 @@ export default async function PortalAdminPage() {
           <label className="lead-field">
             <span>Project <small>(client invites)</small></span>
             <select name="projectId">
-              <option value="">—</option>
+              <option value="">Choose</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
@@ -139,7 +139,7 @@ export default async function PortalAdminPage() {
               {contacts.map((c) => (
                 <tr key={c.id}>
                   <td>{c.kind}</td>
-                  <td>{c.vendor_name ?? c.project_name ?? "—"}</td>
+                  <td>{c.vendor_name ?? c.project_name ?? "-"}</td>
                   <td>{c.full_name}</td>
                   <td>{c.email}</td>
                   <td>{c.last_login_at ? new Date(c.last_login_at).toLocaleString() : "never"}</td>

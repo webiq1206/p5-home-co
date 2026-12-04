@@ -81,6 +81,9 @@ function fileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Minutes as the largest unit a person would say. */
+const waited = (minutes: number) => minutes < 90 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} hours` : `${Math.round(minutes / 1440)} days`;
+
 export default async function LeadDetail({ params }: { params: Promise<{ id: string }> }) {
   if (!isDatabaseConfigured()) redirect("/admin");
 
@@ -211,12 +214,12 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
             <b>Response</b>
             {row.first_attempt_at
               ? `Answered in ${evaluation.responseMinutes} business min`
-              : `${evaluation.responseMinutes} min waiting`}
+              : `Waiting ${waited(evaluation.responseMinutes)}`}
           </div>
           <div>
             <b>Next action</b>
             {row.next_action
-              ? `${row.next_action}${row.next_action_at ? ` — ${boiseTime(new Date(row.next_action_at), tz)}` : ""}`
+              ? `${row.next_action}${row.next_action_at ? ` · ${boiseTime(new Date(row.next_action_at), tz)}` : ""}`
               : "None set"}
           </div>
           {row.appointment_at && (
@@ -269,18 +272,19 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
           <section className="lead-panel">
             <h2>QuickBooks estimates</h2>
             <p>What the websites priced for this lead. Each one is a scope project with an unsent estimate in QuickBooks until someone sends it.</p>
-            <ul>{websiteEstimates.map(estimate => (
-              <li key={estimate.projectId} style={{overflowWrap:"anywhere",padding:"8px 0"}}>
-                <Link href={`/scopes/${estimate.projectId}`} className="lead-action">
-                  {estimate.title || `Scope project ${estimate.projectId}`}
-                </Link>
-                <span> {describeLeadEstimate(estimate)}</span>
-                {driveFolders.get(estimate.projectId) && (
-                  <> <a href={driveFolders.get(estimate.projectId)!.url} target="_blank" rel="noreferrer">Open client folder</a></>
-                )}
-                {estimate.qboEstimateId && estimate.txnStatus !== "Deleted" && (
-                  <> <a href={qboWebUrl("estimate", estimate.qboEstimateId, process.env.QBO_ENV === "sandbox")} target="_blank" rel="noreferrer">Open in QuickBooks</a></>
-                )}
+            <ul className="app-list">{websiteEstimates.map(estimate => (
+              <li key={estimate.projectId}>
+                <b>{estimate.title || `Scope project ${estimate.projectId}`}</b>
+                <small>{describeLeadEstimate(estimate)}</small>
+                <div className="app-btns app-btns-two">
+                  <Link href={`/scopes/${estimate.projectId}`} className="app-btn app-btn-quiet">Scope</Link>
+                  {estimate.qboEstimateId && estimate.txnStatus !== "Deleted" && (
+                    <a className="app-btn app-btn-quiet" href={qboWebUrl("estimate", estimate.qboEstimateId, process.env.QBO_ENV === "sandbox")} target="_blank" rel="noreferrer">QuickBooks</a>
+                  )}
+                  {driveFolders.get(estimate.projectId) && (
+                    <a className="app-btn app-btn-quiet" href={driveFolders.get(estimate.projectId)!.url} target="_blank" rel="noreferrer">Client folder</a>
+                  )}
+                </div>
               </li>
             ))}</ul>
           </section>
@@ -328,8 +332,8 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
             <h2>Integrations</h2>
             <div className="lead-meta">
               <div><b>HubSpot sync</b>{row.integration_sync_status}</div>
-              <div><b>Handoff</b>{row.handoff_status ?? "Planned — not connected"} <em>(manual)</em></div>
-              <div><b>Proposal</b>{row.proposal_status ?? "—"} <em>(manual)</em></div>
+              <div><b>Handoff</b>{row.handoff_status ?? "Planned, not connected"} <em>(manual)</em></div>
+              <div><b>Proposal</b>{row.proposal_status ?? "-"} <em>(manual)</em></div>
             </div>
             {row.last_integration_error && (
               <p className="lead-error lead-error-block">{row.last_integration_error}</p>

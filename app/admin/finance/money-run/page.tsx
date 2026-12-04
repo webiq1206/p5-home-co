@@ -20,7 +20,7 @@ export default async function MoneyRunPage() {
   if (!db.ok) {
     return (
       <main className="admin-main">
-        <h1 className="admin-h1">Weekly Money Run</h1>
+        <h1 className="admin-h1">Weekly money run</h1>
         <div className="admin-notice admin-notice-error">
           <strong>Database unavailable</strong>
           {db.detail}
@@ -35,7 +35,7 @@ export default async function MoneyRunPage() {
 
   return (
     <main className="admin-main">
-      <h1 className="admin-h1">Weekly Money Run</h1>
+      <h1 className="admin-h1">Weekly money run</h1>
       <p className="admin-sub">{run.headline}</p>
 
       <div className="fin-hero">
@@ -63,14 +63,15 @@ export default async function MoneyRunPage() {
         </div>
       </div>
 
-      <section className="fin-section">
-        <h2>Cash</h2>
+      <details className="app-details app-details-card">
+        <summary>Cash in each account</summary>
+        <div className="app-details-body">
         <div className="fin-table-wrap">
           <table className="fin-table">
             <tbody>
               <tr><td>Operating cash</td><td className="fin-num">{money(run.cash.operating)}</td></tr>
-              <tr><td>Tax reserve (1030) — protected</td><td className="fin-num">{money(run.cash.taxReserve)}</td></tr>
-              <tr><td>Operating reserve (1040) — protected</td><td className="fin-num">{money(run.cash.operatingReserve)}</td></tr>
+              <tr><td>Tax reserve (1030), protected</td><td className="fin-num">{money(run.cash.taxReserve)}</td></tr>
+              <tr><td>Operating reserve (1040), protected</td><td className="fin-num">{money(run.cash.operatingReserve)}</td></tr>
               <tr><td>Pending processor / undeposited</td><td className="fin-num">{money(run.cash.undeposited)}</td></tr>
             </tbody>
           </table>
@@ -80,10 +81,12 @@ export default async function MoneyRunPage() {
             Source: QuickBooks, synced {new Date(run.cash.asOf).toLocaleString()}.
           </p>
         )}
-      </section>
+        </div>
+      </details>
 
-      <section className="fin-section">
-        <h2>Safe cash breakdown</h2>
+      <details className="app-details app-details-card">
+        <summary>How safe cash is worked out</summary>
+        <div className="app-details-body">
         <div className="fin-table-wrap">
           <table className="fin-table">
             <tbody>
@@ -99,10 +102,11 @@ export default async function MoneyRunPage() {
           </table>
         </div>
         <p className="fin-footnote">
-          Uncertain AR ({money(run.inflows.uncertain)}) is never treated as cash.
-          Overdue AR: {money(run.inflows.overdue)} — chased, not counted.
+          Money we are not sure of ({money(run.inflows.uncertain)}) is never treated as cash.
+          Overdue invoices: {money(run.inflows.overdue)}. They are chased, not counted.
         </p>
-      </section>
+        </div>
+      </details>
 
       <section className="fin-section">
         <h2>Required payments</h2>
@@ -117,9 +121,9 @@ export default async function MoneyRunPage() {
               <tbody>
                 {run.required.bills.map((b) => (
                   <tr key={b.qboId}>
-                    <td>{b.counterparty ?? "—"}</td>
+                    <td>{b.counterparty ?? "None"}</td>
                     <td>{b.docNumber ?? b.qboId}</td>
-                    <td>{b.dueDate ?? "—"}</td>
+                    <td>{b.dueDate ?? "None"}</td>
                     <td className="fin-num">{money(b.openBalance)}</td>
                   </tr>
                 ))}
@@ -131,7 +135,7 @@ export default async function MoneyRunPage() {
 
       {run.onHold.bills.length > 0 && (
         <section className="fin-section">
-          <h2>On hold — do not pay</h2>
+          <h2>On hold, do not pay</h2>
           <div className="fin-table-wrap">
             <table className="fin-table">
               <thead>
@@ -140,9 +144,9 @@ export default async function MoneyRunPage() {
               <tbody>
                 {run.onHold.bills.map((b) => (
                   <tr key={b.qboId}>
-                    <td>{b.counterparty ?? "—"}</td>
+                    <td>{b.counterparty ?? "None"}</td>
                     <td>{b.docNumber ?? b.qboId}</td>
-                    <td>{b.dueDate ?? "—"}</td>
+                    <td>{b.dueDate ?? "None"}</td>
                     <td className="fin-num">{money(b.openBalance)}</td>
                   </tr>
                 ))}
@@ -157,7 +161,7 @@ export default async function MoneyRunPage() {
       )}
 
       <section className="fin-section">
-        <h2>Persist this run</h2>
+        <h2>Save this run</h2>
         <div className="lead-actions">
           <form action={saveMoneyRunNow}>
             <input type="hidden" name="kind" value="preliminary" />
@@ -169,8 +173,8 @@ export default async function MoneyRunPage() {
           </form>
         </div>
         <p className="fin-footnote">
-          Wednesdays and Fridays persist automatically; these buttons
-          cover off-cadence runs.
+          Wednesday and Friday runs are saved automatically. These buttons
+          are for a run on any other day.
         </p>
       </section>
     </main>

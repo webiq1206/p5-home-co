@@ -94,9 +94,32 @@ test("app screens: tabs, tucked add forms and plain words (owner, 4 December 202
   assert.match(setup, /role="tablist"/);
   assert.match(setup, /className="app-back"/);
   assert.ok(!/style=\{\{/.test(setup), "the screen uses the app blocks, not inline styles");
+  // Every long screen is tabs, a change that reaches another system asks in a sheet, and no page uses a browser confirm.
+  assert.match(read("app/admin/lead-manager/meta/MetaPanel.tsx"), /role="tablist"/);
+  assert.match(read("app/admin/lead-manager/meta/MetaPanel.tsx"), /className="app-sheet"/);
+  assert.match(read("app/admin/finance/health/page.tsx"), /<AppTabs base="\/admin\/finance\/health"/);
+  assert.match(read("app/admin/AppTabs.tsx"), /aria-current=\{tab\.id === current \? "page" : undefined\}/);
+  assert.match(rawCss, /\.admin-body \.app-open-row > summary \{[^}]*min-height: (4[4-9]|[5-9]\d)px/);
+  const adminSources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry =>
+    entry.isDirectory() ? adminSources(`${dir}/${entry.name}`) : /\.tsx$/.test(entry.name) ? [`${dir}/${entry.name}`] : []);
+  for (const file of adminSources(new URL("../app/admin", import.meta.url).pathname)) {
+    const shown = readFileSync(file, "utf8").split("\n").filter(line => !/^\s*(\*|\/\/|\/\*|\{\/\*)/.test(line)).join("\n").replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.ok(!/window\.confirm\(/.test(shown), `${file} uses a browser confirm`);
+    assert.ok(!shown.includes("\u2014"), `${file} shows an em dash`);
+  }
   // No internal section code in anything a person reads (comments keep theirs).
   for (const page of pages(new URL("../app/admin", import.meta.url).pathname)) {
     const shown = readFileSync(page, "utf8").split("\n").filter(line => !/^\s*(\*|\/\/|\/\*)/.test(line)).join("\n");
     assert.ok(!/\((?:[a-z ,-]*,\s*)?S\d{1,3}[-\/\d, S]*\)/.test(shown), `${page} shows an internal section code`);
   }
+});
+
+test("brand sites get every app block the shared estimator screens use", async () => {
+  const { appScreensCss, BRAND_FRAME } = await import("../scripts/p5-admin-app-css.mjs");
+  const sheet = BRAND_FRAME + appScreensCss();
+  for (const file of ["app/admin/p5-estimators/page.tsx", "components/P5OverheadReview.tsx", "components/ProjectServiceDefaultsEditor.tsx", "components/P5CostEditor.tsx"]) {
+    const used = new Set([...read(file).matchAll(/\bapp-[a-z0-9-]+/g)].map(m => m[0]));
+    for (const name of used) assert.ok(sheet.includes(`.${name}`), `${file} uses ${name}, which the brand stylesheet does not define`);
+  }
+  for (const token of new Set([...sheet.matchAll(/var\((--[a-z0-9-]+)/g)].map(m => m[1]))) assert.ok(BRAND_FRAME.includes(`${token}:`), `${token} is not set for a brand site`);
 });

@@ -104,7 +104,7 @@ export default async function DrawPackagePage({
             <tbody>
               {pkg.invoices.map((inv, i) => (
                 <tr key={i}>
-                  <td>{inv.number}</td><td>{inv.date ?? "—"}</td>
+                  <td>{inv.number}</td><td>{inv.date ?? "-"}</td>
                   <td className="fin-num">{money(inv.amount)}</td>
                   <td className="fin-num">{money(inv.open)}</td>
                 </tr>
@@ -142,7 +142,7 @@ export default async function DrawPackagePage({
             <tbody>
               {pkg.lienWaivers.map((w, i) => (
                 <tr key={i}>
-                  <td>{w.vendor}</td><td>{w.type}</td><td>{w.throughDate ?? "—"}</td><td>{w.status}</td>
+                  <td>{w.vendor}</td><td>{w.type}</td><td>{w.throughDate ?? "-"}</td><td>{w.status}</td>
                 </tr>
               ))}
               {pkg.lienWaivers.length === 0 && <tr><td colSpan={4}>None on record.</td></tr>}
@@ -161,8 +161,8 @@ export default async function DrawPackagePage({
                 <tr key={d.number}>
                   <td>{d.number}</td><td>{d.status}</td>
                   <td className="fin-num">{money(d.requested)}</td>
-                  <td className="fin-num">{d.funded === null ? "—" : money(d.funded)}</td>
-                  <td>{d.fundedAt ?? "—"}</td>
+                  <td className="fin-num">{d.funded === null ? "-" : money(d.funded)}</td>
+                  <td>{d.fundedAt ?? "-"}</td>
                 </tr>
               ))}
               {pkg.priorDraws.length === 0 && <tr><td colSpan={5}>First draw on this loan.</td></tr>}

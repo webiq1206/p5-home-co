@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { BRANDS } from "../../../lib/leads/types.ts";
 import {
   assignMetaMapping,
@@ -26,16 +26,12 @@ const SECRET_LABELS: Record<string, string> = {
   SMTP_PASSWORD: "SMTP password",
 };
 
-function StatusPill({ good, children }: { good: boolean; children: ReactNode }) {
-  return (
-    <span className="lead-tag" style={{ borderColor: good ? "var(--moss)" : "#9a2f2f", color: good ? "var(--moss)" : "#8d3030" }}>
-      {children}
-    </span>
-  );
+function Pill({ good, children }: { good: boolean; children: React.ReactNode }) {
+  return <span className={`app-badge ${good ? "app-badge-good" : "app-badge-bad"}`}>{children}</span>;
 }
 
 function dateTime(value: string | null) {
-  if (!value) return "—";
+  if (!value) return "None";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-US", {
     dateStyle: "medium",
@@ -43,12 +39,24 @@ function dateTime(value: string | null) {
   }).format(date);
 }
 
+type Tab = "setup" | "routing" | "pages" | "receipts";
+const TABS: [Tab, string][] = [["setup", "Setup"], ["routing", "Routing"], ["pages", "Pages"], ["receipts", "Receipts"]];
+type Sheet = { title: string; body: string; yes: string; run: () => void };
+
+/**
+ * Meta lead intake as an app screen: four tabs, one job each (owner, 4
+ * December 2026). Every action of the long page it replaces is still here and
+ * calls the same server action; a change that reaches Meta or HubSpot asks
+ * first in a bottom sheet.
+ */
 export default function MetaPanel({ snapshot }: { snapshot: MetaSnapshot | null }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [pages, setPages] = useState<MetaPage[] | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const [lastAction, setLastAction] = useState("");
+  const [tab, setTab] = useState<Tab>("setup");
+  const [sheet, setSheet] = useState<Sheet | null>(null);
 
   function runAction(label: string, action: () => Promise<MetaActionResult>) {
     setLastAction(label);
@@ -93,276 +101,190 @@ export default function MetaPanel({ snapshot }: { snapshot: MetaSnapshot | null 
     ...Object.entries(mappings?.pages ?? {}).map(([id, brand]) => ({ kind: "pages" as const, id, brand, formName: "", service: "" })),
     ...Object.entries(mappings?.forms ?? {}).map(([id, form]) => ({ kind: "forms" as const, id, brand: form.brand, formName: form.formName, service: form.service })),
   ];
+  const ready = Boolean(readiness?.appId && Object.entries(readiness.secrets).filter(([key]) => key !== "META_PAGE_TOKENS").every(([, present]) => present));
+  const rejected = receipts.filter((receipt) => receipt.state === "rejected").length;
 
   return (
-    <div>
-      <section className="lead-panel" aria-labelledby="meta-ready-heading">
-        <div className="lead-top">
-          <h2 id="meta-ready-heading">Intake readiness</h2>
-          <StatusPill good={Boolean(readiness?.appId && Object.entries(readiness.secrets).filter(([key]) => key !== "META_PAGE_TOKENS").every(([, present]) => present))}>
-            {readiness?.appId && Object.entries(readiness.secrets).filter(([key]) => key !== "META_PAGE_TOKENS").every(([, present]) => present) ? "Credentials present · not validated" : "Setup required"}
-          </StatusPill>
-        </div>
-        {!snapshot || !readiness ? (
-          <div className="admin-notice admin-notice-error" role="status">
-            <strong>Meta intake status is unavailable.</strong>
-            The settings or receipt store could not be read. Check database availability; details are withheld here.
-          </div>
-        ) : (
-          <>
-            <p className="lead-note" style={{ margin: "8px 0 16px" }}>
-              Presence only—credential values are never displayed. A missing required credential blocks live intake.
-            </p>
-            <div className="admin-stats">
-              {Object.entries(readiness.secrets).map(([key, present]) => (
-                <div className="admin-stat" key={key}>
-                  <StatusPill good={present}>{present ? "Present" : "Missing"}</StatusPill>
-                  <span style={{ display: "block", marginTop: 8 }}>{SECRET_LABELS[key] ?? key}</span>
-                </div>
-              ))}
-              <div className="admin-stat">
-                <b style={{ fontSize: 16 }}>{readiness.appId ?? "Not set"}</b>
-                <span>Meta app ID</span>
-              </div>
-              <div className="admin-stat">
-                <StatusPill good={readiness.smtpEnabled}>{readiness.smtpEnabled ? "Configured" : "Not configured"}</StatusPill>
-                <span style={{ display: "block", marginTop: 8 }}>SMTP config only · no message sent</span>
-              </div>
-            </div>
-            <ul className="dash-notes">
-              <li>Page discovery runs only when you choose Refresh Pages; this screen does not contact Meta during render.</li>
-              <li>The boot and nightly intake scheduler run in production only. Missing credentials block intake readiness.</li>
-              <li>SMTP status reflects configuration checks only, not a delivery test.</li>
-            </ul>
-          </>
+    <div className="app-stack app-screen" data-keep>
+      <div className="app-tabs" role="tablist" aria-label="Meta intake">
+        {TABS.map(([id, label]) => (
+          <button key={id} type="button" role="tab" id={`meta-tab-${id}`} aria-selected={tab === id} aria-controls="meta-tab-panel" className="app-tab" onClick={() => setTab(id)}>
+            {label}{id === "receipts" && rejected > 0 ? <span className="app-tab-count">{rejected}</span> : null}
+          </button>
+        ))}
+      </div>
+      {notice && <p className={`app-banner ${notice.ok ? "app-banner-good" : "app-banner-bad"}`} role="status">{notice.message}</p>}
+      {pending && <p className="app-muted" aria-live="polite">Working: {lastAction}</p>}
+
+      <div className="app-stack" role="tabpanel" id="meta-tab-panel" aria-labelledby={`meta-tab-${tab}`}>
+        {tab === "setup" && (
+          <section className="app-card" aria-labelledby="meta-ready-heading">
+            <div className="app-row"><h2 id="meta-ready-heading">Is intake set up?</h2><Pill good={ready}>{ready ? "Keys present" : "Setup needed"}</Pill></div>
+            {!snapshot || !readiness ? (
+              <p className="app-banner app-banner-bad" role="status">Meta intake status is unavailable. The settings or receipt store could not be read. Check that the database is available.</p>
+            ) : (
+              <>
+                <p className="app-hero">{ready ? "Yes" : "Not yet"}</p>
+                <p className="app-muted">{ready ? "Every required key is present. Their values are never shown and have not been tested against Meta." : "A required key is missing, so live leads from Meta are blocked."}</p>
+                <ul className="app-list">
+                  {Object.entries(readiness.secrets).map(([key, present]) => (
+                    <li key={key}><div className="app-row"><span>{SECRET_LABELS[key] ?? key}</span>{key === "META_PAGE_TOKENS" && !present ? <span className="app-badge app-badge-wait">Not used</span> : <Pill good={present}>{present ? "Present" : "Missing"}</Pill>}</div></li>
+                  ))}
+                  <li><div className="app-row"><span>Meta app ID</span><b>{readiness.appId ?? "Not set"}</b></div></li>
+                  <li><div className="app-row"><span>Email settings (no message sent)</span><Pill good={readiness.smtpEnabled}>{readiness.smtpEnabled ? "Configured" : "Not configured"}</Pill></div></li>
+                </ul>
+                <details className="app-details"><summary>How this is checked</summary><div className="app-details-body">
+                  <p>Page discovery runs only when you choose Refresh Pages on the Pages tab; this screen does not contact Meta by itself.</p>
+                  <p>The startup and nightly intake jobs run in production only. A missing key blocks intake.</p>
+                  <p>The email status reflects settings only, not a delivery test.</p>
+                </div></details>
+              </>
+            )}
+          </section>
         )}
-      </section>
 
-      <section className="lead-panel" aria-labelledby="mapping-heading">
-        <h2 id="mapping-heading">Brand routing</h2>
-        <p className="dash-panel-hint">Merged default and saved assignments. Save changes per Page or form; future lead processing uses that brand.</p>
-        <div style={{ display: "grid", gap: 12 }}>
-          {mappingRows.length === 0 && (
-            <div className="admin-empty">
-              <h2>No mappings available</h2>
-              <p>Mapping data could not be loaded.</p>
-            </div>
-          )}
-          {mappingRows.map((row) => (
-            <form className="dash-panel" key={`${row.kind}-${row.id}`} onSubmit={saveMapping}>
-              <input type="hidden" name="kind" value={row.kind} />
-              <input type="hidden" name="id" value={row.id} />
-              <div className="lead-top" style={{ marginBottom: 12 }}>
-                <strong>{row.kind === "pages" ? "Page mapping" : "Lead form mapping"}</strong>
-                <code style={{ overflowWrap: "anywhere" }}>{row.id}</code>
-              </div>
-              <div className="lead-meta-wide lead-meta">
-                <label className="lead-field">
-                  <span>Brand</span>
-                  <select name="brand" defaultValue={row.brand} disabled={pending}>
-                    {BRANDS.map((brand) => <option key={brand} value={brand}>{brand}</option>)}
-                  </select>
+        {tab === "routing" && (
+          <section className="app-card" aria-labelledby="mapping-heading">
+            <h2 id="mapping-heading">Which brand gets each lead</h2>
+            <p className="app-muted">Tap a Page or form to change its brand. New leads use it from then on.</p>
+            {mappingRows.length === 0 && <p className="app-muted">No routing could be loaded.</p>}
+            {mappingRows.map((row) => (
+              <details className="app-details app-open-row" key={`${row.kind}-${row.id}`}>
+                <summary><span><b>{row.kind === "pages" ? "Page" : row.formName || "Lead form"}</b><small>{row.brand} · {row.id}</small></span></summary>
+                <form className="app-details-body" onSubmit={saveMapping}>
+                  <input type="hidden" name="kind" value={row.kind} />
+                  <input type="hidden" name="id" value={row.id} />
+                  <label className="app-label">Brand
+                    <select className="app-input" name="brand" defaultValue={row.brand} disabled={pending}>
+                      {BRANDS.map((brand) => <option key={brand} value={brand}>{brand}</option>)}
+                    </select>
+                  </label>
+                  {row.kind === "forms" && (
+                    <>
+                      <label className="app-label">Form name<input className="app-input" name="formName" defaultValue={row.formName} maxLength={300} disabled={pending} /></label>
+                      <label className="app-label">Service<input className="app-input" name="service" defaultValue={row.service} maxLength={100} disabled={pending} /></label>
+                    </>
+                  )}
+                  <div className="app-btns"><button className="app-btn app-btn-primary" type="submit" disabled={pending}>{pending && lastAction === "Save mapping" ? "Saving" : "Save routing"}</button></div>
+                </form>
+              </details>
+            ))}
+            <details className="app-details">
+              <summary>Add a Page or form</summary>
+              <form className="app-details-body" onSubmit={saveMapping}>
+                <label className="app-label">Type
+                  <select className="app-input" name="kind" defaultValue="pages" disabled={pending}><option value="pages">Page</option><option value="forms">Lead form</option></select>
                 </label>
-                {row.kind === "forms" && (
-                  <>
-                    <label className="lead-field">
-                      <span>Form name</span>
-                      <input name="formName" defaultValue={row.formName} maxLength={300} disabled={pending} />
-                    </label>
-                    <label className="lead-field">
-                      <span>Service</span>
-                      <input name="service" defaultValue={row.service} maxLength={100} disabled={pending} />
-                    </label>
-                  </>
-                )}
-              </div>
-              <div className="lead-actions">
-                <button className="lead-action lead-action-primary" type="submit" disabled={pending}>
-                  {pending && lastAction === "Save mapping" ? "Saving…" : "Save mapping"}
-                </button>
-              </div>
-            </form>
-          ))}
-        </div>
-        <details style={{ marginTop: 16 }}>
-          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Add a Page or form mapping</summary>
-          <form className="lead-form" onSubmit={saveMapping} style={{ marginTop: 14 }}>
-            <label className="lead-field"><span>Mapping type</span>
-              <select name="kind" defaultValue="pages" disabled={pending}>
-                <option value="pages">Page</option><option value="forms">Lead form</option>
-              </select>
-            </label>
-            <label className="lead-field"><span>Meta ID</span>
-              <input name="id" inputMode="numeric" pattern="[0-9]{1,40}" required disabled={pending} />
-            </label>
-            <label className="lead-field"><span>Brand</span>
-              <select name="brand" defaultValue={BRANDS[0]} disabled={pending}>
-                {BRANDS.map((brand) => <option key={brand} value={brand}>{brand}</option>)}
-              </select>
-            </label>
-            <label className="lead-field"><span>Form name <small>forms only</small></span>
-              <input name="formName" maxLength={300} disabled={pending} />
-            </label>
-            <label className="lead-field"><span>Service <small>forms only</small></span>
-              <input name="service" maxLength={100} disabled={pending} />
-            </label>
-            <button className="lead-action lead-action-primary" type="submit" disabled={pending}>Add mapping</button>
-          </form>
-        </details>
-      </section>
+                <label className="app-label">Meta ID<input className="app-input" name="id" inputMode="numeric" pattern="[0-9]{1,40}" required disabled={pending} /></label>
+                <label className="app-label">Brand
+                  <select className="app-input" name="brand" defaultValue={BRANDS[0]} disabled={pending}>{BRANDS.map((brand) => <option key={brand} value={brand}>{brand}</option>)}</select>
+                </label>
+                <label className="app-label">Form name (forms only)<input className="app-input" name="formName" maxLength={300} disabled={pending} /></label>
+                <label className="app-label">Service (forms only)<input className="app-input" name="service" maxLength={100} disabled={pending} /></label>
+                <div className="app-btns"><button className="app-btn app-btn-primary" type="submit" disabled={pending}>Add routing</button></div>
+              </form>
+            </details>
+          </section>
+        )}
 
-      <section className="lead-panel" aria-labelledby="pages-heading">
-        <div className="lead-top">
-          <h2 id="pages-heading">Meta Pages & lead forms</h2>
-          <div className="lead-actions" style={{ margin: 0 }}>
-            <button className="lead-action" type="button" disabled={pending} onClick={() => runAction("Refresh Pages", refreshMetaPages)}>
-              {pending && lastAction === "Refresh Pages" ? "Refreshing…" : "Refresh Pages"}
-            </button>
-            <button className="lead-action lead-action-primary" type="button" disabled={pending}
-              onClick={() => {
-                if (window.confirm("Subscribe every discovered Page to leadgen updates? This changes Meta Page subscriptions.")) {
-                  runAction("Subscribe all pages", subscribeAllMetaPages);
-                }
-              }}>
-              {pending && lastAction === "Subscribe all pages" ? "Checking subscriptions…" : "Subscribe all pages"}
-            </button>
-            <button className="lead-action" type="button" disabled={pending} onClick={() => runAction("Run self-test", selfTestMetaHandshake)}>
-              {pending && lastAction === "Run self-test" ? "Testing…" : "Run self-test"}
-            </button>
-          </div>
-        </div>
-        <p className="dash-panel-hint">Subscription is an explicit Meta mutation. Review per-Page results; a partial result is never reported as success. Self-test checks the same-origin webhook challenge only.</p>
-        {notice && <p className={notice.ok ? "lead-ok" : "lead-error-block"} role="status">{notice.message}</p>}
-        {pending && <p className="lead-note" aria-live="polite">Working… {lastAction}</p>}
-        {pages === null ? (
-          <div className="admin-empty">
-            <h2>Discovery has not been run</h2>
-            <p>Choose Refresh Pages to inspect accessible Pages, subscriptions, and lead forms.</p>
-          </div>
-        ) : pages.length === 0 ? (
-          <div className="admin-empty"><h2>No Pages returned</h2><p>Check Page access and server integration configuration.</p></div>
-        ) : (
-          <div style={{ display: "grid", gap: 14 }}>
-            {pages.map((page) => (
-              <article className={`lead-card${page.error ? " lead-card-warn" : ""}`} key={page.id}>
-                <div className="lead-top">
-                  <h3 className="lead-name">{page.name}</h3>
-                  <code style={{ overflowWrap: "anywhere" }}>{page.id}</code>
-                </div>
-                <div className="lead-tags">
-                  <span className="lead-tag">Leadgen subscription: {page.subscribed === null ? "Unknown" : page.subscribed ? "Active" : "Inactive"}</span>
-                  <span className="lead-tag">App {page.appId}: {page.appPresent === null ? "Unknown" : page.appPresent ? "Present" : "Not listed"}</span>
-                  <span className="lead-tag lead-tag-brand">Mapped brand: {mappings?.pages[page.id] ?? "Unassigned"}</span>
-                </div>
-                {page.error && <p className="lead-error-block" style={{ marginTop: 12 }}>{page.error}</p>}
-                {page.forms.length === 0 ? <p className="lead-note" style={{ marginTop: 12 }}>No forms returned for this Page.</p> : (
-                  <div style={{ display: "grid", gap: 10, marginTop: 14 }}>
-                    {page.forms.map((form) => (
-                      <div key={form.id} className="dash-panel">
-                        <div className="lead-top">
-                          <strong>{form.name}</strong><code style={{ overflowWrap: "anywhere" }}>{form.id}</code>
-                        </div>
-                        <div className="lead-tags">
-                          <span className="lead-tag">Status: {form.status}</span>
-                          <span className="lead-tag lead-tag-brand">Resolved brand: {form.brand}</span>
-                          <span className="lead-tag">Source: {form.resolvedBy}</span>
-                        </div>
-                        <form onSubmit={saveMapping} className="lead-actions" style={{ alignItems: "end" }}>
+        {tab === "pages" && (
+          <>
+            <section className="app-card" aria-labelledby="pages-heading">
+              <h2 id="pages-heading">Meta Pages and lead forms</h2>
+              <p className="app-muted">Look up the Pages this account can reach, then check each one is sending its leads here.</p>
+              <div className="app-btns">
+                <button className="app-btn app-btn-primary" type="button" disabled={pending} onClick={() => runAction("Refresh Pages", refreshMetaPages)}>{pending && lastAction === "Refresh Pages" ? "Refreshing" : "Refresh Pages"}</button>
+                <button className="app-btn app-btn-quiet" type="button" disabled={pending}
+                  onClick={() => setSheet({ title: "Subscribe every Page?", body: "Every discovered Page will be subscribed to lead updates. This changes the Page subscriptions in Meta.", yes: "Subscribe all Pages", run: () => runAction("Subscribe all pages", subscribeAllMetaPages) })}>
+                  {pending && lastAction === "Subscribe all pages" ? "Checking subscriptions" : "Subscribe all Pages"}
+                </button>
+                <button className="app-btn app-btn-quiet" type="button" disabled={pending} onClick={() => runAction("Run self-test", selfTestMetaHandshake)}>{pending && lastAction === "Run self-test" ? "Testing" : "Run self-test"}</button>
+              </div>
+              <details className="app-details"><summary>What these do</summary><div className="app-details-body">
+                <p>Subscribing changes Meta. Read the result for each Page; a partial result is never reported as success.</p>
+                <p>The self-test checks this site answers Meta&rsquo;s webhook challenge and nothing else.</p>
+              </div></details>
+            </section>
+            {pages === null ? <p className="app-card app-muted">Nothing looked up yet. Tap Refresh Pages.</p>
+              : pages.length === 0 ? <p className="app-card app-muted">Meta returned no Pages. Check Page access and the keys on the Setup tab.</p>
+              : pages.map((page) => (
+                <section className="app-card" key={page.id}>
+                  <div className="app-row"><h2>{page.name}</h2><Pill good={page.subscribed === true}>{page.subscribed === null ? "Unknown" : page.subscribed ? "Sending leads" : "Not subscribed"}</Pill></div>
+                  <p className="app-muted">Page {page.id} · App {page.appId} {page.appPresent === null ? "unknown" : page.appPresent ? "present" : "not listed"} · Brand {mappings?.pages[page.id] ?? "not assigned"}</p>
+                  {page.error && <p className="app-banner app-banner-bad">{page.error}</p>}
+                  {page.forms.length === 0 ? <p className="app-muted">No forms returned for this Page.</p> : page.forms.map((form) => (
+                    <details className="app-details app-open-row" key={form.id}>
+                      <summary><span><b>{form.name}</b><small>{form.brand} · {form.status} · set by {form.resolvedBy}</small></span></summary>
+                      <div className="app-details-body">
+                        <form onSubmit={saveMapping}>
                           <input type="hidden" name="kind" value="forms" />
                           <input type="hidden" name="id" value={form.id} />
                           <input type="hidden" name="formName" value={form.name} />
-                          <label className="lead-field" style={{ minWidth: 210 }}>
-                            <span>Assign brand</span>
-                            <select name="brand" defaultValue={form.brand} disabled={pending}>
-                              {BRANDS.map((brand) => <option key={brand} value={brand}>{brand}</option>)}
-                            </select>
+                          <label className="app-label">Brand
+                            <select className="app-input" name="brand" defaultValue={form.brand} disabled={pending}>{BRANDS.map((brand) => <option key={brand} value={brand}>{brand}</option>)}</select>
                           </label>
-                          <label className="lead-field" style={{ minWidth: 180 }}>
-                            <span>Service</span>
-                            <input name="service" defaultValue={mappings?.forms[form.id]?.service ?? ""} maxLength={100} disabled={pending} />
-                          </label>
-                          <button className="lead-action" type="submit" disabled={pending}>Save form assignment</button>
+                          <label className="app-label">Service<input className="app-input" name="service" defaultValue={mappings?.forms[form.id]?.service ?? ""} maxLength={100} disabled={pending} /></label>
+                          <div className="app-btns"><button className="app-btn app-btn-primary" type="submit" disabled={pending}>Save this form</button></div>
                         </form>
-                        <details style={{ marginTop: 10 }}>
-                          <summary style={{ cursor: "pointer", color: "var(--ink-2)", fontSize: 12, fontWeight: 700 }}>
-                            Questions ({form.questions.length})
-                          </summary>
+                        <p className="app-muted">Form {form.id}</p>
+                        <details className="app-details"><summary>Questions ({form.questions.length})</summary>
                           {form.questions.length ? (
-                            <ul className="dash-list">
-                              {form.questions.map((question, index) => (
-                                <li key={`${question.key ?? question.label ?? "question"}-${index}`}>
-                                  <span className="dash-list-main">{question.label ?? question.key ?? "Unnamed question"}</span>
-                                  <span className="dash-list-note">{[question.key, question.type].filter(Boolean).join(" · ") || "No field metadata"}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : <p className="lead-note">No question metadata returned.</p>}
+                            <ul className="app-list">{form.questions.map((question, index) => (
+                              <li key={`${question.key ?? question.label ?? "question"}-${index}`}><b>{question.label ?? question.key ?? "Unnamed question"}</b><small>{[question.key, question.type].filter(Boolean).join(" · ") || "No field details"}</small></li>
+                            ))}</ul>
+                          ) : <div className="app-details-body"><p>No questions returned.</p></div>}
                         </details>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </article>
-            ))}
-          </div>
+                    </details>
+                  ))}
+                </section>
+              ))}
+          </>
         )}
-      </section>
 
-      <section className="lead-panel" aria-labelledby="receipts-heading">
-        <div className="lead-top">
-          <h2 id="receipts-heading">Recent intake receipts</h2>
-          <span className="lead-tag">{receipts.length} of 20</span>
-        </div>
-        <p className="dash-panel-hint">Operational audit trail only. No retry or lead-generation controls are available here.</p>
-        {!snapshot ? <p className="lead-note">Receipt data is unavailable.</p> : receipts.length === 0 ? (
-          <div className="admin-empty"><h2>No receipts yet</h2><p>Accepted Meta webhook events will appear here when available.</p></div>
-        ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", minWidth: 1120, borderCollapse: "collapse", fontSize: 12 }}>
-              <thead><tr>{["State / sync", "Leadgen ID", "Page ID", "Form ID", "HubSpot contact", "HubSpot deal", "Attempts", "Lease until", "Last error", "Retry at", "Received", "Updated"].map((heading) => (
-                <th key={heading} style={{ padding: "10px 8px", borderBottom: "2px solid var(--line)", textAlign: "left", color: "var(--ink-2)", fontSize: 10, letterSpacing: ".08em", textTransform: "uppercase" }}>{heading}</th>
-              ))}</tr></thead>
-              <tbody>{receipts.map((receipt) => (
-                <tr key={`${receipt.leadgen_id}-${receipt.received_at}`}>
-                  <td style={cellStyle}><strong>{receipt.state}</strong><br />{receipt.sync_status ?? "—"}
+        {tab === "receipts" && (
+          <section className="app-card" aria-labelledby="receipts-heading">
+            <div className="app-row"><h2 id="receipts-heading">Leads Meta sent</h2><span className="app-muted">Last {receipts.length}</span></div>
+            {!snapshot ? <p className="app-muted">Receipts are unavailable.</p> : receipts.length === 0 ? <p className="app-muted">None yet. A lead Meta sends appears here.</p> : (
+              receipts.map((receipt) => (
+                <details className="app-details app-open-row" key={`${receipt.leadgen_id}-${receipt.received_at}`}>
+                  <summary><span><b>{dateTime(receipt.received_at)}</b><small>{receipt.sync_status ?? "No sync yet"} · {receipt.leadgen_id}</small></span><Pill good={receipt.state !== "rejected"}>{receipt.state}</Pill></summary>
+                  <div className="app-details-body">
+                    {receipt.last_error && <p className="app-banner app-banner-bad">{receipt.last_error}</p>}
+                    <dl className="app-facts">
+                      {([["Page", receipt.page_id], ["Form", receipt.form_id], ["HubSpot contact", receipt.hubspot_contact_id], ["HubSpot deal", receipt.hubspot_deal_id], ["Tries", String(receipt.attempts)],
+                        ["Held until", dateTime(receipt.lease_until)], ["Next try", dateTime(receipt.retry_at)], ["Updated", dateTime(receipt.updated_at)]] as const).map(([label, value]) => (
+                        <div key={label}><dt>{label}</dt><dd>{value ?? "None"}</dd></div>
+                      ))}
+                    </dl>
                     {receipt.state === "rejected" && (
-                      <button className="lead-action" type="button" disabled={pending}
-                        onClick={() => {
-                          if (window.confirm("Reprocess this rejected receipt? This may create a HubSpot contact/deal/note and send the new-lead alert email.")) {
-                            runAction("Reprocess", async () => {
-                              const result = await reprocessMetaReceipt(receipt.leadgen_id);
-                              router.refresh();
-                              return result;
-                            });
-                          }
-                        }}>Reprocess</button>
+                      <div className="app-btns"><button className="app-btn app-btn-quiet" type="button" disabled={pending}
+                        onClick={() => setSheet({ title: "Try this lead again?", body: "It may create a HubSpot contact, deal and note, and send the new lead email to the team.", yes: "Try again", run: () => runAction("Reprocess", async () => {
+                          const result = await reprocessMetaReceipt(receipt.leadgen_id);
+                          router.refresh();
+                          return result;
+                        }) })}>Try this lead again</button></div>
                     )}
-                  </td>
-                  <td style={cellStyle}><code>{receipt.leadgen_id}</code></td>
-                  <td style={cellStyle}><code>{receipt.page_id ?? "—"}</code></td>
-                  <td style={cellStyle}><code>{receipt.form_id ?? "—"}</code></td>
-                  <td style={cellStyle}><code>{receipt.hubspot_contact_id ?? "—"}</code></td>
-                  <td style={cellStyle}><code>{receipt.hubspot_deal_id ?? "—"}</code></td>
-                  <td style={cellStyle}>{receipt.attempts}</td>
-                  <td style={cellStyle}>{dateTime(receipt.lease_until)}</td>
-                  <td style={{ ...cellStyle, maxWidth: 220, whiteSpace: "normal" }}>{receipt.last_error ?? "—"}</td>
-                  <td style={cellStyle}>{dateTime(receipt.retry_at)}</td>
-                  <td style={cellStyle}>{dateTime(receipt.received_at)}</td>
-                  <td style={cellStyle}>{dateTime(receipt.updated_at)}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
+                  </div>
+                </details>
+              ))
+            )}
+          </section>
         )}
-      </section>
+      </div>
+
+      {sheet && (
+        <div className="app-sheet-back" onClick={(event) => { if (event.target === event.currentTarget) setSheet(null); }}>
+          <div className="app-sheet" role="dialog" aria-modal="true" aria-labelledby="meta-sheet-title">
+            <h2 id="meta-sheet-title">{sheet.title}</h2>
+            <p>{sheet.body}</p>
+            <div className="app-btns">
+              <button type="button" className="app-btn app-btn-primary" onClick={() => { const run = sheet.run; setSheet(null); run(); }}>{sheet.yes}</button>
+              <button type="button" className="app-btn app-btn-quiet" onClick={() => setSheet(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
-const cellStyle: CSSProperties = {
-  padding: "10px 8px",
-  borderBottom: "1px solid var(--line)",
-  verticalAlign: "top",
-  fontVariantNumeric: "tabular-nums",
-  overflowWrap: "anywhere",
-};

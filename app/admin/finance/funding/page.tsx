@@ -138,7 +138,7 @@ export default async function FundingPage() {
               {p.contractStructureReview && (
                 <p className="lead-why lead-why-critical">
                   The funding this project needs exceeds what the contract still permits
-                  billing. That is a contract structure problem, not a collections one —
+                  billing. That is a contract structure problem, not a collections one:
                   raising a draw will not fix it.
                 </p>
               )}

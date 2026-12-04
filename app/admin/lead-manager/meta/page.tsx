@@ -23,8 +23,8 @@ export default async function MetaIntakeAdminPage() {
     <>
       <AdminChrome user={user} active="leads" subtitle="Meta intake" />
       <main className="admin-main">
-        <h1 className="admin-h1">Meta intake readiness</h1>
-        <p className="admin-sub">Multi-brand Page access, form routing, and receipt health for P5 Home Co.</p>
+        <h1 className="admin-h1">Meta lead intake</h1>
+        <p className="admin-sub">Leads from Facebook and Instagram forms: setup, routing and what arrived.</p>
         <MetaPanel snapshot={snapshot} />
       </main>
     </>

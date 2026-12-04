@@ -177,7 +177,7 @@ export default async function DrawsPage() {
                 return (
                   <article key={d.id} className={d.status === "rejected" ? "lead-card lead-card-critical" : "lead-card"}>
                     <div className="lead-top">
-                      <h3 className="lead-name">Draw #{d.draw_number} — {money(d.amount_requested)}</h3>
+                      <h3 className="lead-name">Draw #{d.draw_number} · {money(d.amount_requested)}</h3>
                       <span className={STATUS_CHIP[d.status]}>{d.status}</span>
                     </div>
                     <div className="lead-meta">

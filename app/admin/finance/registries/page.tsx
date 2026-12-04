@@ -43,7 +43,7 @@ export default async function RegistriesPage() {
       </p>
 
       <section className="fin-section">
-        <h2>Subscriptions — {money(monthlySubSpend)}/mo equivalent</h2>
+        <h2>Subscriptions · {money(monthlySubSpend)} a month</h2>
         <div className="fin-table-wrap">
           <table className="fin-table">
             <thead>
@@ -56,7 +56,7 @@ export default async function RegistriesPage() {
                   <td>{s.product}</td>
                   <td className="fin-num">{money(s.amount)}</td>
                   <td>{s.cadence}</td>
-                  <td>{s.next_renewal ?? "—"}</td>
+                  <td>{s.next_renewal ?? "-"}</td>
                   <td>{s.auto_renew ? "yes" : "no"}</td>
                 </tr>
               ))}
@@ -91,7 +91,7 @@ export default async function RegistriesPage() {
                   <td>{p.policy_type}</td>
                   <td>{p.carrier}</td>
                   <td>{p.expires_on}</td>
-                  <td className="fin-num">{p.premium ? money(p.premium) : "—"}</td>
+                  <td className="fin-num">{p.premium ? money(p.premium) : "-"}</td>
                 </tr>
               ))}
               {insurance.length === 0 && <tr><td colSpan={4}>No policies registered.</td></tr>}

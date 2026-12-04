@@ -76,7 +76,7 @@ export default async function AssetsPage() {
           </strong>
           {expiring
             .map((a) =>
-              `${a.name}${a.plate ? ` (${a.plate})` : ""} — ${
+              `${a.name}${a.plate ? ` (${a.plate})` : ""} · ${
                 (a.registrationDays ?? 0) < 0
                   ? `expired ${Math.abs(a.registrationDays ?? 0)} days ago`
                   : `${a.registrationDays} days`
@@ -108,10 +108,10 @@ export default async function AssetsPage() {
                     <td>{a.name}</td>
                     <td>{a.category}</td>
                     <td>{money(a.cost)}</td>
-                    <td>{a.acquiredOn ?? "—"}</td>
-                    <td>{a.plate ?? "—"}</td>
+                    <td>{a.acquiredOn ?? "-"}</td>
+                    <td>{a.plate ?? "-"}</td>
                     <td className={a.registrationDays !== null && a.registrationDays <= 45 ? "fin-negative" : ""}>
-                      {a.registrationExpires ?? "—"}
+                      {a.registrationExpires ?? "-"}
                     </td>
                     <td>{a.depreciationMethod ?? "CPA to set"}</td>
                   </tr>
@@ -173,10 +173,10 @@ export default async function AssetsPage() {
                     <td>{d.lender}</td>
                     <td>{d.kind.replace(/_/g, " ")}</td>
                     <td>{money(d.currentBalance)}</td>
-                    <td>{d.interestRate !== null ? `${d.interestRate}%` : "—"}</td>
-                    <td>{d.scheduledPayment !== null ? money(d.scheduledPayment) : "—"}</td>
-                    <td>{d.nextPaymentOn ?? "—"}</td>
-                    <td>{d.securedBy ?? "—"}</td>
+                    <td>{d.interestRate !== null ? `${d.interestRate}%` : "-"}</td>
+                    <td>{d.scheduledPayment !== null ? money(d.scheduledPayment) : "-"}</td>
+                    <td>{d.nextPaymentOn ?? "-"}</td>
+                    <td>{d.securedBy ?? "-"}</td>
                   </tr>
                 ))}
               </tbody>

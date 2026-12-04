@@ -115,8 +115,8 @@ export default async function BillsPage() {
                     {v.bills.map((b) => (
                       <tr key={b.qboId}>
                         <td>{b.docNumber ?? b.qboId}</td>
-                        <td>{b.txnDate ?? "—"}</td>
-                        <td>{b.dueDate ?? "—"}</td>
+                        <td>{b.txnDate ?? "-"}</td>
+                        <td>{b.dueDate ?? "-"}</td>
                         <td>{money(b.openBalance)}</td>
                         <td className={b.daysOverdue > 0 ? "fin-negative" : ""}>
                           {b.daysOverdue > 0 ? `${b.daysOverdue}d overdue` : "current"}
