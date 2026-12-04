@@ -345,3 +345,15 @@ Never run a schema command against the live database. The same checklist is in
 * Service area (owner, 20 November 2026): Boise, Meridian, Eagle, Garden City, Nampa, Kuna, Star, Middleton and Caldwell, in `app/serviceArea.ts`. Everything that lists cities reads it; llms.txt says the same.
 * Google reviews (owner, 20 November 2026): the homepage shows the two reviews on the P5 Home Co profile (`app/reviews.ts`), verbatim. An excerpt leaves out whole sentences only and never edits a word. Never add a review, a rating count, star markup, AggregateRating or Review JSON-LD. Guard: `tests/google-reviews.test.ts`.
 * Estimator option photos have 320px copies in `public/estimator/img/320`; a new option image needs its copy too. The homepage hero uses `/videos/p5-home-co-poster-1080.webp` below 1024px.
+
+## Final audit (owner, 4 December 2026)
+
+Owner: "This is the final run." Every estimator was priced and re-computed by hand from the cost book (24,124 instant estimator cases, 20 document estimator records, 8 Scopes jobs: all to the cent), every PDF was read back and looked at on each letterhead, and the live sites were walked read-only. What changed, and must stay:
+
+* A size can be typed: `TypedNumber` in `GuidedEstimator.tsx` holds the text and clamps on leaving the field, never per keystroke. Every preset and limit of a number question sits on its step (a test walks every flow), so a chip is priced as the size it says.
+* A Continue button and the contact form's submit button are separate nodes (`key`): one tap must never do both.
+* `customerItem()` in `app/lib/estimator/types.ts` is how a line reads to a customer, on the results screen and on every stored view: our project hours as words (no hours, no allowance tag), and the small-visit balance as "Visit minimum". The Scopes client PDF and the document estimator's customer PDF follow the same rule.
+* The handyman floor in `priceEstimate()` is `releasedVisitMinimum()`, not a constant. The released fixed selling prices are the handyman hour at $95 and the visit minimum at $135 (25 November 2026); the "$120 or $125 an hour" wording in the guided estimator section above is older.
+* The customer range starts at the price and goes up by the band; the team email says "above the base price".
+* A Scopes client PDF is made only when the scope is ready (`/api/scopes/<id>/estimate/pdf` answers 409 otherwise), so it can never total a job with work missing. "Send from QuickBooks" is a secondary button that requires a tick saying the Rate and Amount columns are off, because QuickBooks' own form prints every line amount.
+* Open, owner's call: a document estimate made only of fixed handyman hours is blocked ("fixed-rate-conflict") when the line carries the book labor cost, because $95 an hour is under the short-service margin target at that cost; eight small kitchen refresh combinations (small, refresh, laminate, premium or luxury) go to review instead of showing a range; Boise Cabinet Co's articles still carry cabinet price ranges that are not the instant estimator's; `npm run lint` fails on older code (mostly `any` in tests and `lib/p5`).
