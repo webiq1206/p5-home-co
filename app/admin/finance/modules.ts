@@ -710,7 +710,7 @@ export async function scheduledReportStatus(): Promise<ScheduledReportStatus[]> 
         WHERE job_name = 'finance_daily' ORDER BY started_at DESC LIMIT 1`,
     ),
     query<{ kind: string; covers_date: string; created_at: Date }>(
-      `SELECT kind, covers_date::text, created_at FROM money_run
+      `SELECT run_kind AS kind, covers_date::text, created_at FROM money_run
         ORDER BY created_at DESC LIMIT 5`,
     ),
     query<{ covers_date: string }>(

@@ -44,8 +44,8 @@ export default async function VendorsPage() {
     <main className="admin-main">
       <h1 className="admin-h1">Vendors &amp; compliance</h1>
       <p className="admin-sub">
-        No vendor payment without applicable compliance (S212-20). Holds always
-        carry their reason (S105).
+        No vendor payment without applicable compliance. Holds always
+        carry their reason.
       </p>
 
       {vendors.length === 0 ? (

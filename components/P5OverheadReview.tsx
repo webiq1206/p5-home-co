@@ -1,24 +1,49 @@
 "use client";
+/**
+ * Company costs, as one phone screen: the rate in force, the three answers
+ * that let a scope read "ready" (interest, company taxes, where the figures
+ * come from), then the overhead budget behind a tap. The fields and what they
+ * save are unchanged; only the order and the words are.
+ */
 type Props={configuration:string;onChange:(value:string)=>void;onSave:()=>void;busy:boolean;rate:number;warnings:{message:string}[]};
 export function P5OverheadReview({configuration,onChange,onSave,busy,rate,warnings}:Props){
-  let parsed:any;try{parsed=JSON.parse(configuration);}catch{return <p>Correct the detailed configuration below to use the overhead fields.</p>;}
-  const finance=parsed.finance;
+  let parsed:any;try{parsed=JSON.parse(configuration);}catch{return <p className="app-banner app-banner-bad" role="alert">The saved settings cannot be read. Open More, then Advanced settings, and correct them.</p>;}
+  const finance=parsed.finance??{};
   const update=(key:string,value:unknown)=>onChange(JSON.stringify({...parsed,finance:{...finance,[key]:value}},null,2));
-  const control={display:"block",width:"100%",maxWidth:"100%",minHeight:44,fontSize:16,color:"#383837",background:"#fff",padding:12,boxSizing:"border-box" as const,margin:"8px 0 16px"};
-  return <section aria-label="Overhead recovery policy"><h2>Overhead recovery</h2>
-    <p><strong>Standard rate: 20% of contract revenue.</strong> This one amount covers both owner salaries, employer payroll costs, advertising, social media, insurance, accounting, software and the remaining company overhead. Advertising is counted once.</p>
-    <p>Current applied rate: <strong>{(rate*100).toFixed(2)}%</strong>. Overhead and profit are included within each priced item. Project-specific materials, outside trades and field labor remain direct costs. Do not enter overhead-funded owner salaries again as job labor.</p>
-    <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}>
-      <label>Annual overhead budget ($)<input type="number" min="420000" step="1" style={control} value={finance.annualOverhead??""} onChange={e=>update("annualOverhead",e.target.value===""?null:Number(e.target.value))}/></label>
-      <label>Conservative annual earned-revenue forecast, optional ($)<input type="number" min="1" step="1" style={control} value={finance.annualRevenue??""} onChange={e=>update("annualRevenue",e.target.value===""?null:Number(e.target.value))}/></label>
-      <label>Forecast source and review period<input style={control} value={finance.forecastSource||""} onChange={e=>update("forecastSource",e.target.value)}/></label>
-      <p>At the $2.4 million sales goal, the budget needs 17.5%. The standard remains 20%. A conservative forecast below $2.1 million raises the applied rate automatically. A reduction below 20% requires documented earned-revenue and overhead results in the financial configuration.</p>
-      <label>Additional interest as a percent of sales<input type="number" min="0" step="0.01" style={control} value={finance.interestRate==null?"":Number((finance.interestRate*100).toFixed(4))} onChange={e=>update("interestRate",e.target.value===""?null:Number(e.target.value)/100)}/></label>
-      <label>Additional company taxes as a percent of sales<input type="number" min="0" step="0.01" style={control} value={finance.companyTaxRate==null?"":Number((finance.companyTaxRate*100).toFixed(4))} onChange={e=>update("companyTaxRate",e.target.value===""?null:Number(e.target.value)/100)}/></label>
-      <label>Cost basis and review date<input style={control} value={finance.netCostSource??""} onChange={e=>update("netCostSource",e.target.value)}/></label>
-      <p>Confirm both owners’ compensation is included. Enter zero when the budget already covers an expense. Leave a rate blank until reviewed. Exclude owner distributions and personal income taxes.</p>
-      <button style={{minHeight:44,padding:12}} onClick={onSave}>Save quarterly overhead review</button>
+  const percent=(value:unknown)=>value==null?"":Number((Number(value)*100).toFixed(4));
+  const confirmed=finance.interestRate!=null&&finance.companyTaxRate!=null&&Boolean(String(finance.netCostSource??"").trim());
+  return <section aria-label="Company costs" className="app-stack">
+    <div className="app-card">
+      <div className="app-row"><h2>Overhead on every job</h2><span className={`app-badge ${confirmed?"app-badge-good":"app-badge-wait"}`}>{confirmed?"Confirmed":"Needs confirming"}</span></div>
+      <p className="app-hero">{(rate*100).toFixed(2)}%</p>
+      <p className="app-muted">of each contract covers owner pay, advertising, insurance, software and the rest of the office. It is already inside every price.</p>
+    </div>
+    <fieldset disabled={busy} className="app-fieldset app-stack">
+      <div className="app-card">
+        <h2>Confirm for every job</h2>
+        {!confirmed&&<p className="app-muted" role="status">Answer these three and save. Until then no scope reads ready.</p>}
+        <label className="app-label">Interest, as a percent of sales
+          <input className="app-input" type="number" inputMode="decimal" min="0" step="0.01" placeholder="0" value={percent(finance.interestRate)} onChange={e=>update("interestRate",e.target.value===""?null:Number(e.target.value)/100)}/></label>
+        <label className="app-label">Company taxes, as a percent of sales
+          <input className="app-input" type="number" inputMode="decimal" min="0" step="0.01" placeholder="0" value={percent(finance.companyTaxRate)} onChange={e=>update("companyTaxRate",e.target.value===""?null:Number(e.target.value)/100)}/></label>
+        <label className="app-label">Where these figures come from, and the date
+          <input className="app-input" placeholder="QuickBooks profit and loss, reviewed 4 December" value={finance.netCostSource??""} onChange={e=>update("netCostSource",e.target.value)}/></label>
+        <p className="app-muted">Enter 0 when the overhead budget already covers it. Leave out owner distributions and personal income tax.</p>
+      </div>
+      {warnings.map((w,i)=><p key={i} className="app-banner app-banner-info">{w.message}</p>)}
+      <details className="app-details app-details-card">
+        <summary>Overhead budget</summary>
+        <div className="app-details-body">
+          <label className="app-label">Overhead for the year ($)
+            <input className="app-input" type="number" inputMode="numeric" min="420000" step="1" value={finance.annualOverhead??""} onChange={e=>update("annualOverhead",e.target.value===""?null:Number(e.target.value))}/></label>
+          <label className="app-label">Sales we expect to earn this year ($), optional
+            <input className="app-input" type="number" inputMode="numeric" min="1" step="1" value={finance.annualRevenue??""} onChange={e=>update("annualRevenue",e.target.value===""?null:Number(e.target.value))}/></label>
+          <label className="app-label">Where the forecast comes from, and the period
+            <input className="app-input" value={finance.forecastSource||""} onChange={e=>update("forecastSource",e.target.value)}/></label>
+          <p className="app-muted">The standard is 20% of sales. At the $2.4 million goal the budget needs 17.5%; a forecast under $2.1 million raises the rate by itself. Going under 20% needs earned sales and overhead results on record. Both owners&rsquo; pay is in the budget, so never enter it again as job labor.</p>
+        </div>
+      </details>
+      <div className="app-savebar"><button type="button" className="app-btn app-btn-primary" onClick={onSave}>{busy?"Saving":"Save company costs"}</button></div>
     </fieldset>
-    {warnings.length>0&&<ul>{warnings.map((w,i)=><li key={i}>{w.message}</li>)}</ul>}
   </section>;
 }

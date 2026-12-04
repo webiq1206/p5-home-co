@@ -89,7 +89,7 @@ export default async function AttentionPage() {
       <h1 className="admin-h1">Needs your attention</h1>
       <p className="admin-sub">
         The exception queue. Normal, safe activity runs itself; anything that
-        needs judgment surfaces here (S2).
+        needs judgment surfaces here.
       </p>
 
       {!qboConnected && (

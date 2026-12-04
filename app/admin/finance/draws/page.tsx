@@ -94,8 +94,8 @@ export default async function DrawsPage() {
     <main className="admin-main">
       <h1 className="admin-h1">Lender draws</h1>
       <p className="admin-sub">
-        Draw packages generate from live project data and freeze at submission
-        (S77). A draw cannot be submitted while a lender requirement is unmet.
+        Draw packages generate from live project data and freeze at submission.
+        A draw cannot be submitted while a lender requirement is unmet.
       </p>
 
       {lenderProjects.length === 0 && (

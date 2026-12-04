@@ -39,7 +39,7 @@ export default async function RegistriesPage() {
       <h1 className="admin-h1">Registries</h1>
       <p className="admin-sub">
         Subscriptions, insurance and the corporate compliance calendar. Nothing
-        here depends on someone remembering to check it (S212-50).
+        here depends on someone remembering to check it.
       </p>
 
       <section className="fin-section">
@@ -74,7 +74,7 @@ export default async function RegistriesPage() {
             <select name="cadence"><option>monthly</option><option>annual</option><option>quarterly</option></select>
           </label>
           <label className="lead-field"><span>Next renewal</span><input name="nextRenewal" type="date" /></label>
-          <button className="lead-action" type="submit">Add</button>
+          <button className="lead-action" type="submit">Add subscription</button>
         </form>
       </section>
 
@@ -103,7 +103,7 @@ export default async function RegistriesPage() {
           <label className="lead-field"><span>Carrier</span><input name="carrier" required /></label>
           <label className="lead-field"><span>Expires</span><input name="expiresOn" type="date" required /></label>
           <label className="lead-field"><span>Premium</span><input name="premium" type="number" step="0.01" /></label>
-          <button className="lead-action" type="submit">Add</button>
+          <button className="lead-action" type="submit">Add policy</button>
         </form>
       </section>
 
@@ -135,7 +135,7 @@ export default async function RegistriesPage() {
         </div>
         <p className="fin-footnote">
           Completing a recurring obligation rolls the next occurrence forward
-          automatically (S135).
+          automatically.
         </p>
         <form action={addObligation} className="fin-inline-form" style={{ marginTop: 12 }}>
           <label className="lead-field"><span>Name</span><input name="name" required placeholder="Idaho annual report" /></label>
@@ -143,7 +143,7 @@ export default async function RegistriesPage() {
           <label className="lead-field"><span>Recurs</span>
             <select name="recurrence"><option>annual</option><option>quarterly</option><option>monthly</option><option value="one_time">one time</option></select>
           </label>
-          <button className="lead-action" type="submit">Add</button>
+          <button className="lead-action" type="submit">Add obligation</button>
         </form>
       </section>
     </main>
