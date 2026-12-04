@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "9c90affe8360c1ebbfa4766a95f3f1315ebf92aa",
-  "generatedAt": "2026-12-04T15:38:13.388Z",
+  "commit": "727dd7f2e6055836317718ac5387153a8ff13558",
+  "generatedAt": "2026-12-04T15:38:46.796Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "190e15984653b51aeb3195e4ecefe783a79b324dc205771d4740454bcf49adce",
@@ -404,7 +404,7 @@
     "tests/p5-cli-acceptance.test.ts": "d26a13bf97353b4961fabb9de0eabd98a0b194a6278a7ebcb5482b18537b45e4",
     "tests/p5-compact-catalog.test.ts": "6bacb2b0b21001cc1fbf32e16695776eacbc6e79c0835c89fd521507ef8b09da",
     "tests/p5-consumable-coverage.test.ts": "45b3b379b1d0dcbcb0dc3519bd132bc5d8ec37034fa5543fba3d7be1f5a095e0",
-    "tests/p5-cost-editor.test.ts": "3596a1d5f0041a4fbd414b8c122cec5060eea00bfbe75684b8bdf22cdc93f61c",
+    "tests/p5-cost-editor.test.ts": "8692aa5891af05e8be563df39ddbf913a172c471f1dda8ad15678c7c02026c7d",
     "tests/p5-crm-brand-payload.test.ts": "93e3b5d95db8f7d067e3b0d62cbba7819ee235232b4456e276bd394cca5c8975",
     "tests/p5-crm-delivery.test.ts": "3b67c38c061efa47d777eb6c19cb6a1e6f7c56ae71368db8f915d686cabc2162",
     "tests/p5-crm-payload.test.ts": "21c31060786e5499f046efa882c3e955d930d782fdd14fbbedf6a81a52e8eb2a",

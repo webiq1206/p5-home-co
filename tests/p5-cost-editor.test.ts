@@ -37,5 +37,5 @@ test("cost editor: a breakdown and its unit cost stay one figure, and a removed 
   assert.match(editor, /manualAdjustments:adjustments\.filter\(a=>a\.costLineId!==id\)/);
   assert.match(editor, /costLineIds:\(a\.costLineIds\?\?\[\]\)\.filter\(\(x:string\)=>x!==id\)/);
   assert.doesNotMatch(editor, /style=\{\{/);
-  assert.doesNotMatch(editor, /—/);
+  assert.doesNotMatch(editor, /\u2014/);
 });
