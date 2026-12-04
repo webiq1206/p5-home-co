@@ -3,6 +3,7 @@ import P5IntakeQueue from '@/components/P5IntakeQueue';
 import P5EstimateDetails from '@/components/P5EstimateDetails';
 import estimateStyles from '@/components/P5Estimator.module.css';
 import {useEffect,useState} from "react";
+import {ESTIMATOR_BRAND as brand} from "@/lib/p5/brand";
 import {P5OverheadReview} from "@/components/P5OverheadReview";
 import {P5CostEditor} from "@/components/P5CostEditor";
 import {P5LinePricing} from "@/components/P5LinePricing";
@@ -102,7 +103,8 @@ export default function EstimatorAdministration(){
           <textarea id="p5-admin-config" className="app-input app-code" value={config} onChange={e=>setConfig(e.target.value)} rows={18}/>
           <div className="app-btns"><button type="button" className="app-btn app-btn-quiet" onClick={save} disabled={busy}>Save advanced settings</button></div>
         </div></details>
-        <a className="app-nav-row app-card" href="/admin/p5-estimators/project-review"><span><b>Project record checks</b><small>The qualification workspace</small></span></a>
+        {/* The qualification workspace runs on p5homeco.com only. */}
+        {brand.id==="p5"&&<a className="app-nav-row app-card" href="/admin/p5-estimators/project-review"><span><b>Project record checks</b><small>The qualification workspace</small></span></a>}
       </>}
     </div>}
     {selected&&<section className="app-stack" aria-label="Estimate">
