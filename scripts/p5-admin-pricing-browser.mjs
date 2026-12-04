@@ -20,11 +20,13 @@ for(const width of [320,390,430,768,1024,1440,1920]){
  try{
   await page.setContent('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:16px Arial,sans-serif;color:#17201b;background:#faf9f6}*{box-sizing:border-box;min-width:0}h1{font-size:28px}input{max-width:100%}button{cursor:pointer;font:inherit}p{line-height:1.5}</style></head><body><div id="root"></div></body></html>');
   await page.addScriptTag({content:built.outputFiles[0].text});
-  await page.getByRole('heading',{name:'Overhead recovery',exact:true}).waitFor();
-  assert.match(await page.getByRole('region',{name:'Overhead recovery policy'}).innerText(),/Advertising is counted once/);
-  await page.getByLabel('Conservative annual earned-revenue forecast, optional ($)',{exact:true}).fill('2400000');
-  await page.getByLabel('Forecast source and review period',{exact:true}).fill('Synthetic quarterly forecast review');
-  await page.getByRole('button',{name:'Save quarterly overhead review',exact:true}).click();
+  await page.getByRole('heading',{name:'Overhead on every job',exact:true}).waitFor();
+  assert.match(await page.getByRole('region',{name:'Company costs'}).innerText(),/already inside every price/);
+  assert.equal(await page.getByText('Needs confirming',{exact:true}).count(),1);
+  await page.getByText('Overhead budget',{exact:true}).click();
+  await page.getByLabel('Sales we expect to earn this year ($), optional',{exact:true}).fill('2400000');
+  await page.getByLabel('Where the forecast comes from, and the period',{exact:true}).fill('Synthetic quarterly forecast review');
+  await page.getByRole('button',{name:'Save company costs',exact:true}).click();
   const saved=JSON.parse(await page.getByRole('status').innerText());assert.equal(saved.finance.annualRevenue,2400000);assert.equal(saved.finance.annualOverhead,420000);assert.equal(saved.costBooks[0].id,'preserve-existing-book');
   await page.getByLabel('Find a priced item',{exact:true}).fill('Drywall');
   await page.getByText('Drywall: Repair drywall ($90.00)',{exact:true}).click();

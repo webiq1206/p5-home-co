@@ -21,7 +21,7 @@ export function P5OverheadReview({configuration,onChange,onSave,busy,rate,warnin
     <fieldset disabled={busy} className="app-fieldset app-stack">
       <div className="app-card">
         <h2>Confirm for every job</h2>
-        {!confirmed&&<p className="app-muted" role="status">Answer these three and save. Until then no scope reads ready.</p>}
+        {!confirmed&&<p className="app-muted">Answer these three and save. Until then no scope reads ready.</p>}
         <label className="app-label">Interest, as a percent of sales
           <input className="app-input" type="number" inputMode="decimal" min="0" step="0.01" placeholder="0" value={percent(finance.interestRate)} onChange={e=>update("interestRate",e.target.value===""?null:Number(e.target.value)/100)}/></label>
         <label className="app-label">Company taxes, as a percent of sales

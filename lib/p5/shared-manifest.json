@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "0badc50331ce1661fa0a922e6155baf249ca4031",
-  "generatedAt": "2026-12-04T07:37:25.322Z",
+  "commit": "5c2a772fe4c5fe89a6530b092da20d00f93d8838",
+  "generatedAt": "2026-12-04T07:57:33.482Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "3c36af2cf5ec9893fd082d0530953f547fb88375e8cd76121d0d7dacd163d08f",
@@ -36,7 +36,7 @@
     "components/P5LazyEstimator.tsx": "44952d803cb508548eaf796b715c692483da029c8a7336d542e9f8c85b3514e0",
     "components/P5LinePricing.tsx": "fa872117d1c3ed4f75a5cb0fe901499f2bb38cecb0380f4acf5e575b32ea71f8",
     "components/P5MobileActions.tsx": "4c0f24ab1673cf6d5c1ac7258571da46e3663797f614bf46a7c18130a02c4ca4",
-    "components/P5OverheadReview.tsx": "61042a638526f27125dab66cc8072637400b0dcf40939ce5d0c8045b4ce00412",
+    "components/P5OverheadReview.tsx": "6d923c0a8e7ee953a8f8a3152194245a342cc47af988661ca5131f5b3da2b1ab",
     "components/P5PriceReferences.tsx": "5dfa49099e6a7b0b7c43601063b1bcf7aa29b7ff8b64a8b1545d9b3f57ac7c4a",
     "components/P5ProcessingStatus.tsx": "32b054a6e4228ea834b9d10be847587bb814fe837d0a6019ea610271da09a271",
     "components/P5ProjectReview.module.css": "6074a02c6ca1a38ed903d7bf730dfa13458e7b9bb0cb9e688ee45479e8ec1af7",
@@ -297,7 +297,7 @@
     "scripts/lib/syntheticPlanSet.ts": "9c60f5f1e8a4744566ca78903acde02e1baa81d6070fee5f088e4fd8073ea7c0",
     "scripts/lib/syntheticRe10Pdf.ts": "87722f95a96a789332d3489b0cca9964340ff94f16eb821d5fe436aab5ee7208",
     "scripts/offline-network-guard.cjs": "9b59369f57de777d46c3a53c8a6606026e534faa4667c5e25dcc22e0a85b4c05",
-    "scripts/p5-admin-pricing-browser.mjs": "1a55ce1c7da4472f31c19a1eee3acdd9d48383bf84f35cfa2c2b1d7337ab2e36",
+    "scripts/p5-admin-pricing-browser.mjs": "4a01a677a737a1c95d88578ab9da5df6fcfbfe33d49ed9acc1cc777dfe9b7c21",
     "scripts/p5-align-price-cache.mjs": "cd2517f3814b2c66b71d135d482fd8dfeb89cabba3cf2b4a0b49ddeb46b11ef0",
     "scripts/p5-build-price-book.mjs": "714a76f8a9f29077d052304456aca38769fc9485022774856eae816b2e847450",
     "scripts/p5-cli-acceptance.mts": "ed5b8fc80231c03b3c2b54de486fb6db7f259947e855ecf4985a9caf6f4ea6b8",
