@@ -83,7 +83,7 @@ export default async function MoneyRunPage() {
       </section>
 
       <section className="fin-section">
-        <h2>Safe cash breakdown (S140)</h2>
+        <h2>Safe cash breakdown</h2>
         <div className="fin-table-wrap">
           <table className="fin-table">
             <tbody>
@@ -99,8 +99,8 @@ export default async function MoneyRunPage() {
           </table>
         </div>
         <p className="fin-footnote">
-          Uncertain AR ({money(run.inflows.uncertain)}) is never treated as cash
-          (S139). Overdue AR: {money(run.inflows.overdue)} — chased, not counted.
+          Uncertain AR ({money(run.inflows.uncertain)}) is never treated as cash.
+          Overdue AR: {money(run.inflows.overdue)} — chased, not counted.
         </p>
       </section>
 
@@ -131,7 +131,7 @@ export default async function MoneyRunPage() {
 
       {run.onHold.bills.length > 0 && (
         <section className="fin-section">
-          <h2>On hold — do not pay (S105)</h2>
+          <h2>On hold — do not pay</h2>
           <div className="fin-table-wrap">
             <table className="fin-table">
               <thead>
@@ -169,7 +169,7 @@ export default async function MoneyRunPage() {
           </form>
         </div>
         <p className="fin-footnote">
-          Wednesdays and Fridays persist automatically (S143); these buttons
+          Wednesdays and Fridays persist automatically; these buttons
           cover off-cadence runs.
         </p>
       </section>

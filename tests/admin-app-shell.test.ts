@@ -77,3 +77,26 @@ test("touch targets in the shell are at least 44px", () => {
     assert.ok(Number(match[1]) >= 44, `${name} is ${match[1]}px`);
   }
 });
+
+test("app screens: tabs, tucked add forms and plain words (owner, 4 December 2026)", () => {
+  // An empty add form waits behind its button, on a phone only, and a form in use is never tucked.
+  assert.ok(enhance.includes("data-tuck") && css.includes('form[data-tuck="closed"]'));
+  assert.match(enhance, /filled \|\| form\.querySelector\('\[role="alert"\]/);
+  const afterPhone = rawCss.slice(rawCss.lastIndexOf("@media (max-width: 759px)"));
+  assert.ok(afterPhone.includes('form[data-tuck="closed"]'), "a tucked form is hidden only inside the phone media query");
+  assert.equal(rawCss.split('form[data-tuck="closed"] >').length, 2);
+  for (const [name, pattern] of [["tab", /\.admin-body \.app-tab \{[^}]*min-height: (\d+)px/], ["row", /\.admin-body \.app-nav-row \{[^}]*min-height: (\d+)px/], ["back", /\.admin-body \.app-back \{[^}]*min-height: (\d+)px/]] as const) {
+    const match = rawCss.match(pattern);
+    assert.ok(match && Number(match[1]) >= 44, `${name} target`);
+  }
+  // The estimator setup screen is tabs and a record view, not one long page.
+  const setup = read("app/admin/p5-estimators/page.tsx");
+  assert.match(setup, /role="tablist"/);
+  assert.match(setup, /className="app-back"/);
+  assert.ok(!/style=\{\{/.test(setup), "the screen uses the app blocks, not inline styles");
+  // No internal section code in anything a person reads (comments keep theirs).
+  for (const page of pages(new URL("../app/admin", import.meta.url).pathname)) {
+    const shown = readFileSync(page, "utf8").split("\n").filter(line => !/^\s*(\*|\/\/|\/\*)/.test(line)).join("\n");
+    assert.ok(!/\((?:[a-z ,-]*,\s*)?S\d{1,3}[-\/\d, S]*\)/.test(shown), `${page} shows an internal section code`);
+  }
+});

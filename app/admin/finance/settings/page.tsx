@@ -34,15 +34,15 @@ export default async function SettingsPage() {
     <main className="admin-main">
       <h1 className="admin-h1">Finance settings</h1>
       <p className="admin-sub">
-        Formula parameters and approval policy. Changes are audited (S174).
+        Formula parameters and approval policy. Changes are audited.
       </p>
 
       <section className="fin-section">
-        <h2>Reserves &amp; tax (S140, S125)</h2>
+        <h2>Reserves &amp; tax</h2>
         <form action={updateReserves} className="lead-form" style={{ maxWidth: 560 }}>
           <label className="lead-field">
             <span>
-              Minimum operating reserve <small>(owner decision, S208)</small>
+              Minimum operating reserve <small>(owner decision)</small>
             </span>
             <input
               name="minimumOperatingReserve"
@@ -65,7 +65,7 @@ export default async function SettingsPage() {
           </label>
           <label className="lead-field">
             <span>
-              Tax reserve rate, % of net income <small>(CPA-controlled, S125)</small>
+              Tax reserve rate, % of net income <small>(CPA-controlled)</small>
             </span>
             <input
               name="taxRate"
@@ -112,12 +112,12 @@ export default async function SettingsPage() {
         </form>
         <p className="fin-footnote">
           Until both boxes are confirmed, Safe Cash displays as provisional and
-          an attention item stays open (S208, S125).
+          an attention item stays open.
         </p>
       </section>
 
       <section className="fin-section">
-        <h2>Bill approval matrix (S106)</h2>
+        <h2>Bill approval matrix</h2>
         <div className="fin-table-wrap">
           <table className="fin-table">
             <thead>
@@ -145,8 +145,8 @@ export default async function SettingsPage() {
               <tr><td>Insurance renewals</td><td>{s.insuranceAlertDays.join(" / ")} days</td></tr>
               <tr><td>Forecast staleness</td><td>{s.forecastStaleDays} days</td></tr>
               <tr><td>High-confidence AR window</td><td>{s.highConfidenceArDays} days</td></tr>
-              <tr><td>1099 threshold</td><td>{money(s.form1099Threshold)} (configurable, S86)</td></tr>
-              <tr><td>Distribution cadence</td><td>{s.distributionCadence} (S122)</td></tr>
+              <tr><td>1099 threshold</td><td>{money(s.form1099Threshold)}</td></tr>
+              <tr><td>Distribution cadence</td><td>{s.distributionCadence}</td></tr>
             </tbody>
           </table>
         </div>

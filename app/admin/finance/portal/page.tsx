@@ -59,7 +59,7 @@ export default async function PortalAdminPage() {
       <h1 className="admin-h1">Portal access</h1>
       <p className="admin-sub">
         Vendors see only their own compliance and payments; clients see only
-        their own project&apos;s revenue side (S151/S152).
+        their own project&apos;s revenue side.
       </p>
 
       {submissions.length > 0 && (

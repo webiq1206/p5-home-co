@@ -679,3 +679,118 @@ textarea.app-input { resize: vertical; line-height: 1.4; }
 .admin-body .correction-form button { min-height: 54px; border-radius: 999px; background: var(--ink); font-weight: 700; }
 .admin-body .kb-links { display: grid; gap: 8px; }
 .admin-body .kb-links a { display: flex; align-items: center; min-height: 48px; padding: 8px 14px; border-radius: var(--app-radius-sm); background: var(--paper); box-shadow: var(--app-shadow); font-size: 15px; font-weight: 600; }
+
+/* ==========================================================================
+   App screens (owner, 4 December 2026: every admin page should look, feel
+   and work with the ease of a phone app). The pieces a screen is built from
+   beyond a card: tabs under the title, rows that open something, a hero
+   figure, grouped fields and a save bar that stays in reach.
+   ========================================================================== */
+.admin-body .app-screen { padding-top: 4px; }
+.admin-body .app-title-sm { margin: 0; font-size: clamp(22px, 6vw, 30px); }
+.admin-body .app-gap-top { margin-top: 14px; }
+
+.admin-body .app-tabs {
+  position: sticky; top: calc(var(--app-bar-h) + env(safe-area-inset-top)); z-index: 20;
+  display: flex; gap: 4px; margin: 0 -14px; padding: 8px 14px; overflow-x: auto;
+  background: var(--bone); scrollbar-width: none; scroll-snap-type: x proximity;
+}
+.admin-body .app-tabs::-webkit-scrollbar { display: none; }
+.admin-body .app-tab {
+  flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--paper); color: var(--ink);
+  font-family: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; scroll-snap-align: start;
+  box-shadow: none; width: auto;
+}
+.admin-body .app-tab[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.admin-body .app-tab:focus-visible, .admin-body .app-nav-row:focus-visible, .admin-body .app-back:focus-visible { outline: 3px solid var(--sage); outline-offset: 2px; }
+.admin-body .app-tab-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--app-bad); color: #fff; font-size: 11px; font-weight: 750; }
+
+.admin-body .app-back {
+  display: inline-flex; align-items: center; gap: 8px; align-self: start; justify-self: start; width: auto;
+  min-height: 44px; padding: 0 16px 0 12px; border: 0; border-radius: 999px; background: var(--paper); color: var(--ink);
+  font-family: inherit; font-size: 15px; font-weight: 650; cursor: pointer; box-shadow: var(--app-shadow);
+}
+.admin-body .app-back::before { content: ""; width: 9px; height: 9px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+
+.admin-body .app-hero { margin: 8px 0 0; font-size: clamp(40px, 13vw, 56px); font-weight: 750; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-body .app-card > .app-banner { margin-top: 14px; }
+.admin-body .app-card > h2:first-child, .admin-body .app-card > .app-row:first-child h2, .admin-body .app-card > .app-row:first-child h1 { margin-top: 0; }
+.admin-body .app-card > .app-row:first-child { margin-bottom: 4px; }
+
+.admin-body .app-nav-list { display: grid; margin: 8px -6px -6px; padding: 0; list-style: none; }
+.admin-body .app-nav-list li + li { border-top: 1px solid var(--line); }
+.admin-body .app-nav-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 60px;
+  padding: 10px 6px; border: 0; border-radius: var(--app-radius-sm); background: transparent; color: var(--ink);
+  font-family: inherit; text-align: left; text-decoration: none; cursor: pointer; box-shadow: none;
+}
+.admin-body a.app-nav-row.app-card { padding: 14px 18px; background: var(--paper); box-shadow: var(--app-shadow); border-radius: var(--app-radius); }
+.admin-body a.app-nav-row::after { content: ""; flex: 0 0 9px; width: 9px; height: 9px; border-right: 2px solid currentColor; border-top: 2px solid currentColor; transform: rotate(45deg); opacity: .5; }
+.admin-body .app-nav-row > span:first-child { min-width: 0; }
+.admin-body .app-nav-row b { display: block; font-size: 16px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.admin-body .app-nav-row small { display: block; margin-top: 2px; color: var(--ink-2); font-size: 13px; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.admin-body .app-nav-row:active { background: var(--bone); }
+
+.admin-body .app-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-body .app-group { min-width: 0; margin: 14px 0 0; padding: 14px; border: 0; border-radius: var(--app-radius-sm); background: var(--bone); }
+.admin-body .app-stack > .app-group { margin-top: 0; }
+.admin-body .app-group legend { float: left; width: 100%; padding: 0; font-size: 16px; font-weight: 700; }
+.admin-body .app-group legend small { margin-left: 6px; color: var(--ink-2); font-size: 12px; font-weight: 500; }
+.admin-body .app-group legend + * { clear: both; }
+.admin-body .app-group h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.admin-body .app-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.admin-body .app-two .app-label { margin-top: 10px; font-size: 12px; line-height: 1.3; }
+.admin-body .app-btns-two { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.admin-body a.app-btn { text-decoration: none; }
+
+.admin-body .app-details-card { margin-top: 0; background: var(--paper); border-radius: var(--app-radius); box-shadow: var(--app-shadow); }
+.admin-body .app-details-card > summary { min-height: 56px; padding: 0 18px; font-size: 16px; font-weight: 700; }
+.admin-body .app-details-body { padding: 0 14px 14px; min-width: 0; }
+.admin-body .app-details-card > .app-details-body { padding: 0 18px 18px; }
+.admin-body .app-details-body > :first-child { margin-top: 0; }
+.admin-body .app-details-body p { margin: 8px 0 0; font-size: 14px; line-height: 1.5; }
+
+.admin-body .app-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.45; }
+.admin-body textarea.app-code { font-size: 16px; }
+.admin-body .app-pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+.admin-body .app-facts { display: grid; gap: 8px; margin: 10px 0 0; }
+.admin-body .app-facts dt { color: var(--ink-2); font-size: 12px; font-weight: 700; }
+.admin-body .app-facts dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.admin-body .app-links { display: grid; gap: 2px; margin: 8px 0 0; padding: 0 8px 8px; list-style: none; }
+.admin-body .app-links a { display: flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.admin-body .app-check { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; margin-top: 10px; font-size: 15px; line-height: 1.45; cursor: pointer; }
+.admin-body .app-check input { flex: 0 0 24px; width: 24px; height: 24px; margin: 0; accent-color: var(--ink); }
+.admin-body .app-list li > .app-details, .admin-body .app-list li > .app-btns { margin-top: 10px; }
+.admin-body .app-list li > .app-details { background: var(--paper); }
+
+/* The save action stays in reach: above the tab bar on a phone. */
+.admin-body .app-savebar {
+  position: sticky; bottom: calc(var(--app-tab-h) + env(safe-area-inset-bottom) + 8px); z-index: 15;
+  margin-top: 14px; padding: 8px; border-radius: 999px; background: color-mix(in srgb, var(--bone) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.admin-body .app-stack > .app-savebar { margin-top: 0; }
+
+/* A screen part written before the shell, set inside a card: its own heading
+   and spacing settle into the card. */
+.admin-body .app-plain > section { padding: 0 !important; }
+.admin-body .app-plain h2:first-child { margin-top: 0; }
+.admin-body .app-plain ul { padding-left: 0; list-style: none; }
+
+@media (min-width: 760px) {
+  .admin-body .app-tabs { top: calc(var(--app-bar-h) + 52px); margin: 0; padding: 8px 0; justify-content: flex-start; }
+  .admin-body .app-tab { flex: 0 0 auto; }
+  .admin-body .app-savebar { position: static; max-width: 320px; padding: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .admin-body .app-screen { max-width: 760px; }
+}
+
+/* Phone only: an empty add form is its button until tapped, and a tile is
+   never left alone on a row. */
+@media (max-width: 759px) {
+  .admin-body form[data-tuck="closed"] > :not(button):not(:has(button)) { display: none; }
+  .admin-body form[data-tuck="closed"] { margin-top: 10px; }
+  .admin-body .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-body .admin-stats > :last-child:nth-child(odd), .admin-body .fin-hero > .admin-stat:last-child:nth-child(odd),
+  .admin-body .dash-tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}

@@ -7,6 +7,8 @@
  *  - Tables become a list of cards: each cell is labelled from its column heading.
  *  - A long explanatory paragraph shows two lines and opens on a tap.
  *  - A section taller than a screen folds under its heading and opens on a tap.
+ *  - An empty "add" form of three fields or more shows only its button; a tap
+ *    opens the fields (owner, 4 December 2026). A form holding values stays open.
  *
  * It only sets attributes (never inserts or moves a node), so React's tree is
  * untouched, and without JavaScript every screen is simply shown in full. The
@@ -66,6 +68,24 @@ function foldSections(root: HTMLElement, phone: boolean) {
   }
 }
 
+const FIELDS = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]), select, textarea';
+const SUBMIT = 'button[type="submit"], button:not([type])';
+
+/** An entry form with nothing in it yet waits behind its own button. */
+function tuckForms(root: HTMLElement, phone: boolean) {
+  for (const form of root.querySelectorAll<HTMLFormElement>("form.fin-inline-form")) {
+    const submit = form.querySelector<HTMLButtonElement>(SUBMIT);
+    if (!phone) { if (form.hasAttribute("data-tuck")) { form.removeAttribute("data-tuck"); submit?.removeAttribute("aria-expanded"); } continue; }
+    if (form.hasAttribute("data-tuck") || !submit || form.closest("[data-keep]")) continue;
+    const fields = [...form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(FIELDS)];
+    if (fields.length < 3) continue;
+    // A form showing saved values, or one a person has started, is an editor, not an "add": leave it open.
+    const filled = fields.some(f => !(f instanceof HTMLSelectElement) && f.value.trim() !== "" && f.value.trim() !== "0");
+    if (filled || form.querySelector('[role="alert"], .lead-error') || form.contains(document.activeElement)) continue;
+    form.setAttribute("data-tuck", "closed"); submit.setAttribute("aria-expanded", "false");
+  }
+}
+
 export default function AdminEnhance() {
   const pathname = usePathname();
   useEffect(() => {
@@ -75,12 +95,20 @@ export default function AdminEnhance() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         for (const root of document.querySelectorAll<HTMLElement>(".admin-body main")) {
-          labelTables(root); clampText(root, media.matches); foldSections(root, media.matches);
+          labelTables(root); clampText(root, media.matches); foldSections(root, media.matches); tuckForms(root, media.matches);
         }
       });
     };
     const act = (event: Event) => {
       const origin = event.target as HTMLElement | null;
+      // The first tap on a tucked form's button opens its fields instead of sending an empty form.
+      const opener = event.type === "click" ? origin?.closest<HTMLElement>('form[data-tuck="closed"] button') : null;
+      if (opener) {
+        const form = opener.closest("form")!;
+        event.preventDefault(); form.setAttribute("data-tuck", "open"); opener.setAttribute("aria-expanded", "true");
+        form.querySelector<HTMLElement>(FIELDS)?.focus();
+        return;
+      }
       if (!origin || origin.closest("a, button, input, select, textarea, summary, label")) return;
       if (event instanceof KeyboardEvent && event.key !== "Enter" && event.key !== " ") return;
       const head = origin.closest<HTMLElement>("[data-fold-head]");

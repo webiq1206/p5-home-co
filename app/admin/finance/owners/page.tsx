@@ -30,7 +30,7 @@ export default async function OwnersPage() {
       <h1 className="admin-h1">Owner Center</h1>
       <p className="admin-sub">
         Compensation is separate from ownership; reimbursements are liabilities,
-        never second expenses; distributions are equity (S212-24/25/26).
+        never second expenses; distributions are equity.
       </p>
 
       <section className="fin-section">
@@ -62,7 +62,7 @@ export default async function OwnersPage() {
                 <tr>
                   <td colSpan={6}>
                     No owner records yet. Ownership percentages, distribution
-                    splits and weekly compensation are owner decisions (S208) -
+                    splits and weekly compensation are owner decisions -
                     they are entered here once decided, never assumed.
                   </td>
                 </tr>
@@ -200,7 +200,7 @@ export default async function OwnersPage() {
       )}
 
       <section className="fin-section">
-        <h2>Open reimbursements (S117)</h2>
+        <h2>Open reimbursements</h2>
         <div className="fin-table-wrap">
           <table className="fin-table">
             <thead>
@@ -227,7 +227,7 @@ export default async function OwnersPage() {
           </table>
         </div>
         <p className="fin-footnote">
-          Accounting flow (S118): expense/COGS debit + Due to Owner credit on
+          Accounting flow: expense/COGS debit + Due to Owner credit on
           approval; reimbursement debits Due to Owner. Never a second expense.
         </p>
       </section>
