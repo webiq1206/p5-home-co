@@ -82,6 +82,18 @@ export function classify(fileName: string, mime: string): "audio" | "image" | "p
   return "other";
 }
 
+/** What a spreadsheet cell says: a formula's result, formatted text run together, a link's words, a date as a date. */
+export function cellText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? "" : v.toISOString().slice(0, 10);
+  if (typeof v !== "object") return String(v);
+  const o = v as { result?: unknown; richText?: { text?: string }[]; text?: unknown; error?: unknown };
+  if (Array.isArray(o.richText)) return o.richText.map((r) => r.text ?? "").join("");
+  if ("result" in o) return cellText(o.result);
+  if ("text" in o) return cellText(o.text);
+  return "";
+}
+
 /** Model input for one file: text, an image, or a PDF the model reads directly. */
 export type Prepared =
   | { kind: "text"; text: string }
@@ -106,7 +118,7 @@ export async function prepareForModel(fileName: string, mime: string, data: Buff
       wb.eachSheet((sheet) => {
         out.push(`## ${sheet.name}`);
         sheet.eachRow((row) => {
-          const values = (row.values as unknown[]).slice(1).map((v) => (v && typeof v === "object" && "result" in (v as object) ? String((v as { result: unknown }).result) : String(v ?? "")));
+          const values = (row.values as unknown[]).slice(1).map(cellText);
           out.push(values.join(" | "));
         });
       });

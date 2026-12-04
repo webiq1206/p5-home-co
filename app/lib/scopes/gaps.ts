@@ -11,6 +11,7 @@
 import { divisionLabel, divisionOrder, unitLabel } from "./divisions.ts";
 import { costBookEntry } from "./costbook.ts";
 import { costBookAgeKey } from "./pricing.ts";
+import { markEdited } from "./merge.ts";
 import type {
   Answer,
   Evidence,
@@ -72,9 +73,17 @@ function overlap(a: string[], b: string[]): number {
   return shared / Math.min(a.length, b.length);
 }
 
+/** The numbers that tell two like things apart: "Bedroom 2", "Window 3". */
+export function numbering(...texts: (string | null | undefined)[]): string {
+  return texts.flatMap((t) => norm(t).match(/\b\d+\b/g) ?? []).join(",");
+}
+
 /**
  * Merge duplicate measurements (same subject, area and unit) so one fact is
  * asked once, preferring the firmest value, and point every task at it.
+ * "Bedroom 1 floor area" and "Bedroom 2 floor area" are two facts, and two
+ * different values that are equally firm are never merged: a number is not
+ * thrown away to tidy up.
  */
 export function reconcileMeasurements(doc: ScopeDoc): ScopeDoc {
   const keep = new Map<string, Measurement>();
@@ -83,8 +92,14 @@ export function reconcileMeasurements(doc: ScopeDoc): ScopeDoc {
     m.value === null ? 0 : m.status === "estimated" ? 1 : m.status === "stated" ? 2 : 3;
   for (const m of doc.measurements) {
     // "Baseboard length" and "Total linear footage of baseboards" are the same fact.
-    const k = `${subject(m.label) || norm(m.label)}|${norm(m.area)}|${m.unit}`;
-    const existing = keep.get(k);
+    let k = `${subject(m.label) || norm(m.label)}|${numbering(m.label, m.area)}|${norm(m.area)}|${m.unit}`;
+    let existing = keep.get(k);
+    if (existing && existing.value !== null && m.value !== null && existing.value !== m.value && rank(existing) === rank(m)) {
+      // Same words, different numbers, neither one firmer: keep both, it is a person's to settle.
+      // (A guess beside a documented figure still gives way to it.)
+      k = `${k}|${m.id}`;
+      existing = undefined;
+    }
     if (!existing) {
       keep.set(k, m);
       continue;
@@ -285,7 +300,7 @@ function mergeSharedQuantities(doc: ScopeDoc, qs: (Question & { sort: Place })[]
     const t = doc.tasks.find((x) => x.id === q.taskIds[0]);
     const about = t ? subject(t.title) : "";
     if (!t || !about) continue;
-    const k = `${q.input.unit}|${norm(t.area)}|${about}`;
+    const k = `${q.input.unit}|${norm(t.area)}|${about}|${numbering(t.title, t.area)}`;
     const keeper = first.get(k);
     if (!keeper) {
       first.set(k, q);
@@ -448,8 +463,9 @@ function issueQuestion(
 // Applying an answer
 // ---------------------------------------------------------------------------
 
+/** An answer is a person's decision, so the fields it sets are protected from regeneration like a hand edit. */
 function mapTask(doc: ScopeDoc, id: string, fn: (t: ScopeTask) => ScopeTask): ScopeDoc {
-  return { ...doc, tasks: doc.tasks.map((t) => (t.id === id ? fn(t) : t)) };
+  return { ...doc, tasks: doc.tasks.map((t) => (t.id === id ? markEdited(t, fn(t)) : t)) };
 }
 
 function positive(a: Answer, what: string): number {

@@ -106,6 +106,9 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
         <section className="sc-card sc-card-warn">
           <h2 className="sc-h2">Not ready to create the estimate</h2>
           <ul className="sc-plain">{ws.readiness.blockers.slice(0, 10).map((b, i) => <li key={i}>{b}</li>)}</ul>
+          {ws.viewer.canManagePricing && ws.readiness.blockers.some((b) => b.startsWith("Company costs are not confirmed")) && (
+            <p><a className="sc-btn" href="/admin/p5-estimators">Confirm company costs once</a></p>
+          )}
           <button type="button" className="sc-link" onClick={onScope}>Go to the scope</button>
         </section>
       )}
@@ -290,7 +293,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
             <button
               type="button"
               className="sc-btn sc-btn-primary sc-btn-big"
-              disabled={!ready || !p.qbo_customer_id || missingClient.length > 0 || !!busy || qboDown}
+              disabled={!ready || !p.qbo_customer_id || !p.qbo_project_id || p.qboProjectIsProject === false || missingClient.length > 0 || !!busy || qboDown}
               onClick={() => act("create", async () => {
                 const res = await estimateAction({ action: "create" });
                 if (res.workspace) onWorkspace(res.workspace);
@@ -300,6 +303,23 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
               {busy === "create" ? "Creating estimate..." : `Create estimate (${money(ws.pricing.totals.basePrice)})`}
             </button>
             {qboDown && <p className="sc-small sc-muted">QuickBooks must be connected first.</p>}
+            {!qboDown && p.qbo_customer_id && !p.qbo_project_id && (
+              <div className="sc-alert sc-alert-warn" role="status">
+                <b>One step first.</b> The estimate is filed under this job&apos;s QuickBooks project, so the job has its own costs and payments. Create it here, or link one that already exists under step 4.
+                <p>
+                  <button type="button" className="sc-btn" disabled={!!busy} onClick={() => act("create-project", async () => {
+                    const res = await estimateAction({ action: "create-project" });
+                    if (res.workspace) onWorkspace(res.workspace);
+                    setNotice("QuickBooks project created. You can create the estimate now.");
+                  })}>{busy === "create-project" ? "Creating..." : "Create the QuickBooks project"}</button>
+                </p>
+              </div>
+            )}
+            {!qboDown && p.qbo_project_id && p.qboProjectIsProject === false && (
+              <p className="sc-alert sc-alert-warn" role="status">
+                QuickBooks holds <b>{p.qbo_project_name}</b> as a sub-customer, not a Project. Convert it to a Project in QuickBooks, then tap Find existing projects under step 4, and the estimate can be created.
+              </p>
+            )}
           </>
         )}
       </section>
@@ -317,7 +337,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
             <p className="sc-muted">
               {e?.status === "accepted" || e?.status === "converted" || e?.status === "paid"
                 ? "The project is created in QuickBooks automatically once the estimate is accepted. If it has not appeared, create or link it here."
-                : "Nothing to do here. The project is created in QuickBooks automatically when the client accepts the estimate. Use these only to link a project that already exists."}
+                : "The estimate is filed under the job's QuickBooks project. Create the project here, or link one that already exists under this customer."}
             </p>
             <div className="sc-actions">
               <button type="button" className="sc-btn" disabled={!p.qbo_customer_id || !!busy || qboDown} onClick={() => act("projects", async () => {
@@ -348,7 +368,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
         </section>
       ) : (
         <details className="sc-card sc-more">
-          <summary>4. QuickBooks project <span className="sc-muted">created automatically on acceptance</span></summary>
+          <summary>4. QuickBooks project <span className="sc-muted">needed before the estimate</span></summary>
         {p.qbo_project_id ? (
           <p>
             Linked to <b>{p.qbo_project_name}</b> on {when(p.qboProjectLinkedAt)}.
@@ -359,7 +379,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
             <p className="sc-muted">
               {e?.status === "accepted" || e?.status === "converted" || e?.status === "paid"
                 ? "The project is created in QuickBooks automatically once the estimate is accepted. If it has not appeared, create or link it here."
-                : "Nothing to do here. The project is created in QuickBooks automatically when the client accepts the estimate. Use these only to link a project that already exists."}
+                : "The estimate is filed under the job's QuickBooks project. Create the project here, or link one that already exists under this customer."}
             </p>
             <div className="sc-actions">
               <button type="button" className="sc-btn" disabled={!p.qbo_customer_id || !!busy || qboDown} onClick={() => act("projects", async () => {

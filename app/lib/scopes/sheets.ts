@@ -110,7 +110,17 @@ async function pageInput(document: PdfDoc, pageNumber: number): Promise<{ text: 
   }
 }
 
-export type SheetProgress = { total: number; read: number; failed: number; complete: boolean };
+/** `unreadable` lists pages that failed on an earlier pass and again on this one. */
+export type SheetProgress = { total: number; read: number; failed: number; complete: boolean; unreadable?: number[] };
+
+/**
+ * Can the scope be built from this file now? Yes when every page is read, or
+ * when the only pages left have failed twice: one page that will not open
+ * must not hold back the other thirty-nine, or the recordings beside them.
+ */
+export function sheetsSettled(p: SheetProgress): boolean {
+  return p.complete || (p.read + (p.unreadable?.length ?? 0) === p.total && p.read > 0);
+}
 
 /**
  * Read every page not yet read, until done or the deadline. A page that fails
@@ -131,6 +141,12 @@ export async function readSheets(input: {
     for (let p = 1; p <= total; p++) if (!done.get(p)?.notes) todo.push(p);
     let read = total - todo.length;
     let failed = 0;
+    const failedBefore = new Set([...done.values()].filter((s) => !s.notes && s.error).map((s) => s.page));
+    const unreadable: number[] = [];
+    const fail = (page: number) => {
+      failed++;
+      if (failedBefore.has(page)) unreadable.push(page);
+    };
     const report = () => input.onProgress?.({ total, read, failed, complete: false });
 
     // Rendering is done one page at a time (it is processor work); the model calls overlap.
@@ -140,7 +156,7 @@ export async function readSheets(input: {
       const prepared = await pageInput(pdf.document, pageNumber).catch((e: Error) => e);
       const job = (async () => {
         if (prepared instanceof Error) {
-          failed++;
+          fail(pageNumber);
           await saveSheet(input.assetId, pageNumber, null, `Could not be opened: ${prepared.message.slice(0, 200)}`);
           return;
         }
@@ -149,7 +165,7 @@ export async function readSheets(input: {
           await saveSheet(input.assetId, pageNumber, notes || "(blank page)", null);
           read++;
         } catch (e) {
-          failed++;
+          fail(pageNumber);
           await saveSheet(input.assetId, pageNumber, null, (e as Error).message.slice(0, 300));
         }
         await report();
@@ -159,7 +175,7 @@ export async function readSheets(input: {
       if (running.size >= CONCURRENCY) await Promise.race(running);
     }
     await Promise.all(running);
-    return { total, read, failed, complete: read === total };
+    return { total, read, failed, complete: read === total, unreadable: unreadable.sort((a, b) => a - b) };
   } finally {
     await pdf.close();
   }
@@ -169,7 +185,6 @@ export async function readSheets(input: {
 export async function sheetNotes(assetId: number): Promise<string> {
   const sheets = await listSheets(assetId);
   return sheets
-    .filter((s) => s.notes)
-    .map((s) => `[page ${s.page}]\n${s.notes}`)
+    .map((s) => (s.notes ? `[page ${s.page}]\n${s.notes}` : `[page ${s.page}]\nNOT READ: this page could not be opened or read. Nothing on it is in these notes.`))
     .join("\n\n");
 }
