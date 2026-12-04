@@ -85,7 +85,7 @@ export function P5CostEditor({json,onChange}:Props){
   const uncovered=CATEGORY_WORDS.filter(([c])=>{const v=coverageOf(c);return v.status==="missing"||!String(v.reason??"").trim()||(v.status==="included")!==(spent(c)>0);}).length;
   const inAllowance=(id:string,except:number)=>allowances.some((a,i)=>i!==except&&(a.costLineIds??[]).includes(id));
 
-  return <div className="app-stack app-cost">
+  return <div className="app-stack app-cost" data-clarity-mask="true">
     <div>
       <p className="app-hero">{money(direct)}</p>
       <p className="app-muted">Direct cost of {lines.length} {lines.length===1?"line":"lines"}, before overhead, contingency and profit.</p>

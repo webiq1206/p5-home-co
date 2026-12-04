@@ -18,7 +18,7 @@ export function P5OverheadReview({configuration,onChange,onSave,busy,rate,warnin
       <p className="app-hero">{(rate*100).toFixed(2)}%</p>
       <p className="app-muted">of each contract covers owner pay, advertising, insurance, software and the rest of the office. It is already inside every price.</p>
     </div>
-    <fieldset disabled={busy} className="app-fieldset app-stack">
+    <fieldset disabled={busy} className="app-fieldset app-stack" data-clarity-mask="true">
       <div className="app-card">
         <h2>Confirm for every job</h2>
         {!confirmed&&<p className="app-muted">Answer these three and save. Until then no scope reads ready.</p>}
