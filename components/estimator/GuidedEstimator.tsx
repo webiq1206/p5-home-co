@@ -146,13 +146,12 @@ function Cards({
  * rest of "3000" could be typed.
  */
 function TypedNumber({ value, min, max, step, className, onCommit }: { value: number; min: number; max: number; step: number; className: string; onCommit: (n: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  // What is being typed, or null when the field simply shows the answer.
+  const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
-    const n = Number(text);
-    if (text.trim() === "" || !Number.isFinite(n)) return setText(String(value));
-    onCommit(n);
-    setText(String(value));
+    const n = Number(draft);
+    if (draft !== null && draft.trim() !== "" && Number.isFinite(n)) onCommit(n);
+    setDraft(null);
   };
   return (
     <input
@@ -162,8 +161,8 @@ function TypedNumber({ value, min, max, step, className, onCommit }: { value: nu
       min={min}
       max={max}
       step={step}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
+      value={draft ?? String(value)}
+      onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
