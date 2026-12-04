@@ -83,6 +83,8 @@ export function buildEstimatePayload(input: {
   }
   // Every estimate carries the booking link, so the customer can pick a time from the document itself.
   const memo: string[] = [SCHEDULE_MEMO];
+  // The job address prints on the estimate itself, whether or not QuickBooks shows the shipping block.
+  if (input.projectAddress?.trim()) memo.push(`Job site: ${clip(input.projectAddress.trim(), 200)}`);
   if (optional.length) {
     memo.push("Optional upgrades, not included in the total:");
     for (const l of optional) memo.push(`- ${l.title || l.description}: ${money(l.price)}`);
@@ -96,9 +98,30 @@ export function buildEstimatePayload(input: {
     EmailStatus: "NotSet",
     ...(input.email ? { BillEmail: { Address: input.email } } : {}),
     ...(input.billingAddress || input.projectAddress
-      ? { BillAddr: { Line1: clip((input.billingAddress || input.projectAddress)!, 500) } }
+      ? { BillAddr: qboAddress((input.billingAddress || input.projectAddress)!) }
       : {}),
-    ...(input.projectAddress ? { ShipAddr: { Line1: clip(input.projectAddress, 500) } } : {}),
+    ...(input.projectAddress ? { ShipAddr: qboAddress(input.projectAddress) } : {}),
+  };
+}
+
+export type QboAddress = { Line1: string; City?: string; CountrySubDivisionCode?: string; PostalCode?: string };
+
+/**
+ * "2002 Primrose Dr, Nampa, ID 83686" as QuickBooks holds an address: street,
+ * city, state and ZIP each in its own field, so it prints and matches like an
+ * address typed into QuickBooks. Anything not in that shape stays whole on the
+ * street line: nothing is guessed.
+ */
+export function qboAddress(text: string): QboAddress {
+  const whole = text.replace(/\s+/g, " ").trim().replace(/,?\s*(USA|United States)$/i, "").trim();
+  const parts = whole.split(",").map((x) => x.trim()).filter(Boolean);
+  const tail = parts.length >= 3 ? /^([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)$/.exec(parts[parts.length - 1]) : null;
+  if (!tail) return { Line1: clip(whole, 500) };
+  return {
+    Line1: clip(parts.slice(0, -2).join(", "), 500),
+    City: clip(parts[parts.length - 2], 255),
+    CountrySubDivisionCode: tail[1].toUpperCase(),
+    PostalCode: tail[2],
   };
 }
 
@@ -278,7 +301,8 @@ export function compareEstimate(sent: Readback & { Line: unknown }, current: Rea
     const m = inB.get(k);
     if (!m) details.push(`Removed or renamed in QuickBooks: "${l.d}" (${money(l.a)})`);
     else {
-      if (m.q !== l.q || m.p !== l.p || m.a !== l.a) {
+      // QuickBooks may store a rate with fewer decimals than a division produces; the amount is the money.
+      if (Math.abs(m.q - l.q) > 1e-6 || Math.abs(m.p - l.p) > 1e-4 || m.a !== l.a) {
         details.push(`Changed in QuickBooks: "${l.d}" from ${l.q} x ${money(l.p)} = ${money(l.a)} to ${m.q} x ${money(m.p)} = ${money(m.a)}`);
       }
       if (l.item !== null && m.item !== l.item) details.push(`QuickBooks product or service differs on "${l.d}".`);

@@ -203,6 +203,11 @@ Rules: copy numbers exactly, preferring the text layer for digits. Never measure
 
 /** One model call with the same connection fallback as everything else. Returns the model's text. */
 async function askModel(body: Record<string, unknown>, what: string): Promise<string> {
+  return (await askModelFull(body, what)).text;
+}
+
+/** The same call, also saying whether the answer was cut off at the output limit. */
+async function askModelFull(body: Record<string, unknown>, what: string): Promise<{ text: string; incomplete: boolean }> {
   const failures: { connection: Connection; refusal: Refusal }[] = [];
   for (const connection of connections()) {
     for (let attempt = 0; ; attempt++) {
@@ -215,15 +220,15 @@ async function askModel(body: Record<string, unknown>, what: string): Promise<st
           signal: AbortSignal.timeout(150_000),
         });
         if (res.ok) {
-          const json = (await res.json()) as { output_text?: string; output?: { content?: { type: string; text?: string }[] }[] };
-          return (
+          const json = (await res.json()) as { status?: string; output_text?: string; output?: { content?: { type: string; text?: string }[] }[] };
+          const text =
             json.output_text ??
             (json.output ?? [])
               .flatMap((o) => o.content ?? [])
               .filter((c) => c.type === "output_text")
               .map((c) => c.text ?? "")
-              .join("")
-          );
+              .join("");
+          return { text, incomplete: json.status === "incomplete" };
         }
         refusal = readRefusal(res.status, await res.text().catch(() => ""), res.headers.get("retry-after"));
       } catch (e) {
@@ -242,6 +247,17 @@ async function askModel(body: Record<string, unknown>, what: string): Promise<st
   throw explain(what, failures);
 }
 
+const SHEET_TEXT_LIMIT = 60_000;
+const SHEET_LONG_OUTPUT = 16_000;
+
+/** A page's notes, saying so plainly when the answer was still cut off. */
+export function sheetNotesText(answer: { text: string; incomplete: boolean }): string {
+  const text = answer.text.trim();
+  return answer.incomplete
+    ? `${text}\nNOT LEGIBLE: the notes for this page were cut off before its end. Confirm anything after the last line above against the page itself.`
+    : text;
+}
+
 /** Read one page: its exact text plus an overview and enlarged tiles. */
 export async function readSheet(input: { fileName: string; page: number; pages: number; text: string; images: string[] }): Promise<string> {
   const content: Block[] = [
@@ -250,22 +266,26 @@ export async function readSheet(input: { fileName: string; page: number; pages: 
       text: `File: ${input.fileName}. Page ${input.page} of ${input.pages}.
 
 TEXT LAYER (exact printed strings; empty when the page is a scan):
-${input.text.slice(0, 30_000) || "(none)"}`,
+${input.text.slice(0, SHEET_TEXT_LIMIT) || "(none)"}${input.text.length > SHEET_TEXT_LIMIT ? "\n(The text layer is longer than this; the rest is on the page images.)" : ""}`,
     },
     ...input.images.map((image_url) => ({ type: "input_image" as const, image_url, detail: "high" as const })),
   ];
-  const text = await askModel(
+  const ask = (max: number) => askModelFull(
     {
       model: SCOPE_MODEL,
       store: false,
       instructions: SHEET_SYSTEM,
       input: [{ role: "user", content }],
-      max_output_tokens: 6000,
+      max_output_tokens: max,
       ...(/^gpt-4/.test(SCOPE_MODEL) ? { temperature: 0 } : {}),
     },
     "Reading the document",
   );
-  return text.trim();
+  // A dense schedule or specification page can run past the first limit: its
+  // last rows must not be dropped and the page still counted as read.
+  let answer = await ask(6000);
+  if (answer.incomplete) answer = await ask(SHEET_LONG_OUTPUT);
+  return sheetNotesText(answer);
 }
 
 // ---------------------------------------------------------------------------

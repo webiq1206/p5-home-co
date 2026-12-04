@@ -26,7 +26,7 @@ import { applyChanges, diffScopes, markEdited, type Proposal } from "./merge.ts"
 import { carryForward, normalizeScope, sanitizeTask } from "./normalize.ts";
 import { costBookAgeKey, priceScope } from "./pricing.ts";
 import { propertyForPrompt } from "./property.ts";
-import { pdfPageCount, readSheets, readsPageByPage, sheetNotes } from "./sheets.ts";
+import { pdfPageCount, readSheets, readsPageByPage, sheetNotes, sheetsSettled } from "./sheets.ts";
 import {
   assetStorage,
   claimProcessing,
@@ -197,6 +197,15 @@ const MAX_IMAGES = 30;
 /** How long one request spends reading pages before handing back so the next request can continue. */
 const SHEET_BUDGET_MS = 200_000;
 
+/**
+ * Sound to transcribe: a recording, a spoken note, or an audio or video file
+ * someone uploaded as a document (a long voice memo, a walkthrough video).
+ */
+export function isAudioSource(a: { kind: string; file_name?: string | null; mime_type?: string | null }): boolean {
+  if (a.kind === "recording") return true;
+  return ["note", "document"].includes(a.kind) && classify(a.file_name ?? "", a.mime_type ?? "") === "audio";
+}
+
 export async function processProject(projectId: number, userId: number): Promise<{ ok: boolean; message: string; partial?: boolean }> {
   const started = Date.now();
   if (!(await claimProcessing(projectId, "Transcribing recordings"))) {
@@ -209,8 +218,7 @@ export async function processProject(projectId: number, userId: number): Promise
 
     // 1. Transcribe audio that has not been transcribed yet, three parts at a time.
     const pendingAudio = assets.filter((a) => {
-      const audio = a.kind === "recording" || (a.kind === "note" && classify(a.file_name ?? "", a.mime_type ?? "") === "audio");
-      return audio && a.state !== "ready";
+      return isAudioSource(a) && !(a.state === "ready" && a.transcript);
     });
     const transcribeOne = async (a: (typeof assets)[number]) => {
       await updateAsset(a.id, { state: "transcribing", error: null });
@@ -249,6 +257,8 @@ export async function processProject(projectId: number, userId: number): Promise
         sources.push({ ...base, bodyText: a.body_text });
         continue;
       }
+      // A recording that has no transcript yet is not a document to open.
+      if (isAudioSource(a)) continue;
       if (["document", "photo", "quote"].includes(a.kind) && !a.used_in_version) {
         const store = await assetStorage(projectId, a.id);
         try {
@@ -265,7 +275,9 @@ export async function processProject(projectId: number, userId: number): Promise
                 deadline: started + SHEET_BUDGET_MS,
                 onProgress: (p) => setProjectState(projectId, { processing_state: "running", processing_note: `Reading page ${Math.min(p.read + 1, p.total)} of ${p.total} of ${name}` }),
               });
-              if (!progress.complete) {
+              if (!progress.complete && sheetsSettled(progress)) {
+                failures.push(`${name}: page ${progress.unreadable!.join(", ")} could not be read after two tries and is not in the scope. The other ${progress.read} pages were read.`);
+              } else if (!progress.complete) {
                 unfinished.push(
                   progress.failed && Date.now() <= started + SHEET_BUDGET_MS
                     ? `${name}: ${progress.failed} of ${progress.total} pages could not be read yet.`
@@ -283,7 +295,14 @@ export async function processProject(projectId: number, userId: number): Promise
             failures.push(`${a.label || a.file_name}: more than ${MAX_IMAGES} photos in one update; run Update scope again to read the rest.`);
             continue;
           }
-          if (prepared.kind === "none") failures.push(prepared.reason);
+          if (prepared.kind === "none") {
+            // Never counted as read: it stays out of the scope and says so on the file.
+            failures.push(prepared.reason);
+            await updateAsset(a.id, { state: "failed", error: prepared.reason });
+            if (!a.body_text) continue;
+          } else if (a.state === "failed") {
+            await updateAsset(a.id, { state: "ready", error: null });
+          }
           sources.push({ ...base, prepared, bodyText: a.body_text });
         } catch (error) {
           failures.push(`${a.label || a.file_name}: ${(error as Error).message}`);

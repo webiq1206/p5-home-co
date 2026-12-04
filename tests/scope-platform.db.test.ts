@@ -14,12 +14,14 @@ import { test } from "node:test";
 const url = process.env.TEST_DATABASE_URL;
 if (url) process.env.DATABASE_URL = url;
 
-test("scope platform over Postgres", { skip: !url && "TEST_DATABASE_URL not set" }, async () => {
+test("scope platform over Postgres", { skip: !url && "TEST_DATABASE_URL not set" }, async (t) => {
   const db = await import("../app/lib/db.ts");
   const store = await import("../app/lib/scopes/store.ts");
   const engine = await import("../app/lib/scopes/engine.ts");
   const { loadWorkspace } = await import("../app/lib/scopes/workspace.ts");
   const { emptyScope, DEFAULT_SCOPE_SETTINGS } = await import("../app/lib/scopes/types.ts");
+  const { COMPANY_COSTS_MESSAGE } = await import("../app/lib/scopes/pricing.ts");
+  const { DEFAULT_FINANCE } = await import("../lib/p5/pricing.ts");
 
   const user = await db.queryOne<{ id: string }>("SELECT id FROM app_user ORDER BY id LIMIT 1");
   assert.ok(user, "seed an app_user first");
@@ -77,6 +79,21 @@ test("scope platform over Postgres", { skip: !url && "TEST_DATABASE_URL not set"
   await engine.answerQuestion({ projectId: id, key: "measure:base-len", answer: null, defer: true, assetId: null, userId: uid });
   assert.ok((await loadWorkspace(id, { scopesOnly: false }))!.questions.find((q) => q.key === "measure:base-len")?.deferred);
   await engine.answerQuestion({ projectId: id, key: "measure:base-len", answer: { value: 32 }, defer: false, assetId: null, userId: uid, prompt: "Length" });
+  // Every question is answered, and one thing still stands between the scope
+  // and a firm price: the company's own costs have not been confirmed. It is
+  // said in words a person can act on, and clears for every job at once.
+  const held = (await loadWorkspace(id, { scopesOnly: false }))!;
+  assert.equal(held.questions.filter((q) => q.blocking).length, 0);
+  assert.equal(held.readiness.status, "needs_information");
+  assert.deepEqual(held.readiness.blockers, [COMPANY_COSTS_MESSAGE]);
+  const hadPolicy = await db.queryOne("SELECT 1 FROM p5_estimator_policy WHERE id = 'current'");
+  if (!hadPolicy) {
+    t.after(() => db.query("DELETE FROM p5_estimator_policy WHERE id = 'current' AND updated_by = 'scope-platform-test'").then(() => undefined));
+    await db.query(
+      "INSERT INTO p5_estimator_policy (id, payload, updated_by) VALUES ('current', $1::jsonb, 'scope-platform-test')",
+      [JSON.stringify({ finance: { ...DEFAULT_FINANCE, interestRate: 0, companyTaxRate: 0, netCostSource: "Test fixture with all expenses included" } })],
+    );
+  }
   const ws2 = (await loadWorkspace(id, { scopesOnly: false }))!;
   assert.equal(ws2.version!.versionNo, 2);
   assert.equal(ws2.readiness.status, "ready");

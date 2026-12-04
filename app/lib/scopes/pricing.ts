@@ -99,12 +99,17 @@ type Qty =
   | { state: "missing"; unit: string }
   | { state: "firm" | "estimated"; value: number; unit: string; measurement?: Measurement };
 
+/** Said where a person can act on it: once for the company, or on this job. */
+export const COMPANY_COSTS_MESSAGE =
+  "Company costs are not confirmed yet (interest, company taxes and where the figures come from). An administrator confirms them once for every job in P5 estimator setup, or reviews this job under Pricing, Review job pricing.";
+
 export function taskQuantity(task: ScopeTask, doc: ScopeDoc, fallbackUnit: string): Qty {
   const q = task.quantity;
   const factor = q?.factor && q.factor > 0 ? q.factor : 1;
   if (q?.measurementId) {
     const m = doc.measurements.find((x) => x.id === q.measurementId);
-    if (!m || m.value === null || !Number.isFinite(m.value)) {
+    // Zero or less is not a quantity anyone measured: ask, never price a $0 or negative line.
+    if (!m || m.value === null || !Number.isFinite(m.value) || m.value <= 0) {
       return { state: "missing", unit: m?.unit || q.unit || fallbackUnit };
     }
     return {
@@ -114,7 +119,7 @@ export function taskQuantity(task: ScopeTask, doc: ScopeDoc, fallbackUnit: strin
       measurement: m,
     };
   }
-  if (q && typeof q.value === "number" && Number.isFinite(q.value)) {
+  if (q && typeof q.value === "number" && Number.isFinite(q.value) && q.value > 0) {
     return { state: q.estimated ? "estimated" : "firm", value: q.value * factor, unit: q.unit || fallbackUnit };
   }
   return { state: "missing", unit: q?.unit || fallbackUnit };
@@ -644,7 +649,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     const scopeText = [doc.summary, ...doc.siteConditions, ...doc.goals].join(" ");
     const residual = residualRate(ctx.finance ?? DEFAULT_FINANCE, overhead);
     if (!residual.confirmed && !doc.reviewedJobTerms) {
-      issue({key:"net-cost-review", kind:"company-cost-review", blocking:true, message:"Confirm owner compensation, residual overhead, interest and company taxes before issuing a firm price."});
+      issue({key:"net-cost-review", kind:"company-cost-review", blocking:true, message:COMPANY_COSTS_MESSAGE});
     }
     const ordinary = quoteForScope(ctx.service, scopeText, [], baseCost + reserve, residual.rate, fixedTotal, basePrice, doc.reviewedJobTerms, undefined, doc.pricingVersion);
     if (ordinary.jobClass === "protected" && !doc.reviewedJobTerms?.approvedSameScopePrice) {

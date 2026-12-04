@@ -16,7 +16,7 @@ import { isQboConfigured, isQboConnected } from "../finance/qbo/oauth.ts";
 import { EVERY_RECORD, upsertCustomer, type QboRow } from "../finance/qbo/sync.ts";
 import { qboWrite } from "../finance/qbo/write.ts";
 import { DIVISIONS } from "./divisions.ts";
-import { buildEstimatePayload, compareEstimate, estimateStatus, type EstimatePayload } from "./estimate.ts";
+import { buildEstimatePayload, compareEstimate, estimateStatus, qboAddress, type EstimatePayload } from "./estimate.ts";
 import type { ItemKey, PricingResult, ScopeDoc, ScopeSettings } from "./types.ts";
 import {
   applyEstimateStatus,
@@ -246,6 +246,13 @@ async function writeNamed(naturalKey: string, payload: Record<string, unknown>, 
   }
 }
 
+/** A saved address as the customer fields QuickBooks keeps: street, city, state and ZIP apart. */
+function addressInput(text: string | null | undefined) {
+  if (!text?.trim()) return { line1: text ?? undefined };
+  const a = qboAddress(text);
+  return { line1: a.Line1, city: a.City, state: a.CountrySubDivisionCode, postalCode: a.PostalCode };
+}
+
 /** Link an existing customer, or create one. Idempotent per project. */
 export async function ensureCustomer(
   p: ProjectRow,
@@ -270,11 +277,11 @@ export async function ensureCustomer(
       displayName,
       email: p.client_email,
       phone: p.client_phone,
-      billingAddress: { line1: p.billing_address || p.project_address },
+      billingAddress: addressInput(p.billing_address || p.project_address),
     }),
     GivenName: p.client_first_name ?? undefined,
     FamilyName: p.client_last_name ?? undefined,
-    ...(p.project_address ? { ShipAddr: { Line1: p.project_address } } : {}),
+    ...(p.project_address ? { ShipAddr: qboAddress(p.project_address) } : {}),
   };
   const result = await writeNamed(`scope-platform-customer:${p.id}`, payload, street || `P5 ${p.id}`, userId);
   const name = String(result.raw.DisplayName ?? displayName);
@@ -640,7 +647,7 @@ export async function createProjectInQbo(p: ProjectRow, userId: number | null): 
   const name = (p.title || p.project_address || `Project ${p.id}`).slice(0, 90);
   const result = await writeNamed(
     `scope-platform-project:${p.id}`,
-    customerPayload({ displayName: name, parentQboId: p.qbo_customer_id, isProject: true, billingAddress: { line1: p.project_address } }),
+    customerPayload({ displayName: name, parentQboId: p.qbo_customer_id, isProject: true, billingAddress: addressInput(p.project_address) }),
     p.client_last_name || `P5 ${p.id}`,
     userId,
   );

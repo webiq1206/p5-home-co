@@ -116,6 +116,22 @@ Owner, 29 November 2026: "there is absolutely no reason that line items cannot b
 * What still asks a person, on purpose: a lump sum of materials with nothing measured beside it, a quantity in a unit no line can price (gallons of paint against a per-square-foot rate), and work the book has no line for. On the real scope those were temporary shoring, continuous Z-flashing and weep screed by the foot, and metal lath: cost book gaps for the owner, not matching failures. Never make the engine guess a quantity to close one.
 * Measured on the real scope: 76 lines read of 76, 73 then 80 of 80 matched to a code, priced lines 42 then 66.
 
+## Scope estimator: nothing lost between the walkthrough and QuickBooks (owner, 4 December 2026)
+
+Owner: "a 100% complete and accurate estimate". The whole path was read end to end that day; each rule below fixes a defect found, and `tests/scope-estimator-hardening.test.ts` holds each case.
+
+* Numbered things are different facts. "Bedroom 1 floor area" and "Bedroom 2 floor area" are never merged (`numbering()` in `gaps.ts`), and two equally firm values for the same words are both kept. A guess still gives way to a documented figure.
+* A quantity of zero or less is missing (`taskQuantity()`): it is asked, never priced as a $0 or negative line.
+* An answer in the wizard is a person's decision: the fields it sets are marked edited (`mapTask()` in `gaps.ts`), so regeneration cannot quietly replace or remove them.
+* A file that cannot be read is never counted as read: it is marked "could not be read" with the reason and stays out of the scope. Audio or video uploaded as a file is transcribed like a recording (`isAudioSource()` in `engine.ts`); over 25 MB it says so.
+* One page that fails twice no longer holds back the whole project (`sheetsSettled()` in `sheets.ts`): the scope is built from the pages read, the message names the page, and the notes say "NOT READ" for it. A page whose notes were cut off is read again with more room and, if still cut off, says so in its notes (`sheetNotesText()`).
+* Spreadsheet cells are read as their words (`cellText()` in `files.ts`): formatted text, links, formula results and dates.
+* QuickBooks gets the address as street, city, state and ZIP (`qboAddress()` in `estimate.ts`) on the customer, the project and the estimate, and every estimate prints "Job site: ..." in its message. An address not in "street, city, ST zip" form stays whole on the street line.
+* A rate QuickBooks stored with fewer decimals is not "Changed in QuickBooks"; the amount is still compared to the cent.
+* The company cost blocker (`COMPANY_COSTS_MESSAGE` in `pricing.ts`) says where it is cleared: once for every job at `/admin/p5-estimators` (interest, company taxes, cost basis), or on the job under Pricing. Until one of those is done no scope reads "ready".
+* The estimate route requires the job's QuickBooks project (owner's handoff check, 27 November 2026), so the Estimate screen says so and offers "Create the QuickBooks project" before Create, instead of failing after the tap.
+* Not done, owner's call: an estimate a website made sits under the customer, and the route only revises a draft under the project, so it cannot be updated from Scopes; an edit to a scope priced under an older release reprices the whole job on the current one, and the screen does not show which release a scope is priced on; more than 30 photos added to an existing scope in one update are not all read; the whole scope must fit one model answer (very long scopes report "too long"). None of the model calls (reading, transcription, matching) can be run outside production: no key exists in tests.
+
 ## Client folders in Google Drive (`app/lib/scopes/drive.ts`)
 
 Owner, 29 November 2026: "I would prefer files to be saved to our drive and a link to the client folder from the site where appropriate so we can access rather than filling up our site storage with files."
