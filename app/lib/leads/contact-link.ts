@@ -6,6 +6,7 @@
  * contact_hubspot_contact_id_key and leaves the lead failed even though the
  * deal was created. Match HubSpot id, then normalized email, then phone.
  */
+import type { QueryResultRow } from "pg";
 import { normalizeEmail, normalizePhone } from "./normalize.ts";
 
 export const DUPLICATE_CONTACT_ERROR = "contact_hubspot_contact_id_key";
@@ -119,7 +120,7 @@ export function planContactRepairs(deals: readonly FailedDeal[], contacts: reado
   return plans;
 }
 
-type Query = <T>(text: string, values?: unknown[]) => Promise<T[]>;
+type Query = <T extends QueryResultRow>(text: string, values?: readonly unknown[]) => Promise<T[]>;
 
 /** Point the deal at the contact HubSpot already has. Does not call HubSpot. */
 export async function linkHubSpotContact(
