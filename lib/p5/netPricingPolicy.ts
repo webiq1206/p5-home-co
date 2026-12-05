@@ -235,6 +235,11 @@ export const FIXED_CHARGES:Readonly<Record<string,{price:number;hours?:number;ze
 /** The one-visit minimum and the all-in handyman hour of the release in scope. */
 export const releasedVisitMinimum=():number=>fixedBookCharge("01-01-07")!.price;
 export const releasedHandymanHour=():number=>fixedBookCharge("01-01-01")!.price;
+/** What brand copy may print. Both figures are the release in scope (01-01-01 and 01-01-07). */
+export function releasedCustomerRates():{handymanHour:number;visitMinimum:number;version:string|null}{
+  const release=activePricing();
+  return {handymanHour:releasedHandymanHour(),visitMinimum:releasedVisitMinimum(),version:release&&release.source!=="unavailable"&&release.source!=="baseline"?release.version:release?.source==="baseline"?release.version:null};
+}
 
 /** Credit other fixed charges against the dispatch minimum before flexible scope is priced. */
 export function creditVisitMinimum(amounts: (number | undefined)[], minimumIndexes: number[]) {

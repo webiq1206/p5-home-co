@@ -48,7 +48,8 @@ test("pricing health reports the switch and a sanitized problem, never the token
   const off = sitePricingHealth();
   assert.equal(off.tokenConfigured, true);
   assert.equal(off.releaseModeOff, true);
-  assert.equal(off.active?.source, "baseline");
+  assert.equal(off.mode, "unavailable");
+  assert.equal(off.active, null);
   assert.equal(JSON.stringify(off).includes(token), false);
 
   process.env.P5_PRICING_RELEASE = "";
@@ -58,7 +59,8 @@ test("pricing health reports the switch and a sanitized problem, never the token
   const failed = sitePricingHealth();
   assert.equal(failed.tokenConfigured, true);
   assert.equal(failed.releaseModeOff, false);
-  assert.equal(failed.active?.source, "baseline");
+  assert.equal(failed.mode, "unavailable");
+  assert.equal(failed.active, null);
   assert.match(failed.lastProblem?.message ?? "", /\[redacted\]/);
   assert.match(failed.lastProblem?.message ?? "", /\[amount\]/);
   assert.equal(JSON.stringify(failed).includes(token), false);
@@ -87,11 +89,13 @@ test("a cached or baseline price while a release is published is logged and mark
     const loaded = await sitePricing();
     assert.equal(loaded.source, "cached");
     const health = sitePricingHealth();
+    assert.equal(health.mode, "stale");
     assert.equal(health.fallbackWhilePublished, true);
     assert.equal(health.active?.source, "cached");
-    assert.match(health.lastProblem?.message ?? "", /cached release/);
-    assert.match(health.lastProblem?.message ?? "", /published release P5-BID-2026-11-29/);
-    assert.match(notes.join("\n"), /\[pricing-release\] This site is pricing from the cached release/);
+    assert.equal(health.active?.version, "P5-BID-2026-11-29");
+    assert.match(health.lastProblem?.message ?? "", /Pricing is stale/);
+    assert.match(health.lastProblem?.message ?? "", /P5-BID-2026-11-29/);
+    assert.match(notes.join("\n"), /\[pricing-release\] Pricing release is stale/);
   } finally {
     console.error = original;
     restoreEnv("P5_PRICING_RELEASE", savedMode);

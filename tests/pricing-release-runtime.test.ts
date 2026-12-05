@@ -154,21 +154,24 @@ test("a site accepts a fetched release only when its digest and catalog check ou
   const missing = structuredClone(good.snapshot); missing.lines.splice(10, 1);
   assert.throws(() => verifyReleasePayload({ version: "P5-TEST-MISSING", digest: digestPricingSnapshot(missing), snapshot: missing }));
 
-  const calls: { url: string; auth: string | null }[] = [];
+  const calls: { url: string; auth: string | null; site: string | null; cache: RequestCache | undefined }[] = [];
   const fetcher = (async (url: URL | string, init?: RequestInit) => {
-    calls.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
+    const headers = new Headers(init?.headers);
+    calls.push({ url: String(url), auth: headers.get("authorization"), site: headers.get("x-p5-site"), cache: init?.cache });
     return Response.json(wire);
   }) as typeof fetch;
-  // No token: the site prices from its compiled baseline and calls nothing.
-  assert.equal((await fetchPricingRelease(undefined, fetcher, {})).source, "baseline");
+  // No token: nothing is fetched and the compiled book is not returned as a quote.
+  await assert.rejects(fetchPricingRelease(undefined, fetcher, {}), /token is not configured/);
   assert.equal(calls.length, 0);
-  const fetched = await fetchPricingRelease(undefined, fetcher, { P5_PRICING_RELEASE_TOKEN: "t".repeat(32) });
+  const fetched = await fetchPricingRelease(undefined, fetcher, { P5_PRICING_RELEASE_TOKEN: "t".repeat(32), P5_SITE_ID: "boiseremodeling" });
   assert.equal(fetched.version, "P5-TEST-FETCH");
   assert.equal(calls[0].url, "https://p5homeco.com/api/pricing/release");
   assert.equal(calls[0].auth, `Bearer ${"t".repeat(32)}`);
+  assert.equal(calls[0].site, "boiseremodeling");
+  assert.equal(calls[0].cache, "no-store");
   await assert.rejects(fetchPricingRelease(undefined, fetcher, { P5_PRICING_RELEASE_TOKEN: "t".repeat(32), P5_PRICING_RELEASE_URL: "http://example.com/x" }), /HTTPS/);
   const nothing = (async () => Response.json({ baseline: true })) as typeof fetch;
-  assert.equal((await fetchPricingRelease(undefined, nothing, { P5_PRICING_RELEASE_TOKEN: "t".repeat(32) })).source, "baseline");
+  await assert.rejects(fetchPricingRelease(undefined, nothing, { P5_PRICING_RELEASE_TOKEN: "t".repeat(32) }), /No approved pricing release is published/);
 });
 
 /** The workbook as the Sheets API returns it unformatted, built from a snapshot. */
@@ -237,6 +240,30 @@ test("a workbook that is not safe to publish reports what to fix and yields no c
   assert.match(issues((c, p) => { p.find(r => r[0] === "Handyman minimum visit")![1] = 150; }).join(" "), /disagree/);
   assert.throws(() => compilePricingWorkbook({ workbookId: "someone-elses-sheet", costBook: [], policy: [] }, base.snapshot), (e: unknown) => /canonical/.test((e as { issues: string[] }).issues.join(" ")));
   assert.equal(CANONICAL_P5_WORKBOOK.length > 20, true);
+});
+
+test("a Division 90 literal more than 1% from its composition is refused, and compiler use writes the composition", () => {
+  const base = baselinePricing();
+  const drifted = workbookValues(base.snapshot, costBook => {
+    const row = costBook.find(r => r[0] === "90-20-01")!;
+    row[6] = Math.round((row[6] as number) * 1.05 * 100) / 100;
+  });
+  const refused = previewWorkbook(drifted, base);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.issues.join(" "), /90-20-01 Essential.*more than 1%/);
+  const saved = process.env.P5_DIV90_COMPILE;
+  process.env.P5_DIV90_COMPILE = "on";
+  try {
+    const compiled = previewWorkbook(drifted, base);
+    assert.equal(compiled.ok, true);
+    if (!compiled.ok) return;
+    const written = compiled.snapshot.lines.find(line => line[0] === "90-20-01")!;
+    assert.equal(written[10], base.snapshot.lines.find(line => line[0] === "90-20-01")![10]);
+    assert.notEqual(written[10], drifted.costBook.find(row => row[0] === "90-20-01")![6]);
+  } finally {
+    if (saved === undefined) delete process.env.P5_DIV90_COMPILE;
+    else process.env.P5_DIV90_COMPILE = saved;
+  }
 });
 
 test("an hourly superintendent sells at the fixed $125 an hour, whatever its book-cost cells hold", () => {

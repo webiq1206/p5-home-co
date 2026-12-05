@@ -21,8 +21,8 @@ export async function GET(request: Request) {
   const version = new URL(request.url).searchParams.get("version") ?? undefined;
   try {
     const release = version ? await releaseVersion(version) : await resolveActiveRelease();
-    // Nothing published: every site prices from the catalog compiled into its build.
-    if (release.source === "baseline") return Response.json({ baseline: true, version: release.version, digest: release.digest }, { headers });
+    // Nothing published. The compiled book is not sent, so a brand cannot quote it.
+    if (release.source === "baseline" || release.source === "unavailable") return Response.json({ unavailable: true, reason: "not-published" }, { headers });
     return Response.json({ version: release.version, digest: release.digest, generation: release.generation ?? null, snapshot: release.snapshot }, { headers });
   } catch (error) {
     const status = (error as { status?: number }).status;

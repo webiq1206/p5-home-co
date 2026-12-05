@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlanningConfiguration,withInteriorRemodelBook,withSupportedServiceBook,PLANNING_MODEL_VERSION,materializePlanningBook,planningQuestionFields,type PlanningCatalog} from '../lib/p5/planningBooks.ts';
+import {activeBookRow,cabinetComponentRates} from '../lib/p5/priceBook.ts';
 import {priceReviewedScope,blockingReviewNote} from '../lib/p5/costBook.ts';
 import {emptyInstructions} from '../lib/p5/instructions.ts';
 import {SERVICE_MATRIX} from '../lib/p5/pricing.ts';
@@ -16,11 +17,14 @@ test('Whole-build cabinet allowance avoids a late measurement blocker and preser
  const modeled=materializePlanningBook(book,catalog,scope(answers),now);
  assert.ok(!modeled.missing.includes('Missing quantity: cabinetTallLf'));
  assert.ok(modeled.book.assumptions.some(note=>/Tall cabinet run.*modeled allowance of 4/.test(note)));
- const cabinetQuantity=(result:typeof modeled)=>result.book.rules.find(rule=>rule.id.startsWith('03-17-01-M'))!.quantity.fixed!;
+ const tallQuantity=(result:typeof modeled)=>result.book.rules.find(rule=>rule.id.startsWith('PB-12-32-03'))?.quantity.fixed??0;
  const zero=materializePlanningBook(book,catalog,scope({...answers,cabinetTallLf:'0'}),now);
  const measured=materializePlanningBook(book,catalog,scope({...answers,cabinetTallLf:'7'}),now);
- assert.equal(cabinetQuantity(modeled)-cabinetQuantity(zero),8);
- assert.equal(cabinetQuantity(measured)-cabinetQuantity(zero),14);
+ assert.equal(tallQuantity(modeled),4);
+ assert.equal(tallQuantity(zero),0);
+ assert.equal(tallQuantity(measured),7);
+ assert.ok(modeled.book.rules.some(rule=>rule.id.startsWith('PB-12-32-01')));
+ assert.ok(!modeled.book.rules.some(rule=>rule.id.startsWith('03-17-01')));
  assert.ok(!zero.book.assumptions.some(note=>/Tall cabinet run.*modeled allowance/.test(note)));
 });
 test('Every service has an explicit owner-planning book; rates remain in private configuration',()=>{
@@ -66,7 +70,11 @@ test('Cabinet supply and installation use distinct scope and preserve the overhe
  const supply=priceReviewedScope(scope({...answers,service:'cabinet-product'}),config,now);const installed=priceReviewedScope(scope({...answers,service:'cabinet-install'}),config,now);
  assert.equal(supply.customer.status,'planning-range');assert.equal(installed.customer.status,'planning-range');
  const s=supply.internal as any,i=installed.internal as any;assert.equal(s.currentCostsConfirmed,false);assert.equal(s.estimatePurpose,'preliminary');assert.equal(s.lines.filter((l:any)=>l.category==='field-labor').length,0);
- assert.equal(i.lines.find((l:any)=>l.id.startsWith('03-17-01-L')).cost,600);assert.ok(Math.abs(i.reconciliation)<1e-8);assert.ok(i.contractPrice>s.contractPrice);
+ const laborOf=(code:string)=>cabinetComponentRates(activeBookRow(code)!,'mid',false).find(rate=>rate.type==='Labor')!.amount;
+ const laborCost=i.lines.filter((l:any)=>l.category==='field-labor').reduce((sum:number,line:any)=>sum+line.cost,0);
+ assert.ok(Math.abs(laborCost-(laborOf('12-32-01')*10+laborOf('12-32-02')*5))<0.02);
+ assert.ok(!i.lines.some((l:any)=>String(l.id).startsWith('03-17-01')));
+ assert.ok(Math.abs(i.reconciliation)<1e-8);assert.ok(i.contractPrice>s.contractPrice);
  assert.equal(i.allocations.overhead,.2);assert.equal(i.targetOperatingProfit,.20,"new installed cabinet estimates target 20% net after company expenses");assert.equal(s.targetOperatingProfit,.20,"retail cabinet supply carries the same standing target");
  const publicData=JSON.stringify(installed.customer);assert.ok(!publicData.includes('Synthetic unit-cost fixture'));assert.ok(!publicData.includes('unitCost'));assert.ok(!publicData.includes('overheadRecovery'));
 });

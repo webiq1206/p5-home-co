@@ -1,3 +1,4 @@
+import { compileDivision90, division90CompileEnabled, division90Issues } from "./pricing/div90Composition.ts";
 import { FIXED_CHARGE_CODES,PricingReleaseValidationError,validatePricingSnapshot,type PricingSnapshot,type ReleasedJobPolicy } from "./pricingRelease.ts";
 import { projectServiceCode } from "./projectServices.ts";
 import type { PriceBookRow } from "./priceBookData.ts";
@@ -91,7 +92,13 @@ export function compilePricingWorkbook(input:{workbookId:string;costBook:Values;
   }
   const rush=input.policy.slice(3,16).find(row=>flat(row[0])==="Rush work")?.[3];
   if(issues.length)throw new PricingReleaseValidationError(issues.slice(0,70));
-  return validatePricingSnapshot({...baseline,lines:baseline.lines.map(line=>found.get(line[0])!),rules:{...baseline.rules,
+  // Division 90 book costs are the composition once compiler use is on. Until then the
+  // literals must already be within 1% of that composition or the release is refused.
+  let lines=baseline.lines.map(line=>found.get(line[0])!);
+  if(division90CompileEnabled())lines=compileDivision90(lines);
+  for(const message of division90Issues(lines))issues.push(message);
+  if(issues.length)throw new PricingReleaseValidationError(issues.slice(0,70));
+  return validatePricingSnapshot({...baseline,lines,rules:{...baseline.rules,
     jobPolicies:policies,...(baseline.rules.fixedCharges?{fixedCharges}:{}),rushMinNet:number(rush)?rush:baseline.rules.rushMinNet,
     rushCabinetMinNet:Math.max(number(rush)?rush:baseline.rules.rushMinNet,baseline.rules.rushCabinetMinNet)}});
 }
