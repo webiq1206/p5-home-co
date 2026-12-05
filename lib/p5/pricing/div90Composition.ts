@@ -73,6 +73,10 @@ export const DIV90_OWNER_REVIEW: Readonly<Record<string, string>> = {
 
 const TIER_NAMES = ["Essential", "Signature", "Premium", "Luxury"] as const;
 const round = (n: number) => Math.round(n * 100) / 100;
+function tierAmount(row: PriceBookRow, tier: number): number | null {
+  const value = row[10 + tier];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
 
 export function division90Assembly(code: string): Div90Assembly | undefined {
   return DIV90_COMPOSITION.find(entry => entry.code === code);
@@ -85,8 +89,9 @@ export function composeDivision90(assembly: Div90Assembly, byCode: ReadonlyMap<s
     let sum = assembly.nonCabinet[tier];
     for (const item of assembly.parts) {
       const row = byCode.get(item.code);
-      if (!row) return null;
-      sum += item.qty[tier] * row[10 + tier];
+      const rate = row ? tierAmount(row, tier) : null;
+      if (rate === null) return null;
+      sum += item.qty[tier] * rate;
     }
     tiers.push(round(sum));
   }
@@ -128,8 +133,12 @@ export function division90Issues(lines: readonly PriceBookRow[]): string[] {
       continue;
     }
     for (let tier = 0; tier < 4; tier++) {
-      const literal = row[10 + tier];
+      const literal = tierAmount(row, tier);
       const expected = composed[tier];
+      if (literal === null) {
+        issues.push(`${assembly.code} ${TIER_NAMES[tier]}: the book cost is not a number.`);
+        continue;
+      }
       const base = Math.abs(expected) > 0.005 ? Math.abs(expected) : Math.abs(literal);
       if (!(base > 0)) continue;
       const pct = Math.abs(literal - expected) / base;
