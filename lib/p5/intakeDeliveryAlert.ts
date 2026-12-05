@@ -14,7 +14,7 @@ export interface TeamStallMessage {to:string;subject:string;text:string}
 
 /** Internal only: name, contact, reference and site. No price, cost or scope text. */
 export function teamStallMessage(snapshot:IntakeSnapshot,status:string,crm?:{status?:string;reason?:string}):TeamStallMessage|null{
- if(isSyntheticQaName(snapshot.contact?.name)||isSyntheticQaName(snapshot.scope?.answers?.projectName))return null;
+ if(isSyntheticQaName(snapshot.contact?.name)||isSyntheticQaName((snapshot.scope?.answers as Record<string,unknown>|undefined)?.projectName))return null;
  const site=INTAKE_SITES[snapshot.currentSite];
  const ref=intakeReference(snapshot.projectId,snapshot.reference);
  const held=status==='unknown'||status==='failed';
