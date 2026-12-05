@@ -9,6 +9,7 @@
 import EstimatePdfs from "./EstimatePdfs.tsx";
 import { useEffect, useRef, useState } from "react";
 
+import { quickBooksCreatedNotice } from "../../lib/scopes/qboNotice.ts";
 import AddressField from "./AddressField.tsx";
 import { api, money, when, type Workspace } from "./client.ts";
 
@@ -22,7 +23,7 @@ const CLIENT_FIELDS: [keyof Workspace["project"], string, string][] = [
   ["project_address", "Project address", "street-address"],
 ];
 
-export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Workspace; onWorkspace: (w: Workspace) => void; onScope: () => void }) {
+export default function EstimatePanel({ ws, onWorkspace, onScope, onPricing }: { ws: Workspace; onWorkspace: (w: Workspace) => void; onScope: () => void; onPricing?: (lineId: string) => void }) {
   const p = ws.project;
   // An estimate QuickBooks confirms was deleted is history, not the current estimate.
   const deleted = ws.estimate?.status === "deleted" ? ws.estimate : null;
@@ -256,7 +257,11 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
             {e.status === "accepted" && (
               <p>
                 <b>Accepted{e.acceptedBy ? ` by ${e.acceptedBy}` : ""}{e.acceptedDate ? ` on ${e.acceptedDate}` : ""}.</b>{" "}
-                {p.qbo_project_id ? "The QuickBooks project has been created. The job continues in QuickBooks; this page keeps following it." : "The QuickBooks project is being created automatically."}
+                {p.qbo_project_id
+                  ? p.qboProjectIsProject === false
+                    ? "QuickBooks holds this job as a sub-customer. The job continues in QuickBooks; this page keeps following it."
+                    : "The QuickBooks project has been created. The job continues in QuickBooks; this page keeps following it."
+                  : "The QuickBooks record is being created automatically."}
               </p>
             )}
             {e.status === "declined" && <p><b>Declined.</b> The client did not approve this estimate in QuickBooks.</p>}
@@ -290,7 +295,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
                     <button type="button" className="sc-btn" disabled={!!busy} onClick={() => act("create-project", async () => {
                       const res = await estimateAction({ action: "create-project" });
                       if (res.workspace) onWorkspace(res.workspace);
-                      setNotice("QuickBooks project created. You can update the estimate now.");
+                      setNotice(quickBooksCreatedNotice(res.workspace?.project.qboProjectIsProject ?? null, "update"));
                     })}>{busy === "create-project" ? "Creating..." : "First, create the QuickBooks project"}</button>
                   </p>
                 )}
@@ -338,6 +343,18 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
             >
               {busy === "create" ? "Creating estimate..." : `Create estimate (${money(ws.pricing.totals.basePrice)})`}
             </button>
+            {!ready && ws.pricing.issues.filter((issue) => issue.blocking && issue.lineIds?.length).map((issue) => (
+              <p key={issue.key} className="sc-small">
+                {issue.lineIds!.map((id) => {
+                  const line = ws.pricing.lines.find((item) => item.id === id);
+                  return (
+                    <button key={id} type="button" className="sc-link" onClick={() => onPricing?.(id)}>
+                      {line?.title || line?.description || "Open this cost"}
+                    </button>
+                  );
+                })}
+              </p>
+            ))}
             {qboDown && <p className="sc-small sc-muted">QuickBooks must be connected first.</p>}
             {!qboDown && p.qbo_customer_id && !p.qbo_project_id && (
               <div className="sc-alert sc-alert-warn" role="status">
@@ -346,7 +363,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
                   <button type="button" className="sc-btn" disabled={!!busy} onClick={() => act("create-project", async () => {
                     const res = await estimateAction({ action: "create-project" });
                     if (res.workspace) onWorkspace(res.workspace);
-                    setNotice("QuickBooks project created. You can create the estimate now.");
+                    setNotice(quickBooksCreatedNotice(res.workspace?.project.qboProjectIsProject ?? null, "create"));
                   })}>{busy === "create-project" ? "Creating..." : "Create the QuickBooks project"}</button>
                 </p>
               </div>
@@ -383,6 +400,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
               <button type="button" className="sc-btn" disabled={!p.qbo_customer_id || !!busy || qboDown} onClick={() => act("create-project", async () => {
                 const res = await estimateAction({ action: "create-project" });
                 if (res.workspace) onWorkspace(res.workspace);
+                setNotice(quickBooksCreatedNotice(res.workspace?.project.qboProjectIsProject ?? null, "create"));
               })}>{busy === "create-project" ? "Creating..." : "Create project in QuickBooks"}</button>
             </div>
             {projects && (
@@ -425,6 +443,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope }: { ws: Worksp
               <button type="button" className="sc-btn" disabled={!p.qbo_customer_id || !!busy || qboDown} onClick={() => act("create-project", async () => {
                 const res = await estimateAction({ action: "create-project" });
                 if (res.workspace) onWorkspace(res.workspace);
+                setNotice(quickBooksCreatedNotice(res.workspace?.project.qboProjectIsProject ?? null, "create"));
               })}>{busy === "create-project" ? "Creating..." : "Create project in QuickBooks"}</button>
             </div>
             {projects && (

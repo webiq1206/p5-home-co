@@ -271,7 +271,7 @@ export function deriveQuestions(doc: ScopeDoc, pricing: PricingResult, answers: 
   // while its gap exists. Nothing is hidden because it was answered before.
   // Order: the scope's own order (phase, division, room, task), with items
   // saved for later after everything else.
-  return qs
+  const ordered = qs
     .sort(
       (a, b) =>
         Number(a.deferred) - Number(b.deferred) ||
@@ -285,6 +285,30 @@ export function deriveQuestions(doc: ScopeDoc, pricing: PricingResult, answers: 
       delete out.sort;
       return out;
     });
+  // Optional questions that ask the same thing in different words are asked once.
+  // A required question is never dropped, and two tasks are never treated as one.
+  const kept: Question[] = [];
+  for (const q of ordered) {
+    if (!q.blocking && kept.some((prev) => !prev.blocking && sameOptionalSubject(prev, q) && nearDuplicatePrompt(prev.prompt, q.prompt))) continue;
+    kept.push(q);
+  }
+  return kept;
+}
+
+function sameOptionalSubject(a: Question, b: Question): boolean {
+  if (!a.taskIds.length || !b.taskIds.length) return true;
+  return a.taskIds.some((id) => b.taskIds.includes(id));
+}
+
+/** Enough of the same words, in either order, to be the same optional question. */
+export function nearDuplicatePrompt(a: string, b: string): boolean {
+  const left = words(a);
+  const right = words(b);
+  if (left.length < 2 || right.length < 2) return false;
+  const shared = left.filter((word) => right.includes(word)).length;
+  const shorter = Math.min(left.length, right.length);
+  const longer = Math.max(left.length, right.length);
+  return shared / shorter >= 0.8 && shared / longer >= 0.6;
 }
 
 /**

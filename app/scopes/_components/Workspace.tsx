@@ -14,6 +14,7 @@ import ProjectActions from "./ProjectActions";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { fileReadReport, takenFromFile } from "../../lib/scopes/fileStatus.ts";
 import type { Evidence } from "../../lib/scopes/types.ts";
 import { api, clock, money, newKey, SERVICES, when, type Workspace as WS } from "./client.ts";
 import EstimatePanel from "./EstimatePanel.tsx";
@@ -219,7 +220,7 @@ export default function Workspace({ initial, initialTab }: { initial: WS; initia
     scope: () => <ScopeView ws={ws} onWorkspace={setWs} onPlay={play} />,
     details: () => <Wizard ws={ws} onWorkspace={setWs} onPlay={play} onDone={() => show("pricing")} />,
     pricing: () => <PricingView ws={ws} onWorkspace={setWs} onDetails={() => show("details")} />,
-    estimate: () => <EstimatePanel ws={ws} onWorkspace={setWs} onScope={() => show(blocking ? "details" : "scope")} />,
+    estimate: () => <EstimatePanel ws={ws} onWorkspace={setWs} onScope={() => show(blocking ? "details" : "scope")} onPricing={(lineId) => { show("pricing"); setTimeout(() => document.getElementById(`cost-line-${lineId}`)?.scrollIntoView({ block: "center" }), 40); }} />,
     project: () => <FilesAndHistory ws={ws} onWorkspace={setWs} onPlay={play} onError={setError} />,
   };
 
@@ -630,7 +631,10 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
                   <span className="sc-muted sc-small">
                     {a.kind}
                     {a.durationSeconds ? `, ${clock(a.durationSeconds)}` : ""} · {when(a.createdAt)} ·{" "}
-                    {a.state === "failed" ? (isAudioAsset(a) ? "saved, not transcribed yet" : "could not be read") : a.state === "transcribing" ? "transcribing" : a.usedInVersion ? "in the scope" : "not yet read"}
+                    {(() => {
+                      const report = fileReadReport(a, takenFromFile(ws.doc, a.id));
+                      return `${report.headline}. ${report.detail}`;
+                    })()}
                   </span>
                 </span>
                 {a.kind !== "text" && <a className="sc-btn sc-btn-small" href={assetUrl(id, a.id)} target="_blank" rel="noreferrer">Open</a>}

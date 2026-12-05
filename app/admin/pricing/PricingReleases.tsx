@@ -198,11 +198,24 @@ export default function PricingReleases() {
           <div role="alert">
             <p className="app-banner app-banner-bad">This file cannot be published yet. Live pricing is unchanged.</p>
             <ul className="app-list">{(preview.issues ?? []).map(issue => <li key={issue}>{issue}</li>)}</ul>
+            <div className="app-btns">
+              <button type="button" className="app-btn app-btn-quiet" onClick={() => { setPreview(null); setFile(null); }}>Discard this check</button>
+            </div>
           </div>
         )}
 
         {diff && preview?.unchanged && (
-          <p role="status" className="app-banner app-banner-good">This file matches live pricing exactly. There is nothing to publish.</p>
+          <div>
+            <p role="status" className="app-banner app-banner-good">This file matches live pricing exactly. There is nothing to publish.</p>
+            <div className="app-counts" role="status" aria-label="0 price changes, 0 rule changes, 0 name changes">
+              <div className="app-count"><b>0</b><span>Price changes</span></div>
+              <div className="app-count"><b>0</b><span>Rule changes</span></div>
+              <div className="app-count"><b>0</b><span>Name changes</span></div>
+            </div>
+            <div className="app-btns">
+              <button type="button" className="app-btn app-btn-quiet" onClick={() => { setPreview(null); setFile(null); }}>Discard this check</button>
+            </div>
+          </div>
         )}
 
         {diff && !preview?.unchanged && (
@@ -244,6 +257,7 @@ export default function PricingReleases() {
             )}
             <div className="app-btns">
               <button type="button" className="app-btn app-btn-primary" disabled={Boolean(busy)} onClick={() => open({ kind: "release" })}>Publish this pricing</button>
+              <button type="button" className="app-btn app-btn-quiet" disabled={Boolean(busy)} onClick={() => { setPreview(null); setFile(null); }}>Discard this check</button>
             </div>
           </div>
         )}

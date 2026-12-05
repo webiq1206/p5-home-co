@@ -12,9 +12,12 @@ import JobPricingTerms from "./JobPricingTerms.tsx";
 import EstimatePdfs from "./EstimatePdfs.tsx";
 import Link from "next/link";
 
-import { money, type Workspace } from "./client.ts";
+import { internalMarginLabel } from "../../lib/scopes/lineCost.ts";
+import { api, money, type Workspace } from "./client.ts";
 
 const BASIS: Record<string, string> = {
+  "project-service": "Project service",
+  "project-service-credit": "Credit",
   "cost-book": "Cost book",
   "written-quote": "Written quote",
   "internal-labor": "P5 labor",
@@ -45,11 +48,22 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
         <EstimatePdfs ws={ws} />
         {internal && <ProfitPanel ws={ws} />}
         {ws.viewer.canManagePricing && ws.doc.pricingVersion && !ws.estimate && <JobPricingTerms key={ws.version?.id} ws={ws} onSave={onWorkspace}/>}
+        {internal && <ClassPolicy ws={ws} />}
         {blocking.length > 0 && (
           <div className="sc-alert sc-alert-warn">
             <b>{blocking.length} pricing item{blocking.length === 1 ? "" : "s"} still open.</b>{" "}
             <button type="button" className="sc-link" onClick={onDetails}>Complete details</button>
-            <ul className="sc-plain">{blocking.slice(0, 8).map((i) => <li key={i.key}>{i.message}</li>)}</ul>
+            <ul className="sc-plain">{blocking.slice(0, 8).map((i) => (
+              <li key={i.key}>
+                {i.message}
+                {internal && i.lineIds?.length ? (
+                  <span>{" "}{i.lineIds.map((id) => {
+                    const line = p.lines.find((l) => l.id === id);
+                    return <a key={id} className="sc-link" href={`#cost-line-${id}`}>{(line?.title || line?.description || "Open the cost")}</a>;
+                  })}</span>
+                ) : null}
+              </li>
+            ))}</ul>
           </div>
         )}
       </section>
@@ -65,8 +79,15 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                   <div key={d.code} className="sc-division">
                     <h4 className="sc-h4">Division {divisionLabel(d.code)}</h4>
                     <ul className="sc-lines">
-                      {d.items.map((l) => (
-                        <li key={l.id}>
+                      {d.items.map((l) => {
+                        const code = l.bookCode || l.sku || ws.doc.tasks.find((t) => t.id === l.taskId)?.costCode || null;
+                        const supplied = l.id.endsWith(":fixture") && ws.doc.tasks.find((t) => t.id === l.taskId)?.clientSuppliedFixture === true;
+                        const costLabel = !internal ? "" : internalMarginLabel(l) === "in overhead"
+                          ? `${money(l.cost ?? 0)} (cost in overhead)`
+                          : l.cost === null ? "unknown" : money(l.cost);
+                        const costHref = l.basis === "internal-labor" || (l.cost === null && l.basis === "cost-book") ? "/scopes/settings#p5-labor-cost" : null;
+                        return (
+                        <li key={l.id} id={`cost-line-${l.id}`}>
                           <details>
                             <summary>
                               <span className="sc-line-main">
@@ -79,11 +100,32 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                               <p className="sc-small sc-muted">{BASIS[l.basis]} · task: {taskTitle(l.taskId)}</p>
                               <p className="sc-small sc-muted">{l.source}</p>
                               {l.notes.map((n, i) => <p key={i} className="sc-small sc-muted">{n}</p>)}
-                              <p className="sc-small sc-muted">QuickBooks item: {l.item}{internal ? ` · P5 cost: ${l.cost === null ? "unknown" : money(l.cost)}` : ""}</p>
+                              {internal && code && <p className="sc-small sc-muted">Cost book code: {code}</p>}
+                              <p className="sc-small sc-muted">QuickBooks item: {l.item}{internal ? ` · P5 cost: ${costLabel}` : ""}</p>
+                              {internal && l.cost === null && (
+                                <p className="sc-small">{costHref ? <a className="sc-link" href={costHref}>Enter this cost</a> : "Enter this cost in Details."}</p>
+                              )}
+                              {internal && l.id.endsWith(":fixture") && (
+                                <label className="sc-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={supplied}
+                                    onChange={async (event) => {
+                                      const { workspace } = await api<{ workspace: Workspace }>(`/api/scopes/${ws.project.id}/scope`, {
+                                        method: "POST",
+                                        json: { action: "edit", ops: [{ op: "fixture-supplied", taskId: l.taskId, supplied: event.target.checked }] },
+                                      });
+                                      onWorkspace(workspace);
+                                    }}
+                                  />
+                                  Owner/client-supplied fixture
+                                </label>
+                              )}
                             </div>
                           </details>
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   </div>
                 ))}
@@ -99,6 +141,22 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
         </section>
       )}
     </div>
+  );
+}
+
+function ClassPolicy({ ws }: { ws: Workspace }) {
+  const policy = ws.pricing.policy;
+  if (!policy.jobClassLabel) return null;
+  const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
+  const release = policy.pricingRelease?.version ?? policy.costBookVersion;
+  return (
+    <p className="sc-small">
+      Release {release}. Job class {policy.jobClassLabel}: overhead {pct(policy.overheadRate)}, profit target {pct(policy.profitRate)}, reserve {pct(policy.contingencyRate)}
+      {policy.grossTarget != null ? `, gross target ${pct(policy.grossTarget)}` : ""}.
+      The price is the highest of the net minimum, the category gross-margin price, the visit minimum and a protected price.
+      {policy.minimumNet != null ? ` Net does not go below ${pct(policy.minimumNet)}.` : ""}
+      {policy.policyApplied === false ? " The line prices are not the class price yet, because a cost is still unknown." : ""}
+    </p>
   );
 }
 

@@ -724,7 +724,7 @@ test("cost and margin stay unknown, with the reason, until P5's labor cost is se
   const r = priceScope(d, ctx());
   assert.equal(r.totals.baseCost, null);
   assert.equal(r.totals.profit, null);
-  assert.deepEqual(r.totals.costGaps, { laborHours: 22, lines: 0 });
+  assert.deepEqual(r.totals.costGaps, { laborHours: 22, lines: 1 });
 });
 
 test("the profit check splits the price into cost, overhead, reserve and profit", () => {

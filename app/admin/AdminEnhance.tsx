@@ -72,6 +72,15 @@ const FIELDS = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="rad
 const SUBMIT = 'button[type="submit"], button:not([type])';
 
 /** An entry form with nothing in it yet waits behind its own button. */
+/** A sideways tab row that still has items off to the right gets a fade, so the cutoff is visible. */
+function markTabOverflow() {
+  for (const row of document.querySelectorAll<HTMLElement>(".app-tabs, .fin-nav, .fin-subnav, .kb-nav")) {
+    const more = row.scrollWidth > row.clientWidth + 8 && row.scrollLeft + row.clientWidth < row.scrollWidth - 8;
+    if (more) { if (row.getAttribute("data-more") !== "1") row.setAttribute("data-more", "1"); }
+    else if (row.hasAttribute("data-more")) row.removeAttribute("data-more");
+  }
+}
+
 function tuckForms(root: HTMLElement, phone: boolean) {
   for (const form of root.querySelectorAll<HTMLFormElement>("form.fin-inline-form")) {
     const submit = form.querySelector<HTMLButtonElement>(SUBMIT);
@@ -94,6 +103,11 @@ export default function AdminEnhance() {
     const scan = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
+        markTabOverflow();
+        const selected = document.querySelector<HTMLElement>('.app-tab[aria-selected="true"], .app-tab[aria-current="page"]');
+        const row = selected?.parentElement?.getBoundingClientRect();
+        const box = selected?.getBoundingClientRect();
+        if (selected && row && box && (box.left < row.left - 1 || box.right > row.right + 1)) selected.scrollIntoView({ inline: "nearest", block: "nearest" });
         for (const root of document.querySelectorAll<HTMLElement>(".admin-body main")) {
           labelTables(root); clampText(root, media.matches); foldSections(root, media.matches); tuckForms(root, media.matches);
         }
@@ -122,7 +136,9 @@ export default function AdminEnhance() {
     media.addEventListener("change", scan);
     document.addEventListener("click", act);
     document.addEventListener("keydown", act);
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); media.removeEventListener("change", scan); document.removeEventListener("click", act); document.removeEventListener("keydown", act); };
+    document.addEventListener("scroll", scan, true);
+    window.addEventListener("resize", scan);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); media.removeEventListener("change", scan); document.removeEventListener("click", act); document.removeEventListener("keydown", act); document.removeEventListener("scroll", scan, true); window.removeEventListener("resize", scan); };
   }, [pathname]);
   return null;
 }

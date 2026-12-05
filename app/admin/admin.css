@@ -387,11 +387,16 @@
 /* Second-level menus (finance, knowledge) sit under the top bar and scroll
    sideways as pills instead of hiding behind it. */
 .admin-body .fin-nav, .admin-body .kb-nav, .admin-body .fin-subnav {
-  flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px 14px;
-  scrollbar-width: none; scroll-snap-type: x proximity;
+  flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px 14px 12px;
+  background: var(--bone); scrollbar-width: thin; scrollbar-color: #383837 transparent; scroll-snap-type: x proximity;
 }
 .admin-body .fin-nav, .admin-body .kb-nav { top: calc(var(--app-bar-h) + env(safe-area-inset-top)); }
-.admin-body .fin-nav::-webkit-scrollbar, .admin-body .kb-nav::-webkit-scrollbar, .admin-body .fin-subnav::-webkit-scrollbar { display: none; }
+.admin-body .app-tabs[data-more="1"], .admin-body .fin-nav[data-more="1"], .admin-body .fin-subnav[data-more="1"], .admin-body .kb-nav[data-more="1"] {
+  background-image: linear-gradient(to left, rgba(56, 56, 55, .22), rgba(56, 56, 55, 0) 40px);
+  background-repeat: no-repeat; background-position: right center; background-color: var(--bone);
+}
+.admin-body .fin-nav::-webkit-scrollbar, .admin-body .kb-nav::-webkit-scrollbar, .admin-body .fin-subnav::-webkit-scrollbar { display: block; height: 5px; }
+.admin-body .fin-nav::-webkit-scrollbar-thumb, .admin-body .kb-nav::-webkit-scrollbar-thumb, .admin-body .fin-subnav::-webkit-scrollbar-thumb { background: #383837; border-radius: 99px; }
 .admin-body .fin-nav-link, .admin-body .kb-nav-link, .admin-body .fin-subnav-link {
   flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px;
   border-radius: 999px; background: var(--bone);
@@ -692,17 +697,28 @@ textarea.app-input { resize: vertical; line-height: 1.4; }
 
 .admin-body .app-tabs {
   position: sticky; top: calc(var(--app-bar-h) + env(safe-area-inset-top)); z-index: 20;
-  display: flex; gap: 4px; margin: 0 -14px; padding: 8px 14px; overflow-x: auto;
-  background: var(--bone); scrollbar-width: none; scroll-snap-type: x proximity;
+  display: flex; gap: 4px; margin: 0 -14px; padding: 8px 14px 12px; overflow-x: auto;
+  background: var(--bone); scrollbar-width: thin; scrollbar-color: #383837 transparent; scroll-snap-type: x proximity;
 }
-.admin-body .app-tabs::-webkit-scrollbar { display: none; }
+.admin-body .app-tabs::-webkit-scrollbar { display: block; height: 5px; }
+.admin-body .app-tabs::-webkit-scrollbar-thumb { background: #383837; border-radius: 99px; }
 .admin-body .app-tab {
-  flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--paper); color: var(--ink);
-  font-family: inherit; font-size: 14px; font-weight: 650; white-space: nowrap; cursor: pointer; scroll-snap-align: start;
+  flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--paper); color: var(--ink);
+  font-family: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; scroll-snap-align: start;
   box-shadow: none; width: auto;
 }
-.admin-body .app-tab[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.admin-body .app-tab[aria-selected="true"] { background: #383837; color: var(--paper); }
+/* On a phone the estimator's own tabs are the bottom bar, so Hours is not
+   marked as the Pricing section. The admin sections return when a record is open. */
+@media (max-width: 759px) {
+  .admin-body .app-tabs[aria-label="Estimator setup"] {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 70; margin: 0;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line); background: var(--paper);
+  }
+  .admin-body:has(.app-tabs[aria-label="Estimator setup"]) .admin-nav { display: none; }
+}
 .admin-body .app-tab:focus-visible, .admin-body .app-nav-row:focus-visible, .admin-body .app-back:focus-visible { outline: 3px solid var(--sage); outline-offset: 2px; }
 .admin-body .app-tab-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--app-bad); color: #fff; font-size: 11px; font-weight: 750; }
 
@@ -803,7 +819,7 @@ textarea.app-input { resize: vertical; line-height: 1.4; }
 .admin-body .app-details > summary > span:first-child { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 479px) { .admin-body .app-cost .app-two:has(input[type="date"]) { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 .admin-body a.app-tab { text-decoration: none; }
-.admin-body .app-tab[aria-current="page"] { background: var(--ink); color: var(--paper); }
+.admin-body .app-tab[aria-current="page"] { background: #383837; color: var(--paper); }
 
 /* Phone only: the guide's sections are rows, not tall cards. */
 @media (max-width: 759px) {

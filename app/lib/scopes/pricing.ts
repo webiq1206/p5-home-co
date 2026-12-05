@@ -2,11 +2,14 @@
  * Turn a scope into estimate lines. Deterministic: same scope, settings and
  * date give the same lines, so a saved version can always be re-derived.
  *
- * Margin policy is the owner's existing one (lib/p5/pricing.ts), not a copy:
- *   customer price = direct cost x (1 + contingency) / (1 - overhead - profit)
- * with the 20% unified overhead, the service's profit target and the 10%
- * project reserve. Cost book amounts are direct costs; a written quote is a
- * direct cost. P5 labor is billed at the hourly rate as is, never marked up.
+ * Margin policy is the owner's existing one (lib/p5/pricing.ts), not a copy.
+ * A scope on the current bid version uses the published release's job-class
+ * rule (the same quoteForScope path as the instant estimator): the highest of
+ * the net minimum, the category gross-margin price, the visit minimum and a
+ * protected price, and net does not go under the release floor. Older scopes
+ * still use direct cost x (1 + contingency) / (1 - overhead - profit).
+ * Cost book amounts are direct costs; a written quote is a direct cost.
+ * P5 labor is billed at the hourly rate as is, never marked up.
  *
  * Duplicate charges are avoided structurally: a bundled cost book line
  * (installed, labor plus disposal, assemblies) never also gets internal
@@ -21,8 +24,9 @@ import {
   companyAllocation,
   type FinancePolicy,
 } from "../../../lib/p5/pricing.ts";
-import {NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, fixedBookCharge, releasedHandymanHour, releasedVisitMinimum, residualRate, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
+import {MINIMUM_NET_MARGIN, NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, defaultJobClass, fixedBookCharge, releasedHandymanHour, releasedJobPolicies, releasedVisitMinimum, residualRate, type JobClass, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
 import type { FinishTier } from "../../../lib/p5/priceBook.ts";
+import { activePricing } from "../../../lib/p5/pricingContext.ts";
 import { pricingReceiptRef } from "../../../lib/p5/pricingReleaseScope.ts";
 import { projectServiceLines, projectServiceCode, isSuperintendentCode,projectOverheadCredit,billsInternalLaborInFull,PROJECT_OVERHEAD_CREDIT_ID,projectServiceCostBasis,type ProjectServiceBasis } from "../../../lib/p5/projectServices.ts";
 import {
@@ -142,6 +146,16 @@ function description(task: ScopeTask): string {
   return task.area && !base.toLowerCase().includes(task.area.toLowerCase()) ? `${task.area}: ${base}` : base;
 }
 
+/**
+ * Scopes prices on the same release rule as the instant estimator.
+ * NET_POLICY_VERSION is the flag that reads the published class table.
+ * A stored historical version is brought forward when the scope is priced again.
+ */
+export function withReleasePricing(doc: ScopeDoc): ScopeDoc {
+  if (doc.pricingVersion === NET_POLICY_VERSION) return doc;
+  return { ...doc, pricingVersion: NET_POLICY_VERSION };
+}
+
 export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const now = ctx.now ?? new Date();
   const { multiplier, overhead, profit } = priceMultiplier(ctx.service, now, ctx.finance);
@@ -159,6 +173,45 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const tripTaskIds = new Set<string>();
 
   const sell = (unitCost: number) => round2(unitCost * multiplier);
+
+  const addToiletFixture = (task: ScopeTask, qty: Qty, optional: boolean) => {
+    if ((task.costCode ?? "").replace(/^PB-/, "") !== TOILET_REPLACE_CODE || qty.state === "missing") return;
+    // The handyman recipe already tells the customer they supply the fixture. A fixture task already on the scope is not added twice.
+    const customerSupplies = [...doc.assumptions, ...doc.exclusions].some((line) => /fixtures?[^.]{0,60}supplied by you|products you are supplying/i.test(line));
+    if (customerSupplies) return;
+    const present = doc.tasks.some((item) => !item.dismissed && [FLOOR_FIXTURE, WALL_FIXTURE].includes((item.costCode ?? "").replace(/^PB-/, "")));
+    if (present || lines.some((line) => line.taskId === task.id && line.id.endsWith(":fixture"))) return;
+    const code = toiletFixtureCode(task, doc);
+    const entry = costBookEntry(code);
+    const rate = costBookRate(code, ctx.finishTier, ctx.service);
+    if (!entry || !rate) return;
+    const quantity = round2(qty.value);
+    const supplied = task.clientSuppliedFixture === true;
+    const unitCost = supplied ? 0 : rate.amount;
+    const unitPrice = supplied ? 0 : sell(rate.amount);
+    const name = entry.item;
+    lines.push({
+      id: `${task.id}:fixture`,
+      taskId: task.id,
+      phase: task.phase,
+      division: entry.division || "22",
+      item: itemForEntry(entry, ctx.service),
+      title: name,
+      description: supplied ? `${name}. ${SUPPLIED_FIXTURE_NOTE}` : name,
+      quantity,
+      unit: rate.unit,
+      unitCost,
+      cost: round2(unitCost * quantity),
+      unitPrice,
+      price: round2(unitPrice * quantity),
+      basis: "cost-book",
+      source: rate.source,
+      bookCode: code,
+      optional,
+      allowance: false,
+      notes: supplied ? [SUPPLIED_FIXTURE_NOTE] : [],
+    });
+  };
 
   const pushLabor = (task: ScopeTask, hours: number, basisNote: string) => {
     // Owner rule: the hourly rate is the customer's price. Overhead, reserve
@@ -445,6 +498,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     if (laborOnlyInternal) {
       // P5's crew does the labor this line would have bought: replace it.
       needLabor(task, qty, blocking);
+      addToiletFixture(task, qty, optional);
       continue;
     }
 
@@ -478,6 +532,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       allowance: Boolean(entry.allowance),
       notes,
     });
+    addToiletFixture(task, qty, optional);
     if (entry.allowance && !task.allowance) {
       issue({
         key: `allowance:${task.id}`,
@@ -633,10 +688,12 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const baseCost = baseCostKnown ? round2(base.reduce((s, l) => s + (l.cost ?? 0), 0)) : null;
 
   // What stops cost and margin from being known, in plain counts.
+  // Every line whose cost is null counts, including P5 labor. A $0 project
+  // service does not: that salary sits in overhead on purpose.
   const unknown = base.filter((l) => l.cost === null);
   const costGaps = {
     laborHours: round2(unknown.filter((l) => l.basis === "internal-labor").reduce((s, l) => s + (l.laborHours ?? l.quantity), 0)),
-    lines: unknown.filter((l) => l.basis !== "internal-labor").length,
+    lines: unknown.length,
   };
 
   // Where the money goes: direct cost, overhead, the reserve, and what is left.
@@ -679,8 +736,19 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     }
   }
   if (newPolicy && baseCost === null) {
-    issue({key:"unknown-direct-cost", kind:"missing-price", blocking:true, message:"Enter the actual loaded labor or supplier cost before quoting a fixed-rate service."});
+    const missing = base.filter((l) => l.cost === null);
+    const names = missing.map((l) => l.title || l.description);
+    issue({
+      key: "unknown-direct-cost",
+      kind: "missing-price",
+      blocking: true,
+      lineIds: missing.map((l) => l.id),
+      message: names.length
+        ? `Enter the actual loaded labor or supplier cost before quoting a fixed-rate service. Still missing on: ${names.join("; ")}.`
+        : "Enter the actual loaded labor or supplier cost before quoting a fixed-rate service.",
+    });
   }
+  const classPolicy = newPolicy ? classPolicyFor(doc, ctx, economics, overhead) : undefined;
   let profitCheck: ProfitCheck | null = null;
   if (baseCost !== null && basePrice > 0) {
     const grossProfit = round2(basePrice - baseCost);
@@ -722,9 +790,16 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       laborHours: round2(base.reduce((s, l) => s + (l.laborHours ?? 0), 0)),
     },
     policy: {
-      overheadRate: economics?.otherCostRate ?? overhead,
-      profitRate: economics?.netTarget ?? profit,
+      overheadRate: classPolicy?.overheadRate ?? overhead,
+      profitRate: classPolicy?.profitRate ?? profit,
       contingencyRate: CONTINGENCY_RATE,
+      ...(classPolicy ? {
+        jobClass: classPolicy.jobClass,
+        jobClassLabel: classPolicy.jobClassLabel,
+        grossTarget: classPolicy.grossTarget,
+        minimumNet: classPolicy.minimumNet,
+        policyApplied: classPolicy.policyApplied,
+      } : {}),
       laborRate,
       finishTier: ctx.finishTier,
       costBookSource: COST_BOOK_SOURCE,
@@ -733,3 +808,52 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     },
   };
 }
+
+const JOB_CLASS_LABEL: Record<JobClass, string> = {
+  "builder-cabinets": "Builder cabinets",
+  "retail-cabinets": "Retail cabinets",
+  "installed-cabinets": "Installed cabinets",
+  "same-layout-kitchen": "Same-layout kitchen",
+  "standard-remodel": "Bathroom or light remodel",
+  "complex-remodel": "Structural kitchen or whole-home remodel",
+  "short-service": "Short service",
+  "simple-addition": "Simple addition",
+  "verified-conversion": "Verified conversion",
+  "protected": "Protected price",
+};
+
+function releaseMinimumNet(): number {
+  return activePricing()?.snapshot.rules.minimumNetMargin ?? MINIMUM_NET_MARGIN;
+}
+
+/** The class row the release would apply, even when a missing cost has not set the price yet. */
+function classPolicyFor(doc: ScopeDoc, ctx: PricingContext, economics: NetQuote | undefined, overhead: number) {
+  const scopeText = [doc.summary, ...doc.siteConditions, ...doc.goals].join(" ");
+  const jobClass = (economics?.jobClass ?? doc.reviewedJobTerms?.jobClass ?? defaultJobClass(ctx.service, scopeText)) as JobClass;
+  const rule = releasedJobPolicies()[jobClass];
+  const residual = residualRate(ctx.finance ?? DEFAULT_FINANCE, overhead);
+  return {
+    jobClass,
+    jobClassLabel: JOB_CLASS_LABEL[jobClass],
+    overheadRate: economics?.otherCostRate ?? residual.rate,
+    profitRate: economics?.netTarget ?? rule[2],
+    grossTarget: economics?.grossTarget ?? rule[0],
+    minimumNet: releaseMinimumNet(),
+    policyApplied: Boolean(economics),
+  };
+}
+
+const TOILET_REPLACE_CODE = "22-42-01";
+const FLOOR_FIXTURE = "22-41-01";
+const WALL_FIXTURE = "22-41-02";
+const SUPPLIED_FIXTURE_NOTE = "Owner/client-supplied fixture.";
+const WALL_HUNG = /wall[-\s]?hung|wall[-\s]?mounted toilet|in-wall carrier/i;
+
+/** The fixture that belongs beside a toilet replacement. Wall-hung only when the scope says so. */
+export function toiletFixtureCode(task: ScopeTask, doc: ScopeDoc): string {
+  const local = [task.title, task.description, task.notes, ...(task.evidence ?? []).map((item) => item.quote)].filter(Boolean).join(" ");
+  if (WALL_HUNG.test(local)) return WALL_FIXTURE;
+  const scope = [doc.summary, ...doc.goals, ...doc.siteConditions, ...doc.assumptions, ...doc.inclusions, ...doc.tasks.flatMap((item) => [item.title, item.description, item.notes])].filter(Boolean).join(" ");
+  return WALL_HUNG.test(scope) ? WALL_FIXTURE : FLOOR_FIXTURE;
+}
+

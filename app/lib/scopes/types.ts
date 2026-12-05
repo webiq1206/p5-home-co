@@ -74,6 +74,11 @@ export type ScopeTask = {
   supporting?: boolean;
   /** Cost book line, e.g. "06-20-26". */
   costCode?: string | null;
+  /**
+   * Toilet replacement only. True when the owner or client supplies the fixture,
+   * so the material line is kept visible at zero. Absent means the fixture is included.
+   */
+  clientSuppliedFixture?: boolean;
   quantity?: {
     measurementId?: string | null;
     value?: number | null;
@@ -238,6 +243,8 @@ export type EstimateLine = {
   basis: PriceBasis;
   /** Where the rate came from, for employee review. */
   source: string;
+  /** Cost book code for this line when it is not the task's own code. Internal review only. */
+  bookCode?: string;
   optional: boolean;
   allowance: boolean;
   laborHours?: number | null;
@@ -259,6 +266,8 @@ export type PricingIssue = {
     | "item-unmapped";
   blocking: boolean;
   message: string;
+  /** Priced lines this issue is about, so the review can open each cost. Internal only. */
+  lineIds?: string[];
 };
 
 export type PricingResult = {
@@ -285,6 +294,18 @@ export type PricingResult = {
     finishTier: string;
     costBookSource: string;
     costBookVersion: string;
+    /**
+     * The job-class rule this price used, read from the release in force.
+     * Absent on versions priced before scopes followed that rule.
+     */
+    jobClass?: string;
+    jobClassLabel?: string;
+    /** Category gross target from the same class row. */
+    grossTarget?: number;
+    /** Hard net floor from the release. A priced job does not go under it. */
+    minimumNet?: number;
+    /** False while a missing cost has kept the class rule from setting the price. */
+    policyApplied?: boolean;
     /** The approved pricing release these figures came from. Absent on versions saved before releases were recorded. */
     pricingRelease?: { version: string; digest: string; source: string };
   };

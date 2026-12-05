@@ -41,6 +41,7 @@ const TASK_FIELDS: (keyof ScopeTask)[] = [
   "bucket",
   "certainty",
   "costCode",
+  "clientSuppliedFixture",
   "quantity",
   "performer",
   "laborHours",
