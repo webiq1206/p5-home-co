@@ -82,7 +82,8 @@ async function upsertContact(
   // then the same phone. A synthetic identity never attaches to a real contact.
   if (!identityKey.startsWith("synthetic:")) {
     const existing = await findReusableContact(
-      (text, values) => client.query(text, values).then((result) => result.rows),
+      async <T extends Record<string, unknown>>(text: string, values?: readonly unknown[]) =>
+        (await client.query<T>(text, values as unknown[])).rows,
       { email, phone },
     );
     if (existing) {
