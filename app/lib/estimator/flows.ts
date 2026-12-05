@@ -739,6 +739,9 @@ export const FLOWS: ProjectFlow[] = [
  * The first question: what kind of project. Each flow's `group` is one of
  * these ids. A brand shows only the trades it has projects in, and a trade
  * with a single project goes straight to that project's questions.
+ *
+ * These words describe the whole trade. A brand that offers only some of the
+ * projects uses tradeCards(), which names just those projects.
  */
 export const TRADES: { id: string; label: string; hint: string; image: string }[] = [
   { id: "remodel", label: "Remodel", hint: "Kitchens, baths, basements, floors and paint", image: "cat-remodel" },
@@ -747,6 +750,75 @@ export const TRADES: { id: string; label: string; hint: string; image: string }[
   { id: "cabinetry", label: "Cabinetry", hint: "Kitchens, vanities and built-ins", image: "cat-cabinetry" },
   { id: "handyman", label: "Handyman", hint: "Repairs and small jobs", image: "cat-handyman" },
 ];
+
+/** How a project is named when a group card lists only part of its trade. */
+const CARD_NAME: Record<string, string> = {
+  "kitchen-remodel": "kitchens",
+  "bathroom-remodel": "baths",
+  "basement-finish": "basements",
+  "whole-home": "whole-home renovations",
+  flooring: "floors",
+  "interior-paint": "paint",
+  "kitchen-cabinets": "kitchens",
+  "bathroom-vanity": "vanities",
+  "cabinet-refresh": "cabinet refreshes",
+  "built-ins": "built-ins",
+  handyman: "repairs and small jobs",
+  "custom-home": "homes",
+  addition: "additions",
+  "garage-shop": "garages",
+  adu: "a second home",
+};
+
+export type TradeCard = {
+  id: string;
+  label: string;
+  hint: string;
+  image: string;
+  /** Projects this card opens, in catalog order. */
+  projects: string[];
+};
+
+function sentenceList(parts: string[]): string {
+  const lowered = parts.map((part) => part.charAt(0).toLowerCase() + part.slice(1));
+  const body =
+    lowered.length <= 1
+      ? (lowered[0] ?? "")
+      : lowered.length === 2
+        ? `${lowered[0]} and ${lowered[1]}`
+        : `${lowered.slice(0, -1).join(", ")} and ${lowered[lowered.length - 1]}`;
+  return body.charAt(0).toUpperCase() + body.slice(1);
+}
+
+/**
+ * The group cards for one brand. The label and the hint name only the
+ * projects that brand offers in the group, so the card never describes a
+ * kitchen, a new home or a garage the brand does not do. A group the brand
+ * offers in full keeps that trade's own wording. The homepage tiles stay on
+ * TRADES, which is this full wording.
+ */
+export function tradeCards(projectIds: readonly string[]): TradeCard[] {
+  const offered = new Set(projectIds);
+  return TRADES.flatMap((trade) => {
+    const projects = FLOWS.filter((flow) => flow.group === trade.id && offered.has(flow.id));
+    if (projects.length === 0) return [];
+    const complete = FLOWS.every((flow) => flow.group !== trade.id || offered.has(flow.id));
+    if (complete) {
+      return [{ id: trade.id, label: trade.label, hint: trade.hint, image: trade.image, projects: projects.map((flow) => flow.id) }];
+    }
+    if (projects.length === 1) {
+      const project = projects[0];
+      return [{ id: trade.id, label: project.title, hint: project.blurb, image: trade.image, projects: [project.id] }];
+    }
+    return [{
+      id: trade.id,
+      label: sentenceList(projects.map((flow) => CARD_NAME[flow.id] ?? flow.title)),
+      hint: sentenceList(projects.map((flow) => flow.title)),
+      image: trade.image,
+      projects: projects.map((flow) => flow.id),
+    }];
+  });
+}
 
 const BY_ID = new Map(FLOWS.map((f) => [f.id, f]));
 
