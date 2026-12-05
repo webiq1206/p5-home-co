@@ -9,7 +9,8 @@ import test from "node:test";
 import { PRICE_BOOK_VERSION, priceBookSummary } from "../lib/p5/priceBook.ts";
 import { documentScopeFingerprint, pricingScopeFingerprint } from "../lib/p5/pricingCache.ts";
 import { EMPTY_CONFIGURATION } from "../lib/p5/costBook.ts";
-import { setDefaultPricing, type ActivePricing } from "../lib/p5/pricingContext.ts";
+import { compiledBookAllowed, setDefaultPricing, type ActivePricing } from "../lib/p5/pricingContext.ts";
+import { activeBook } from "../lib/p5/priceBook.ts";
 import type { ReviewedScope } from "../lib/p5/scope.ts";
 import { baselinePricing } from "../lib/p5/pricingReleaseScope.ts";
 import {
@@ -22,6 +23,45 @@ function restoreEnv(name: string, value: string | undefined) {
   if (value === undefined) delete process.env[name];
   else process.env[name] = value;
 }
+
+test("unset NODE_ENV does not price from the compiled book", async () => {
+  assert.equal(compiledBookAllowed({}), false);
+  assert.equal(compiledBookAllowed({ NODE_ENV: "" }), false);
+  assert.equal(compiledBookAllowed({ NODE_ENV: "production" }), false);
+  assert.equal(compiledBookAllowed({ NODE_ENV: "Production" }), false);
+  assert.equal(compiledBookAllowed({ NODE_ENV: "development" }), true);
+  assert.equal(compiledBookAllowed({ NODE_ENV: "test" }), true);
+  assert.equal(compiledBookAllowed({ P5_COMPILED_BOOK: "test" }), true);
+  assert.equal(compiledBookAllowed({ NODE_TEST_CONTEXT: "child-v8" }), true);
+
+  const saved = {
+    NODE_ENV: process.env.NODE_ENV,
+    NODE_TEST_CONTEXT: process.env.NODE_TEST_CONTEXT,
+    P5_COMPILED_BOOK: process.env.P5_COMPILED_BOOK,
+    P5_PRICING_RELEASE: process.env.P5_PRICING_RELEASE,
+  };
+  delete process.env.NODE_ENV;
+  delete process.env.NODE_TEST_CONTEXT;
+  delete process.env.P5_COMPILED_BOOK;
+  delete process.env.P5_PRICING_RELEASE;
+  resetSitePricingMemory();
+  registerPricingSource(async () => { throw new Error("No approved pricing release is published."); });
+  try {
+    const loaded = await sitePricing();
+    assert.equal(loaded.source, "unavailable");
+    const health = sitePricingHealth();
+    assert.equal(health.mode, "unavailable");
+    assert.equal(health.active, null);
+    assert.throws(() => activeBook(), /Call for pricing/);
+  } finally {
+    restoreEnv("NODE_ENV", saved.NODE_ENV);
+    restoreEnv("NODE_TEST_CONTEXT", saved.NODE_TEST_CONTEXT);
+    restoreEnv("P5_COMPILED_BOOK", saved.P5_COMPILED_BOOK);
+    restoreEnv("P5_PRICING_RELEASE", saved.P5_PRICING_RELEASE);
+    resetSitePricingMemory();
+    registerPricingSource(version => fetchPricingRelease(version));
+  }
+});
 
 test("a status read sees the loaded release only after sitePricing", async () => {
   resetSitePricingMemory();

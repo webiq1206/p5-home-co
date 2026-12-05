@@ -7,8 +7,9 @@
  * and policy helpers read it through activePricing().
  *
  * The catalog compiled into this build is the old book. It prices a calculation
- * only when P5_COMPILED_BOOK=test (the test runner and local checks). A customer
- * request never uses it: no published, fetched, or stale release means pricing
+ * only on an explicit switch: P5_COMPILED_BOOK=test, NODE_TEST_CONTEXT, or
+ * NODE_ENV exactly "development" or "test". Unset, production, or any other
+ * value never uses it: no published, fetched, or stale release means pricing
  * is unavailable (owner, 4 December 2026, t2199u).
  */
 import type { PricingSnapshot } from "./pricingRelease.ts";
@@ -25,14 +26,16 @@ export type ActivePricing = {
 };
 
 /**
- * The compiled book may price a calculation in tests and in local development.
- * A production server (NODE_ENV=production) never uses it: a missing published
- * release stays unavailable. `P5_COMPILED_BOOK=test` and node --test
- * (NODE_TEST_CONTEXT) are the explicit test switches.
+ * The compiled book may price a calculation only on an explicit switch.
+ * Anything else, including an unset NODE_ENV, stays closed: a missing
+ * published release is "Call for pricing" (owner, 4 December 2026, t2199u).
+ * node --test sets NODE_TEST_CONTEXT. Local `next dev` sets NODE_ENV to
+ * development. A Replit app with NODE_ENV unset does not get the book.
  */
 export function compiledBookAllowed(env: Record<string, string | undefined> | undefined = typeof process === "undefined" ? undefined : process.env): boolean {
-  if (env?.P5_COMPILED_BOOK === "test" || env?.NODE_TEST_CONTEXT) return true;
-  return env?.NODE_ENV !== "production";
+  if (!env) return false;
+  if (env.P5_COMPILED_BOOK === "test" || env.NODE_TEST_CONTEXT) return true;
+  return env.NODE_ENV === "development" || env.NODE_ENV === "test";
 }
 
 /** A customer path hit this instead of quoting the compiled book. */

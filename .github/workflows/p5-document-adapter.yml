@@ -30,7 +30,7 @@ jobs:
       - name: Saved-file, source coverage, duplicate-upload and retry regression
         run: |
           set -o pipefail
-          node --import tsx scripts/test-p5-document-adapter.mts 2>&1 | tee document-adapter-verification/adapter-integration.log
+          P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-document-adapter.mts 2>&1 | tee document-adapter-verification/adapter-integration.log
       - name: Existing estimator regressions
         run: |
           set -o pipefail

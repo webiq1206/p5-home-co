@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "b257604dc18a780f6b7f98fc166d84e2f526061e",
-  "generatedAt": "2026-12-05T16:16:29.393Z",
+  "commit": "adf397493f1c10992f12100d307d202eb7a85544",
+  "generatedAt": "2026-12-05T16:16:29.626Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -189,7 +189,7 @@
     "lib/p5/pricing/div90Composition.ts": "db5894eb27921db3e37069d5356fe226f402c8d457d9f940037e17fb57f52e04",
     "lib/p5/pricingBasis.ts": "77f7407be492bf9b4278ffdd2a9aec8939fc22771a34614704a2887435cb68d3",
     "lib/p5/pricingCache.ts": "445c3a6e37fd9868dea6cac04c7a2a260154840281ed627c0f0372abc24bd25e",
-    "lib/p5/pricingContext.ts": "7d9c43451c1de626f50b10abe583c9f68260f0d39a6d4ab493c4b3ea33f1526d",
+    "lib/p5/pricingContext.ts": "92ccdcaba6d7a5f0b7870eaa42f94a77ada252431da8aeffaab41c7128f3430a",
     "lib/p5/pricingCorrections.ts": "ee5ef090b6a94907dc6ecdcc17a2cee11d3a67032582e8a920e9057bddd62e04",
     "lib/p5/pricingDiagnostics.ts": "0a21bf0760f6088bc64be6c30a703156fbadcc0d2c039e295ee7d600102b9161",
     "lib/p5/pricingEvidence.ts": "fa59917046cee77da95112b73a76fdb5e30a7b475f686ba39f560f18b335ed67",
@@ -503,7 +503,7 @@
     "tests/p5-pricing-cache-policy.test.ts": "2b5f1604aea214674c7786390862ea46eefe81c35935f6e3272a6d09953e58ca",
     "tests/p5-pricing-corrections.test.ts": "30d8da0d3d39347307e9cc62ad03e971ea5c490d50d63d0ed31841a7649e3395",
     "tests/p5-pricing-ledger.test.ts": "8134de19d94dd66974c928626eff3d93b963b2087e1509c4294096681bd837c6",
-    "tests/p5-pricing-release-client.test.ts": "c478607b7547d5b1042b184e1757f6bb1c831f607c441aca88efd2ded6b742d8",
+    "tests/p5-pricing-release-client.test.ts": "209aab81ecd6f19d3df553f3528a39803ee7d64f81340c2a0b08a041c0c9f589",
     "tests/p5-pricing-source-history.test.ts": "7a2696abb429e65555da6b1bb43289e785661a05cdfdc258883ff7bdf8379be0",
     "tests/p5-pricing.test.ts": "463caa4e7397b4e9de94a80183c9ac06a79244a77fa974275753d2e90fa5baa8",
     "tests/p5-processing-budget.test.ts": "a74f86228dbfff9579ce58a28973887de8a2d99e530759b32d5eb1e636e71c1c",
