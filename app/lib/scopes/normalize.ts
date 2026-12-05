@@ -287,6 +287,7 @@ export function sanitizeTask(
     certainty: pick(t.certainty, CERTAINTY, before?.certainty ?? "confirmed"),
     supporting: before?.supporting,
     costCode: code || null,
+    clientSuppliedFixture: t.clientSuppliedFixture === true ? true : before?.clientSuppliedFixture,
     quantity: q
       ? {
           measurementId: mid && measurementIds.has(mid) ? mid : null,

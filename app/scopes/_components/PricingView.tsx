@@ -13,7 +13,7 @@ import EstimatePdfs from "./EstimatePdfs.tsx";
 import Link from "next/link";
 
 import { internalMarginLabel } from "../../lib/scopes/lineCost.ts";
-import { money, type Workspace } from "./client.ts";
+import { api, money, type Workspace } from "./client.ts";
 
 const BASIS: Record<string, string> = {
   "project-service": "Project service",
@@ -49,9 +49,6 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
         {internal && <ProfitPanel ws={ws} />}
         {ws.viewer.canManagePricing && ws.doc.pricingVersion && !ws.estimate && <JobPricingTerms key={ws.version?.id} ws={ws} onSave={onWorkspace}/>}
         {internal && <ClassPolicy ws={ws} />}
-        {internal && p.issues.some((i) => i.key.startsWith("fixture:")) && (
-          <ul className="sc-plain">{p.issues.filter((i) => i.key.startsWith("fixture:")).map((i) => <li key={i.key}>{i.message}</li>)}</ul>
-        )}
         {blocking.length > 0 && (
           <div className="sc-alert sc-alert-warn">
             <b>{blocking.length} pricing item{blocking.length === 1 ? "" : "s"} still open.</b>{" "}
@@ -83,7 +80,8 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                     <h4 className="sc-h4">Division {divisionLabel(d.code)}</h4>
                     <ul className="sc-lines">
                       {d.items.map((l) => {
-                        const code = l.sku || ws.doc.tasks.find((t) => t.id === l.taskId)?.costCode || null;
+                        const code = l.bookCode || l.sku || ws.doc.tasks.find((t) => t.id === l.taskId)?.costCode || null;
+                        const supplied = l.id.endsWith(":fixture") && ws.doc.tasks.find((t) => t.id === l.taskId)?.clientSuppliedFixture === true;
                         const costLabel = !internal ? "" : internalMarginLabel(l) === "in overhead"
                           ? `${money(l.cost ?? 0)} (cost in overhead)`
                           : l.cost === null ? "unknown" : money(l.cost);
@@ -106,6 +104,22 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                               <p className="sc-small sc-muted">QuickBooks item: {l.item}{internal ? ` · P5 cost: ${costLabel}` : ""}</p>
                               {internal && l.cost === null && (
                                 <p className="sc-small">{costHref ? <a className="sc-link" href={costHref}>Enter this cost</a> : "Enter this cost in Details."}</p>
+                              )}
+                              {internal && l.id.endsWith(":fixture") && (
+                                <label className="sc-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={supplied}
+                                    onChange={async (event) => {
+                                      const { workspace } = await api<{ workspace: Workspace }>(`/api/scopes/${ws.project.id}/scope`, {
+                                        method: "POST",
+                                        json: { action: "edit", ops: [{ op: "fixture-supplied", taskId: l.taskId, supplied: event.target.checked }] },
+                                      });
+                                      onWorkspace(workspace);
+                                    }}
+                                  />
+                                  Owner/client-supplied fixture
+                                </label>
                               )}
                             </div>
                           </details>

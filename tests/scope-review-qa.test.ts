@@ -5,7 +5,8 @@ import test from "node:test";
 import { fileReadReport, takenFromFile } from "../app/lib/scopes/fileStatus.ts";
 import { deriveQuestions, nearDuplicatePrompt } from "../app/lib/scopes/gaps.ts";
 import { internalMarginLabel } from "../app/lib/scopes/lineCost.ts";
-import { priceScope, withReleasePricing } from "../app/lib/scopes/pricing.ts";
+import { costBookRate } from "../app/lib/scopes/costbook.ts";
+import { priceScope, toiletFixtureCode, withReleasePricing } from "../app/lib/scopes/pricing.ts";
 import { quickBooksCreatedNotice } from "../app/lib/scopes/qboNotice.ts";
 import { DEFAULT_SCOPE_SETTINGS, emptyScope, type ScopeDoc, type ScopeTask } from "../app/lib/scopes/types.ts";
 import { MINIMUM_NET_MARGIN, NET_POLICY_VERSION } from "../lib/p5/netPricingPolicy.ts";
@@ -92,30 +93,50 @@ test("the fixed-rate block names each line that still has no cost", () => {
   assert.ok(block?.lineIds?.some((id) => id.includes("labor")));
 });
 
-test("a toilet priced as labor only is flagged and no fixture line is added", () => {
-  const before = doc([task({
+test("a toilet replacement adds the release fixture beside the labor, and a supplied fixture is zero", () => {
+  const labor = task({
     id: "toilet",
     title: "Replace the toilet",
     description: "Set the toilet.",
     division: "22",
     costCode: "22-42-01",
-    quantity: { value: 1, unit: "EA" },
-  })]);
-  const priced = priceScope(before, ctx());
-  assert.equal(priced.lines.filter((line) => /22-41-01|22-41-02/.test(line.source + (line.title ?? ""))).length, 0);
-  const note = priced.issues.find((issue) => issue.key.startsWith("fixture:"));
-  assert.match(note?.message ?? "", /Fixture not included, confirm/);
-  assert.match(note?.message ?? "", /22-41-01/);
-  assert.equal(note?.blocking, false);
-  const generated = priceScope(doc([
-    task({ id: "labor", title: "Install the toilet", division: "22", costCode: "22-42-01", quantity: { value: 1, unit: "EA" }, origin: "generated" }),
+    quantity: { value: 2, unit: "EA" },
+  });
+  const priced = priceScope(doc([labor]), ctx());
+  const work = priced.lines.find((line) => line.id === "toilet:main")!;
+  const fixture = priced.lines.find((line) => line.id === "toilet:fixture")!;
+  const book = costBookRate("22-41-01", "mid", "bathroom")!;
+  assert.equal(toiletFixtureCode(labor, doc([labor])), "22-41-01");
+  assert.ok(fixture, "floor-mount fixture is added");
+  assert.equal(fixture.bookCode, "22-41-01");
+  assert.equal(fixture.quantity, 2);
+  assert.equal(fixture.quantity, work.quantity);
+  assert.equal(fixture.unitCost, book.amount);
+  assert.ok(fixture.price > 0);
+  assert.equal(priced.issues.some((issue) => /Fixture not included/.test(issue.message)), false);
+  assert.equal(priced.lines.filter((line) => line.bookCode === "22-41-01").length, 1);
+
+  const wallTask = task({ ...labor, title: "Replace the wall-hung toilet", description: "Wall-hung toilet with an in-wall carrier." });
+  const wall = priceScope(doc([wallTask]), ctx());
+  const wallFixture = wall.lines.find((line) => line.bookCode === "22-41-02")!;
+  const wallBook = costBookRate("22-41-02", "mid", "bathroom")!;
+  assert.equal(toiletFixtureCode(wallTask, doc([wallTask])), "22-41-02");
+  assert.equal(wallFixture.unitCost, wallBook.amount);
+  assert.equal(wallFixture.quantity, 2);
+
+  const supplied = priceScope(doc([task({ ...labor, clientSuppliedFixture: true })]), ctx());
+  const zero = supplied.lines.find((line) => line.id === "toilet:fixture")!;
+  assert.equal(zero.cost, 0);
+  assert.equal(zero.price, 0);
+  assert.equal(zero.unitCost, 0);
+  assert.ok(zero.notes.includes("Owner/client-supplied fixture."));
+  assert.match(zero.description, /Owner\/client-supplied fixture/);
+
+  const already = priceScope(doc([
+    labor,
+    task({ id: "fixture", title: "Toilet, floor-mount", division: "22", costCode: "22-41-01", quantity: { value: 2, unit: "EA" } }),
   ]), ctx());
-  assert.equal(generated.issues.some((issue) => issue.key.startsWith("fixture:")), false, "a guided recipe keeps its own fixture decision");
-  const withFixture = priceScope(doc([
-    task({ id: "labor", title: "Replace the toilet", division: "22", costCode: "22-42-01", quantity: { value: 1, unit: "EA" } }),
-    task({ id: "fixture", title: "Toilet, floor-mount", division: "22", costCode: "22-41-01", quantity: { value: 1, unit: "EA" } }),
-  ]), ctx());
-  assert.equal(withFixture.issues.some((issue) => issue.key.startsWith("fixture:")), false);
+  assert.equal(already.lines.filter((line) => line.id.endsWith(":fixture")).length, 0);
 });
 
 test("near-duplicate optional questions are asked once", () => {

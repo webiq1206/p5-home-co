@@ -74,6 +74,11 @@ export type ScopeTask = {
   supporting?: boolean;
   /** Cost book line, e.g. "06-20-26". */
   costCode?: string | null;
+  /**
+   * Toilet replacement only. True when the owner or client supplies the fixture,
+   * so the material line is kept visible at zero. Absent means the fixture is included.
+   */
+  clientSuppliedFixture?: boolean;
   quantity?: {
     measurementId?: string | null;
     value?: number | null;
@@ -238,6 +243,8 @@ export type EstimateLine = {
   basis: PriceBasis;
   /** Where the rate came from, for employee review. */
   source: string;
+  /** Cost book code for this line when it is not the task's own code. Internal review only. */
+  bookCode?: string;
   optional: boolean;
   allowance: boolean;
   laborHours?: number | null;

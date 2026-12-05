@@ -174,6 +174,45 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
 
   const sell = (unitCost: number) => round2(unitCost * multiplier);
 
+  const addToiletFixture = (task: ScopeTask, qty: Qty, optional: boolean) => {
+    if ((task.costCode ?? "").replace(/^PB-/, "") !== TOILET_REPLACE_CODE || qty.state === "missing") return;
+    // The handyman recipe already tells the customer they supply the fixture. A fixture task already on the scope is not added twice.
+    const customerSupplies = [...doc.assumptions, ...doc.exclusions].some((line) => /fixtures?[^.]{0,60}supplied by you|products you are supplying/i.test(line));
+    if (customerSupplies) return;
+    const present = doc.tasks.some((item) => !item.dismissed && [FLOOR_FIXTURE, WALL_FIXTURE].includes((item.costCode ?? "").replace(/^PB-/, "")));
+    if (present || lines.some((line) => line.taskId === task.id && line.id.endsWith(":fixture"))) return;
+    const code = toiletFixtureCode(task, doc);
+    const entry = costBookEntry(code);
+    const rate = costBookRate(code, ctx.finishTier, ctx.service);
+    if (!entry || !rate) return;
+    const quantity = round2(qty.value);
+    const supplied = task.clientSuppliedFixture === true;
+    const unitCost = supplied ? 0 : rate.amount;
+    const unitPrice = supplied ? 0 : sell(rate.amount);
+    const name = entry.item;
+    lines.push({
+      id: `${task.id}:fixture`,
+      taskId: task.id,
+      phase: task.phase,
+      division: entry.division || "22",
+      item: itemForEntry(entry, ctx.service),
+      title: name,
+      description: supplied ? `${name}. ${SUPPLIED_FIXTURE_NOTE}` : name,
+      quantity,
+      unit: rate.unit,
+      unitCost,
+      cost: round2(unitCost * quantity),
+      unitPrice,
+      price: round2(unitPrice * quantity),
+      basis: "cost-book",
+      source: rate.source,
+      bookCode: code,
+      optional,
+      allowance: false,
+      notes: supplied ? [SUPPLIED_FIXTURE_NOTE] : [],
+    });
+  };
+
   const pushLabor = (task: ScopeTask, hours: number, basisNote: string) => {
     // Owner rule: the hourly rate is the customer's price. Overhead, reserve
     // and profit are never added to it, on any service.
@@ -459,6 +498,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     if (laborOnlyInternal) {
       // P5's crew does the labor this line would have bought: replace it.
       needLabor(task, qty, blocking);
+      addToiletFixture(task, qty, optional);
       continue;
     }
 
@@ -492,6 +532,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       allowance: Boolean(entry.allowance),
       notes,
     });
+    addToiletFixture(task, qty, optional);
     if (entry.allowance && !task.allowance) {
       issue({
         key: `allowance:${task.id}`,
@@ -707,7 +748,6 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
         : "Enter the actual loaded labor or supplier cost before quoting a fixed-rate service.",
     });
   }
-  noteMissingToiletFixture(doc, lines, issue);
   const classPolicy = newPolicy ? classPolicyFor(doc, ctx, economics, overhead) : undefined;
   let profitCheck: ProfitCheck | null = null;
   if (baseCost !== null && basePrice > 0) {
@@ -803,26 +843,17 @@ function classPolicyFor(doc: ScopeDoc, ctx: PricingContext, economics: NetQuote 
   };
 }
 
-const TOILET_FIXTURE_CODES = new Set(["22-41-01", "22-41-02"]);
-const FIXTURE_NOTE = "Fixture not included, confirm.";
-const FIXTURE_DETAIL = "Fixture not included, confirm. The cost book prices toilet labor apart from the fixture (22-41-01 floor-mount or 22-41-02 wall-hung, material only). This line is labor only.";
+const TOILET_REPLACE_CODE = "22-42-01";
+const FLOOR_FIXTURE = "22-41-01";
+const WALL_FIXTURE = "22-41-02";
+const SUPPLIED_FIXTURE_NOTE = "Owner/client-supplied fixture.";
+const WALL_HUNG = /wall[-\s]?hung|wall[-\s]?mounted toilet|in-wall carrier/i;
 
-/** A toilet priced as labor only, with no fixture line. Does not add a price. */
-function noteMissingToiletFixture(doc: ScopeDoc, lines: EstimateLine[], issue: (i: PricingIssue) => void) {
-  const codes = new Set(doc.tasks.map((t) => (t.costCode ?? "").replace(/^PB-/, "")));
-  const hasFixture = [...codes].some((code) => TOILET_FIXTURE_CODES.has(code));
-  if (hasFixture) return;
-  for (const line of lines) {
-    const task = doc.tasks.find((t) => t.id === line.taskId);
-    // Guided recipes already decide the fixture (handyman says the customer supplies the toilet). A scope built here still has to show the gap.
-    if (task?.origin === "generated") continue;
-    const code = (task?.costCode ?? "").replace(/^PB-/, "");
-    const entry = costBookEntry(task?.costCode);
-    const text = `${line.title ?? ""} ${line.description} ${task?.title ?? ""}`;
-    if (!/\btoilet\b|water closet|\bcommode\b/i.test(text)) continue;
-    const laborOnly = line.basis === "internal-labor" || entry?.costType === "Labor Only" || code === "22-42-01" || code === "22-01-04" || code === "22-01-22";
-    if (!laborOnly) continue;
-    if (!line.notes.includes(FIXTURE_NOTE)) line.notes.push(FIXTURE_NOTE);
-    issue({ key: `fixture:${line.id}`, taskId: line.taskId, kind: "missing-price", blocking: false, lineIds: [line.id], message: FIXTURE_DETAIL });
-  }
+/** The fixture that belongs beside a toilet replacement. Wall-hung only when the scope says so. */
+export function toiletFixtureCode(task: ScopeTask, doc: ScopeDoc): string {
+  const local = [task.title, task.description, task.notes, ...(task.evidence ?? []).map((item) => item.quote)].filter(Boolean).join(" ");
+  if (WALL_HUNG.test(local)) return WALL_FIXTURE;
+  const scope = [doc.summary, ...doc.goals, ...doc.siteConditions, ...doc.assumptions, ...doc.inclusions, ...doc.tasks.flatMap((item) => [item.title, item.description, item.notes])].filter(Boolean).join(" ");
+  return WALL_HUNG.test(scope) ? WALL_FIXTURE : FLOOR_FIXTURE;
 }
+

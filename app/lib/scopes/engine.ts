@@ -493,6 +493,7 @@ export type EditOp =
   | { op: "pricing-terms"; terms: ReviewedJobTerms }
   | { op: "project-services"; plan: ProjectServicePlan }
   | { op: "task"; task: ScopeTask }
+  | { op: "fixture-supplied"; taskId: string; supplied: boolean }
   | { op: "remove-task"; id: string }
   | { op: "restore-task"; id: string }
   | { op: "measurement"; id: string; value: number | null; unit?: string; label?: string }
@@ -526,6 +527,14 @@ export async function editScope(projectId: number, ops: EditOp[], userId: number
           throw new Error("Project default snapshots are frozen. Edit milestone hours instead.");
         doc = {...doc, projectServices:validateProjectServices({...doc.projectServices!,hours:o.plan.hours})};
         note="Revised draft project-service milestone hours; existing QuickBooks estimate unchanged";
+        break;
+      }
+      case "fixture-supplied": {
+        const before = doc.tasks.find((t) => t.id === o.taskId);
+        if (!before) throw new Error("That line is not on this scope.");
+        const task = markEdited(before, { ...before, clientSuppliedFixture: o.supplied === true });
+        doc = { ...doc, tasks: doc.tasks.map((t) => (t.id === task.id ? task : t)) };
+        note = o.supplied ? "Marked the toilet fixture as owner or client supplied" : "Included the toilet fixture in the price";
         break;
       }
       case "task": {
