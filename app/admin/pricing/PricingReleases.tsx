@@ -206,12 +206,12 @@ export default function PricingReleases() {
 
         {diff && preview?.unchanged && (
           <div>
-            <p role="status" className="app-banner app-banner-good">This file matches live pricing exactly. There is nothing to publish.</p>
-            <div className="app-counts" role="status" aria-label="0 price changes, 0 rule changes, 0 name changes">
-              <div className="app-count"><b>0</b><span>Price changes</span></div>
-              <div className="app-count"><b>0</b><span>Rule changes</span></div>
-              <div className="app-count"><b>0</b><span>Name changes</span></div>
+            <div className="app-counts" role="status" aria-label={`${plural(diff.rateChangeCount, "price change")}, ${plural(diff.ruleChanges.length, "rule change")}, ${plural(wording, "name change")}`}>
+              <div className="app-count"><b>{diff.rateChangeCount}</b><span>Price changes</span></div>
+              <div className="app-count"><b>{diff.ruleChanges.length}</b><span>Rule changes</span></div>
+              <div className="app-count"><b>{wording}</b><span>Name changes</span></div>
             </div>
+            <p role="status" className="app-banner app-banner-good">This file matches live pricing exactly. There is nothing to publish.</p>
             <div className="app-btns">
               <button type="button" className="app-btn app-btn-quiet" onClick={() => { setPreview(null); setFile(null); }}>Discard this check</button>
             </div>

@@ -282,7 +282,10 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
                   {driveFolders.get(estimate.projectId) ? (
                     <a className="app-btn app-btn-quiet" href={driveFolders.get(estimate.projectId)!.url} target="_blank" rel="noreferrer">Client folder</a>
                   ) : (
-                    <Link href={`/scopes/${estimate.projectId}?tab=project`} className="app-btn app-btn-quiet">Client folder</Link>
+                    <>
+                      <Link href={`/scopes/${estimate.projectId}?tab=project`} className="app-btn app-btn-quiet">Client folder</Link>
+                      <span className="app-muted">Client folder: not created yet</span>
+                    </>
                   )}
                 </div>
               </li>
