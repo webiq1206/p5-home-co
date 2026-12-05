@@ -350,13 +350,19 @@ test('requests saved before the lead system began taking them are held, so old r
   assert.equal(projectRequestTooOld({savedAt:''}),true);
 });
 
-test('the transport: readiness, a side-effect free validate, one post, and a provider id',async()=>{
+test('the transport: readiness, a side-effect free validate, one post, and a provider id',async t=>{
+  // The site switch (P5_CRM_DELIVERY) also turns the channel on, and a production build has it on: set it here, never inherit it.
+  const inherited=process.env.P5_CRM_DELIVERY;delete process.env.P5_CRM_DELIVERY;
+  t.after(()=>{if(inherited===undefined)delete process.env.P5_CRM_DELIVERY;else process.env.P5_CRM_DELIVERY=inherited;});
   const {calls,fetcher}=fakeFetch(()=>ok({ok:true,accepted:true,alert:'none'}));
   const transport=p5LeadIntakeTransport({enabled:true,fetch:fetcher});
   const request=snapshot('remodeling','kitchen');
   const envelope=envelopeFor(request);
   assert.equal(await transport.readiness(request),null);
   assert.equal(await p5LeadIntakeTransport({enabled:false,fetch:fetcher}).readiness(request),'crm-disabled');
+  process.env.P5_CRM_DELIVERY='on';
+  assert.equal(await p5LeadIntakeTransport({enabled:false,fetch:fetcher}).readiness(request),null,'the site switch turns the channel on by itself');
+  delete process.env.P5_CRM_DELIVERY;
   assert.equal(await transport.readiness(snapshot('remodeling','kitchen',{savedAt:'2026-10-20T12:00:00.000Z'})),'crm-before-cutoff');
   assert.equal(await p5LeadIntakeTransport({enabled:true,fetch:fetcher,since:'2026-10-01T00:00:00Z'}).readiness(snapshot('remodeling','kitchen',{savedAt:'2026-10-20T12:00:00.000Z'})),null);
   // validate is deterministic and never touches the network.
