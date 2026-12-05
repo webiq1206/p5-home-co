@@ -81,11 +81,17 @@ async function upsertContact(
   // A returning person reuses the row HubSpot already has, then the same email,
   // then the same phone. A synthetic identity never attaches to a real contact.
   if (!identityKey.startsWith("synthetic:")) {
-    const existing = await findReusableContact(
+    let existing = await findReusableContact(
       async <T extends Record<string, unknown>>(text: string, values?: readonly unknown[]) =>
         (await client.query<T>(text, values as unknown[])).rows,
       { email, phone },
     );
+    if (existing?.via === "phone") {
+      // A phone that already belongs to an email stays with that person.
+      // HubSpot sync links a later lead when it is the same contact there.
+      const held = await client.query<{ email: string | null }>("SELECT email FROM contact WHERE id = $1", [existing.id]);
+      if (normalizeEmail(held.rows[0]?.email)) existing = null;
+    }
     if (existing) {
       const keepExisting = existing.via !== "email";
       await client.query(
