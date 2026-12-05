@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "69a462316f16b53f99862c6bd98fb9ff3295bc9f",
-  "generatedAt": "2026-12-07T16:20:52.318Z",
+  "commit": "6c7963a3d393a498d871049884875eaca8e66a8c",
+  "generatedAt": "2026-12-07T16:20:52.449Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -187,7 +187,7 @@
     "lib/p5/priceBook.ts": "502194ab2489cf095ef9caaeb3e143c719b7fde8532db6c93ed19c9f6c494cb6",
     "lib/p5/priceBookData.ts": "91777154d515bb5f00b3bd5f963fbd6cd36f9651222f96fe8e59b2ee0cafdf6b",
     "lib/p5/pricing.ts": "ddd0d152b539408c93326795a1228483595ce510e9830055ead22550f6fd1836",
-    "lib/p5/pricing/div90Composition.ts": "cb4b9d4b5cde68d796465e6b00f3cb62e8211f3ba590b5ef792a0d06141295b7",
+    "lib/p5/pricing/div90Composition.ts": "db5894eb27921db3e37069d5356fe226f402c8d457d9f940037e17fb57f52e04",
     "lib/p5/pricingBasis.ts": "77f7407be492bf9b4278ffdd2a9aec8939fc22771a34614704a2887435cb68d3",
     "lib/p5/pricingCache.ts": "445c3a6e37fd9868dea6cac04c7a2a260154840281ed627c0f0372abc24bd25e",
     "lib/p5/pricingContext.ts": "7d9c43451c1de626f50b10abe583c9f68260f0d39a6d4ab493c4b3ea33f1526d",
