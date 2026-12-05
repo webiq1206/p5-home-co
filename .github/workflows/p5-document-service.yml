@@ -85,17 +85,17 @@ jobs:
       - name: Install existing website dependencies
         run: npm ci --no-audit --no-fund
       - name: QA cumulative broker integration (fake provider only)
-        run: node --import tsx scripts/test-p5-qa-paid.mts
+        run: P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-qa-paid.mts
       - name: Saved-file adapter integration
         run: |
           set -o pipefail
-          node --import tsx scripts/test-p5-document-adapter.mts 2>&1 | tee document-service-verification/adapter-integration.log
+          P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-document-adapter.mts 2>&1 | tee document-service-verification/adapter-integration.log
       - name: Existing estimator compatibility regressions
         run: |
           set -o pipefail
           node --import tsx --test --test-concurrency=1 tests/p5-*.test.ts 2>&1 | tee document-service-verification/estimator-tests.log
       - name: Saved pricing timeout recovery
-        run: node --import tsx scripts/test-p5-pricing-recovery.mts
+        run: P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-pricing-recovery.mts
       - name: Customer pricing ledger database regressions
         env:
           TEST_DATABASE_URL: postgres://p5_test:disposable_ci_only@127.0.0.1:5432/p5_pricing_admission?sslmode=disable
@@ -103,7 +103,7 @@ jobs:
           node --input-type=module -e 'import pg from "pg";const p=new pg.Pool({connectionString:process.env.DOCUMENT_TEST_DATABASE_URL});await p.query("CREATE DATABASE p5_pricing_admission");await p.end();'
           node --import tsx --test --test-concurrency=1 tests/p5-pricing-ledger.test.ts
       - name: Unit-rate persistence and site isolation
-        run: node --import tsx scripts/test-p5-unit-rate-store.mts
+        run: P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-unit-rate-store.mts
       - name: Production website build with remote mode disabled
         run: |
           set -o pipefail
