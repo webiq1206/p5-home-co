@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "d7dde41fe2068d98aee100af946be32a559f99aa",
-  "generatedAt": "2026-12-05T20:11:54.501Z",
+  "commit": "9b84a21841a41b628516510bba89d593322faee6",
+  "generatedAt": "2026-12-05T20:14:55.278Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -401,7 +401,7 @@
     "tests/p5-cabinet-count-evidence.test.ts": "33ad79df31a52095cbc55eadc890ab4abf709f6f0cf5440930d9c37dabd20b36",
     "tests/p5-cabinet-facts.test.ts": "186153b3ae7e0b8c54d64968f5871d3b2d9540e659dbe918c6b608e7a431c637",
     "tests/p5-cabinet-inch-normalization.test.ts": "e0b0910874733d1433b57d9a0549b7c7138411a414614a66e5c10b924d70c04f",
-    "tests/p5-cabinet-source.test.ts": "c5dc120a633910365f2fd72fb1a76bab4ba024544eef08d96b80fd373b56abbb",
+    "tests/p5-cabinet-source.test.ts": "b0be20040975829a758ed69710ff4dcfbc4da60401d6800abe498af80ca9aa98",
     "tests/p5-canonical-transport.test.ts": "d00a2cf9cf382f220a64968c62a6c05df5ed350191759f0e59ab97ab549a3933",
     "tests/p5-catalog-acceptance.test.ts": "71ab19e328148113828195fb8f1129fa40c25e0ab0a63c8ee99ce8f553787897",
     "tests/p5-clarification-takeoff-updates.test.ts": "b55eb2951fe3c87a8d7ffe1e8ec9a017dbd50446218891131bd0ca08a4da1d0a",
