@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
@@ -19,7 +20,7 @@ import {
   readOneUpload,
   SHORT_REQUEST_FILE_ERRORS,
 } from "../app/lib/leads/shortRequestFiles.ts";
-import { dealDescription, dealProperties, detailsNoteBody, type DealSyncInput } from "../app/lib/integrations/hubspot-map.ts";
+import { INSTANT_ESTIMATE_FORM, INSTANT_ESTIMATE_KIND_LABEL, REQUEST_DETAIL_PROPERTIES, dealDescription, dealProperties, detailsNoteBody, requestKindLabel, submissionNoteBody, type DealSyncInput } from "../app/lib/integrations/hubspot-map.ts";
 import { PROJECT_OPTIONS } from "../app/quote/options.ts";
 
 // Owner, 1 November: two-step forms on every site, every lead in HubSpot,
@@ -326,4 +327,40 @@ test("team email: the new lead lists request details, and a follow-up reads Deta
     { transport, subjectPrefix: "Files added" },
   );
   assert.equal(sent[2].subject, "Files added: Dana · P5 Home Co");
+});
+
+test("an instant estimate is an instant preliminary estimate in HubSpot, and a quote request stays a quote request", () => {
+  assert.equal(REQUEST_DETAIL_PROPERTIES.requestKind, "p5_request_kind");
+  assert.equal(requestKindLabel("quote", "Handyman quote"), "Quote request");
+  assert.equal(requestKindLabel("quote", INSTANT_ESTIMATE_FORM), INSTANT_ESTIMATE_KIND_LABEL);
+  assert.equal(requestKindLabel("callback", INSTANT_ESTIMATE_FORM), "Callback request");
+  const names = new Set(["p5_request_kind", "p5_contact_preference", "p5_best_time", "p5_timeline", "p5_file_links"]);
+  const props = dealProperties(deal({ requestKind: "quote", originalForm: INSTANT_ESTIMATE_FORM, summary: "Online estimate: Basement finishing." }), names);
+  assert.equal(props.p5_request_kind, INSTANT_ESTIMATE_KIND_LABEL);
+  const described = dealDescription(deal({ requestKind: "quote", originalForm: INSTANT_ESTIMATE_FORM, summary: "Online estimate." }), new Set());
+  assert.match(described ?? "", /Request: Instant preliminary estimate/);
+  assert.doesNotMatch(described ?? "", /Quote request|Request: quote\b/);
+  const note = submissionNoteBody({
+    channel: "Website form",
+    receivedAt: new Date("2026-12-04T12:00:00Z"),
+    fields: [
+      { label: "Form", value: INSTANT_ESTIMATE_FORM },
+      { label: "Request", value: "quote" },
+    ],
+    attribution: [],
+  });
+  assert.match(note, /Instant preliminary estimate/);
+  assert.doesNotMatch(note, /Request:<\/strong> quote/);
+  const quoteNote = submissionNoteBody({
+    channel: "Website form",
+    receivedAt: new Date("2026-12-04T12:00:00Z"),
+    fields: [
+      { label: "Form", value: "Handyman quote" },
+      { label: "Request", value: "quote" },
+    ],
+    attribution: [],
+  });
+  assert.match(quoteNote, /Request:<\/strong> quote/);
+  const deliver = readFileSync(new URL("../app/lib/estimator/deliver.ts", import.meta.url), "utf8");
+  assert.match(deliver, /request_kind: "quote"/);
 });

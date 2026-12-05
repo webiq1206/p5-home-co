@@ -34,6 +34,7 @@ import {
   CLASS_LABELS,
   TIER_LABELS,
   isVisible,
+  jobCountPhrase,
   resolveAnswers,
   type Answers,
   type BrandId,
@@ -130,7 +131,7 @@ function selectionSummary(project: string, answers: Answers, tier: Tier): string
     } else {
       const counts = (value ?? {}) as Record<string, number>;
       const picked = q.options.filter((o) => (counts[o.id] ?? 0) > 0);
-      out.push(`${picked.reduce((s, o) => s + counts[o.id], 0)} items across ${picked.length} kinds of job`);
+      out.push(jobCountPhrase(picked.reduce((s, o) => s + counts[o.id], 0), picked.length));
     }
   }
   if (flow.usesFinish) out.push(`${TIER_LABELS[tier].label} finish level`);

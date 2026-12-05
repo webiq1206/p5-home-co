@@ -252,12 +252,23 @@ export const REQUEST_DETAIL_PROPERTIES = {
 } as const;
 
 const REQUEST_KIND_LABELS: Record<string, string> = { quote: "Quote request", callback: "Callback request" };
+
+/** The guided estimator's form name. The stored request kind stays "quote"; only the HubSpot words change. */
+export const INSTANT_ESTIMATE_FORM = "Online estimator";
+export const INSTANT_ESTIMATE_KIND_LABEL = "Instant preliminary estimate";
+
+/** The words HubSpot shows for a request kind. Instant estimates are not labeled as a quote request. */
+export function requestKindLabel(kind: string | null | undefined, form?: string | null): string | undefined {
+  if (!kind) return undefined;
+  if (kind === "quote" && form === INSTANT_ESTIMATE_FORM) return INSTANT_ESTIMATE_KIND_LABEL;
+  return REQUEST_KIND_LABELS[kind] ?? kind;
+}
 const CONTACT_PREFERENCE_LABELS: Record<string, string> = { call: "Call", text: "Text", email: "Email" };
 
 /** The request details as label/value pairs, in the order the team reads them. */
 function requestDetailValues(d: DealSyncInput): Record<keyof typeof REQUEST_DETAIL_PROPERTIES, string | undefined> {
   return {
-    requestKind: d.requestKind ? REQUEST_KIND_LABELS[d.requestKind] ?? d.requestKind : undefined,
+    requestKind: requestKindLabel(d.requestKind, d.originalForm),
     contactPreference: d.contactPreference ? CONTACT_PREFERENCE_LABELS[d.contactPreference] ?? d.contactPreference : undefined,
     bestTime: d.bestTime ?? undefined,
     timeline: d.timeline ?? undefined,
@@ -325,8 +336,16 @@ export function submissionNoteBody(input: {
   attribution: readonly { label: string; value: string }[];
   adminUrl?: string | null;
 }): string {
+  const form = input.fields.find((field) => field.label === "Form")?.value;
   const fields = input.fields.length
-    ? input.fields.map((field) => noteLine(field.label, field.value)).join("<br>")
+    ? input.fields
+        .map((field) =>
+          field.label === "Request" && form === INSTANT_ESTIMATE_FORM && field.value.trim().toLowerCase() === "quote"
+            ? { ...field, value: INSTANT_ESTIMATE_KIND_LABEL }
+            : field,
+        )
+        .map((field) => noteLine(field.label, field.value))
+        .join("<br>")
     : "(no fields)";
   const attribution = input.attribution.map((field) => noteLine(field.label, field.value)).join("<br>");
   return [

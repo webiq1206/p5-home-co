@@ -44,6 +44,7 @@
 import { handleIntake } from "../../api/leads/intake/handler.ts";
 import { queryOne } from "../db.ts";
 import { isQboConnected } from "../finance/qbo/oauth.ts";
+import { INSTANT_ESTIMATE_FORM } from "../integrations/hubspot-map.ts";
 import { syncDealToHubSpot } from "../integrations/hubspot.ts";
 import { loadLeadAlert, within } from "../leads/leadPipeline.ts";
 import { hubspotContactUrl, hubspotDealUrl } from "../notifications/lead-created.ts";
@@ -53,7 +54,7 @@ import { buildPayloadFor, createOrReviseEstimate, isSandbox, linkOrCreateCustome
 import { getProject, latestEstimate, loadScopeSettings, logEvent, saveVersion, syncProjectTitle } from "../scopes/store.ts";
 import type { PricingResult, ScopeDoc } from "../scopes/types.ts";
 import { brandConfig } from "./brands.ts";
-import { TEAM_INBOX, customerConfirmation, teamReport, type TeamReportLead, type TeamReportQboCustomer } from "./emails.ts";
+import { TEAM_INBOX, customerConfirmation, reportContactId, teamReport, type TeamReportLead, type TeamReportQboCustomer } from "./emails.ts";
 import { guidedById, recordDelivery, setGuidedLinks, type Delivery, type GuidedRow } from "./store.ts";
 import { CLASS_LABELS, type BrandId, type EstimateClass } from "./types.ts";
 
@@ -131,7 +132,7 @@ async function sendLead(row: GuidedRow, origin: string, scopeProjectId: number |
     projectType: service ?? view.projectName,
     address: row.address ?? undefined,
     summary,
-    form: "Online estimator",
+    form: INSTANT_ESTIMATE_FORM,
     request_kind: "quote",
     external_id: `guided-${row.token}`,
     ...(row.attribution ?? {}),
@@ -187,11 +188,25 @@ export async function leadForReport(row: GuidedRow, origin: string): Promise<Tea
     source: null,
     originalForm: "Online estimator",
   });
+  let samePersonContactId: string | null = null;
+  if (!saved.hubspotContactId && row.email) {
+    samePersonContactId =
+      (
+        await queryOne<{ hubspot_contact_id: string }>(
+          `SELECT hubspot_contact_id FROM contact
+            WHERE lower(email) = lower($1) AND hubspot_contact_id IS NOT NULL
+            ORDER BY id DESC
+            LIMIT 1`,
+          [row.email],
+        ).catch(() => null)
+      )?.hubspot_contact_id ?? null;
+  }
+  const contactId = reportContactId(saved.hubspotContactId, samePersonContactId);
   return {
     dealId,
     adminUrl: `${origin}/admin/lead/${dealId}`,
     hubspotDealUrl: saved.hubspotDealId ? hubspotDealUrl(saved.hubspotDealId) : null,
-    hubspotContactUrl: saved.hubspotContactId ? hubspotContactUrl(saved.hubspotContactId) : null,
+    hubspotContactUrl: contactId ? hubspotContactUrl(contactId) : null,
     attribution: saved.attribution ?? [],
   };
 }

@@ -26,6 +26,7 @@
  */
 
 import { phoneHref } from "../../../lib/p5/phoneHref.ts";
+import { hubspotContactUrl } from "../notifications/lead-created.ts";
 import { estimatorConfirmation } from "../leads/scheduleEmail.ts";
 import type { Message } from "../notifications/render.ts";
 import { brandConfig } from "./brands.ts";
@@ -45,7 +46,43 @@ const esc = (value: unknown) =>
 const money = (n: number | null | undefined) =>
   n === null || n === undefined ? "unknown" : `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const pct = (n: number | null | undefined) => (n === null || n === undefined ? "unknown" : `${(Number(n) * 100).toFixed(1)}%`);
+const pct = (n: number | null | undefined) => (n === null || n === undefined ? "unknown" : `${(Number(n) * 100).toFixed(2)}%`);
+
+/** A percent from the dollar figures the email already prints, to the cent, shown to two decimals. */
+export function percentFromShown(part: number, whole: number): string {
+  if (!(whole > 0) || !Number.isFinite(part)) return "unknown";
+  const shownPart = Math.round(part * 100) / 100;
+  const shownWhole = Math.round(whole * 100) / 100;
+  if (!(shownWhole > 0)) return "unknown";
+  return `${((shownPart / shownWhole) * 100).toFixed(2)}%`;
+}
+
+/** Margin on one line, from the cost and price the email shows. Unknown when the cost is unknown. */
+export function lineMarginLabel(cost: number | null, price: number): string {
+  if (cost === null || !(price > 0)) return "unknown";
+  const shownCost = Math.round(cost * 100) / 100;
+  const shownPrice = Math.round(price * 100) / 100;
+  return percentFromShown(shownPrice - shownCost, shownPrice);
+}
+
+/**
+ * The HubSpot contact for a team email. This deal's contact wins. When its
+ * sync has not written an id yet, the contact already stored for the same
+ * person is used, so a later project still links to the contact the first
+ * email linked.
+ */
+export function reportContactId(dealContactId: string | null | undefined, samePersonContactId: string | null | undefined): string | null {
+  for (const id of [dealContactId, samePersonContactId]) {
+    const trimmed = id?.trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+}
+
+export function reportContactUrl(dealContactId: string | null | undefined, samePersonContactId: string | null | undefined): string | null {
+  const id = reportContactId(dealContactId, samePersonContactId);
+  return id ? hubspotContactUrl(id) : null;
+}
 
 const oneLine = (value: unknown) => String(value ?? "").replace(/[\r\n]+/g, " ").trim();
 
@@ -114,8 +151,9 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
   const qboLine = links.qboUrl
     ? `Estimate ${links.estimateNumber ?? ""}: ${links.status}.`.replace("Estimate :", "Estimate:")
     : `${links.status.replace(/\.$/, "")}.`;
+  const aboveBase = r.range && r.totalPrice > 0 ? percentFromShown(r.range.high - r.totalPrice, r.totalPrice) : "unknown";
   const rangeLine = r.range
-    ? `${money(r.range.low)} to ${money(r.range.high)} (${(r.range.width * 100).toFixed(1)}% above the base price; risks: ${r.range.risks.join(", ") || "none"})`
+    ? `${money(r.range.low)} to ${money(r.range.high)} (${aboveBase} above the base price; risks: ${r.range.risks.join(", ") || "none"})`
     : "";
 
   const property = row.property as Record<string, unknown> | null;
@@ -149,7 +187,7 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
     "",
     "RECORDS",
     lead?.hubspotDealUrl ? `HubSpot deal: ${lead.hubspotDealUrl}` : lead?.problem ? `HubSpot deal: no lead was created (${lead.problem})` : "HubSpot deal: still syncing; open the P5 admin lead",
-    lead?.hubspotContactUrl ? `HubSpot contact: ${lead.hubspotContactUrl}` : "",
+    lead?.hubspotContactUrl ? `HubSpot contact: ${lead.hubspotContactUrl}` : "HubSpot contact: syncing (the watchdog retries)",
     links.qboUrl ? `QuickBooks estimate: ${links.qboUrl}` : "QuickBooks estimate: not created",
     customer ? `QuickBooks customer: ${customer.url}` : "",
     `QuickBooks status: ${[qboLine, customerHow].filter(Boolean).join(" ")}`,
@@ -188,8 +226,8 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
     ...r.phases.map((p) => `${p.phase}: ${money(p.cost)} / ${money(p.price)}`),
     ...r.groups.map((g) => `  ${g.division}: ${money(g.cost)} / ${money(g.price)}`),
     "",
-    "LINE ITEMS (code | description | qty | unit cost | cost | unit price | price)",
-    ...r.lines.map((l) => `${l.code ?? "-"} | ${l.description} | ${l.quantity} ${l.unit} | ${money(l.unitCost)} | ${money(l.cost)} | ${money(l.unitPrice)} | ${money(l.price)}${l.allowance ? " | allowance" : ""}`),
+    "LINE ITEMS (code | description | qty | unit cost | cost | unit price | price | margin)",
+    ...r.lines.map((l) => `${l.code ?? "-"} | ${l.description} | ${l.quantity} ${l.unit} | ${money(l.unitCost)} | ${money(l.cost)} | ${money(l.unitPrice)} | ${money(l.price)} | margin ${lineMarginLabel(l.cost, l.price)}${l.allowance ? " | allowance" : ""}`),
     "",
     "ASSUMPTIONS",
     ...view.assumptions.map((x) => `- ${x}`),
@@ -245,7 +283,7 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
     "follow-up and pipeline",
     [
       lead?.hubspotDealUrl ? tile(lead.hubspotDealUrl, "Deal") : lead?.problem ? "" : waiting("Deal: syncing"),
-      lead?.hubspotContactUrl ? tile(lead.hubspotContactUrl, "Contact") : "",
+      lead?.hubspotContactUrl ? tile(lead.hubspotContactUrl, "Contact") : waiting("Contact: syncing"),
     ].filter(Boolean),
     lead?.hubspotDealUrl
       ? ""
@@ -305,7 +343,7 @@ ${section("Cost and price by phase and division", `<table style="width:100%;bord
 ${r.phases.map((p) => `<tr>${cell(esc(p.phase), false, true)}${cell(esc(money(p.cost)), true, true)}${cell(esc(money(p.price)), true, true)}</tr>${r.groups.filter((g) => g.phase === p.phase).map((g) => `<tr>${cell(`<span style="padding-left:12px;display:block">${esc(g.division)}</span>`)}${cell(esc(money(g.cost)), true)}${cell(esc(money(g.price)), true)}</tr>`).join("")}`).join("")}
 <tr>${cell("Total", false, true)}${cell(esc(money(r.totalCost)), true, true)}${cell(esc(money(r.totalPrice)), true, true)}</tr></table>`)}
 ${section("Line items", `<table style="width:100%;border-collapse:collapse"><tr>${th("Work")}${th("Cost", true)}${th("Price", true)}</tr>
-${r.lines.map((l) => `<tr>${cell(`${esc(l.description)}${l.allowance ? " <em>(allowance)</em>" : ""}<div style="font-size:12px;color:${MUTED};margin-top:3px">${l.code ? `${esc(l.code)} &middot; ` : ""}${esc(l.quantity)} ${esc(l.unit)} at ${esc(money(l.unitCost))} cost, ${esc(money(l.unitPrice))} price</div>`)}${cell(esc(money(l.cost)), true)}${cell(esc(money(l.price)), true)}</tr>`).join("")}</table>`)}
+${r.lines.map((l) => `<tr>${cell(`${esc(l.description)}${l.allowance ? " <em>(allowance)</em>" : ""}<div style="font-size:12px;color:${MUTED};margin-top:3px">${l.code ? `${esc(l.code)} &middot; ` : ""}${esc(l.quantity)} ${esc(l.unit)} at ${esc(money(l.unitCost))} cost, ${esc(money(l.unitPrice))} price, margin ${esc(lineMarginLabel(l.cost, l.price))}</div>`)}${cell(esc(money(l.cost)), true)}${cell(esc(money(l.price)), true)}</tr>`).join("")}</table>`)}
 ${section("Pricing adjustments", bullets([...r.adjustments, `Cost book version ${row.cost_book_version}, estimator rules ${row.rules_version}`]))}
 ${section("Assumptions", bullets(view.assumptions))}
 ${section("Not included", bullets(view.exclusions))}
