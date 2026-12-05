@@ -130,6 +130,22 @@ export async function getAdminUpload(request:Request){try{
   const [file]=await query("SELECT name,mime_type,data_base64,storage_bucket,storage_key,sha256,size_bytes FROM p5_estimator_files WHERE id=$1",[id]);if(!file)throw new DraftError("File not found.",404);
   return new Response(await readStoredBytes(file) as BodyInit,{headers:{"Content-Type":file.mime_type,"Content-Disposition":`attachment; filename="${String(file.name).replace(/[^a-zA-Z0-9._-]/g,"_")}"`,"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }catch(error){return failed(error);}}
+/**
+ * Scheduled delivery pass for saved project requests and unfinished estimates.
+ *
+ * Route: POST /api/cron/p5-estimator-delivery
+ * Auth: Authorization: Bearer CRON_SECRET (the site's hosting secret).
+ * Schedule: .github/workflows/p5-estimator-recovery.yml runs every 5 minutes.
+ * It runs only while the repository variable
+ * P5_ESTIMATOR_RECOVERY_ENABLED is true and the secret P5_ESTIMATOR_CRON_SECRET
+ * matches this site's CRON_SECRET. In this repo the workflow posts to
+ * https://p5homeco.com. Each brand site needs the same workflow pointed at its own origin.
+ *
+ * The pass runs the estimate driver. That sends intake rows that have never been
+ * attempted, exactly once. Rows already marked unknown or failed are not sent
+ * again. A non-[QA] team notification that is still pending after 10 minutes,
+ * or that is unknown or failed, sends one internal alert to hello@p5homeco.com.
+ */
 export async function runDeliveryCron(request:Request){try{
   const expected=process.env.CRON_SECRET;if(!expected)throw new DraftError("Delivery scheduler is not configured.",503);
   const supplied=request.headers.get("authorization")||"";const a=Buffer.from(supplied);const b=Buffer.from(`Bearer ${expected}`);if(a.length!==b.length||!timingSafeEqual(a,b))throw new DraftError("Unauthorized",401);

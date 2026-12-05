@@ -4,6 +4,7 @@ import type {IntakeSnapshot} from './intakeContract.ts';
 import type {IntakeSite} from './intakePolicy.ts';
 import {INTAKE_RECIPIENTS} from './intakePolicy.ts';
 import {INTAKE_CHANNELS,type IntakeChannel,type IntakeDeliveryReason} from './intakeDeliveryPolicy.ts';
+import {reservedTestEmail} from './estimatorNotifications.ts';
 import {intakeDeliveryEnvelope,intakeOperationKey,intakeLeadKey,type IntakeDeliveryEnvelope} from './intakeDeliveryPayload.ts';
 
 export interface IntakeChannelState {status:string;recipient?:string;attempts:number;reason?:IntakeDeliveryReason;nextAttemptAt?:string;firstAttemptAt?:string;providerId?:string;acceptedAt?:string;envelope?:IntakeDeliveryEnvelope;envelopeDigest?:string;retryWindowMs?:number;transportScope?:string}
@@ -20,7 +21,7 @@ export interface IntakeTransport {
  prepare?:(snapshot:IntakeSnapshot,envelope:IntakeDeliveryEnvelope)=>Promise<IntakeDeliveryEnvelope>;
  send:(envelope:IntakeDeliveryEnvelope)=>Promise<string>;
 }
-export interface IntakeDeliveryDependencies {query:IntakeQuery;site:IntakeSite;transports:Record<IntakeChannel,IntakeTransport>;now?:()=>number;suppressed?:(s:IntakeSnapshot)=>boolean;timeoutMs?:number;budgetMs?:number}
+export interface IntakeDeliveryDependencies {query:IntakeQuery;site:IntakeSite;transports:Record<IntakeChannel,IntakeTransport>;now?:()=>number;timeoutMs?:number;budgetMs?:number}
 const MAX_ATTEMPTS=6,LEASE_SECONDS=240;
 const terminal=new Set(['accepted','received','not-requested','suppressed','unknown','failed']);
 const iso=(now:number)=>new Date(now).toISOString();
@@ -31,7 +32,7 @@ const retrySafe=(s:IntakeChannelState,now:number)=>!!s.firstAttemptAt&&s.attempt
 export const INTAKE_DRIVER_PENDING_SQL=`(SELECT count(*) FROM p5_estimator_work w JOIN p5_estimator_drafts d ON d.id=w.draft_id
  WHERE w.work_key LIKE 'intake-delivery-v1:%' AND d.brand=$1
  AND EXISTS (SELECT 1 FROM jsonb_each(w.payload->'channels') c WHERE c.value->>'status' IN ('pending','retry','sending')
- OR (c.value->>'status'='blocked' AND (c.value->>'nextAttemptAt' IS NULL OR (c.value->>'nextAttemptAt')::timestamptz<=now()))))`;
+ OR (c.value->>'status'='blocked' AND c.value->>'nextAttemptAt' IS NOT NULL AND (c.value->>'nextAttemptAt')::timestamptz<=now())))`;
 export async function independentDeliveryPasses(intake:()=>Promise<unknown>,legacy:()=>Promise<unknown>){
  try{await intake();}finally{await legacy();}
 }
@@ -42,8 +43,9 @@ export const CLAIM_INTAKE_DELIVERY=`WITH candidate AS (
  SELECT w.draft_id,w.work_key FROM p5_estimator_work w JOIN p5_estimator_drafts d ON d.id=w.draft_id
  WHERE w.work_key LIKE 'intake-delivery-v1:%' AND d.brand=$1
  AND (w.lease_until IS NULL OR w.lease_until<now())
- AND EXISTS (SELECT 1 FROM jsonb_each(w.payload->'channels') c WHERE c.value->>'status' IN ('pending','blocked','retry','sending')
- AND (c.value->>'nextAttemptAt' IS NULL OR (c.value->>'nextAttemptAt')::timestamptz<=$3::timestamptz))
+ AND EXISTS (SELECT 1 FROM jsonb_each(w.payload->'channels') c WHERE
+  (c.value->>'status' IN ('pending','retry','sending') AND (c.value->>'nextAttemptAt' IS NULL OR (c.value->>'nextAttemptAt')::timestamptz<=$3::timestamptz))
+  OR (c.value->>'status'='blocked' AND c.value->>'nextAttemptAt' IS NOT NULL AND (c.value->>'nextAttemptAt')::timestamptz<=$3::timestamptz))
  ORDER BY w.updated_at,w.draft_id,w.work_key FOR UPDATE OF w SKIP LOCKED LIMIT 1
 ) UPDATE p5_estimator_work w SET lease_token=$2,lease_until=now()+make_interval(secs=>${LEASE_SECONDS}),updated_at=now()
  FROM candidate c WHERE w.draft_id=c.draft_id AND w.work_key=c.work_key RETURNING w.draft_id,w.work_key,w.payload`;
@@ -72,10 +74,12 @@ export function intakeDeliveryWorker(deps:IntakeDeliveryDependencies){
      }
      const expected=channel==='customer'?s.contact.email:channel==='team'?INTAKE_RECIPIENTS[s.currentSite]:undefined;
      if(state.recipient!==expected){state.status='failed';state.reason='snapshot-conflict';await persist();continue;}
-     if(deps.suppressed?.(s)&&state.attempts===0){state.status='suppressed';state.reason='synthetic-suppressed';await persist();continue;}
+     // A reserved test mailbox skips only the customer confirmation. Team email and the lead still go out,
+     // including when the name starts with [QA], so a test request can be found and deleted.
+     if(channel==='customer'&&state.attempts===0&&reservedTestEmail(s.contact.email)){state.status='suppressed';state.reason='test-email-suppressed';await persist();continue;}
      let reason:IntakeDeliveryReason|null;
      try{reason=await transport.readiness(s);}catch{reason='configuration-missing';}
-     if(reason){state.status='blocked';state.reason=reason;state.nextAttemptAt=iso(at+60*60*1000);await persist();continue;}
+     if(reason){state.status='blocked';state.reason=reason;if(reason==='crm-disabled'||reason==='crm-before-cutoff')delete state.nextAttemptAt;else state.nextAttemptAt=iso(at+60*60*1000);await persist();continue;}
      try{
       if(!state.envelope){
        const envelope=intakeDeliveryEnvelope(s,channel,stored!.payload.digest);

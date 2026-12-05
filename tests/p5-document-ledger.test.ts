@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {coverageFor,combineCoverage,reconcileTakeoffs,type Takeoff} from '../lib/p5/documentLedger.ts';
+import {coverageFor,combineCoverage,readPageFromOwnText,reconcileTakeoffs,type Takeoff} from '../lib/p5/documentLedger.ts';
 import {analysisProgress,analysisConcurrency} from '../lib/p5/analysisProgress.ts';
 import {emptyInstructions,mergeInstructions} from '../lib/p5/instructions.ts';
 import {pricingSourceParts} from '../lib/p5/pricingSources.ts';
@@ -62,6 +62,13 @@ test('A read page labelled differently by the reader is bound to the page that w
   // A page with no record at all still blocks: nothing is invented for a page that was not read.
   const missing=coverageFor(two,[{...read,source:'set.pdf',page:8}]);
   assert.equal(missing.complete,false);assert.equal(missing.pages[1].status,'unreadable');
+});
+test('a page with extractable text is read from that text when the reader returns no record',()=>{
+ const missing=coverageFor([{source:'notes.pdf',page:1},{source:'notes.pdf',page:2}],[]);
+ const readFromText=missing.pages.map((page,index)=>readPageFromOwnText(page,index===0?'Replace the hall baseboard.':''));
+ assert.equal(readFromText[0].status,'read');
+ assert.equal(readFromText[0].notes[0],'Read from the text on this page.');
+ assert.equal(readFromText[1].status,'unreadable');
 });
 test('A page review returned as one object or keyed by page is still read',async()=>{
  // Live on the Marcliffe RE-10 the reader returned "pages" as an object and a read page was lost.

@@ -85,7 +85,7 @@ test("the CRM channel is this site's lead system, on only with the CRM setting a
   assert.equal(await crm.readiness(recent as never), "crm-disabled", "off unless P5_CRM_DELIVERY is on");
   process.env.P5_CRM_DELIVERY = "on";
   assert.equal(await crm.readiness(recent as never), null);
-  assert.equal(await crm.readiness(snapshot(10, "bathroom", { savedAt: "2026-10-20T15:00:00.000Z" }) as never), "crm-disabled", "a request the team answered weeks ago does not become a new lead");
+  assert.equal(await crm.readiness(snapshot(10, "bathroom", { savedAt: "2026-10-20T15:00:00.000Z" }) as never), "crm-before-cutoff", "a request the team answered weeks ago does not become a new lead");
   process.env.P5_REQUEST_LEADS_SINCE = "2026-10-01T00:00:00Z";
   assert.equal(await crm.readiness(snapshot(10, "bathroom", { savedAt: "2026-10-20T15:00:00.000Z" }) as never), null, "unless the owner brings older requests in on purpose");
   delete process.env.P5_REQUEST_LEADS_SINCE;
@@ -95,7 +95,7 @@ test("the CRM channel is this site's lead system, on only with the CRM setting a
   assert.equal(team, customer, "the mail channels are unchanged");
   // validate reads the envelope only.
   assert.equal(crm.validate!(envelope(recent)), null);
-  assert.equal(crm.validate!(envelope(snapshot(10, "bathroom", { contact: { name: "[QA] Acceptance", email: "qa@example.invalid", phone: "", preferredContact: "either" } }))), "synthetic-suppressed");
+  assert.equal(crm.validate!(envelope(snapshot(10, "bathroom", { contact: { name: "[QA] Acceptance", email: "qa@example.invalid", phone: "", preferredContact: "either" } }))), null, "a [QA] request is a real lead");
   assert.equal(crm.validate!(envelope(snapshot(10, "bathroom", { contact: { name: "Riley Request", email: "riley@example.com", phone: "1234567890", preferredContact: "either" } }))), "contact-review");
   assert.equal(crm.validate!(envelope(snapshot(10, "bathroom", { contact: { name: "Riley Request", email: "", phone: "", preferredContact: "either" } }))), "contact-review");
   assert.deepEqual(await deals(), [], "none of that saved anything");
@@ -151,15 +151,21 @@ test("a project request becomes one lead under its primary team, with no price, 
   assert.equal((await deals()).length, 1);
 });
 
-test("a synthetic QA request never becomes a lead", async () => {
+test("a [QA] request becomes a lead the team can find, and a closed CRM setting still saves nothing", async () => {
   process.env.P5_CRM_DELIVERY = "on";
   const { crm } = await runtimeIntakeTransports();
   const before = (await deals()).length;
-  await assert.rejects(crm.send(envelope(snapshot(12, "bathroom", { contact: { name: "[QA] Acceptance", email: "qa@example.invalid", phone: "", preferredContact: "either" } }))), /synthetic-suppressed/);
-  await assert.rejects(crm.send(envelope(snapshot(12, "bathroom", { scope: { text: "QA", answers: { service: "bathroom", projectName: "[QA] bathroom" }, extraction: null, uploads: [] } }))), /synthetic-suppressed/);
+  const qa = snapshot(12, "bathroom", { contact: { name: "[QA] Acceptance", email: "qa@example.invalid", phone: "", preferredContact: "either" } });
+  assert.equal(await crm.send(envelope(qa)), `p5-lead:${(await deals()).at(-1)!.id}`);
+  const [deal] = await db.rows<{ name: string; original_form: string }>("SELECT name, original_form FROM deal WHERE external_lead_id = $1", [intakeLeadKey(`p5:${uuid(12)}`)]);
+  assert.equal(deal.original_form, "p5-project-request");
+  assert.match(deal.name, /^\[QA\] /);
+  const named = snapshot(40, "bathroom", { scope: { text: "QA", answers: { service: "bathroom", projectName: "[QA] bathroom" }, extraction: null, uploads: [] } });
+  await crm.send(envelope(named));
+  assert.equal((await deals()).length, before + 2, "a [QA] project name is a lead too");
   delete process.env.P5_CRM_DELIVERY;
-  await assert.rejects(crm.send(envelope(snapshot(12, "bathroom"))), /crm-disabled/);
-  assert.equal((await deals()).length, before);
+  await assert.rejects(crm.send(envelope(snapshot(16, "bathroom"))), /crm-disabled/);
+  assert.equal((await deals()).length, before + 2);
 });
 
 test("one lead per project: the estimate published for a request joins the request's lead, and gets its QuickBooks estimate", async () => {

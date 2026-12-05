@@ -198,7 +198,7 @@ export function validateInboundLead(lead: InboundLead): ValidationError[] {
   return errors;
 }
 
-/** Deal name: "Last Name | Brand | Project Type | City". */
+/** Deal name: "Last Name | Brand | Project Type | City". A [QA] first name stays on the deal so a test lead can be found and deleted. */
 export function dealName(lead: {
   firstName: string | null;
   lastName: string | null;
@@ -207,7 +207,10 @@ export function dealName(lead: {
   propertyCity: string | null;
 }): string {
   const last = normalizeText(lead.lastName) ?? normalizeText(lead.firstName) ?? "Unknown";
-  const parts = [last, lead.brand];
+  const joined = [lead.firstName, lead.lastName].filter(Boolean).join(" ");
+  const qa = /^(?:\[QA\](?:\s|$)|SYNTHETIC\s+QA\b)/i.test(joined.trim());
+  const who = qa && !/^\[QA\]/i.test(last) ? `[QA] ${last}` : last;
+  const parts = [who, lead.brand];
   const project = normalizeText(lead.projectType);
   if (project) parts.push(project);
   const city = normalizeText(lead.propertyCity);

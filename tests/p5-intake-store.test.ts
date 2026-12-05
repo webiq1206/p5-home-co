@@ -20,6 +20,9 @@ async function database(){const db=await isolatedDatabase();await db.exec(`
 test('durable snapshot, current receipt and pending delivery work commit together',async()=>{
  const {db,query,store}=await database();try{
   const receipt=requireIntakeReceipt(await store.save(request()));assert.equal(receipt.team.primaryTeam,'remodeling');assert.equal(receipt.delivery.team,'pending');
+  assert.equal(receipt.deliveryDetails?.team,'Sending your request now.');
+  assert.equal(receipt.deliveryDetails?.customer,'Sending your request now.');
+  assert.equal(`${receipt.deliveryDetails?.team} ${receipt.deliveryDetails?.customer}`.includes('awaits verification'),false);
   const rows=await query('SELECT work_key FROM p5_estimator_work');assert.equal(rows.length,3);
   assert.ok(rows.some(r=>r.work_key===snapshotKey(1)));assert.ok(rows.some(r=>r.work_key===deliveryKey(1)));
  }finally{await db.close();}

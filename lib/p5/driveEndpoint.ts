@@ -5,6 +5,7 @@ import {drainEstimatorJobs} from './backgroundJobs.ts';
 import {processOutbox} from './outbox.ts';
 import {independentDeliveryPasses} from './intakeDelivery.ts';
 import {processIntakeDeliveries} from './intakeDeliveryRuntime.ts';
+import {alertStalledTeamNotifications} from './intakeDeliveryAlert.ts';
 import {runDriver,validDriveToken} from './estimateDriver.ts';
 import {verifyEstimateLink} from './estimateLinks.ts';
 import {recordEvent} from './events.ts';
@@ -41,7 +42,11 @@ export async function postDrive(request:Request){
 export function runEstimatorDriver(){return runDriver({
   drainJobs:async()=>{void drainEstimatorJobs();},
   finishSubmissions:()=>finishRequestedSubmissions(),
-  deliver:()=>independentDeliveryPasses(()=>processIntakeDeliveries(2),()=>processOutbox({limit:12})),
+  deliver:async()=>{
+   // Never-attempted intake rows are sent here, once. Unknown and failed rows are left for the alert.
+   await independentDeliveryPasses(()=>processIntakeDeliveries(2),()=>processOutbox({limit:12}));
+   await alertStalledTeamNotifications().catch(error=>console.error('[p5-intake] team stall alert failed:',error instanceof Error?error.message:error));
+  },
 });}
 /** POST /api/p5-estimator/open {id,t}: a signed estimate link, exchanged for a key for this device. */
 export async function postOpen(request:Request){

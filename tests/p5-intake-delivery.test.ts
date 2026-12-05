@@ -12,7 +12,7 @@ import {emptyIntakeDetails,type IntakeSnapshot} from '../lib/p5/intakeContract.t
 const id='12345678-1234-4234-8234-123456789abc';
 const start=Date.parse('2099-01-02T12:00:00Z');
 function request(site:IntakeSite='p5',revision=1):Omit<IntakeSnapshot,'savedAt'>{return {schema:1,projectId:`p5:${id}`,originSite:'p5',currentSite:site,draftId:id,revision,contextVersion:0,
- contact:{name:'Fictional Customer',email:'customer@example.invalid',phone:'',preferredContact:'email'},details:{...emptyIntakeDetails(),transcript:[{id:'fictional-message',role:'user',text:'Fictional project details',at:start,label:'Fictional question',caption:'Fictional caption',files:['fictional-plan.txt']}]},
+ contact:{name:'Fictional Customer',email:'customer@fictional.test',phone:'',preferredContact:'email'},details:{...emptyIntakeDetails(),transcript:[{id:'fictional-message',role:'user',text:'Fictional project details',at:start,label:'Fictional question',caption:'Fictional caption',files:['fictional-plan.txt']}]},
  scope:{text:'A fictional kitchen in Fictional Region. Unknown budget.',answers:{service:'kitchen',exclusions:'Retain the fictional sink'},extraction:null,uploads:[{id:'12345678-1234-4234-8234-123456789abd',name:'fictional-plan.txt',type:'text/plain',size:1,sha256:'a'.repeat(64),status:'stored'}]},routing:routeIntake(site,'kitchen',['cabinetry']),unresolved:['Site visit may be needed.']};}
 async function fixture(site:IntakeSite='p5'){
  const db=await isolatedDatabase();await db.exec(`CREATE TABLE p5_estimator_drafts(id uuid PRIMARY KEY,revision integer,brand text,status text);
@@ -76,8 +76,27 @@ test('mock: corrupted recipient or immutable snapshot never dispatches that chan
  }finally{await f.db.close();}
  const g=await fixture();try{await g.query(`UPDATE p5_estimator_work SET payload=jsonb_set(payload,'{snapshot,scope,text}','"changed"') WHERE work_key='intake-snapshot-v1:1'`);await g.run();assert.equal(g.calls.length,0);assert.equal((await g.channels()).team.reason,'snapshot-conflict');}finally{await g.db.close();}
 });
-test('mock: synthetic suppression, phone-only contact and site boundary perform no unwanted sends',async()=>{
- const f=await fixture();try{await intakeDeliveryWorker({...f.deps,suppressed:()=>true}).run();assert.equal(f.calls.length,0);assert.equal((await f.channels()).team.status,'suppressed');}finally{await f.db.close();}
+test('mock: a reserved test mailbox skips only the customer email, and a [QA] name still notifies the team',async()=>{
+ const f=await fixture();try{
+  await f.query('DELETE FROM p5_estimator_work');
+  const reserved=request();reserved.contact={name:'[QA] Fictional',email:'qa@example.invalid',phone:'2085550100',preferredContact:'email'};
+  await f.store.save(reserved);await f.run();
+  const channels=await f.channels();
+  assert.equal(channels.customer.status,'suppressed');assert.equal(channels.customer.reason,'test-email-suppressed');assert.equal(channels.customer.attempts,0);
+  assert.equal(channels.team.status,'accepted');assert.equal(channels.crm.status,'accepted');
+  assert.equal(f.calls.filter(call=>call.channel==='customer').length,0);
+  const team=f.calls.find(call=>call.channel==='team');
+  assert.match(team?.email?.subject||'',/^\[QA\] /);assert.match(team?.email?.text||'',/\[QA\] Fictional/);
+  assert.equal(f.calls.length,2);
+  await f.run();assert.equal(f.calls.length,2,'a second pass does not send the team or the lead again');
+ }finally{await f.db.close();}
+ const live=await fixture();try{
+  await live.query('DELETE FROM p5_estimator_work');
+  const named=request();named.contact={...named.contact,name:'[QA] Fictional',email:'qa@fictional.test'};
+  await live.store.save(named);await live.run();
+  assert.equal((await live.channels()).customer.status,'accepted','a [QA] name at a real mailbox still gets the customer email');
+  assert.equal(live.calls.length,3);
+ }finally{await live.db.close();}
  const g=await fixture();try{await intakeDeliveryWorker({...g.deps,site:'cabinet'}).run();assert.equal(g.calls.length,0);await g.query('DELETE FROM p5_estimator_work');const s=request();s.contact={name:'Fictional phone contact',email:'',phone:'2085550100',preferredContact:'phone'};await g.store.save(s);await g.run();assert.equal((await g.channels()).customer.status,'not-requested');assert.equal(g.calls.length,2);}finally{await g.db.close();}
 });
 test('payload: all five recipients and customer-safe PDF projection preserve complete submitted scope',()=>{
@@ -109,6 +128,20 @@ test('mock: closed-browser future retry and interrupted lease keep the driver aw
  await f.query(`UPDATE p5_estimator_work SET payload=jsonb_set(payload,'{channels,customer,nextAttemptAt}','"2099-01-02T13:00:00Z"') WHERE work_key=$1`,[deliveryKey(1)]);assert.equal(await pending(),1);assert.equal(await pending('cabinet'),0);
  await f.query(`UPDATE p5_estimator_work SET payload=jsonb_set(payload,'{channels,customer,status}','"sending"') WHERE work_key=$1`,[deliveryKey(1)]);assert.equal(await pending(),1);
  await f.query(`UPDATE p5_estimator_work SET payload=jsonb_set(payload,'{channels,customer,status}','"blocked"') WHERE work_key=$1`,[deliveryKey(1)]);assert.equal(await pending(),0);
+ }finally{await f.db.close();}
+});
+test('mock: a request saved before HubSpot delivery is blocked once and is not tried again',async()=>{
+ const f=await fixture();try{
+  f.transports.crm.readiness=async()=>'crm-before-cutoff';
+  await f.run();
+  const first=await f.channels();
+  assert.equal(first.crm.status,'blocked');assert.equal(first.crm.reason,'crm-before-cutoff');assert.equal(first.crm.attempts,0);
+  assert.equal(first.team.status,'accepted');assert.equal(first.customer.status,'accepted');
+  assert.equal(f.calls.filter(call=>call.channel==='crm').length,0);
+  const calls=f.calls.length;
+  await f.run();
+  assert.equal(f.calls.length,calls,'a blocked CRM channel is not claimed again');
+  assert.equal((await f.channels()).crm.status,'blocked');
  }finally{await f.db.close();}
 });
 test('mock: intake failure does not skip the preserved legacy delivery pass',async()=>{
