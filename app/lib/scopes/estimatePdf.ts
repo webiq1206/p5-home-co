@@ -364,7 +364,9 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   s.heading("Priced from");
   const release = p.policy.pricingRelease;
   s.list([
-    `Cost book: ${release?.version ?? p.policy.costBookVersion}${release ? ` (${release.source})` : ""}`,
+    release?.version && release.digest
+      ? `Pricing release ${release.version} (${release.digest.slice(0, 8)})`
+      : "Pricing release: not recorded on this estimate",
     `Finish: ${p.policy.finishTier}. P5 labor: ${usd(p.policy.laborRate)} an hour.`,
     policyLine(p),
   ]);

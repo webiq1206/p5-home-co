@@ -60,7 +60,7 @@ test("the internal PDF shows our cost and the client price on every line, totals
   for (const s of ["Do not send to the client", "OUR COST", "CLIENT PRICE", "MARGIN",
     "$2.11", "$253.20", "$4.37", "$524.40", "$9.13", "$127.82", "$18.91", "$264.74", "-$31.17", "$88.03", "$181.19",
     "Finishes total", "Base estimate total", "$381.02", "$757.97", "49.7%", "Gross profit", "$376.95",
-    "Profit after overhead and reserve", "$190.72", "25.2% (target 25.0%)", "P5-BID-2026-12-04", "The wall length is an estimate."]) {
+    "Profit after overhead and reserve", "$190.72", "25.2% (target 25.0%)", "Pricing release P5-BID-2026-12-04 (abc)", "The wall length is an estimate."]) {
     assert.ok(text.includes(s), `internal PDF is missing "${s}"`);
   }
 });

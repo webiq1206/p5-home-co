@@ -20,7 +20,7 @@ import { test } from "node:test";
 
 import { BRAND_CONFIGS } from "../app/lib/estimator/brands.ts";
 import { FLOWS, flowById } from "../app/lib/estimator/flows.ts";
-import { HOURLY_MINIMUM_NOTE, narrativeProblems } from "../app/lib/estimator/narrative.ts";
+import { HOURLY_MINIMUM_NOTE, displayedAddonRange, narrativeProblems } from "../app/lib/estimator/narrative.ts";
 import { ESTIMATOR_RULES_VERSION, HANDYMAN_HOURLY_RATE, customerEstimate, internalReport, priceEstimate, priceWithheld, type PricedEstimate } from "../app/lib/estimator/price.ts";
 import { DESIGN_CODES, ENGINEERING_CODES } from "../app/lib/estimator/recipes.ts";
 import { publicEstimate, type Answers, type BrandId, type CustomerEstimate, type Tier } from "../app/lib/estimator/types.ts";
@@ -174,6 +174,27 @@ test("the note reaches the saved link, and estimates saved before it read withou
   // A withheld estimate shows no note.
   const withheld = customerEstimate({ ...price("adu", { plans: "none" }), review: [{ code: "cross-check", message: "x" }] }, { token: "t".repeat(40), address: null, createdAt: NOW, officialCopy: "after-review" });
   assert.deepEqual(withheld.guide.rangeNotes, []);
+});
+
+test("a design and engineering add-on drops a $10 rounding step that is not extra scope", () => {
+  // The page subtracted two ranges that had each been rounded outward by division.
+  // Division 26's high moved by $10 and its low did not move, so the add-on high
+  // read $21,910. The live difference of the work that actually changed is $21,900.
+  const added = [
+    { code: "00", low: 13200, high: 21900 },
+    { code: "26", low: 50000, high: 161190 },
+  ];
+  const base = [
+    { code: "00", low: 0, high: 0 },
+    { code: "26", low: 50000, high: 161180 },
+  ];
+  assert.equal((21900 - 0) + (161190 - 161180), 21910);
+  assert.deepEqual(displayedAddonRange(added, base), { low: 13200, high: 21900 });
+  const none = price("custom-home", { plans: "none" });
+  const complete = price("custom-home", { plans: "complete" });
+  const addon = displayedAddonRange(none.divisions, complete.divisions);
+  assert.ok(addon.high <= none.range.high - complete.range.high);
+  assert.equal(addon.low, none.range.low - complete.range.low);
 });
 
 test("the team sees the plans answer in the selections", () => {

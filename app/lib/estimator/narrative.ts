@@ -80,6 +80,33 @@ const down = (n: number) => Math.floor(n / 10) * 10;
 const up = (n: number) => Math.ceil(n / 10) * 10;
 
 /**
+ * The price of adding one set of work, as the difference of two ranges the
+ * customer was shown. Each division is rounded outward to $10 on its own, so a
+ * division whose price barely moved can add a whole $10 to the high end.
+ * That step is rounding, not scope, and is left out. A real change (the low
+ * moved, or the high moved by more than $10) is kept.
+ */
+export function displayedAddonRange(
+  added: readonly { code: string; low: number; high: number }[],
+  base: readonly { code: string; low: number; high: number }[],
+): { low: number; high: number } {
+  const baseBy = new Map(base.map((division) => [division.code, division]));
+  let low = 0;
+  let high = 0;
+  for (const division of added) {
+    const other = baseBy.get(division.code) ?? { low: 0, high: 0 };
+    const dLow = division.low - other.low;
+    const dHigh = division.high - other.high;
+    // A division whose low did not move and whose high moved by one $10 step
+    // only crossed a rounding boundary. It is not part of the add-on.
+    if (dLow === 0 && Math.abs(dHigh) === 10) continue;
+    low += dLow;
+    high += dHigh;
+  }
+  return { low, high };
+}
+
+/**
  * Division ranges, and a total that is exactly their sum. Each division's
  * priced lines are widened by the same band and rounded outward to $10, so
  * the internal breakdown always reconciles with the headline range. Only the
