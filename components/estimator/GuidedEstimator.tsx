@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { trackAcceptedInquiry } from "@/app/analytics";
 import { familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
-import { FLOWS, TRADES } from "@/app/lib/estimator/flows";
+import { FLOWS, tradeCards } from "@/app/lib/estimator/flows";
 import {
   TIER_LABELS,
   isVisible,
@@ -191,7 +191,7 @@ export default function GuidedEstimator({
 }) {
   const flows = useMemo(() => brand.projects.map((id) => FLOWS.find((f) => f.id === id)).filter((f): f is ProjectFlow => Boolean(f)), [brand.projects]);
   const preset = flows.find((f) => f.id === initialProject) ?? (flows.length === 1 ? flows[0] : null);
-  const trades = useMemo(() => TRADES.filter((t) => flows.some((f) => f.group === t.id)), [flows]);
+  const trades = useMemo(() => tradeCards(brand.projects), [brand.projects]);
   const startTrade = !preset && trades.length > 1 && flows.filter((f) => f.group === initialTrade).length > 1 ? (initialTrade as string) : null;
   const [trade, setTrade] = useState<string | null>(preset ? preset.group : startTrade ?? (trades.length === 1 ? trades[0].id : null));
   const [flow, setFlow] = useState<ProjectFlow | null>(preset);

@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { BRAND_CONFIGS } from "../app/lib/estimator/brands.ts";
 import { customerConfirmation, teamReport } from "../app/lib/estimator/emails.ts";
-import { FLOWS, TRADES, estimatorEntry, flowById } from "../app/lib/estimator/flows.ts";
+import { FLOWS, TRADES, estimatorEntry, flowById, tradeCards } from "../app/lib/estimator/flows.ts";
 import {
   CROSS_CHECK_BAND,
   MARGIN_FLOOR,
@@ -820,6 +820,113 @@ test("every project belongs to a trade, and every brand has at least one trade t
   for (const flow of FLOWS) assert.ok(trades.has(flow.group), `${flow.id} is in unknown trade ${flow.group}`);
   for (const trade of TRADES) assert.ok(FLOWS.some((f) => f.group === trade.id), `trade ${trade.id} has no project`);
   for (const brand of Object.values(BRAND_CONFIGS)) assert.ok(brand.projects.some((id) => trades.has(flowById(id)!.group)));
+});
+
+/**
+ * Words that mean a project. A group card may use them only when that project
+ * is one it opens. Phrases are matched as written, so "homes" does not catch
+ * "home addition" and "additions" does not catch "Home addition".
+ */
+const DESCRIBES: Record<string, string[]> = {
+  "kitchen-remodel": ["kitchens", "kitchen remodel"],
+  "bathroom-remodel": ["baths", "bathroom remodel"],
+  "basement-finish": ["basements", "basement finishing", "unfinished basement"],
+  "whole-home": ["whole-home", "whole house"],
+  flooring: ["floors", "flooring"],
+  "interior-paint": ["paint"],
+  "kitchen-cabinets": ["kitchens", "kitchen cabinets"],
+  "bathroom-vanity": ["vanities", "bathroom vanity"],
+  "cabinet-refresh": ["refresh", "reface"],
+  "built-ins": ["built-ins"],
+  handyman: ["repairs", "small jobs"],
+  "custom-home": ["homes", "new home", "custom home"],
+  addition: ["additions", "home addition"],
+  "garage-shop": ["garages", "workspaces", "detached garage", "garage"],
+  adu: ["second home", "accessory dwelling"],
+};
+
+function cardMentions(text: string, projectId: string): boolean {
+  const hay = text.toLowerCase();
+  return DESCRIBES[projectId].some((phrase) => hay.includes(phrase));
+}
+
+function subsets<T>(items: T[]): T[][] {
+  const out: T[][] = [];
+  for (let mask = 1; mask < 1 << items.length; mask++) {
+    out.push(items.filter((_, index) => mask & (1 << index)));
+  }
+  return out;
+}
+
+test("each group card describes only projects that brand offers", () => {
+  for (const flow of FLOWS) assert.ok(DESCRIBES[flow.id]?.length, `${flow.id} has no card phrases`);
+
+  const check = (label: string, projectIds: string[]) => {
+    const cards = tradeCards(projectIds);
+    for (const card of cards) {
+      const offered = FLOWS.filter((flow) => flow.group === card.id && projectIds.includes(flow.id)).map((flow) => flow.id);
+      assert.deepEqual(card.projects, offered, `${label} ${card.id} projects`);
+      const trade = TRADES.find((item) => item.id === card.id);
+      assert.ok(trade, card.id);
+      assert.equal(card.image, trade.image, `${label} ${card.id} keeps the trade image`);
+      const text = `${card.label} ${card.hint}`;
+      assert.doesNotMatch(text, /—|near me|\bquote\b|\bbid\b|final price/i, `${label} ${card.id}`);
+      // A word that names a project may appear only when that project is on the card.
+      for (const flow of FLOWS.filter((item) => item.group === card.id && cardMentions(text, item.id))) {
+        assert.ok(card.projects.includes(flow.id), `${label} card "${card.label} / ${card.hint}" describes ${flow.title}, which it does not offer`);
+      }
+      const complete = FLOWS.filter((flow) => flow.group === card.id).every((flow) => card.projects.includes(flow.id));
+      if (complete) {
+        assert.equal(card.label, trade.label, label);
+        assert.equal(card.hint, trade.hint, label);
+      } else if (card.projects.length === 1) {
+        const project = flowById(card.projects[0]);
+        assert.equal(card.label, project?.title, label);
+        assert.equal(card.hint, project?.blurb, label);
+      } else {
+        const hint = card.hint.toLowerCase();
+        for (const id of card.projects) assert.ok(hint.includes(flowById(id)!.title.toLowerCase()), `${label} hint omits ${id}`);
+      }
+    }
+    const offeredIds = projectIds.filter((id) => flowById(id));
+    assert.deepEqual(cards.flatMap((card) => card.projects).sort(), [...offeredIds].sort(), `${label} card projects`);
+  };
+
+  for (const brand of Object.values(BRAND_CONFIGS)) check(brand.id, brand.projects);
+  for (const trade of TRADES) {
+    const ids = FLOWS.filter((flow) => flow.group === trade.id).map((flow) => flow.id);
+    for (const subset of subsets(ids)) check(`${trade.id} [${subset.join(", ")}]`, subset);
+  }
+
+  const textOf = (projects: string[]) => tradeCards(projects).map((card) => [card.id, card.label, card.hint]);
+  assert.deepEqual(textOf(BRAND_CONFIGS.p5.projects), [
+    ["remodel", "Remodel", "Kitchens, baths, basements, floors and paint"],
+    ["construction", "New construction", "Homes, additions, garages and workspaces"],
+    ["adu", "ADU", "A second home on your property"],
+    ["cabinetry", "Cabinetry", "Kitchens, vanities and built-ins"],
+    ["handyman", "Handyman", "Repairs and small jobs"],
+  ]);
+  assert.deepEqual(textOf(BRAND_CONFIGS.remodeling.projects), [
+    ["remodel", "Remodel", "Kitchens, baths, basements, floors and paint"],
+    ["construction", "Home addition", "Add rooms, a suite or a second story"],
+  ]);
+  assert.deepEqual(textOf(BRAND_CONFIGS.construction.projects), [
+    ["construction", "New construction", "Homes, additions, garages and workspaces"],
+    ["adu", "ADU", "A second home on your property"],
+  ]);
+  assert.deepEqual(textOf(BRAND_CONFIGS.handyman.projects), [
+    ["remodel", "Floors and paint", "New flooring and interior painting"],
+    ["handyman", "Handyman", "Repairs and small jobs"],
+  ]);
+  assert.deepEqual(textOf(BRAND_CONFIGS.cabinet.projects), [
+    ["cabinetry", "Cabinetry", "Kitchens, vanities and built-ins"],
+  ]);
+  assert.deepEqual(textOf(BRAND_CONFIGS.adu.projects), [
+    ["adu", "ADU", "A second home on your property"],
+  ]);
+
+  const estimator = readFileSync(new URL("../components/estimator/GuidedEstimator.tsx", import.meta.url), "utf8");
+  assert.match(estimator, /tradeCards\(brand\.projects\)/);
 });
 
 test("every option card has its image", () => {
