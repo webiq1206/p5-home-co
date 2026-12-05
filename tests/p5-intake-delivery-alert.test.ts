@@ -77,13 +77,17 @@ test('an old blocked HubSpot post is listed once and is not sent again',async()=
   const sent:TeamStallMessage[]=[];
   const alert=()=>alertStalledTeamNotificationsWith({query,site:'p5',now:()=>Date.parse('2026-12-05T12:00:00.000Z'),send:async message=>{sent.push(message);return 'alert-crm';}});
   assert.equal((await alert()).alerted,1);
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].to,'hello@p5homeco.com');
+  assert.notEqual(sent[0].to,'oct@home.test');
+  assert.doesNotMatch(sent[0].text,/mailto:oct@home\.test/);
   assert.match(sent[0].text,/October Customer/);
   assert.match(sent[0].text,/18 November 2026/);
   assert.match(sent[0].text,/not posted again automatically|not being sent again automatically/);
   assert.doesNotMatch(sent[0].text,/\$\d|cost|price|margin/);
   assert.equal((await query(`SELECT payload->'channels'->'crm'->>'status' AS status FROM p5_estimator_work WHERE draft_id=$1 AND work_key=$2`,[id(8),deliveryKey(1)]))[0].status,'blocked');
   assert.equal((await alert()).alerted,0);
-  assert.equal(sent.length,1);
+  assert.equal(sent.length,1,'a second pass does not send another alert or a customer email');
  }finally{await db.close();}
 });
 
