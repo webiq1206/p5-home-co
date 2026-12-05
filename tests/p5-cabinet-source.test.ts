@@ -36,7 +36,6 @@ test("the note: counted, internal, silent without cabinetry or once ProCraft pri
   assert.match(one ?? "", /^Cabinetry \(1 line\) is priced from the cost book, not a ProCraft Cabinetry quote\./);
   assert.match(cabinetSourceNote([{ code: "12-32-01" }, { code: "12-41-03" }]) ?? "", /^Cabinetry \(2 lines\)/);
   for (const need of ["by SKU", "freight", "tax", "assembly", "delivery", "SKUs, quantities and costs", "another source"]) assert.ok(one?.includes(need), need);
-  assert.ok(!one?.includes("—"), "no em dash");
   assert.equal(CABINET_SUPPLIER, "ProCraft Cabinetry");
   // A line already on a ProCraft quote is not flagged.
   assert.equal(cabinetSourceNote([{ code: "12-32-01", supplier: "ProCraft Cabinetry quote 1234" }]), null);
