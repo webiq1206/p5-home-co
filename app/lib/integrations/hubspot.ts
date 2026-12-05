@@ -36,6 +36,7 @@ import {
 import { detailLines, type LeadDetails } from "../leads/intakeContract.ts";
 import { leadFileAdminUrl } from "../leads/leadRequestFiles.ts";
 import { normalizeEmail, normalizePhone } from "../leads/normalize.ts";
+import { linkHubSpotContact } from "../leads/contact-link.ts";
 import { metaReviewLines } from "../leads/meta-contact.ts";
 import { ensureP5HubSpotPortal } from "./hubspot-portal.ts";
 import { attributionFields, type SubmittedField } from "../leads/submittedFields.ts";
@@ -756,10 +757,13 @@ async function syncLeasedDeal(dealId: number, row: DealRow): Promise<SyncOutcome
         [String(dealId), JSON.stringify({ attributionKeys: Object.keys(row.utm) }), "HubSpot attribution properties are unavailable or could not be verified."],
       );
     }
-    await query("UPDATE contact SET hubspot_contact_id = $2 WHERE id = $1", [
-      row.contact_id,
-      contactId,
-    ]);
+    await linkHubSpotContact(query, {
+      dealId,
+      localContactId: Number(row.contact_id),
+      hubspotContactId: contactId,
+      email: row.email,
+      phone: row.phone,
+    });
     await query(
       `INSERT INTO audit_log (record_type, record_id, action, new_value, action_source, integration_source)
        VALUES ('deal',$1,'hubspot_synced',$2::jsonb,'integration','hubspot')`,

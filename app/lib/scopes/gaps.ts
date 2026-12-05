@@ -126,7 +126,7 @@ function taskContext(t: ScopeTask): string {
   return [t.area, t.title].filter(Boolean).join(": ") + ` · ${divisionLabel(t.division)}`;
 }
 
-const KIND_RANK: Record<string, number> = { conflict: 0, decide: 1, suggest: 1, choice: 2, measure: 3, qty: 4, hours: 5, price: 6, allowance: 7, open: 8 };
+const KIND_RANK: Record<string, number> = { conflict: 0, decide: 1, suggest: 1, choice: 2, fixture: 2, measure: 3, qty: 4, hours: 5, price: 6, allowance: 7, open: 8 };
 
 /**
  * Where a question belongs: by phase and division, then by room, then by the
@@ -228,6 +228,19 @@ export function deriveQuestions(doc: ScopeDoc, pricing: PricingResult, answers: 
       });
     }
     // Overlooked supporting work, for confirmation before it is added.
+    const fixtureLine = pricing.lines.some((line) => line.taskId === t.id && line.id.endsWith(":fixture"));
+    if (fixtureLine && t.clientSuppliedFixture !== true && t.clientSuppliedFixture !== false) {
+      add({
+        key: `fixture:${t.id}`,
+        context: taskContext(t),
+        prompt: `Who is supplying the toilet for ${t.title}?`,
+        help: "This changes the fixture only. Labor stays as it is. The price comes from the live pricing release.",
+        input: { type: "choice", options: ["We supply the toilet", "The owner or client supplies the toilet"], allowOther: false },
+        blocking: false,
+        taskIds: [t.id],
+        evidence: t.evidence,
+      });
+    }
     if (t.certainty === "suggested") {
       add({
         key: `suggest:${t.id}`,
@@ -592,6 +605,10 @@ export function applyAnswer(doc: ScopeDoc, key: string, answer: Answer): ScopeDo
             : t,
         ),
       };
+    }
+    case "fixture": {
+      const supplied = str(answer) === "The owner or client supplies the toilet";
+      return mapTask(doc, id, (t) => ({ ...t, clientSuppliedFixture: supplied }));
     }
     case "open": {
       const v = str(answer);

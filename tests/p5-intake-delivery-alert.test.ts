@@ -102,7 +102,8 @@ test('the customer sees sending, sent, a skipped test email, or a follow-up',()=
  assert.equal(INTAKE_STATUS_POLL_MS,60_000);
  const page=read('components/P5Estimator.tsx');
  assert.match(page,/watchIntakeReceipt/);
- assert.match(page,/INTAKE_STATUS_POLL_MS/);
+ assert.match(page,/INTAKE_STATUS_POLL_MS\s*\*\s*15/);
+ assert.match(page,/intakeDeliverySettled/);
  const endpoint=read('lib/p5/intakeEndpoint.ts');
  assert.match(endpoint,/deliverSavedIntake/);
  assert.doesNotMatch(endpoint,/kickDriver\(/);
