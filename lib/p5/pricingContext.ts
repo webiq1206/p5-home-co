@@ -24,9 +24,13 @@ export type ActivePricing = {
   generation?: number | null;
 };
 
-/** The compiled book may price a calculation only in tests. Production never sets this. */
+/**
+ * The compiled book may price a calculation only in a test process.
+ * `P5_COMPILED_BOOK=test` is the npm script. `node --test` sets NODE_TEST_CONTEXT.
+ * A customer server never has either, so a missing published release stays unavailable.
+ */
 export function compiledBookAllowed(env: Record<string, string | undefined> | undefined = typeof process === "undefined" ? undefined : process.env): boolean {
-  return env?.P5_COMPILED_BOOK === "test";
+  return env?.P5_COMPILED_BOOK === "test" || Boolean(env?.NODE_TEST_CONTEXT);
 }
 
 /** A customer path hit this instead of quoting the compiled book. */
