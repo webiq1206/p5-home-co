@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "339251d17f01398a256b3362484699d5b2bea1dc",
-  "generatedAt": "2026-12-05T06:54:40.939Z",
+  "commit": "feaad46ccad1e44597fbc627aff3ac1880c9ef67",
+  "generatedAt": "2026-12-05T06:56:38.261Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -313,7 +313,7 @@
     "scripts/p5-hub-notification-check.mjs": "e2d4216777feeb2e4099b93986ca257e4760f671312a6b343014ef7677148f06",
     "scripts/p5-intake-browser-fixture.mts": "438c997dfdf18d8f11383059cdb93df31de0275f79dfb43af845c143a10f0872",
     "scripts/p5-intake-conflict-browser.mjs": "24baa3da4aafb51b3201622667bee1ec2b6cd41e809dc51d02201c2251763d29",
-    "scripts/p5-intake-intent-browser.mjs": "0daa6f89b57d2d945076549cb4433059396be0708a86ebb8b31ce188ce485a21",
+    "scripts/p5-intake-intent-browser.mjs": "3c7b7f3b264d485e24b1cd8335eab06f2978ab0e573b9ab32b7fcda2a6fa6772",
     "scripts/p5-intake-progression-browser.mjs": "04bad0ff80bb43e9306c09aea428272707e370822d5c03a0a6c9f66bf7b8ae5d",
     "scripts/p5-launcher-forms.mjs": "84e33d846603d7f460d596971d6baca6fc25843ab77efec88c061e30865fefc7",
     "scripts/p5-live-journey.mjs": "1b72a8e19aa3df096bb37c72b11bad74abe9f25d2a94e53ee6b36102d7f6c1c1",
