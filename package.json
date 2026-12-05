@@ -65,6 +65,12 @@
     "typescript": "5.9.3"
   },
   "overrides": {
-    "cross-spawn": "^7.1.2"
+    "cross-spawn": "^7.1.2",
+    "@google-cloud/storage": {
+      "p-limit": "2.3.0"
+    },
+    "p-locate": {
+      "p-limit": "2.3.0"
+    }
   }
 }
