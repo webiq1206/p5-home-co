@@ -128,6 +128,25 @@ export function contactProperties(c: ContactSyncInput): Record<string, string> {
 }
 
 /**
+ * Properties to write onto a contact that already exists. A name HubSpot
+ * already has is kept: a later lead that matches the same phone or email
+ * must not rename the person. A contact with no name yet still takes the
+ * new one. Blank incoming fields stay omitted, so a sync never clears a
+ * value a person typed in HubSpot.
+ */
+export function contactUpdateProperties(
+  incoming: ContactSyncInput,
+  existing: { firstName?: string | null; lastName?: string | null },
+): Record<string, string> {
+  const props = contactProperties(incoming);
+  if (existing.firstName?.trim() || existing.lastName?.trim()) {
+    delete props.firstname;
+    delete props.lastname;
+  }
+  return props;
+}
+
+/**
  * HubSpot p5_project_type options for portal 247066159.
  *
  * The sentence-case labels match tools/hubspot-setup.ts PROJECT_TYPES. The

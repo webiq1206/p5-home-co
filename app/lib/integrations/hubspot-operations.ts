@@ -1,9 +1,11 @@
-import { HubSpotRemovedError, mirrorRemovedDeal } from "./hubspot-removed.ts";
+import { HubSpotRemovedError, mirrorRemovedDeal, shouldRecreateDeal } from "./hubspot-removed.ts";
 /** Read manager actions before evaluating alerts or pushing pending P5 changes. */
 import { query, transaction } from "../db.ts";
 import { loadSettings } from "../leads/settings.ts";
 import { STAGE_BY_ID } from "./hubspot-map.ts";
 import { requestHubSpotTaskApi } from "./hubspot-tasks.ts";
+import { chunkIds, indexBatchRead, planDealClosures, type OpenLead, type RemoteDeal } from "./hubspot-deal-closure.ts";
+import { ensureP5HubSpotPortal } from "./hubspot-portal.ts";
 
 import { HubSpotDiagnosticError, countHubSpotFailure, hubSpotFailureSummary, type HubSpotFailureCode } from "./hubspot-diagnostics.ts";
 
@@ -126,4 +128,98 @@ export async function pullHubSpotLeadActions(now = new Date(), limit = 25): Prom
       failed ? `${failed} HubSpot action read(s) failed; ${hubSpotFailureSummary(failures)}.` : null, read],
   );
   return { read, failed };
+}
+
+/**
+ * Close every open P5 lead whose HubSpot deal was deleted or moved to Closed
+ * Lost. One watchdog pass reads them in batches, not 25 at a time, so a bulk
+ * delete does not leave the rest as New Lead. A read that fails closes nobody.
+ * A customer who has written in since the last sync is left for the push,
+ * which makes a new deal. Nothing here emails the customer. Running it again
+ * is a no-op: closed leads are not selected, and the delete mirror writes one
+ * audit row.
+ */
+export async function reconcileHubSpotDealClosures(): Promise<{ removed: number; lost: number; skipped: number }> {
+  const empty = { removed: 0, lost: 0, skipped: 0 };
+  const settings = await loadSettings();
+  if (!settings.featureFlags.hubspotIntegrationEnabled || !process.env.HUBSPOT_TOKEN) return empty;
+  const rows = await query<{ id: string; stage: string; hubspot_deal_id: string }>(
+    `SELECT id, stage, hubspot_deal_id FROM deal
+      WHERE hubspot_deal_id IS NOT NULL AND stage NOT IN ('Closed Won','Closed Lost')
+      ORDER BY last_hubspot_read_at ASC NULLS FIRST, id
+      LIMIT 1000`,
+  );
+  if (!rows.length) return empty;
+  const leads: OpenLead[] = rows.map((row) => ({ id: Number(row.id), stage: row.stage, hubspotDealId: row.hubspot_deal_id }));
+  const remotes = new Map<string, RemoteDeal>();
+  for (const ids of chunkIds([...new Set(leads.map((lead) => lead.hubspotDealId))])) {
+    const batch = await readDealBatch(ids);
+    if (!batch) continue;
+    for (const [id, remote] of batch) remotes.set(id, remote);
+  }
+  let removed = 0;
+  let lost = 0;
+  let skipped = 0;
+  for (const plan of planDealClosures(leads, remotes)) {
+    try {
+      if (plan.action === "remove") {
+        // A newer request still needs a deal. The pending push makes it.
+        if (await shouldRecreateDeal(plan.leadId, null)) { skipped++; continue; }
+        await mirrorRemovedDeal(plan.hubspotDealId);
+        removed++;
+        continue;
+      }
+      const lead = leads.find((item) => item.id === plan.leadId);
+      const applied = await query<{ id: string }>(
+        `UPDATE deal SET stage='Closed Lost',
+           closed_lost_reason=COALESCE(NULLIF(btrim(closed_lost_reason),''), $2),
+           closed_at=COALESCE(closed_at, now()),
+           next_action=NULL, next_action_at=NULL,
+           integration_sync_status='synced', last_integration_error=NULL, updated_at=now()
+         WHERE id=$1 AND stage NOT IN ('Closed Won','Closed Lost')
+         RETURNING id`,
+        [plan.leadId, plan.reason],
+      );
+      if (!applied.length) { skipped++; continue; }
+      await query(
+        `INSERT INTO audit_log (record_type,record_id,action,action_source,integration_source,new_value)
+         VALUES ('deal',$1,'hubspot_closed_lost','integration','hubspot',$2::jsonb)`,
+        [String(plan.leadId), JSON.stringify({ hubspotDealId: plan.hubspotDealId, reason: plan.reason })],
+      );
+      try {
+        const alignment = await import("../leads/stage-alignment.ts");
+        await alignment.onLeadStageChanged(plan.leadId, lead?.stage ?? "New Lead", "Closed Lost");
+      } catch (error) {
+        console.error("[hubspot] a closed-lost deal was not carried to QuickBooks:", (error as Error).message);
+      }
+      lost++;
+    } catch (error) {
+      skipped++;
+      console.error("[hubspot] a deal closure was not applied:", (error as Error).message);
+    }
+  }
+  return { removed, lost, skipped };
+}
+
+/** 200 and 207 both carry per-deal answers. Anything else closes nobody. */
+async function readDealBatch(ids: string[]) {
+  const token = process.env.HUBSPOT_TOKEN;
+  if (!token || !ids.length) return null;
+  try { await ensureP5HubSpotPortal(token); }
+  catch { return null; }
+  let response: Response;
+  try {
+    response = await fetch("https://api.hubapi.com/crm/v3/objects/deals/batch/read", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ properties: ["dealstage", "closed_lost_reason"], inputs: ids.map((id) => ({ id })) }),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    return null;
+  }
+  if (response.status !== 200 && response.status !== 207) return null;
+  const body = await response.json().catch(() => null);
+  if (!body || typeof body !== "object") return null;
+  return indexBatchRead(body as Parameters<typeof indexBatchRead>[0]);
 }

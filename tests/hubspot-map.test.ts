@@ -8,6 +8,7 @@ import {
   STAGE_BY_ID,
   STAGE_IDS,
   contactProperties,
+  contactUpdateProperties,
   dealProperties,
   hubspotProjectType,
   stageIdFor,
@@ -69,6 +70,24 @@ test("contact properties map to HubSpot's own field names", () => {
       phone: "+12085550177",
     }),
     { firstname: "Jane", lastname: "Doe", email: "jane@example.com", phone: "+12085550177" },
+  );
+});
+
+test("a later lead does not rename a contact that already has a name", () => {
+  const incoming = {
+    firstName: "[QA] H1 Outlet", lastName: "1204", email: null, phone: "+12085550100",
+  };
+  assert.deepEqual(
+    contactUpdateProperties(incoming, { firstName: "[QA] R1 Kitchen", lastName: "1204" }),
+    { phone: "+12085550100" },
+  );
+  assert.deepEqual(
+    contactUpdateProperties(incoming, { firstName: null, lastName: null }),
+    { firstname: "[QA] H1 Outlet", lastname: "1204", phone: "+12085550100" },
+  );
+  assert.deepEqual(
+    contactUpdateProperties(incoming, { firstName: "  ", lastName: "" }),
+    { firstname: "[QA] H1 Outlet", lastname: "1204", phone: "+12085550100" },
   );
 });
 
