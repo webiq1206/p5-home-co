@@ -198,7 +198,47 @@ export type CustomerEstimate = {
 
 /** Said under the divisions when a project is priced as a whole. It names no amount for any part of the work. */
 export const WHOLE_PROJECT_NOTE =
-  "This project is priced as a whole from our cost book. The work below is organized by construction division so you can see what the price covers. The divisions are not priced separately.";
+  "This project is priced as a whole. The work below is organized by construction division so you can see what the price covers. The divisions are not priced separately.";
+
+/** A typed size stays as entered when it is inside the limits. Only a value past either limit moves, and it moves to that limit. */
+export function clampNumber(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n));
+}
+
+/** "1 item" or "2 items". */
+export function countWords(n: number, singular: string, plural: string): string {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+/** How a counted list of small jobs reads: one item and one kind stay singular. */
+export function jobCountPhrase(items: number, kinds: number): string {
+  return `${countWords(items, "item", "items")} across ${countWords(kinds, "kind of job", "kinds of job")}`;
+}
+
+function pluralWord(word: string): boolean {
+  return /s$/i.test(word) && !/ss$/i.test(word);
+}
+
+/**
+ * "a kitchen remodel", "an accessory dwelling unit". A title that is already
+ * plural ("Repairs and small jobs", "Kitchen cabinets") takes no article.
+ */
+export function withArticle(title: string): string {
+  const text = title.charAt(0).toLowerCase() + title.slice(1);
+  const words = text.split(/\s+/).filter(Boolean);
+  if (pluralWord(words[0] ?? "") || pluralWord(words[words.length - 1] ?? "")) return text;
+  return `${/^[aeiou]/i.test(text) ? "an" : "a"} ${text}`;
+}
+
+/** Older saved sentences still name the internal book or use a stiff plural. The page reads the current words. */
+function plainCustomerText(sentence: string): string {
+  if (/division amounts|priced as a whole from our cost book/i.test(sentence)) return WHOLE_PROJECT_NOTE;
+  return sentence
+    .replace(/ from our cost book/gi, "")
+    .replace(/ and [^.]{0,160}?construction cost book/gi, "")
+    .replace(/\b(\d+) items across (\d+) kinds of job\b/g, (_, items: string, kinds: string) => jobCountPhrase(Number(items), Number(kinds)))
+    .replace(/\bcovers an? (repairs and small jobs|kitchen cabinets|built-ins and storage)\b/gi, "covers $1");
+}
 
 /**
  * The customer view as it may leave the server, for new and saved estimates
@@ -232,11 +272,22 @@ export function publicEstimate(view: CustomerEstimate): CustomerEstimate {
     ? {
         ...view.guide,
         rangeNotes: Array.isArray(view.guide.rangeNotes) ? view.guide.rangeNotes.map(String) : [],
-        overview: view.guide.overview.map((s) => (/division amounts/i.test(s) ? WHOLE_PROJECT_NOTE : s)),
+        overview: view.guide.overview.map((s) => plainCustomerText(String(s))),
       }
     : view.guide;
   const range = view.range ? { low: Number(view.range.low), high: Number(view.range.high) } : null;
-  return { ...view, range, divisions, divisionNote, guide };
+  const klass = CLASS_LABELS[view.estimateClass];
+  const summary = Array.isArray(view.summary) ? view.summary.map((s) => plainCustomerText(String(s))) : view.summary;
+  return {
+    ...view,
+    range,
+    divisions,
+    divisionNote,
+    guide,
+    summary,
+    classLabel: klass?.label ?? view.classLabel,
+    classStatement: klass?.statement ?? view.classStatement,
+  };
 }
 
 export function conditionHolds(cond: Cond, answers: Answers): boolean {
@@ -258,7 +309,7 @@ export function resolveAnswers(flow: ProjectFlow, given: Answers): Answers {
       out[q.id] = typeof value === "string" && q.options.some((o) => o.id === value) ? value : q.default;
     } else if (q.kind === "number") {
       const n = typeof value === "number" && Number.isFinite(value) ? value : q.default;
-      out[q.id] = Math.min(q.max, Math.max(q.min, Math.round(n / q.step) * q.step));
+      out[q.id] = clampNumber(n, q.min, q.max);
     } else {
       const counts: Record<string, number> = {};
       if (value && typeof value === "object") {
@@ -280,20 +331,23 @@ export const TIER_LABELS: Record<Tier, { label: string; hint: string }> = {
   luxury: { label: "Luxury", hint: "Top-of-line materials and custom work" },
 };
 
+const SITE_VISIT_NOTE = "We confirm measurements, conditions and selections at a site visit before giving you a final price.";
+
+/** One label on every result. The words under it follow the same shape: a preliminary range, then what we confirm before a final price. */
+export const INSTANT_PRELIMINARY_LABEL = "Instant preliminary estimate";
+
 export const CLASS_LABELS: Record<EstimateClass, { label: string; statement: string }> = {
   quote: {
-    label: "Preliminary estimate",
+    label: INSTANT_PRELIMINARY_LABEL,
     statement:
       "A preliminary range for the work listed, assuming standard conditions and access. We confirm the details before giving you a final price.",
   },
   preliminary: {
-    label: "Preliminary estimate",
-    statement:
-      "A preliminary range built from typical dimensions for the project you described. We confirm measurements, conditions and selections at a site visit before giving you a final price.",
+    label: INSTANT_PRELIMINARY_LABEL,
+    statement: `A preliminary range built from typical dimensions for the project you described. ${SITE_VISIT_NOTE}`,
   },
   budgetary: {
-    label: "Preliminary budgetary estimate",
-    statement:
-      "A budgetary range for early planning. Projects of this size are priced in detail during preconstruction, once drawings, site conditions and selections are known.",
+    label: INSTANT_PRELIMINARY_LABEL,
+    statement: `A preliminary range built from the project you described. ${SITE_VISIT_NOTE}`,
   },
 };

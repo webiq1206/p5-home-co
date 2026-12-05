@@ -49,6 +49,23 @@ export function plainCustomerLine(line:string):string{
     .replace(/[;,]?\s*(?:it is |this is )?not verified local (?:pricing|quotes)/gi,'; final selection to be confirmed').replace(/\bretry pricing research\b/gi,'try again').replace(/[ \t]+/g,' ').trim();
   return text.replace(/(^|[.!?]\s+)budget allowance/g,'$1Budget allowance');
 }
+/**
+ * Customer sentences must not name the internal cost book. The clause comes
+ * out; the rest of the sentence stays. Used on every customer projection,
+ * including an RE-10 result.
+ */
+export function withoutCostBookLanguage(text: string): string {
+  return text
+    .replace(/\s+from our cost book/gi, "")
+    .replace(/\s+and [^.]{0,180}?construction cost book/gi, "")
+    .replace(/\s+from [^.]{0,180}?construction cost book/gi, "")
+    .replace(/\bconstruction cost book\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .trim();
+}
+
 /** Final gate for one customer sentence: null means withhold it. */
 export function customerSentence(sentence:string):string|null{
   const hit=bannedCustomerCopy(sentence);

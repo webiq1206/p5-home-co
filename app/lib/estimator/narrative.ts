@@ -30,7 +30,7 @@ import { divisionName } from "../scopes/divisions.ts";
 import type { EstimateLine, ScopeTask } from "../scopes/types.ts";
 import type { BrandConfig } from "./brands.ts";
 import { DESIGN_CODES, ENGINEERING_CODES } from "./recipes.ts";
-import { WHOLE_PROJECT_NOTE, type Answers, type CustomerDivision, type EstimateClass, type EstimateGuide, type PropertyFacts } from "./types.ts";
+import { WHOLE_PROJECT_NOTE, withArticle, type Answers, type CustomerDivision, type EstimateClass, type EstimateGuide, type PropertyFacts } from "./types.ts";
 
 /**
  * A division with its share of the range. Internal only: the team report and
@@ -135,7 +135,6 @@ export function divisionRanges(lines: EstimateLine[], width: number, split?: Div
 export const SHARE_NOTE = WHOLE_PROJECT_NOTE;
 
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
-const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** What the finished project gives the homeowner, from their selections. Plain, no sales claims. */
 function outcome(input: NarrativeInput): string[] {
@@ -305,11 +304,11 @@ export function buildGuide(input: NarrativeInput, divisions: CustomerDivision[],
   if (input.property) basis.push(`public property records (${input.property.source})`);
   basis.push("the selections you made");
   basis.push(estimated ? "typical dimensions for the size you chose" : input.estimateClass === "budgetary" ? "the size you entered" : "the quantities you entered");
-  basis.push(`${input.brand.name}'s construction cost book`);
+  const developed = basis.length <= 1 ? (basis[0] ?? "what you told us") : `${basis.slice(0, -1).join(", ")} and ${basis.at(-1)}`;
   const overview = [
-    `This estimate covers ${/^[aeiou]/i.test(input.projectTitle) ? "an" : "a"} ${lower(input.projectTitle)}${input.address ? ` at ${input.address}` : ""}. You selected: ${input.summary.join("; ")}.`,
+    `This estimate covers ${withArticle(input.projectTitle)}${input.address ? ` at ${input.address}` : ""}. You selected: ${input.summary.join("; ")}.`,
     range ? `The preliminary range is ${money(range.low)} to ${money(range.high)}.` : "Our team is reviewing this project before giving you a range.",
-    `It was developed from ${basis.slice(0, -1).join(", ")} and ${basis.at(-1)}.`,
+    `It was developed from ${developed}.`,
     input.estimateClass === "budgetary"
       ? "It is an early budgeting range. It narrows as drawings, site conditions and selections are defined."
       : "It is an initial budgeting range. It narrows once we have measured, seen the existing conditions and confirmed your selections.",

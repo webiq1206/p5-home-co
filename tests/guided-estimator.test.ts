@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { BRAND_CONFIGS } from "../app/lib/estimator/brands.ts";
-import { customerConfirmation, teamReport } from "../app/lib/estimator/emails.ts";
+import { customerConfirmation, lineMarginLabel, percentFromShown, reportContactId, reportContactUrl, teamReport } from "../app/lib/estimator/emails.ts";
 import { FLOWS, TRADES, estimatorEntry, flowById, tradeCards } from "../app/lib/estimator/flows.ts";
 import {
   CROSS_CHECK_BAND,
@@ -28,7 +28,7 @@ import { buildRecipe, recipeProjects } from "../app/lib/estimator/recipes.ts";
 import { shareProfileCodes, splitByDivision } from "../app/lib/estimator/shares.ts";
 import type { GuidedRow } from "../app/lib/estimator/store.ts";
 import { handleSubmit } from "../app/lib/estimator/submit.ts";
-import { WHOLE_PROJECT_NOTE, publicEstimate, resolveAnswers, type Answers, type BrandId, type CustomerEstimate, type Tier } from "../app/lib/estimator/types.ts";
+import { CLASS_LABELS, INSTANT_PRELIMINARY_LABEL, WHOLE_PROJECT_NOTE, publicEstimate, resolveAnswers, withArticle, type Answers, type BrandId, type CustomerEstimate, type Tier } from "../app/lib/estimator/types.ts";
 import { costBookEntry } from "../app/lib/scopes/costbook.ts";
 import { buildEstimatePayload } from "../app/lib/scopes/estimate.ts";
 import { P5_ITEMS } from "../app/lib/scopes/qbo.ts";
@@ -1005,4 +1005,152 @@ test("the estimator page has one server-rendered H1, a plain sentence and a desc
   assert.ok(description.length > 0 && description.length <= 160, String(description.length));
   // The embed keeps its own layout and gains no H1.
   assert.doesNotMatch(readFileSync(path.join(import.meta.dirname, "../app/estimator/embed/page.tsx"), "utf8"), /<h1/);
+});
+
+const shown = (project: string, answers: Answers = {}, brand: BrandId = "remodeling") =>
+  customerEstimate(price(project, answers, "mid", brand), { token: "t".repeat(40), address: "100 Example Ave, Boise, ID 83702", createdAt: NOW, officialCopy: "after-review" });
+
+test("customer copy never names the cost book, on every brand and project, and every result uses one label", () => {
+  assert.deepEqual(
+    [...new Set(Object.values(CLASS_LABELS).map((item) => item.label))],
+    [INSTANT_PRELIMINARY_LABEL],
+  );
+  const kitchen = shown("kitchen-remodel");
+  const bath = shown("bathroom-remodel", { bath: "hall" });
+  const basement = shown("basement-finish", { sqft: 800 });
+  const note = (view: CustomerEstimate) => view.classStatement.slice(view.classStatement.indexOf(". ") + 2);
+  assert.equal(kitchen.classLabel, INSTANT_PRELIMINARY_LABEL);
+  assert.equal(bath.classLabel, kitchen.classLabel);
+  assert.equal(basement.classLabel, kitchen.classLabel);
+  assert.equal(note(basement), note(kitchen));
+  assert.equal(note(bath), note(kitchen));
+  assert.match(basement.classStatement, /^A preliminary range built from the project you described\. /);
+  assert.doesNotMatch(basement.classStatement, /budgetary/i);
+  for (const brand of Object.values(BRAND_CONFIGS)) {
+    for (const project of brand.projects) {
+      const view = shown(project, {}, brand.id);
+      const words = JSON.stringify({
+        label: view.classLabel,
+        statement: view.classStatement,
+        summary: view.summary,
+        note: view.divisionNote,
+        guide: view.guide,
+        steps: view.nextSteps,
+      });
+      assert.doesNotMatch(words, /cost book/i, `${brand.id}/${project}`);
+      assert.equal(view.classLabel, INSTANT_PRELIMINARY_LABEL, `${brand.id}/${project}`);
+    }
+  }
+  const construction = shown("custom-home", {}, "construction");
+  const handyman = shown("handyman", { tasks: { faucet: 1 } }, "handyman");
+  const p5 = shown("kitchen-remodel", {}, "p5");
+  const cabinets = shown("kitchen-cabinets", {}, "cabinet");
+  const p5Cabinets = shown("kitchen-cabinets", {}, "p5");
+  const constructionWords = `${construction.guide.overview.join("\n")} ${construction.divisionNote ?? ""}`;
+  assert.match(constructionWords, /priced as a whole/);
+  for (const [name, view] of [
+    ["construction", construction],
+    ["handyman", handyman],
+    ["p5 estimator", p5],
+    ["cabinet", cabinets],
+    ["p5 cabinets", p5Cabinets],
+  ] as const) {
+    assert.doesNotMatch(`${view.guide.overview.join("\n")} ${view.divisionNote ?? ""} ${view.classStatement}`, /cost book/i, name);
+  }
+});
+
+test("a handyman result uses no article on a plural title and pluralizes one item and one kind", () => {
+  const one = price("handyman", { tasks: { faucet: 1 } }, "mid", "handyman");
+  const overview = one.guide.overview.join("\n");
+  assert.match(overview, /covers repairs and small jobs/);
+  assert.doesNotMatch(overview, /covers an? repairs/);
+  assert.ok(one.summary.includes("1 item across 1 kind of job"), one.summary.join(" | "));
+  const twoKinds = price("handyman", { tasks: { faucet: 1, light: 1 } }, "mid", "handyman");
+  assert.ok(twoKinds.summary.includes("2 items across 2 kinds of job"), twoKinds.summary.join(" | "));
+  const twoItems = price("handyman", { tasks: { faucet: 2 } }, "mid", "handyman");
+  assert.ok(twoItems.summary.includes("2 items across 1 kind of job"), twoItems.summary.join(" | "));
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const brand of ["p5", "cabinet"] as const) {
+    for (const project of BRAND_CONFIGS[brand].projects) {
+      const flow = flowById(project)!;
+      const answers = project === "handyman" ? { tasks: { faucet: 1 } } : {};
+      const opening = price(project, answers, "mid", brand).guide.overview.find((sentence) => sentence.startsWith("This estimate covers")) ?? "";
+      const titled = withArticle(flow.title);
+      assert.match(opening, new RegExp(`This estimate covers ${escape(titled)}(?: at |\\.)`), `${brand}/${project}: ${opening}`);
+      assert.doesNotMatch(opening, /covers an? kitchen cabinets|covers an? repairs|covers an? built-ins/, `${brand}/${project}`);
+    }
+  }
+  const cabinets = price("kitchen-cabinets", {}, "mid", "cabinet").guide.overview.join("\n");
+  assert.match(cabinets, /This estimate covers kitchen cabinets at /);
+  assert.doesNotMatch(cabinets, /covers an? kitchen cabinets/);
+});
+
+test("a typed in-range size stays as typed, and only an out-of-range size clamps", () => {
+  const basement = flowById("basement-finish")!;
+  assert.equal(resolveAnswers(basement, { sqft: 799 }).sqft, 799);
+  assert.equal(resolveAnswers(basement, { sqft: 50 }).sqft, 200);
+  assert.equal(resolveAnswers(basement, { sqft: 9000 }).sqft, 3000);
+  const priced = price("basement-finish", { sqft: 799 });
+  const line = priced.doc.tasks.find((task) => task.costCode === "90-40-02");
+  assert.equal(line?.quantity?.value, 799);
+  assert.notEqual(line?.quantity?.value, 800);
+  for (const flow of FLOWS) {
+    for (const question of flow.questions) {
+      if (question.kind !== "number") continue;
+      const inside = question.min + 1;
+      if (inside < question.max && (inside - question.min) % question.step !== 0) {
+        const kept = resolveAnswers(flow, { [question.id]: inside });
+        if (question.id in kept) assert.equal(kept[question.id], inside, `${flow.id}.${question.id} snapped ${inside}`);
+      }
+      const low = resolveAnswers(flow, { [question.id]: question.min - 25 });
+      const high = resolveAnswers(flow, { [question.id]: question.max + 25 });
+      if (question.id in low) assert.equal(low[question.id], question.min, `${flow.id}.${question.id} low`);
+      if (question.id in high) assert.equal(high[question.id], question.max, `${flow.id}.${question.id} high`);
+    }
+  }
+});
+
+test("the team email shows each line's margin and a percent taken from the dollars it prints", () => {
+  const links = { scopeUrl: null, qboUrl: null, estimateNumber: null, status: "Waiting for team review", customerViewUrl: "https://p5homeco.com/estimator/e/x" };
+  const contact = "https://app-na2.hubspot.com/contacts/247066159/record/0-1/456";
+  const lead = { dealId: 412, adminUrl: "https://p5homeco.com/admin/lead/412", hubspotDealUrl: "https://app-na2.hubspot.com/contacts/247066159/record/0-3/123", hubspotContactUrl: contact, attribution: [] as { label: string; value: string }[] };
+  for (const [project, answers] of [
+    ["kitchen-remodel", {}],
+    ["bathroom-remodel", { bath: "hall" }],
+    ["basement-finish", { sqft: 800 }],
+  ] as const) {
+    const estimate = price(project, answers, "mid", "remodeling");
+    const message = teamReport(rowFor(estimate), { ...links, lead });
+    assert.ok(message.html.includes(`href="${contact}"`), `${project} contact link`);
+    assert.ok(message.text.includes(`HubSpot contact: ${contact}`), `${project} contact line`);
+    for (const line of internalReport(estimate).lines) {
+      const label = `margin ${lineMarginLabel(line.cost, line.price)}`;
+      assert.ok(message.text.includes(label), `${project} text ${line.description}: ${label}`);
+      assert.ok(message.html.includes(label), `${project} html ${line.description}: ${label}`);
+    }
+    const customer = customerConfirmation(rowFor(estimate), links.customerViewUrl);
+    assert.doesNotMatch(customer.text, /margin|cost book|internal cost|markup|\boverhead\b/i, `${project} customer text`);
+    assert.doesNotMatch(customer.html, /Gross margin|margin \d|cost book|Internal cost|unit cost|markup/i, `${project} customer html`);
+  }
+  const sample = rowFor(price("kitchen-remodel", {}, "mid", "remodeling"));
+  sample.internal_report = {
+    ...sample.internal_report,
+    totalPrice: 10000,
+    range: { low: 10000, high: 10709, width: 0.07, risks: [] },
+    lines: sample.internal_report.lines.slice(0, 1).map((line) => ({ ...line, cost: 9291, price: 10000 })),
+  };
+  const narrow = teamReport(sample, links);
+  assert.equal(percentFromShown(10709 - 10000, 10000), "7.09%");
+  assert.match(narrow.text, /7\.09% above the base price/);
+  assert.match(narrow.text, /margin 7\.09%/);
+  assert.doesNotMatch(narrow.text, /7\.0% above/);
+  sample.internal_report = { ...sample.internal_report, range: { ...sample.internal_report.range, high: 10714 }, lines: sample.internal_report.lines.map((line) => ({ ...line, cost: 9286, price: 10000 })) };
+  const wider = teamReport(sample, links);
+  assert.match(wider.text, /7\.14% above the base price/);
+  assert.match(wider.text, /margin 7\.14%/);
+  const waiting = teamReport(rowFor(price("basement-finish", { sqft: 800 }, "mid", "remodeling")), links);
+  assert.match(waiting.text, /HubSpot contact: syncing/);
+  assert.match(waiting.html, /Contact: syncing/);
+  assert.equal(reportContactId("111", "456"), "111");
+  assert.equal(reportContactUrl(null, "456"), contact);
 });

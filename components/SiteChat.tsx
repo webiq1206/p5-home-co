@@ -6,11 +6,12 @@ import { usePathname } from "next/navigation";
 import { track, trackAcceptedInquiry } from "../app/analytics";
 import { PUBLIC_PHONE_DISPLAY } from "../app/publicIdentity";
 import { isNewAcceptedInquiry } from "../app/quote/conversion.ts";
+import { noteReply } from "../app/lib/chat/noteReply.ts";
 import { captureAttribution } from "../lib/p5/browserAttribution.ts";
 import styles from "./SiteChat.module.css";
 import SaveContactButton from "./SaveContactButton";
 
-type Line = { role: "user" | "team"; content: string };
+type Line = { role: "user" | "team"; content: string; href?: string | null };
 
 const GREETING = `Tell us what your home needs. Call ${PUBLIC_PHONE_DISPLAY} anytime, or type a short note here and we will route it to the right P5 team.`;
 
@@ -129,10 +130,11 @@ export default function SiteChat() {
       return;
     }
     setError("");
+    const reply = noteReply(text);
     setLines((current) => [
       ...current,
       { role: "user", content: text },
-      { role: "team", content: "What is your name and phone? We will send this note to the right team." },
+      { role: "team", content: reply.content, href: reply.href },
     ]);
     setNote("");
     setPhase("contact");
@@ -205,7 +207,15 @@ export default function SiteChat() {
       </header>
       <ul className={styles.log}>
         {lines.map((line, index) => (
-          <li key={`${line.role}-${index}`} className={line.role === "user" ? styles.user : styles.team}>{line.content}</li>
+          <li key={`${line.role}-${index}`} className={line.role === "user" ? styles.user : styles.team}>
+            {line.content}
+            {line.href ? (
+              <>
+                {" "}
+                <a className={styles.continue} href={line.href}>Get an instant estimate</a>
+              </>
+            ) : null}
+          </li>
         ))}
       </ul>
       {phase !== "sent" && (
