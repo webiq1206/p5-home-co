@@ -21,10 +21,13 @@ export async function enqueueSubmission(...args:Parameters<typeof enqueueSubmiss
 async function enqueueSubmissionImpl(id:string,revision:number,record:any){
   const operator=qaOperationContext();
   if(operator&&(operator.draftId!==id||!suppressSyntheticEstimateNotifications(record)||record.contact?.email||record.contact?.phone))throw new Error('QA submission contact safeguards failed.');
-  // The operator harness sends nothing. A [QA] name outside that harness is a
-  // real request: the team email and the HubSpot lead go out, and only a
-  // customer confirmation to @example.invalid is left out.
-  const harness=Boolean(operator);
+  // The operator harness, and a [QA] name with no email and no phone, sends
+  // nothing. A [QA] name someone can be reached about is a real request: the
+  // team email and the HubSpot lead go out, and only a customer confirmation
+  // to @example.invalid is left out.
+  const qaName=suppressSyntheticEstimateNotifications(record);
+  const phone=String(record.contact?.phone||'').trim();
+  const harness=Boolean(operator)||(qaName&&!String(record.contact?.email||'').trim()&&!phone);
   const recipients=harness?[]:await adminRecipients();if(!harness&&!recipients.length)throw new Error("No estimate administrator is configured");
   const email=String(record.contact?.email||'').trim();
   const sendCustomer=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&!reservedTestEmail(email);

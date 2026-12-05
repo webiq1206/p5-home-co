@@ -49,7 +49,7 @@ export async function capturePricingDelivery(result:any,scope:any,artifacts:stri
     db=await load('database');
     const store=await load('store'),outbox=await load('outbox'),capture=await load('deliveryAdapter');
     const id=randomUUID(),key=randomBytes(32).toString('hex');
-    const contact={name:'Synthetic Qualification',email:'qualification-customer@example.invalid',phone:''};
+    const contact={name:'Synthetic Qualification',email:'qualification-customer@example.test',phone:''};
     const payload={text:scope.text,answers:scope.answers,extraction:scope.extraction||null,reviewed:scope.extraction?scope:null,contact};
     const first=await store.saveDraft(id,key,'qualification',payload,0);
     const uploads=[];
