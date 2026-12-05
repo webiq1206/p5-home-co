@@ -6,12 +6,15 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
-import { priceBookSummary } from "../lib/p5/priceBook.ts";
+import { PRICE_BOOK_VERSION, priceBookSummary } from "../lib/p5/priceBook.ts";
+import { documentScopeFingerprint, pricingScopeFingerprint } from "../lib/p5/pricingCache.ts";
+import { EMPTY_CONFIGURATION } from "../lib/p5/costBook.ts";
+import { setDefaultPricing, type ActivePricing } from "../lib/p5/pricingContext.ts";
+import type { ReviewedScope } from "../lib/p5/scope.ts";
 import { baselinePricing } from "../lib/p5/pricingReleaseScope.ts";
 import {
   fetchPricingRelease, registerPricingSource, resetSitePricingMemory, sanitizePricingProblem, sitePricing, sitePricingHealth, warmSitePricing,
 } from "../lib/p5/pricingReleaseClient.ts";
-import type { ActivePricing } from "../lib/p5/pricingContext.ts";
 
 const published = (): ActivePricing => ({ ...baselinePricing(), version: "P5-BID-2026-11-29", source: "published", generation: 4 });
 
@@ -106,6 +109,37 @@ test("warmSitePricing loads the release before any priced request", async () => 
   assert.equal(priceBookSummary().release?.digest, health.active?.digest);
   resetSitePricingMemory();
   registerPricingSource(version => fetchPricingRelease(version));
+});
+
+test("two release digests make two price cache entries for the same scope", () => {
+  const scope = { text: "Replace a faucet.", answers: { service: "handyman" }, extraction: null, uploads: [], reviewedAt: "2026-12-04T00:00:00.000Z", corrections: [] } as ReviewedScope;
+  const first = baselinePricing();
+  const second: ActivePricing = { ...first, version: "P5-BID-2026-11-29", digest: "b".repeat(64), source: "published" };
+  const store = new Map<string, { price: number }>();
+  const save = (digestRelease: ActivePricing | undefined, price: number) => {
+    setDefaultPricing(digestRelease);
+    const key = pricingScopeFingerprint(scope, EMPTY_CONFIGURATION);
+    store.set(key, { price });
+    return key;
+  };
+  const unloaded = save(undefined, 0);
+  const baselineKey = save(first, 100);
+  const publishedKey = save(second, 125);
+  assert.notEqual(baselineKey, publishedKey);
+  assert.notEqual(unloaded, baselineKey);
+  assert.notEqual(unloaded, publishedKey);
+  assert.equal(store.size, 3);
+  setDefaultPricing(second);
+  assert.equal(store.get(pricingScopeFingerprint(scope, EMPTY_CONFIGURATION))?.price, 125);
+  setDefaultPricing(first);
+  assert.equal(store.get(pricingScopeFingerprint(scope, EMPTY_CONFIGURATION))?.price, 100);
+  assert.notEqual(documentScopeFingerprint(scope, EMPTY_CONFIGURATION), (() => {
+    setDefaultPricing(second);
+    return documentScopeFingerprint(scope, EMPTY_CONFIGURATION);
+  })());
+  setDefaultPricing(undefined);
+  assert.equal(pricingScopeFingerprint(scope, EMPTY_CONFIGURATION), unloaded);
+  assert.equal(PRICE_BOOK_VERSION.length, 12);
 });
 
 test("the public release route loads pricing before it reads the book and returns health", () => {

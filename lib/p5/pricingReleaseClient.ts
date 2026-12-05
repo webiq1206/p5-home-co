@@ -11,12 +11,12 @@
  * needs is missing, or a unit changed) leaves the last verified release in use;
  * before any release was verified, the catalog compiled into the build.
  */
-import { setDefaultPricing, type ActivePricing } from "./pricingContext.ts";
+import { activePricing, setDefaultPricing, type ActivePricing } from "./pricingContext.ts";
 import { baselinePricing, runWithPricing } from "./pricingReleaseScope.ts";
 import {
   digestPricingSnapshot, requireCatalogCompatibility, validPricingDigest, validPricingVersion, validatePricingSnapshot,
 } from "./pricingRelease.ts";
-import { PRICE_BOOK } from "./priceBook.ts";
+import { PRICE_BOOK, PRICE_BOOK_VERSION } from "./priceBook.ts";
 
 export const P5_PRICING_RELEASE_URL = "https://p5homeco.com/api/pricing/release";
 const SOURCE = Symbol.for("p5.pricing.source");
@@ -87,6 +87,15 @@ function noteFallback(release: ActivePricing): void {
   const gap = `This site is pricing from the ${release.source} release ${release.version} while the published release ${published.version} is in force.`;
   rememberProblem(prior && !prior.startsWith("This site is pricing from") ? `${gap} ${prior}` : gap);
   console.error("[pricing-release]", lastProblem?.message);
+}
+
+/**
+ * Digest of the release this process is pricing from. The compiled price book
+ * hash when nothing has been loaded, so a cache key still changes if the book
+ * compiled into the build changes.
+ */
+export function activeReleaseDigest(): string {
+  return activePricing()?.digest ?? PRICE_BOOK_VERSION;
 }
 
 /** The release this site prices from right now. Never throws. */

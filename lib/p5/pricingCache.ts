@@ -1,4 +1,5 @@
 import {NET_POLICY_VERSION} from "./netPricingPolicy.ts";
+import {activeReleaseDigest} from "./pricingReleaseClient.ts";
 import {createHash} from 'node:crypto';
 import {ESTIMATOR_BRAND} from './brand.ts';
 import {MODEL_POLICY_VERSION} from './modelPolicy.ts';
@@ -45,6 +46,7 @@ export const configurationIdentity=(configuration:EstimatorConfiguration)=>diges
   configuration.planningCatalog?.version||null,
   (configuration.planningCatalog?.rates||[]).map(rate=>[rate.code,rate.unit,rate.amount,rate.type,rate.description,rate.source,rate.basis]).sort(),
   configuration.finance,
+  activeReleaseDigest(),
   configuration.projectServiceDefaults??null,
   [...(configuration.costBooks||[])].sort((a,b)=>a.service.localeCompare(b.service)),
   [...(configuration.regionalRates||[])].sort((a,b)=>a.id.localeCompare(b.id)),
