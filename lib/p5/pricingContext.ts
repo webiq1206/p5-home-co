@@ -4,9 +4,12 @@
  * Every price is computed from ONE approved release: the catalog lines and the
  * bid rules published together. A server entry point resolves the release once
  * and runs the whole calculation inside it (pricingReleaseScope.ts); the book
- * and policy helpers read it through activePricing(). With no release in scope
- * they use the catalog and rules compiled into this build, which is the
- * baseline every published release is checked against.
+ * and policy helpers read it through activePricing().
+ *
+ * The catalog compiled into this build is the old book. It prices a calculation
+ * only when P5_COMPILED_BOOK=test (the test runner and local checks). A customer
+ * request never uses it: no published, fetched, or stale release means pricing
+ * is unavailable (owner, 4 December 2026, t2199u).
  */
 import type { PricingSnapshot } from "./pricingRelease.ts";
 
@@ -16,10 +19,24 @@ export type ActivePricing = {
   /** SHA-256 of the canonical snapshot. */
   digest: string;
   snapshot: PricingSnapshot;
-  /** Where it came from: the release table, a sibling site's fetch, or the compiled baseline. */
-  source: "published" | "fetched" | "cached" | "baseline";
+  /** Where it came from. "unavailable" is not a book: nothing may be quoted from it. */
+  source: "published" | "fetched" | "cached" | "baseline" | "unavailable";
   generation?: number | null;
 };
+
+/** The compiled book may price a calculation only in tests. Production never sets this. */
+export function compiledBookAllowed(env: Record<string, string | undefined> | undefined = typeof process === "undefined" ? undefined : process.env): boolean {
+  return env?.P5_COMPILED_BOOK === "test";
+}
+
+/** A customer path hit this instead of quoting the compiled book. */
+export class PricingUnavailableError extends Error {
+  readonly code = "pricing-unavailable";
+  constructor(message = "Call for pricing.") {
+    super(message);
+    this.name = "PricingUnavailableError";
+  }
+}
 
 const KEY = Symbol.for("p5.pricing.active");
 type Reader = () => ActivePricing | undefined;

@@ -25,6 +25,39 @@ test("a version with no pricing yet is not locked", async () => {
   assert.equal(await lockedPricing({ pricing: null } as never), null);
 });
 
+test("a new scope prices on the release in force after a release change, and a saved scope keeps its digest", async () => {
+  const { baselinePricing, runWithPricing } = await import("../lib/p5/pricingReleaseScope.ts");
+  const { priceScope } = await import("../app/lib/scopes/pricing.ts");
+  const { emptyScope, DEFAULT_SCOPE_SETTINGS } = await import("../app/lib/scopes/types.ts");
+  const { forgetSitePricing, registerPricingSource, resetSitePricingMemory, sitePricing } = await import("../lib/p5/pricingReleaseClient.ts");
+  const { fetchPricingRelease } = await import("../lib/p5/pricingReleaseClient.ts");
+  const first = baselinePricing();
+  const next = { ...first, version: "P5-BID-NEXT", digest: "c".repeat(64), source: "published" as const };
+  const doc = emptyScope();
+  doc.summary = "New scope after the release change";
+  doc.tasks = [{
+    id: "t1", title: "Install baseboard", description: "Install new baseboard.", phase: "construction", division: "06",
+    bucket: "approved", certainty: "confirmed", performer: "subcontractor", evidence: [], costCode: "06-20-26",
+    quantity: { measurementId: "m1" },
+  }];
+  doc.measurements = [{ id: "m1", label: "Baseboard length", value: 40, unit: "LF", status: "documented", evidence: [] }];
+  const ctx = { service: "kitchen", finishTier: "mid" as const, settings: DEFAULT_SCOPE_SETTINGS, acknowledged: new Set<string>(), now: new Date("2026-12-04T12:00:00Z") };
+  const saved = runWithPricing(first, () => priceScope(doc, ctx));
+  const created = runWithPricing(next, () => priceScope(doc, ctx));
+  assert.equal(saved.policy.pricingRelease?.digest, first.digest);
+  assert.equal(created.policy.pricingRelease?.digest, next.digest);
+  assert.notEqual(created.policy.pricingRelease?.digest, saved.policy.pricingRelease?.digest);
+  resetSitePricingMemory();
+  registerPricingSource(async () => next);
+  forgetSitePricing();
+  assert.equal((await sitePricing()).digest, next.digest);
+  const locked = await lockedPricing({ pricing: saved } as never);
+  assert.equal(locked?.policy.pricingRelease?.digest, first.digest);
+  assert.equal(await lockedPricing({ pricing: created } as never), null);
+  resetSitePricingMemory();
+  registerPricingSource(version => fetchPricingRelease(version));
+});
+
 test("a version priced under another approved release keeps its saved prices, even on the same catalog", async () => {
   const { baselinePricing } = await import("../lib/p5/pricingReleaseScope.ts");
   const withRelease = (digest: string) => ({ pricing: { lines: [], totals: { price: 1 }, policy: { costBookVersion: COST_BOOK_VERSION, pricingRelease: { version: "P5-OLDER", digest, source: "published" } } } }) as never;

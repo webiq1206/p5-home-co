@@ -1,6 +1,9 @@
 // Generated from the owner's master price book by scripts/p5-build-price-book.mjs. Do not edit by hand.
 // Every amount is a DIRECT COST in USD: no overhead, profit or contingency. The estimator applies
 // the owner's margin policy once, after direct costs.
+// Compiled baseline only (owner, 4 December 2026, t2199u). These rows are the old book kept so
+// tests and local checks can run when P5_COMPILED_BOOK=test. They never price a customer. A
+// published release is the only book a visitor, a brand site, or a scope quote may use.
 /** [code, division, section, lineItem, uom, costType, allowance, laborShare, flags(NC,RM,HM,CAB,RE-10,CommTI,ResTI as bits), finishSensitive, builder, mid, high, luxury, remodelPremium, notes] */
 export type PriceBookRow=[string,string,string,string,string,string,string,number|null,number,0|1,number,number,number,number,number,string];
 export const PRICE_BOOK_SOURCE="P5 Cost Database 2026.xlsx (Master sheet)";

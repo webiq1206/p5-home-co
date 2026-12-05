@@ -43,7 +43,7 @@ export function conceptsOf(value:unknown):Set<number> {
 const shared=<V>(a:Set<V>,b:Set<V>)=>{let n=0;for(const v of a)if(b.has(v))n++;return n;};
 /** A rate's own name, as distinct from the section and division it is filed under. */
 const nameOf=(description:string)=>{const cut=description.indexOf(' (');return cut>0?description.slice(0,cut):description;};
-export const FOUNDATION_CODES=['03-17-01-M','03-17-01-L','03-15-02-M','03-15-02-L','03-16-01-M','03-16-01-L','03-14-01-M','03-14-01-L','03-04-01','03-04-02','03-04-03','03-05-02-M','03-05-02-L','REF-GENERAL-HOUR','REF-PLUMBING-HOUR','REF-ELECTRICAL-HOUR'];
+export const FOUNDATION_CODES=['03-15-02-M','03-15-02-L','03-16-01-M','03-16-01-L','03-14-01-M','03-14-01-L','03-04-01','03-04-02','03-04-03','03-05-02-M','03-05-02-L','REF-GENERAL-HOUR','REF-PLUMBING-HOUR','REF-ELECTRICAL-HOUR'];
 /** Rates every batch should see: the planning model's foundation, and hourly trade labor. */
 const LEGACY_GENERAL=/^(?:REF-|RC-LAB-|RC-GC-|RC-DISP-|RC-EQ-|RC-MOB-|RC-PERMIT-|RC-CLEAN-|RC-INSPECT-)/;
 const alwaysOffered=(rate:{code:string;type?:string;unit?:string})=>FOUNDATION_CODES.includes(rate.code)||LEGACY_GENERAL.test(rate.code)||(rate.type==='Labor'&&/^(?:HR|HRS)$/i.test(String(rate.unit||'')));

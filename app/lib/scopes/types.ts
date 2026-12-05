@@ -7,6 +7,7 @@
  */
 
 import type { ProjectServicePlan,ProjectServiceBasis,ProjectServiceCode,ProjectServiceItemId } from "../../../lib/p5/projectServices.ts";
+import { releasedHandymanHour } from "../../../lib/p5/netPricingPolicy.ts";
 export type PhaseId = "pre-construction" | "construction";
 
 /** Where a statement came from. `t` is seconds into the recording (whole project timeline). */
@@ -350,7 +351,8 @@ export const HANDYMAN_HOURLY_RATE = 95;
 
 /** The customer's hourly price for P5 labor on a service. */
 export function laborRateFor(service: string, settings: Pick<ScopeSettings, "laborRate">): number {
-  return service === "handyman" ? HANDYMAN_HOURLY_RATE : settings.laborRate;
+  // The handyman hour is the release in scope (01-01-01). HANDYMAN_HOURLY_RATE remains the compiled baseline.
+  return service === "handyman" ? releasedHandymanHour() : settings.laborRate;
 }
 
 export const DEFAULT_SCOPE_SETTINGS: ScopeSettings = {

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {PRICE_BOOK as MASTER_PRICE_BOOK,PRICE_BOOK_SOURCE,type PriceBookRow} from './priceBookData.ts';
 import {PROJECT_SERVICE_ROLES,PROJECT_SERVICE_RATE,projectServiceCode} from './projectServices.ts';
 import type {PlanningRate} from './planningBooks.ts';
-import {activePricing} from './pricingContext.ts';
+import {activePricing, compiledBookAllowed, PricingUnavailableError} from './pricingContext.ts';
 /** Owner-authorized final-price supplement; never edit generated master rows. */
 export const PRICE_BOOK:PriceBookRow[]=[
  ...MASTER_PRICE_BOOK.filter(row=>!projectServiceCode(row[0])),
@@ -77,8 +77,10 @@ export const PRICE_BOOK_PERCENTAGE=PRICE_BOOK.filter(row=>row[5]==='Percentage'&
 export const PRICE_BOOK_INVALID=PRICE_BOOK.filter(row=>!PRICE_BOOK_RATEABLE.includes(row)&&!PRICE_BOOK_PERCENTAGE.includes(row));
 if(PRICE_BOOK_INVALID.length)throw new Error('The price book contains unsupported units or cost types: '+PRICE_BOOK_INVALID.map(row=>row[0]).join(', '));
 /** The catalog this calculation prices from: the approved release in scope
- * (pricingContext.ts), or the book compiled into this build. Derived lists are
- * cached per release, so a request never mixes two books. */
+ * (pricingContext.ts). Derived lists are cached per release, so a request never
+ * mixes two books. The compiled book is used only when P5_COMPILED_BOOK=test.
+ * Any other caller with no published, fetched, or stale release throws, so a
+ * customer is never quoted from priceBookData.ts. */
 type BookView={rows:readonly PriceBookRow[];rateable:PriceBookRow[];byCode:Map<string,PriceBookRow>;version:string};
 const VIEWS=new WeakMap<object,BookView>();
 function bookView(rows:readonly PriceBookRow[]):BookView{
@@ -92,7 +94,12 @@ function bookView(rows:readonly PriceBookRow[]):BookView{
   }
   return view;
 }
-export const activeBook=():BookView=>bookView(activePricing()?.snapshot.lines??PRICE_BOOK);
+export const activeBook=():BookView=>{
+  const release=activePricing();
+  if(release&&(release.source==="published"||release.source==="fetched"||release.source==="cached"))return bookView(release.snapshot.lines);
+  if(compiledBookAllowed()&&(!release||release.source==="baseline"))return bookView(release?.snapshot.lines??PRICE_BOOK);
+  throw new PricingUnavailableError();
+};
 /** One catalog row by book id (08-71-01) or catalog id (PB-08-71-01), from the release in scope. */
 export const activeBookRow=(code:string|null|undefined):PriceBookRow|undefined=>activeBook().byCode.get(String(code||'').replace(/^PB-/,''));
 /** Content hash of the catalog in scope. Equals PRICE_BOOK_VERSION for the compiled book. */
@@ -187,7 +194,14 @@ export function priceBookRates(answers:{service?:string|null;finish?:string|null
  * estimate that records it can always be traced to the exact prices it used. */
 export const PRICE_BOOK_VERSION=createHash('sha256').update(JSON.stringify(PRICE_BOOK)).digest('hex').slice(0,12);
 export function priceBookSummary(){
-  const book=activeBook(),release=activePricing();
-  return {source:PRICE_BOOK_SOURCE,version:book.version,lines:book.rows.length,rateable:book.rateable.length,percentage:book.rows.length-book.rateable.length,
-    release:release?{version:release.version,digest:release.digest,source:release.source}:null};
+  try{
+    const book=activeBook(),release=activePricing();
+    const quotable=release&&release.source!=="unavailable"&&release.source!=="baseline";
+    return {source:PRICE_BOOK_SOURCE,version:book.version,lines:book.rows.length,rateable:book.rateable.length,percentage:book.rows.length-book.rateable.length,
+      release:quotable?{version:release.version,digest:release.digest,source:release.source}:release?.source==="baseline"&&compiledBookAllowed()?{version:release.version,digest:release.digest,source:release.source}:null,
+      unavailable:false as const};
+  }catch(error){
+    if(!(error instanceof PricingUnavailableError))throw error;
+    return {source:PRICE_BOOK_SOURCE,version:null,lines:0,rateable:0,percentage:0,release:null,unavailable:true as const};
+  }
 }

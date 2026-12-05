@@ -2,6 +2,7 @@ import {COST_CATEGORIES,DEFAULT_FINANCE,SERVICE_MATRIX,type CostCategory,type Se
 import {SCOPE_FIELDS,type ScopeAnswers,type ScopeField,type ReviewedScope} from './scope.ts';
 import type {CostRule,EstimatorConfiguration,ServiceCostBook} from './costBook.ts';
 import {supportedUnit} from './unitRates.ts';
+import {activeBookRow,cabinetComponentRates,finishTier as bookFinish,priceBookRate,serviceContext} from './priceBook.ts';
 
 /** Private owner data lives in the policy database, never in the public bundle. */
 export interface PlanningRate {code:string;description:string;type:'Material'|'Labor'|'Subcontractor'|'Equipment'|'Other';unit:string;amount:number;source:string;basis:'owner-average-cost'|'historical-cost-budget'}
@@ -51,7 +52,9 @@ export function validatePlanningCatalog(catalog:PlanningCatalog){
   if(!r.code?.trim()||ids.has(r.code)||!r.description?.trim()||!r.source?.trim()||!['Material','Labor','Subcontractor','Equipment','Other'].includes(r.type)||!supportedUnit(r.unit)||!['owner-average-cost','historical-cost-budget'].includes(r.basis)||!Number.isFinite(r.amount)||r.amount<=0||EXCLUDED_CODES.has(r.code)||r.code.endsWith('-99'))throw new Error(`Invalid planning rate: ${r.code||'unknown'}`);
   ids.add(r.code);
  }
- for(const code of ['03-17-01-M','03-17-01-L','03-15-02-M','03-15-02-L','03-16-01-M','03-16-01-L','03-14-01-M','03-14-01-L','03-04-01','03-04-02','03-04-03','03-05-02-M','03-05-02-L','REF-GENERAL-HOUR','REF-PLUMBING-HOUR','REF-ELECTRICAL-HOUR'])if(!ids.has(code))throw new Error(`Planning catalog is missing ${code}.`);
+ // 03-17-01-M/L were the owner-schedule cabinet rates. Cabinet runs are priced from the
+ // published release (12-32-01 base, 12-32-02 upper, 12-32-03 tall) and are not required here.
+ for(const code of ['03-15-02-M','03-15-02-L','03-16-01-M','03-16-01-L','03-14-01-M','03-14-01-L','03-04-01','03-04-02','03-04-03','03-05-02-M','03-05-02-L','REF-GENERAL-HOUR','REF-PLUMBING-HOUR','REF-ELECTRICAL-HOUR'])if(!ids.has(code))throw new Error(`Planning catalog is missing ${code}.`);
  return catalog;
 }
 export function createPlanningConfiguration(catalog:PlanningCatalog,services:readonly string[]=Object.keys(SERVICE_MATRIX),finance=DEFAULT_FINANCE):EstimatorConfiguration{
@@ -127,11 +130,27 @@ export function materializePlanningBook(book:ServiceCostBook,catalog:PlanningCat
   // answer is not equivalent to no tall units; only a stated zero (or an
   // explicitly modeled fallback for a non-cabinet repair) may contribute 0.
   const tall=quantity('cabinetTallLf',fallbackTall);
-  // Tall units use a disclosed 2x base-run budget, not a false measured run.
-  const run=base+upper+tall*2;if(tall)assumptions.push('Tall cabinetry carries twice the base-run unit budget; supplier design will replace this allowance.');
   const supply=service==='cabinet-product';const material=!retained(/cabinet/);const labor=!supply&&!unchanged(/cabinet/);
-  pair('03-17-01',run,'Reviewed base and upper runs plus twice the tall run.',material,labor);
-  // Cabinet source installation already includes hardware mounting.
+  // Cabinet boxes come from the release in scope, one row per run, at the chosen finish tier.
+  const fromRelease=(code:string,q:number,note:string)=>{
+    if(!Number.isFinite(q)||q<0)throw new Error(`Invalid modeled quantity for ${code}.`);if(q===0)return;
+    const row=activeBookRow(code);if(!row){missing.push(`Missing cost rate: ${code}`);return;}
+    const tier=bookFinish(a.finish);const remodel=serviceContext(service).remodel;
+    const parts=cabinetComponentRates(row,tier,remodel);
+    const rates=parts.length?parts:[priceBookRate(row,tier,remodel)];
+    for(const r of rates){
+      if(r.type==='Material'&&!material)continue;
+      if(r.type==='Labor'&&!labor)continue;
+      if(r.type!=='Material'&&r.type!=='Labor'&&!(material&&labor))continue;
+      rules.push({id:`${r.code}-${rules.length+1}`,description:r.description,category:r.type==='Material'?'materials':r.type==='Labor'?'field-labor':'subcontractors',unit:r.unit==='HR'||r.unit==='HRS'?'hour':r.unit,unitCost:r.amount,priceBasis:'direct-cost',quantity:{fixed:q,factor:1},
+        evidence:{basis:'owner-estimating-schedule',reference:`${r.source}; ${r.code}; owner-average-cost. ${note}`,verifiedAt:catalog.importedAt,validUntil:new Date(Date.parse(catalog.importedAt)+92*86400000).toISOString()},
+        estimatingBasis:'owner-average-cost',quantitySource:note} as CostRule);
+    }
+  };
+  fromRelease('12-32-01',base,'Reviewed base cabinet run, priced from the published release at the chosen finish.');
+  fromRelease('12-32-02',upper,'Reviewed upper cabinet run, priced from the published release at the chosen finish.');
+  fromRelease('12-32-03',tall,'Reviewed tall cabinet run, priced from the published release at the chosen finish.');
+  const run=base+upper+tall;
   if(material)add('03-19-02-M',run,'Decorative pulls/knobs allowance; no duplicate installation labor.');
   return run;
  };
