@@ -72,6 +72,7 @@ test("a missing cost reads unknown, never zero", async () => {
   const text = await words(await renderScopeEstimatePdf({ ...input("internal"), pricing: p }));
   assert.ok(text.includes("unknown"));
   assert.ok(!text.includes("$0.00"));
+  assert.match(text, /2 lines with no known cost, including 6 labor hours with no cost per hour/);
 });
 
 test("text the standard fonts cannot draw is made safe, and long scopes run to more pages", async () => {

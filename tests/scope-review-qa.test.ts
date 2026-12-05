@@ -5,8 +5,10 @@ import test from "node:test";
 import { fileReadReport, takenFromFile } from "../app/lib/scopes/fileStatus.ts";
 import { deriveQuestions, nearDuplicatePrompt } from "../app/lib/scopes/gaps.ts";
 import { internalMarginLabel } from "../app/lib/scopes/lineCost.ts";
+import { priceEstimate } from "../app/lib/estimator/price.ts";
 import { costBookRate } from "../app/lib/scopes/costbook.ts";
 import { priceScope, toiletFixtureCode, withReleasePricing } from "../app/lib/scopes/pricing.ts";
+import { DEFAULT_FINANCE } from "../lib/p5/pricing.ts";
 import { quickBooksCreatedNotice } from "../app/lib/scopes/qboNotice.ts";
 import { DEFAULT_SCOPE_SETTINGS, emptyScope, type ScopeDoc, type ScopeTask } from "../app/lib/scopes/types.ts";
 import { MINIMUM_NET_MARGIN, NET_POLICY_VERSION } from "../lib/p5/netPricingPolicy.ts";
@@ -62,6 +64,32 @@ test("a scopes job and an instant estimate on the same release use the same clas
   assert.ok((instant.netPricing?.netMargin ?? 0) + 1e-9 >= floor);
   assert.ok((scopes.policy.profitRate ?? 0) >= floor, "the shown profit target is the class net, not the old 12%");
   assert.equal(scopes.policy.policyApplied, true);
+});
+
+test("a website estimate and a scopes job for the same scope share one price, margin and profit target", () => {
+  const finance = { ...DEFAULT_FINANCE, interestRate: 0, companyTaxRate: 0, netCostSource: "Parity fixture with all expenses included" };
+  const now = new Date("2026-12-05T12:00:00Z");
+  const web = priceEstimate(
+    { brand: "p5", project: "bathroom-remodel", tier: "mid", answers: { bath: "hall", scope: "full", layout: "same", vanity: "single", shower: "keep" }, address: "100 Example Ave, Boise, ID 83702", property: null },
+    { now, finance },
+  );
+  const scopes = priceScope(withReleasePricing({ ...web.doc, pricingVersion: undefined }), {
+    service: web.service,
+    finishTier: "mid",
+    settings: DEFAULT_SCOPE_SETTINGS,
+    finance,
+    now,
+    acknowledged: new Set(),
+  });
+  assert.equal(scopes.totals.basePrice, web.pricing.totals.basePrice);
+  assert.equal(scopes.totals.margin, web.pricing.totals.margin);
+  assert.equal(scopes.policy.profitRate, web.pricing.policy.profitRate);
+  assert.equal(scopes.policy.overheadRate, web.pricing.policy.overheadRate);
+  assert.equal(scopes.policy.contingencyRate, web.pricing.policy.contingencyRate);
+  assert.equal(scopes.policy.jobClass, web.pricing.policy.jobClass);
+  assert.equal(Math.round((scopes.totals.margin ?? 0) * 1000) / 10, 43.6);
+  assert.equal(scopes.policy.profitRate, 0.18);
+  assert.deepEqual(scopes.lines.map((line) => [line.id, line.price]), web.pricing.lines.map((line) => [line.id, line.price]));
 });
 
 test("project service cost stays zero and is labeled cost in overhead, and a null cost counts", () => {
