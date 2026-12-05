@@ -24,7 +24,7 @@ const SIBLINGS=['boise-remodeling-co','boise-construction-co','boise-handyman-co
 function siblingPath(name){const candidates=[name,name.split('-').map(part=>part[0].toUpperCase()+part.slice(1)).join('-')].map(dir=>path.resolve(root,'..',dir));return candidates.find(dir=>existsSync(dir))||candidates[0];}
 
 /** Files each brand owns. They are never copied, never listed in the manifest and never retired. */
-export const BRAND_OWNED=['lib/p5/brand.ts','lib/p5/deliveryAdapter.ts','lib/p5/intakeDeliveryRuntime.ts','lib/p5/intakeCrmValidation.ts','tests/p5-intake-local-crm.test.ts','lib/p5/database.ts','lib/p5/adminAuth.ts','lib/p5/progress.ts','lib/p5/projectIntent.ts','lib/p5/typedAlternatives.ts','lib/p5/crmRecords.ts','lib/p5/shared-manifest.json',
+export const BRAND_OWNED=['lib/p5/brand.ts','lib/p5/deliveryAdapter.ts','lib/p5/intakeDeliveryRuntime.ts','lib/p5/intakeCrmValidation.ts','lib/p5/brandEmail.ts','tests/p5-intake-local-crm.test.ts','lib/p5/database.ts','lib/p5/adminAuth.ts','lib/p5/progress.ts','lib/p5/projectIntent.ts','lib/p5/typedAlternatives.ts','lib/p5/crmRecords.ts','lib/p5/shared-manifest.json',
   // Database preservation tooling and the pricing recovery harness follow each site's own schema and document service.
   'scripts/p5-schema-statements.mjs','scripts/p5-prepare-database.mjs','tests/p5-database-safety.test.mjs','scripts/test-p5-pricing-recovery.mts'];
 /** Modules that exist only in p5-home-co: its QA continuation service, the document service and
@@ -32,6 +32,8 @@ export const BRAND_OWNED=['lib/p5/brand.ts','lib/p5/deliveryAdapter.ts','lib/p5/
 export const P5_ONLY=[
   // P5 Ads destination and live-host contract are site-specific.
   'tests/p5-google-ads-conversion.test.ts',
+  // These read this site's own privacy page.
+  'tests/p5-privacy-ads-disclosure.test.ts','tests/p5-privacy-section-5.test.ts',
   // P5 marketing search tests import P5 app identity, quote services and sitemap.
   'tests/p5-search-phase1.test.ts','lib/p5/canonicalReviewHttp.ts','lib/p5/canonicalReviewHubspot.ts','lib/p5/canonicalReviewStore.ts','tests/p5-canonical-receiver.test.ts','lib/p5/qaContinuation.ts','lib/p5/qaContinuationEndpoint.ts','lib/p5/qaOrigin.ts','lib/p5/qaSavedEstimate.ts','lib/p5/qaSavedEstimateEndpoint.ts','lib/p5/qaSavedReadingEndpoint.ts',
   'components/P5QaContinuation.tsx','components/P5QaSavedEstimate.tsx','components/P5QaSavedReading.tsx',
