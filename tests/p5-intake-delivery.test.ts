@@ -144,6 +144,18 @@ test('mock: a request saved before HubSpot delivery is blocked once and is not t
   assert.equal((await f.channels()).crm.status,'blocked');
  }finally{await f.db.close();}
 });
+test('mock: an already blocked October CRM row is not posted when the switch is later on',async()=>{
+ const f=await fixture();try{
+  await f.query(`UPDATE p5_estimator_work SET payload=jsonb_set(jsonb_set(payload,'{channels,crm,status}','"blocked"'),'{channels,crm,reason}','"crm-before-cutoff"') WHERE work_key=$1`,[deliveryKey(1)]);
+  await f.query(`UPDATE p5_estimator_work SET payload=jsonb_set(payload,'{channels,crm,nextAttemptAt}','"2000-01-01T00:00:00.000Z"') WHERE work_key=$1`,[deliveryKey(1)]);
+  f.transports.crm.readiness=async()=>null;
+  await f.run();
+  assert.equal(f.calls.filter(call=>call.channel==='crm').length,0);
+  assert.equal((await f.channels()).crm.status,'blocked');
+  await f.run();
+  assert.equal(f.calls.filter(call=>call.channel==='crm').length,0);
+ }finally{await f.db.close();}
+});
 test('mock: intake failure does not skip the preserved legacy delivery pass',async()=>{
  let legacy=0;await assert.rejects(independentDeliveryPasses(async()=>{throw Error('mock intake SQL failure');},async()=>{legacy++;}),/mock intake SQL failure/);assert.equal(legacy,1);
 });

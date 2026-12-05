@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "bd492d7cc9e5bfc00138ddc2eb8e618222d12095",
-  "generatedAt": "2026-12-05T01:24:20.676Z",
+  "commit": "5ded0e11a9e91ee43490d337d177dfc5a3035af7",
+  "generatedAt": "2026-12-05T01:25:00.627Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -130,7 +130,7 @@
     "lib/p5/instructions.ts": "cf47c8082be4c999b072fb5071bd3ae7419ae942c3518bdf584e03481d93188d",
     "lib/p5/intakeAdmin.ts": "e604416fdd6124c45294a11aa82752dbfbf921ded7f369b50f87dd640074ed1a",
     "lib/p5/intakeContract.ts": "9cffbd668fd6799eb117fd51c20fb24c92adc7acf831e1190ffa0601deb0fb96",
-    "lib/p5/intakeDelivery.ts": "d2968b695ba830c1ad08eb1d0b8562c9100b261144d5628671abc9ab0f268391",
+    "lib/p5/intakeDelivery.ts": "db07deef807507224cac900a2eece0c80c327965fef052200852363b0baa63dc",
     "lib/p5/intakeDeliveryAlert.ts": "95a0a1f4954a98cf8a5cf7d495d38860c5aba0f80e1c09f8799bbc0ead0c9683",
     "lib/p5/intakeDeliveryPayload.ts": "8c9e0f5a036f34298f0f86618608e234226e61bd053a8592f4f6012a27718a3b",
     "lib/p5/intakeDeliveryPolicy.ts": "804d301e38e53ebb1d7d54716d2ba9a541e3b405b25404809498ae4cbd2c3872",
@@ -442,7 +442,7 @@
     "tests/p5-intake-attribution.test.ts": "6ac3c6f2993652797e9ef95998e410cf4958eef3f513b1fc2600b0d24f459494",
     "tests/p5-intake-contact-fields.test.ts": "2e50258d54258ee988206a3c5d91bee2aeab1521a614bae5d1db37d0cc2f0b6b",
     "tests/p5-intake-delivery-alert.test.ts": "d693ed21b54e02378cbab0286d5574b36b00f7d0814de762eb0bed9aafe93bce",
-    "tests/p5-intake-delivery.test.ts": "47ae53acbd9d5c1c48a23a4c80a52b4371a107a053e06a98d8bdbc1161c9ccb5",
+    "tests/p5-intake-delivery.test.ts": "60af110d838a318636c5853f8ac27a068d59374398f143257a5df00600da6f1e",
     "tests/p5-intake-email-files.test.ts": "17744f1868eb06ddd311168e7ed5db3e3b8b4290b5654ba3862de9c6219364d3",
     "tests/p5-intake-intent.test.ts": "b7be17dd3d8c5a7e7b15f5bbd205ebaa719617ef25791294825570e1679c1513",
     "tests/p5-intake-pdf.test.ts": "cb331ce30787d6df4154885531aaa05c2dec4e29e51cea3315392636bb0d1758",

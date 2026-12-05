@@ -77,6 +77,8 @@ export function intakeDeliveryWorker(deps:IntakeDeliveryDependencies){
      // A reserved test mailbox skips only the customer confirmation. Team email and the lead still go out,
      // including when the name starts with [QA], so a test request can be found and deleted.
      if(channel==='customer'&&state.attempts===0&&reservedTestEmail(s.contact.email)){state.status='suppressed';state.reason='test-email-suppressed';await persist();continue;}
+     // A CRM hold is permanent. An old blocked row is not posted on a later pass, even if the switch is later turned on.
+     if(state.status==='blocked'&&(state.reason==='crm-disabled'||state.reason==='crm-before-cutoff')){delete state.nextAttemptAt;await persist();continue;}
      let reason:IntakeDeliveryReason|null;
      try{reason=await transport.readiness(s);}catch{reason='configuration-missing';}
      if(reason){state.status='blocked';state.reason=reason;if(reason==='crm-disabled'||reason==='crm-before-cutoff')delete state.nextAttemptAt;else state.nextAttemptAt=iso(at+60*60*1000);await persist();continue;}
