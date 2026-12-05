@@ -25,6 +25,7 @@ import {
   type FinancePolicy,
 } from "../../../lib/p5/pricing.ts";
 import {MINIMUM_NET_MARGIN, NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, defaultJobClass, fixedBookCharge, releasedHandymanHour, releasedJobPolicies, releasedVisitMinimum, residualRate, type JobClass, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
+import { cabinetSourceNote } from "../../../lib/p5/cabinetSource.ts";
 import type { FinishTier } from "../../../lib/p5/priceBook.ts";
 import { activePricing } from "../../../lib/p5/pricingContext.ts";
 import { pricingReceiptRef } from "../../../lib/p5/pricingReleaseScope.ts";
@@ -771,6 +772,9 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       const needed = economics?.price ?? round2((baseCost + reserve) / (1 - overhead - profit));
       if (needed > basePrice) notes.push(`To reach the ${Math.round(target * 100)}% profit target with these costs the base estimate would need to be about $${needed.toLocaleString("en-US", { maximumFractionDigits: 0 })}.`);
     }
+    // Internal only (owner, 5 December 2026): cabinetry not yet on a ProCraft quote.
+    const cabinetNote = cabinetSourceNote(base.map((l) => ({ code: doc.tasks.find((t) => t.id === l.taskId)?.costCode ?? null, text: l.description })));
+    if (cabinetNote) notes.push(cabinetNote);
     if (status === "high") notes.push("Profit is more than double the target. Check the price against what the market will bear before sending.");
     profitCheck = { grossProfit, overhead: overheadShare, reserve, netProfit, netMargin, targetNetMargin: target, status, notes };
   }
