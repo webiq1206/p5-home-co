@@ -104,9 +104,11 @@
 .fin-subnav-current:hover { background: var(--moss); color: var(--paper); }
 
 @media (max-width: 640px) {
-  /* On a phone the section row scrolls rather than wrapping into three lines. */
-  .fin-nav, .fin-subnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .fin-nav::-webkit-scrollbar, .fin-subnav::-webkit-scrollbar { display: none; }
+  /* On a phone the section row scrolls rather than wrapping into three lines.
+     The bar stays visible so a cut-off tab is obviously still there. */
+  .fin-nav, .fin-subnav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #383837 transparent; }
+  .fin-nav::-webkit-scrollbar, .fin-subnav::-webkit-scrollbar { display: block; height: 5px; }
+  .fin-nav::-webkit-scrollbar-thumb, .fin-subnav::-webkit-scrollbar-thumb { background: #383837; border-radius: 99px; }
   .fin-nav-link, .fin-subnav-link { white-space: nowrap; }
   .fin-nav-back { margin-left: 0; }
 }

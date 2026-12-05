@@ -3,6 +3,7 @@ import { redirect, notFound } from 'next/navigation';
 import { getSessionUser } from '../../../../lib/auth.ts';
 import { query, isMissingRelation } from '../../../../lib/db.ts';
 import EmailCorrectionForm from './EmailCorrectionForm.tsx';
+import AdminChrome from '../../../AdminChrome.tsx';
 import './correction.css';
 export const dynamic = 'force-dynamic';
 export default async function CorrectEmailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -21,11 +22,9 @@ export default async function CorrectEmailPage({ params }: { params: Promise<{ i
   } catch(error) { if (!isMissingRelation(error)) throw error; unavailable=true; rows=[]; }
   const row=rows[0];
   return <>
-    <header className="admin-bar">
-      <Link href={`/admin/lead/${dealId}`} className="admin-brand">← <small>Back to lead {dealId}</small></Link>
-      <span className="admin-who">{user.fullName}</span>
-    </header>
+    <AdminChrome user={user} active="leads" subtitle="Lead" />
     <main className="admin-main correction-main">
+    <Link href={`/admin/lead/${dealId}`} className="app-back">Lead {dealId}</Link>
     <h1>Correct email</h1>
     {row ? <><p>Save locally for the next scheduled HubSpot retry.</p>
       {Number(row.linked)>1 && <p>Updates all {row.linked} linked leads.</p>}

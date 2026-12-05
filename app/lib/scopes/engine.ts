@@ -24,7 +24,7 @@ import { classify, prepareForModel, readBytes } from "./files.ts";
 import { applyAnswer, deriveQuestions, readiness, reconcileMeasurements, type AnswerState } from "./gaps.ts";
 import { applyChanges, diffScopes, markEdited, type Proposal } from "./merge.ts";
 import { carryForward, normalizeScope, sanitizeTask } from "./normalize.ts";
-import { costBookAgeKey, priceScope } from "./pricing.ts";
+import { costBookAgeKey, priceScope, withReleasePricing } from "./pricing.ts";
 import { propertyForPrompt } from "./property.ts";
 import { pdfPageCount, readSheets, readsPageByPage, sheetNotes, sheetsSettled } from "./sheets.ts";
 import {
@@ -120,7 +120,8 @@ export async function compute(project: ProjectRow, doc: ScopeDoc, settings?: Sco
   // One approved pricing release for the whole calculation.
   const release = await activeRelease();
   return runWithPricing(release, () => {
-    const pricing = priceScope(doc, {
+    const priced = withReleasePricing(doc);
+    const pricing = priceScope(priced, {
       finance,
       service: project.service,
       finishTier: (project.finish_tier as FinishTier) || "mid",
@@ -131,7 +132,7 @@ export async function compute(project: ProjectRow, doc: ScopeDoc, settings?: Sco
     const age = state.get(costBookAgeKey());
     if (age && !acknowledged.has(costBookAgeKey())) state.delete(costBookAgeKey());
     const questions = deriveQuestions(doc, pricing, state);
-    return { doc, pricing, questions, readiness: readiness(doc, pricing, questions) };
+    return { doc: priced, pricing, questions, readiness: readiness(priced, pricing, questions) };
   });
 }
 
@@ -149,7 +150,8 @@ export async function commitDoc(
     const {ownerConcession: _priorApproval, ...terms} = doc.reviewedJobTerms;
     doc = {...doc, reviewedJobTerms: terms};
   }
-  if (!project.current_version_id) doc = {...doc, pricingVersion:NET_POLICY_VERSION, projectServices: doc.projectServices ?? newProjectServices(await loadProjectServiceDefaults())};
+  if (!project.current_version_id) doc = {...doc, projectServices: doc.projectServices ?? newProjectServices(await loadProjectServiceDefaults())};
+  doc = withReleasePricing(doc);
   doc = { ...doc, tasks: [...doc.tasks, ...supportingSuggestions(doc, project.service)] };
   const computed = await compute(project, doc);
   const version = await saveVersion({
@@ -298,13 +300,15 @@ export async function processProject(projectId: number, userId: number): Promise
                 onProgress: (p) => setProjectState(projectId, { processing_state: "running", processing_note: `Reading page ${Math.min(p.read + 1, p.total)} of ${p.total} of ${name}` }),
               });
               if (!progress.complete && sheetsSettled(progress)) {
-                failures.push(`${name}: page ${progress.unreadable!.join(", ")} could not be read after two tries and is not in the scope. The other ${progress.read} pages were read.`);
+                const reason = `${name}: page ${progress.unreadable!.join(", ")} could not be read after two tries and is not in the scope. The other ${progress.read} pages were read.`;
+                failures.push(reason);
+                await updateAsset(a.id, { error: reason });
               } else if (!progress.complete) {
-                unfinished.push(
-                  progress.failed && Date.now() <= started + SHEET_BUDGET_MS
-                    ? `${name}: ${progress.failed} of ${progress.total} pages could not be read yet.`
-                    : `${name}: ${progress.read} of ${progress.total} pages read so far.`,
-                );
+                const reason = progress.failed && Date.now() <= started + SHEET_BUDGET_MS
+                  ? `${name}: ${progress.failed} of ${progress.total} pages could not be read yet.`
+                  : `${name}: ${progress.read} of ${progress.total} pages read so far.`;
+                unfinished.push(reason);
+                await updateAsset(a.id, { error: reason });
                 if (progress.failed) stalled += progress.failed;
                 continue;
               }
@@ -328,7 +332,9 @@ export async function processProject(projectId: number, userId: number): Promise
           }
           sources.push({ ...base, prepared, bodyText: a.body_text });
         } catch (error) {
-          failures.push(`${a.label || a.file_name}: ${(error as Error).message}`);
+          const message = (error as Error).message || "The file could not be read.";
+          failures.push(`${a.label || a.file_name}: ${message}`);
+          await updateAsset(a.id, { state: "failed", error: message });
         }
       }
     }
@@ -395,7 +401,10 @@ export async function processProject(projectId: number, userId: number): Promise
     for (let i = 0; i < photoBatches.length; i++) {
       const batch = photoBatches[i];
       if (Date.now() > started + PHOTO_BATCH_WINDOW_MS) {
-        unreadPhotos = photoBatches.slice(i).reduce((n, b) => n + b.length, 0);
+        const waiting = photoBatches.slice(i).flat();
+        unreadPhotos = waiting.length;
+        const reason = `${waiting.length} photo${waiting.length === 1 ? "" : "s"} not read yet: the read stopped before this file. Update the scope to continue.`;
+        for (const photo of waiting) await updateAsset(photo.assetId, { error: reason });
         break;
       }
       await setProjectState(projectId, { processing_state: "running", processing_note: `Reading photos ${MAX_IMAGES * (i + 1) + 1} to ${MAX_IMAGES * (i + 1) + batch.length}` });
@@ -403,8 +412,11 @@ export async function processProject(projectId: number, userId: number): Promise
         generated = carryForward(generated, normalize(await extractScope({ ...extractInput, current: generated, sources: batch })));
         readIds.push(...batch.map((x) => x.assetId));
       } catch (error) {
-        unreadPhotos = photoBatches.slice(i).reduce((n, b) => n + b.length, 0);
-        failures.push(`${unreadPhotos} photos were not read yet (${(error as Error).message.slice(0, 120)})`);
+        const waiting = photoBatches.slice(i).flat();
+        unreadPhotos = waiting.length;
+        const reason = `${unreadPhotos} photo${unreadPhotos === 1 ? "" : "s"} were not read yet (${(error as Error).message.slice(0, 120)}).`;
+        failures.push(reason);
+        for (const photo of waiting) await updateAsset(photo.assetId, { error: reason });
         break;
       }
     }

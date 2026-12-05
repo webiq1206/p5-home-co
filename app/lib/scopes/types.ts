@@ -259,6 +259,8 @@ export type PricingIssue = {
     | "item-unmapped";
   blocking: boolean;
   message: string;
+  /** Priced lines this issue is about, so the review can open each cost. Internal only. */
+  lineIds?: string[];
 };
 
 export type PricingResult = {
@@ -285,6 +287,18 @@ export type PricingResult = {
     finishTier: string;
     costBookSource: string;
     costBookVersion: string;
+    /**
+     * The job-class rule this price used, read from the release in force.
+     * Absent on versions priced before scopes followed that rule.
+     */
+    jobClass?: string;
+    jobClassLabel?: string;
+    /** Category gross target from the same class row. */
+    grossTarget?: number;
+    /** Hard net floor from the release. A priced job does not go under it. */
+    minimumNet?: number;
+    /** False while a missing cost has kept the class rule from setting the price. */
+    policyApplied?: boolean;
     /** The approved pricing release these figures came from. Absent on versions saved before releases were recorded. */
     pricingRelease?: { version: string; digest: string; source: string };
   };

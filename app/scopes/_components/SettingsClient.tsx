@@ -97,7 +97,7 @@ export default function SettingsClient({ initial, canManage, divisions }: { init
         </label>
         <label className="sc-field">
           <span>P5&apos;s own cost per hour (optional, only used to show internal margin)</span>
-          <input inputMode="decimal" value={costText} disabled={disabled} onChange={(e) => setCostText(e.target.value)} />
+          <input id="p5-labor-cost" inputMode="decimal" value={costText} disabled={disabled} onChange={(e) => setCostText(e.target.value)} />
         </label>
         <label className="sc-field">
           <span>Handyman trip charge (customer price)</span>

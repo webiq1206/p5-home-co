@@ -22,6 +22,7 @@ import type { DealStage } from "../../../lib/leads/types.ts";
 import { clientFolders, type ClientFolder } from "../../../lib/scopes/drive.ts";
 import { boiseTime, timeAgo } from "../../queries.ts";
 import { LogOutcomeForm } from "../../LogOutcomeForm.tsx";
+import AdminChrome from "../../AdminChrome.tsx";
 
 export const dynamic = "force-dynamic";
 
@@ -169,14 +170,10 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
 
   return (
     <>
-      <header className="admin-bar">
-        <Link href="/admin/lead-manager" className="admin-brand">
-          ← <small>Needs your attention</small>
-        </Link>
-        <span className="admin-who">{user.fullName}</span>
-      </header>
+      <AdminChrome user={user} active="leads" subtitle="Lead" />
 
       <main className="admin-main">
+        <Link href="/admin/lead-manager" className="app-back">Needs your attention</Link>
         <h1 className="admin-h1">{clientName}</h1>
         <p className="admin-sub">{row.name}</p>
 
@@ -278,11 +275,14 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
                 <small>{describeLeadEstimate(estimate)}</small>
                 <div className="app-btns app-btns-two">
                   <Link href={`/scopes/${estimate.projectId}`} className="app-btn app-btn-quiet">Scope</Link>
+                  <Link href={`/scopes/${estimate.projectId}?tab=estimate`} className="app-btn app-btn-quiet">Estimate</Link>
                   {estimate.qboEstimateId && estimate.txnStatus !== "Deleted" && (
                     <a className="app-btn app-btn-quiet" href={qboWebUrl("estimate", estimate.qboEstimateId, process.env.QBO_ENV === "sandbox")} target="_blank" rel="noreferrer">QuickBooks</a>
                   )}
-                  {driveFolders.get(estimate.projectId) && (
+                  {driveFolders.get(estimate.projectId) ? (
                     <a className="app-btn app-btn-quiet" href={driveFolders.get(estimate.projectId)!.url} target="_blank" rel="noreferrer">Client folder</a>
+                  ) : (
+                    <Link href={`/scopes/${estimate.projectId}?tab=project`} className="app-btn app-btn-quiet">Client folder</Link>
                   )}
                 </div>
               </li>

@@ -21,6 +21,7 @@ import { rgb, type PDFFont } from "pdf-lib";
 import { openSheet, wrap as wrapWords, type PdfSheet, type SheetBrand } from "../../../lib/p5/estimatePdf.ts";
 
 import { divisionName, divisionOrder, unitLabel, withoutDivisionPrefix } from "./divisions.ts";
+import { internalMarginLabel } from "./lineCost.ts";
 import type { EstimateLine, PricingResult, ScopeDoc } from "./types.ts";
 
 export type EstimatePdfKind = "client" | "internal";
@@ -212,6 +213,18 @@ const BASIS: Record<string, string> = {
   "site-estimate": "Website estimate",
 };
 
+function policyLine(p: PricingResult): string {
+  const overhead = `overhead ${pct(p.policy.overheadRate)}`;
+  const profit = `profit target ${pct(p.policy.profitRate)}`;
+  const reserve = `reserve ${pct(p.policy.contingencyRate)}`;
+  const rule = `${overhead}, ${profit}, ${reserve}`;
+  if (!p.policy.jobClassLabel) return `Overhead ${pct(p.policy.overheadRate)}, profit target ${pct(p.policy.profitRate)}, reserve ${pct(p.policy.contingencyRate)}.`;
+  const floor = p.policy.minimumNet != null ? ` Net does not go below ${pct(p.policy.minimumNet)}.` : "";
+  const gross = p.policy.grossTarget != null ? ` Gross target ${pct(p.policy.grossTarget)}.` : "";
+  const applied = p.policy.policyApplied === false ? " The line prices are not the class price yet, because a cost is still unknown." : "";
+  return `Job class ${p.policy.jobClassLabel}: ${rule}.${gross} The price is the highest of the net minimum, the category gross-margin price, the visit minimum and a protected price.${floor}${applied}`;
+}
+
 /** Sums that say "unknown" instead of pretending when a cost is missing. */
 export function costTotals(lines: Pick<EstimateLine, "cost" | "price">[]): { cost: number | null; price: number; profit: number | null; margin: number | null } {
   const price = Math.round(lines.reduce((a, l) => a + l.price, 0) * 100) / 100;
@@ -247,10 +260,16 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
     s.y -= 12;
   };
   const money = (n: number | null) => (n === null ? "unknown" : usd(n));
-  const figures = (t: { cost: number | null; price: number; margin: number | null }, bold: boolean) => {
+  const marginText = (lines: EstimateLine[], t: { margin: number | null }) => {
+    if (lines.some((l) => l.cost === null)) return "unknown";
+    const sold = lines.filter((l) => l.price > 0);
+    if (sold.length && sold.every((l) => l.basis === "project-service")) return "in overhead";
+    return t.margin === null ? "-" : pct(t.margin);
+  };
+  const figures = (lines: EstimateLine[], t: { cost: number | null; price: number; margin: number | null }, bold: boolean) => {
     s.text(money(t.cost), 0, { size: 8.5, bold, right: X.cost });
     s.text(usd(t.price), 0, { size: 8.5, bold, right: X.price });
-    s.text(t.margin === null ? "-" : pct(t.margin), 0, { size: 8.5, bold, right: X.margin });
+    s.text(marginText(lines, t), 0, { size: 8.5, bold, right: X.margin });
   };
 
   const table = (title: string, total: string, lines: EstimateLine[]) => {
@@ -270,7 +289,8 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
         const note = !l.source ? label : l.source.toLowerCase().startsWith(label.toLowerCase()) ? l.source : `${label}: ${l.source}`;
         const notes = wrap(note, s.regular, 7, DESC_W);
         s.need(11 * title.length + 9 * notes.length + 6);
-        const margin = l.cost === null || l.price <= 0 ? null : (l.price - l.cost) / l.price;
+        const marginKind = internalMarginLabel(l);
+        const margin = marginKind === "figure" ? pct((l.price - (l.cost as number)) / l.price) : marginKind;
         title.forEach((line, i) => {
           s.text(line, X.desc, { size: 8.5 });
           if (i === 0) {
@@ -279,7 +299,7 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
             s.text(money(l.cost), 0, { size: 8.5, right: X.cost });
             s.text(rate(l.unitPrice, l.quantity, l.price), 0, { size: 8.5, right: X.uprice });
             s.text(usd(l.price), 0, { size: 8.5, right: X.price });
-            s.text(margin === null ? "-" : pct(margin), 0, { size: 8.5, right: X.margin });
+            s.text(margin, 0, { size: 8.5, right: X.margin });
           }
           s.y -= 11;
         });
@@ -290,14 +310,14 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
       s.rule();
       s.y -= 12;
       s.text(`${divisionName(d.code)} total`, X.desc, { size: 8.5, bold: true });
-      figures(costTotals(d.lines), true);
+      figures(d.lines, costTotals(d.lines), true);
       s.y -= 18;
     }
     s.need(24);
     s.rule(s.ink);
     s.y -= 14;
     s.text(total, X.desc, { size: 9.5, bold: true });
-    figures(costTotals(lines), true);
+    figures(lines, costTotals(lines), true);
     s.y -= 22;
     s.repeat = null;
   };
@@ -322,8 +342,11 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   row("Gross margin", t.margin === null ? "unknown" : pct(t.margin), true);
   if (t.optionalPrice) row("Optional work, client price (separate)", usd(t.optionalPrice));
   row("P5 labor hours", String(t.laborHours));
-  if (t.baseCost === null && t.costGaps) {
-    s.para(`Cost and margin cannot be worked out yet: ${t.costGaps.lines} line${t.costGaps.lines === 1 ? "" : "s"} with no known cost and ${t.costGaps.laborHours} labor hours with no cost per hour.`, M, W - 2 * M, { size: 9, color: MUTED });
+  if (t.costGaps && (t.costGaps.lines > 0 || t.costGaps.laborHours > 0)) {
+    const hours = t.costGaps.laborHours
+      ? `, including ${t.costGaps.laborHours} labor hour${t.costGaps.laborHours === 1 ? "" : "s"} with no cost per hour`
+      : "";
+    s.para(`Cost and margin cannot be worked out yet: ${t.costGaps.lines} line${t.costGaps.lines === 1 ? "" : "s"} with no known cost${hours}.`, M, W - 2 * M, { size: 9, color: MUTED });
   }
   s.y -= 6;
 
@@ -343,7 +366,7 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   s.list([
     `Cost book: ${release?.version ?? p.policy.costBookVersion}${release ? ` (${release.source})` : ""}`,
     `Finish: ${p.policy.finishTier}. P5 labor: ${usd(p.policy.laborRate)} an hour.`,
-    `Overhead ${pct(p.policy.overheadRate)}, profit target ${pct(p.policy.profitRate)}, reserve ${pct(p.policy.contingencyRate)}.`,
+    policyLine(p),
   ]);
   s.y -= 6;
 
