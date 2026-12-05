@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "3cf68a636fa250518961f6d2b6186d88793384c6",
-  "generatedAt": "2026-12-07T16:20:52.643Z",
+  "commit": "0619c77d1dfb7e1a4ca4234ed1c782a4a98cbb0c",
+  "generatedAt": "2026-12-07T16:20:52.785Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -292,7 +292,7 @@
     "scripts/check-p5-original-plan-replay.mts": "2634fe3c74263fecd55a4aa9ecbb25e79b53327639f78e5f9b816fbc46c1d8f1",
     "scripts/check-p5-reader-models.mts": "1d5a9fbf7909a5d59ab7ebaa8afcbda64abf9664d105bab838a44fc4050943dd",
     "scripts/check-p5-scope-extraction.ts": "6c1f6d77d5d769bea9fee4f821d59c552aae9a8a8a68253f4b55fd17a3280fda",
-    "scripts/lib/capturedPricingDelivery.ts": "e67829d74ac53586a6b8f4e4e4990e7ac2723c1bcc6bd89e63ffaddbe54c413d",
+    "scripts/lib/capturedPricingDelivery.ts": "fc428ea225e166a5b10094b5c6366a5089ede00e6fe4e1bf37a5e48f75ac4bdf",
     "scripts/lib/exactPricingReplay.mjs": "afe928f32fd51c81bc4346ce854e49a5dfc14665953aef19affdec6bf3d244d9",
     "scripts/lib/navigationDiagnostics.mjs": "1c42cf7c8bdc065709fe59b056ba37f3ad49867abcb73f21ce24dc5becf36aad",
     "scripts/lib/navigationEntry.mjs": "6f9ae022bb7e6df5d86e848b1e2e0da2a402b59522cdb0c1ce3cda15a86a10b4",

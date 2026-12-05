@@ -99,7 +99,11 @@ export async function capturePricingDelivery(result:any,scope:any,artifacts:stri
     await db.reopen();
     const restored=await store.readDraft(id,key);
     assert.equal(restored.revision,saved.revision);assert.deepEqual(restored.extraction,JSON.parse(JSON.stringify(payload.extraction)));
-    assert.deepEqual(restored.reviewed,JSON.parse(JSON.stringify(payload.reviewed)));assert.deepEqual(restored.answers,scope.answers);assert.equal(restored.text,scope.text);
+    // The server owns the project-services plan and writes it onto the saved scope.
+    const dropPlan=(value:any)=>value&&typeof value==='object'?(({projectServices,...rest})=>rest)(value):value;
+    assert.deepEqual(dropPlan(restored.reviewed),JSON.parse(JSON.stringify(dropPlan(payload.reviewed))));
+    if(payload.reviewed)assert.ok(restored.reviewed?.projectServices,'capture:the saved scope keeps the server project-services plan');
+    assert.deepEqual(restored.answers,scope.answers);assert.equal(restored.text,scope.text);
     const restoredUploads=await store.readUploads(id,key);
     assert.deepEqual(restoredUploads.map((f:any)=>digest(f.data)).sort(),(options.uploads||[]).map(f=>digest(f.data)).sort());
     const pricingResultSha256=sha(canonical(result));
