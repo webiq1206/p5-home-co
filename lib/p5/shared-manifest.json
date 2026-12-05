@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "d58f7319827d26f7cc97c904758789647965bc7e",
-  "generatedAt": "2026-12-05T16:16:28.739Z",
+  "commit": "5060688dbaa5580f8963e2dcee4262448275df32",
+  "generatedAt": "2026-12-05T16:16:28.919Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -17,7 +17,7 @@
     "app/api/p5-estimator/learned-book/route.ts": "60edd4f70d6c6ffdd6756cd383429c502cf63262da08538ca3bef016323fd5a3",
     "app/api/p5-estimator/open/route.ts": "4dc406f6dbf2709dd64f3c458fd3c26c0960826778f6872927f7239d99c45783",
     "app/api/p5-estimator/pdf/route.ts": "4cac38114fc40b15faeda8011da82ddaf6df68283426b672d516143389d8d7b0",
-    "app/api/p5-estimator/release/route.ts": "6ab58f6886e967f797ee192eaff48981dd5ceedda79fcaa1c4ee6e4d21e7deab",
+    "app/api/p5-estimator/release/route.ts": "d5a7645f442e6a609aaebe359b4e08051c8ebd90fbbafdae42e785fab33561b2",
     "app/api/p5-estimator/review/route.ts": "48865e8963d7b4f05031ee504b4acb211c7d59aac9b7da896b2c59c067264073",
     "app/api/p5-estimator/revise/route.ts": "927de3d8b7cfbdc16b10a2cfe35107dbb09eb4930ed9970ce8dc440d949db01a",
     "app/api/p5-estimator/scope/route.ts": "4b64ecfd940f9e9589eb68b369e4beead35b7b25aa369b49a8290311b0265a3e",

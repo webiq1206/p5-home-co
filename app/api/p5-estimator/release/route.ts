@@ -22,5 +22,6 @@ export async function GET(){
   await sitePricing();
   const book=process.env.P5_PRICE_BOOK==='off'?{off:true}:priceBookSummary();
   const reader=scopeModelSetting();
-  return Response.json({version:ESTIMATOR_VERSION,bidPricingVersion:NET_POLICY_VERSION,...estimatorRelease(),policy:await policySummary(),priceBook:book,pricingRelease:sitePricingHealth(),modelPolicy:estimatorModelConfiguration(),scopeReader:{model:reader.model,source:reader.source,ignored:reader.ignored||null},learnedBookLines:(await readLearnedLines()).length},{headers:{'cache-control':'no-store'}});
+  // bidPricingVersion stays the field name. It is the estimator formula label, not the pricing release.
+  return Response.json({version:ESTIMATOR_VERSION,bidPricingVersion:NET_POLICY_VERSION,estimatorFormula:NET_POLICY_VERSION,...estimatorRelease(),policy:await policySummary(),priceBook:book,pricingRelease:sitePricingHealth(),modelPolicy:estimatorModelConfiguration(),scopeReader:{model:reader.model,source:reader.source,ignored:reader.ignored||null},learnedBookLines:(await readLearnedLines()).length},{headers:{'cache-control':'no-store'}});
 }

@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { BRAND_CONFIGS } from "../app/lib/estimator/brands.ts";
-import { customerConfirmation, lineMarginLabel, percentFromShown, reportContactId, reportContactUrl, teamReport } from "../app/lib/estimator/emails.ts";
+import { customerConfirmation, estimatorFormulaLine, lineMarginLabel, percentFromShown, pricingReleaseLine, reportContactId, reportContactUrl, teamReport } from "../app/lib/estimator/emails.ts";
 import { FLOWS, TRADES, estimatorEntry, flowById, tradeCards } from "../app/lib/estimator/flows.ts";
 import {
   CROSS_CHECK_BAND,
@@ -693,6 +693,30 @@ test("the team report carries the full financial picture", () => {
   assert.ok(message.html.includes('href="tel:+12085550100"'));
   assert.ok(message.text.includes(report.totalCost!.toLocaleString("en-US", { minimumFractionDigits: 2 })));
   assert.match(message.text, /Division|09 Finishes/);
+});
+
+test("the team email prints the stored pricing release, and labels the formula as a formula", () => {
+  const estimate = price("bathroom-remodel", { bath: "hall", scope: "full", bathing: "walkin" }, "mid", "remodeling");
+  const row = rowFor(estimate);
+  const digest = "85c0d65089764790f3b5dfb59366f01a2864e6cf87f8ee7728e9d6fddc77cfe1";
+  row.internal_report = {
+    ...row.internal_report,
+    policy: { ...row.internal_report.policy, pricingRelease: { version: "P5-BID-2026-12-04-2", digest, source: "published" } },
+  };
+  row.rules_version = "P5-BID-2026-11-25";
+  row.cost_book_version = "f258bc6d3977";
+  const message = teamReport(row, { scopeUrl: null, qboUrl: null, estimateNumber: null, status: "Waiting for team review", customerViewUrl: "https://p5homeco.com/estimator/e/x" });
+  const release = "Pricing release P5-BID-2026-12-04-2 (85c0d650)";
+  assert.equal(pricingReleaseLine(row.internal_report.policy.pricingRelease), release);
+  assert.equal(estimatorFormulaLine(row.rules_version), "Estimator formula P5-BID-2026-11-25");
+  for (const part of [message.text, message.html]) {
+    assert.ok(part.includes(release), part);
+    assert.ok(part.includes("Estimator formula P5-BID-2026-11-25"));
+    assert.equal(part.includes("Cost book version"), false);
+    assert.equal(part.includes("estimator rules"), false);
+    assert.equal(part.includes("f258bc6d3977"), false);
+  }
+  assert.equal(pricingReleaseLine(undefined), "Pricing release: not recorded on this estimate");
 });
 
 test("an estimate sends the team ONE email: the lead alert and the full report together", () => {

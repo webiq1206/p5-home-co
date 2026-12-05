@@ -57,6 +57,23 @@ export function percentFromShown(part: number, whole: number): string {
   return `${((shownPart / shownWhole) * 100).toFixed(2)}%`;
 }
 
+/**
+ * The release this estimate was priced on, from the receipt stored with it.
+ * Eight characters of the digest, never a formula label or a compiled hash.
+ */
+export function pricingReleaseLine(release: { version?: string | null; digest?: string | null } | null | undefined): string {
+  const version = release?.version?.trim() ?? "";
+  const digest = release?.digest?.trim() ?? "";
+  if (!version || !digest) return "Pricing release: not recorded on this estimate";
+  return `Pricing release ${version} (${digest.slice(0, 8)})`;
+}
+
+/** The formula label stored on the estimate. It is not the pricing release. */
+export function estimatorFormulaLine(formula: string | null | undefined): string {
+  const value = formula?.trim() ?? "";
+  return value ? `Estimator formula ${value}` : "Estimator formula: not recorded";
+}
+
 /** Margin on one line, from the cost and price the email shows. Unknown when the cost is unknown. */
 export function lineMarginLabel(cost: number | null, price: number): string {
   if (cost === null || !(price > 0)) return "unknown";
@@ -220,7 +237,8 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
     "",
     "PRICING ADJUSTMENTS",
     ...r.adjustments.map((x) => `- ${x}`),
-    `Cost book version ${row.cost_book_version}, estimator rules ${row.rules_version}`,
+    pricingReleaseLine(r.policy?.pricingRelease),
+    estimatorFormulaLine(row.rules_version),
     "",
     "BY PHASE AND DIVISION (cost / price)",
     ...r.phases.map((p) => `${p.phase}: ${money(p.cost)} / ${money(p.price)}`),
@@ -344,7 +362,7 @@ ${r.phases.map((p) => `<tr>${cell(esc(p.phase), false, true)}${cell(esc(money(p.
 <tr>${cell("Total", false, true)}${cell(esc(money(r.totalCost)), true, true)}${cell(esc(money(r.totalPrice)), true, true)}</tr></table>`)}
 ${section("Line items", `<table style="width:100%;border-collapse:collapse"><tr>${th("Work")}${th("Cost", true)}${th("Price", true)}</tr>
 ${r.lines.map((l) => `<tr>${cell(`${esc(l.description)}${l.allowance ? " <em>(allowance)</em>" : ""}<div style="font-size:12px;color:${MUTED};margin-top:3px">${l.code ? `${esc(l.code)} &middot; ` : ""}${esc(l.quantity)} ${esc(l.unit)} at ${esc(money(l.unitCost))} cost, ${esc(money(l.unitPrice))} price, margin ${esc(lineMarginLabel(l.cost, l.price))}</div>`)}${cell(esc(money(l.cost)), true)}${cell(esc(money(l.price)), true)}</tr>`).join("")}</table>`)}
-${section("Pricing adjustments", bullets([...r.adjustments, `Cost book version ${row.cost_book_version}, estimator rules ${row.rules_version}`]))}
+${section("Pricing adjustments", bullets([...r.adjustments, pricingReleaseLine(r.policy?.pricingRelease), estimatorFormulaLine(row.rules_version)]))}
 ${section("Assumptions", bullets(view.assumptions))}
 ${section("Not included", bullets(view.exclusions))}
 ${attribution.length ? section("Source and attribution", facts(attribution.map((f) => fact(oneLine(f.label), oneLine(f.value), /^https:\/\/\S+$/.test(oneLine(f.value)) ? oneLine(f.value) : undefined)))) : ""}
