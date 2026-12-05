@@ -1,0 +1,118 @@
+/**
+ * The public release status must report the release this process actually
+ * loaded, and its health must not carry the fetch token or a price.
+ */
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+import { priceBookSummary } from "../lib/p5/priceBook.ts";
+import { baselinePricing } from "../lib/p5/pricingReleaseScope.ts";
+import {
+  fetchPricingRelease, registerPricingSource, resetSitePricingMemory, sanitizePricingProblem, sitePricing, sitePricingHealth, warmSitePricing,
+} from "../lib/p5/pricingReleaseClient.ts";
+import type { ActivePricing } from "../lib/p5/pricingContext.ts";
+
+const published = (): ActivePricing => ({ ...baselinePricing(), version: "P5-BID-2026-11-29", source: "published", generation: 4 });
+
+function restoreEnv(name: string, value: string | undefined) {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}
+
+test("a status read sees the loaded release only after sitePricing", async () => {
+  resetSitePricingMemory();
+  assert.equal(priceBookSummary().release, null);
+  registerPricingSource(async () => published());
+  const loaded = await sitePricing();
+  const summary = priceBookSummary().release;
+  assert.equal(summary?.version, loaded.version);
+  assert.equal(summary?.digest, loaded.digest);
+  assert.equal(summary?.source, "published");
+  assert.equal(summary?.version, "P5-BID-2026-11-29");
+  resetSitePricingMemory();
+  registerPricingSource(version => fetchPricingRelease(version));
+});
+
+test("pricing health reports the switch and a sanitized problem, never the token or a price", async () => {
+  const token = "release-token-value-not-for-output-24";
+  const savedToken = process.env.P5_PRICING_RELEASE_TOKEN;
+  const savedMode = process.env.P5_PRICING_RELEASE;
+  process.env.P5_PRICING_RELEASE_TOKEN = token;
+  process.env.P5_PRICING_RELEASE = "off";
+  resetSitePricingMemory();
+  await sitePricing();
+  const off = sitePricingHealth();
+  assert.equal(off.tokenConfigured, true);
+  assert.equal(off.releaseModeOff, true);
+  assert.equal(off.active?.source, "baseline");
+  assert.equal(JSON.stringify(off).includes(token), false);
+
+  process.env.P5_PRICING_RELEASE = "";
+  resetSitePricingMemory();
+  registerPricingSource(async () => { throw new Error(`Bearer ${token} rejected. Cost $125.00`); });
+  await sitePricing();
+  const failed = sitePricingHealth();
+  assert.equal(failed.tokenConfigured, true);
+  assert.equal(failed.releaseModeOff, false);
+  assert.equal(failed.active?.source, "baseline");
+  assert.match(failed.lastProblem?.message ?? "", /\[redacted\]/);
+  assert.match(failed.lastProblem?.message ?? "", /\[amount\]/);
+  assert.equal(JSON.stringify(failed).includes(token), false);
+  assert.doesNotMatch(JSON.stringify(failed), /\$125|margin|markup/);
+  assert.equal(sanitizePricingProblem(`token ${token}`), "token [redacted]");
+
+  restoreEnv("P5_PRICING_RELEASE_TOKEN", savedToken);
+  restoreEnv("P5_PRICING_RELEASE", savedMode);
+  resetSitePricingMemory();
+  registerPricingSource(version => fetchPricingRelease(version));
+});
+
+test("a cached or baseline price while a release is published is logged and marked on the health", async () => {
+  const savedMode = process.env.P5_PRICING_RELEASE;
+  process.env.P5_PRICING_RELEASE = "";
+  resetSitePricingMemory();
+  const notes: string[] = [];
+  const original = console.error;
+  console.error = (...parts: unknown[]) => { notes.push(parts.map(String).join(" ")); };
+  try {
+    registerPricingSource(async () => published());
+    await sitePricing();
+    registerPricingSource(async () => { throw new Error("The pricing release request failed (503)."); });
+    const { forgetSitePricing } = await import("../lib/p5/pricingReleaseClient.ts");
+    forgetSitePricing();
+    const loaded = await sitePricing();
+    assert.equal(loaded.source, "cached");
+    const health = sitePricingHealth();
+    assert.equal(health.fallbackWhilePublished, true);
+    assert.equal(health.active?.source, "cached");
+    assert.match(health.lastProblem?.message ?? "", /cached release/);
+    assert.match(health.lastProblem?.message ?? "", /published release P5-BID-2026-11-29/);
+    assert.match(notes.join("\n"), /\[pricing-release\] This site is pricing from the cached release/);
+  } finally {
+    console.error = original;
+    restoreEnv("P5_PRICING_RELEASE", savedMode);
+    resetSitePricingMemory();
+    registerPricingSource(version => fetchPricingRelease(version));
+  }
+});
+
+test("warmSitePricing loads the release before any priced request", async () => {
+  resetSitePricingMemory();
+  registerPricingSource(async () => published());
+  const health = await warmSitePricing();
+  assert.equal(health.active?.version, "P5-BID-2026-11-29");
+  assert.equal(health.active?.source, "published");
+  assert.equal(priceBookSummary().release?.digest, health.active?.digest);
+  resetSitePricingMemory();
+  registerPricingSource(version => fetchPricingRelease(version));
+});
+
+test("the public release route loads pricing before it reads the book and returns health", () => {
+  const route = readFileSync(new URL("../app/api/p5-estimator/release/route.ts", import.meta.url), "utf8");
+  assert.ok(route.indexOf("await sitePricing()") < route.indexOf("priceBookSummary()"));
+  assert.match(route, /pricingRelease:sitePricingHealth\(\)/);
+  assert.doesNotMatch(route, /P5_PRICING_RELEASE_TOKEN|margin|markup/);
+  const startup = new URL("../instrumentation-node.ts", import.meta.url);
+  if (existsSync(startup)) assert.match(readFileSync(startup, "utf8"), /warmSitePricing\(\)/);
+});

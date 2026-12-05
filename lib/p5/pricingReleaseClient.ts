@@ -67,9 +67,37 @@ function source(): Source {
   return typeof registered === "function" ? registered as Source : version => fetchPricingRelease(version);
 }
 
+/** Drop a token or a dollar amount before a problem string can leave the server. */
+export function sanitizePricingProblem(message: string, env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const token = env.P5_PRICING_RELEASE_TOKEN?.trim() ?? "";
+  let text = message.slice(0, 300);
+  if (token) text = text.split(token).join("[redacted]");
+  return text.replace(/Bearer\s+\S+/gi, "Bearer [redacted]").replace(/\$\s?\d[\d,]*(?:\.\d+)?/g, "[amount]");
+}
+
+function rememberProblem(message: string): void {
+  lastProblem = { at: new Date().toISOString(), message: sanitizePricingProblem(message) };
+}
+
+/** A published release is in force, and this process is not pricing from it. */
+function noteFallback(release: ActivePricing): void {
+  const published = lastGood && (lastGood.source === "published" || lastGood.source === "fetched") ? lastGood : null;
+  if (!published || (release.source !== "baseline" && release.source !== "cached")) return;
+  const prior = lastProblem?.message;
+  const gap = `This site is pricing from the ${release.source} release ${release.version} while the published release ${published.version} is in force.`;
+  rememberProblem(prior && !prior.startsWith("This site is pricing from") ? `${gap} ${prior}` : gap);
+  console.error("[pricing-release]", lastProblem?.message);
+}
+
 /** The release this site prices from right now. Never throws. */
 export async function sitePricing(): Promise<ActivePricing> {
-  if (process.env.P5_PRICING_RELEASE === "off") return baselinePricing();
+  if (process.env.P5_PRICING_RELEASE === "off") {
+    const release = baselinePricing();
+    setDefaultPricing(release);
+    cached = { at: Date.now(), release };
+    noteFallback(release);
+    return release;
+  }
   const now = Date.now();
   if (cached && now - cached.at < TTL_MS) return cached.release;
   let release: ActivePricing;
@@ -77,14 +105,21 @@ export async function sitePricing(): Promise<ActivePricing> {
     release = await source()();
     lastGood = release; lastProblem = null;
   } catch (error) {
-    lastProblem = { at: new Date().toISOString(), message: String((error as Error)?.message || error).slice(0, 300) };
-    console.error("[pricing-release] keeping the last verified release:", lastProblem.message);
+    rememberProblem(String((error as Error)?.message || error));
+    console.error("[pricing-release] keeping the last verified release:", lastProblem?.message);
     release = lastGood ? { ...lastGood, source: "cached" } : baselinePricing();
   }
+  noteFallback(release);
   cached = { at: now, release };
   byVersion.set(release.version, release);
   setDefaultPricing(release);
   return release;
+}
+
+/** Load the release at startup so a status read is not the first thing that resolves it. Never throws. */
+export async function warmSitePricing(): Promise<ReturnType<typeof sitePricingHealth>> {
+  await sitePricing();
+  return sitePricingHealth();
 }
 
 /** A named approved version (a queued job finishing under the release it started with). Throws when it cannot be verified. */
@@ -109,7 +144,20 @@ export async function withSitePricing<T>(fn: (release: ActivePricing) => T | Pro
 }
 
 export function forgetSitePricing(): void { cached = null; }
+/** Test isolation. Production code uses forgetSitePricing, which keeps the last verified release. */
+export function resetSitePricingMemory(): void {
+  cached = null; lastGood = null; lastProblem = null; byVersion.clear(); setDefaultPricing(undefined);
+}
 export function sitePricingHealth() {
-  return { active: cached?.release ? { version: cached.release.version, digest: cached.release.digest, source: cached.release.source } : null,
-    lastVerified: lastGood ? { version: lastGood.version, digest: lastGood.digest } : null, lastProblem };
+  const active = cached?.release;
+  const published = lastGood && (lastGood.source === "published" || lastGood.source === "fetched") ? lastGood : null;
+  const fallbackWhilePublished = Boolean(active && published && (active.source === "baseline" || active.source === "cached"));
+  return {
+    active: active ? { version: active.version, digest: active.digest, source: active.source } : null,
+    lastVerified: lastGood ? { version: lastGood.version, digest: lastGood.digest, source: lastGood.source } : null,
+    lastProblem: lastProblem ? { at: lastProblem.at, message: sanitizePricingProblem(lastProblem.message) } : null,
+    tokenConfigured: Boolean(process.env.P5_PRICING_RELEASE_TOKEN?.trim()),
+    releaseModeOff: process.env.P5_PRICING_RELEASE === "off",
+    fallbackWhilePublished,
+  };
 }

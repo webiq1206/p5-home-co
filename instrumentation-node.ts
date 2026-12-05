@@ -54,6 +54,10 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_PHASE !== "phase-production-build") {
     await import("./app/lib/pricing-release/runtime.ts").catch(error =>
       console.error("[pricing-release] startup registration failed:", (error as Error).message));
+    // Load the published release before the first status read, the same helper brand sites call.
+    await import("./lib/p5/pricingReleaseClient.ts")
+      .then(mod => mod.warmSitePricing())
+      .catch(error => console.error("[pricing-release] startup warm failed:", (error as Error).message));
   }
   if (schedulingIsPossible("meta-subscriptions") && process.env.NODE_ENV === "production") {
     // No provider work during builds or development. Nightly upkeep uses the
