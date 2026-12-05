@@ -45,6 +45,7 @@ import { documentEstimate } from "../../../lib/p5/documentEstimateFigures.ts";
 import { readSiteEstimate } from "./intakeContract.ts";
 import type { SiteEstimate, SiteEstimateKind, SiteEstimateLine } from "./intakeContract.ts";
 import { SYNTHETIC_ESTIMATOR_FORM } from "./synthetic-qa.ts";
+import { isSyntheticQaName } from "../../../lib/p5/estimatorNotifications.ts";
 import { BRANDS } from "./types.ts";
 import type { Brand } from "./types.ts";
 
@@ -495,7 +496,8 @@ async function deliver(input: SiteEstimateInput): Promise<SiteEstimateOutcome> {
     [dealId],
   );
   if (!lead) return skip("The lead was not found.");
-  if (lead.original_form === SYNTHETIC_ESTIMATOR_FORM) return skip("A test lead is never written to QuickBooks.");
+  const leadName = [lead.first_name, lead.last_name].filter(Boolean).join(" ");
+  if (lead.original_form === SYNTHETIC_ESTIMATOR_FORM || isSyntheticQaName(leadName)) return skip("A test lead is never written to QuickBooks.");
   if (lead.stage === "Closed Won" || lead.stage === "Closed Lost") {
     return skip(`The lead is closed (${lead.stage}${lead.closed_lost_reason ? `, ${lead.closed_lost_reason}` : ""}), so no estimate was made for it.`);
   }

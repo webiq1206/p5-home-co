@@ -42,7 +42,7 @@ test('a [QA] name sends the team email and the CRM lead, and skips only a reserv
   };
   vm.runInNewContext(ts.transpileModule(readFileSync('lib/p5/outbox.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
    {exports,require:(name:string)=>{assert.ok(name in dependencies,name);return dependencies[name];},process:{env:{P5_CRM_DELIVERY:'on'}},console,Date});
-  const id=crypto.randomUUID(),record={contact:{name:`SYNTHETIC QA .13 ${String.fromCharCode(0x2014)} DO NOT CONTACT`,email:'',phone:''},internal:{directCost:285},customer:{range:{low:450,high:555}}};
+  const id=crypto.randomUUID(),record={contact:{name:`SYNTHETIC QA .13 ${String.fromCharCode(0x2014)} DO NOT CONTACT`,email:'qa@example.invalid',phone:''},internal:{directCost:285},customer:{range:{low:450,high:555}}};
   await query("INSERT INTO p5_estimator_drafts VALUES($1,1,'draft',null,null,null)",[id]);
   assert.equal(await exports.enqueueSubmission(id,1,record),true);
   assert.equal(await exports.enqueueSubmission(id,1,record),false);

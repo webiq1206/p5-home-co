@@ -152,20 +152,22 @@ export async function linkHubSpotContact(
   if (chosen !== input.localContactId) {
     await query(`UPDATE deal SET contact_id = $2, updated_at = now() WHERE id = $1`, [input.dealId, chosen]);
   }
-  try {
-    await query(
-      `UPDATE contact SET hubspot_contact_id = $2, updated_at = now()
-        WHERE id = $1 AND (hubspot_contact_id IS NULL OR hubspot_contact_id = $2)`,
-      [chosen, input.hubspotContactId],
-    );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    if (!message.includes(DUPLICATE_CONTACT_ERROR)) throw error;
+  const updated = await query<{ id: string | number }>(
+    `UPDATE contact SET hubspot_contact_id = $2, updated_at = now()
+      WHERE id = $1
+        AND NOT EXISTS (
+          SELECT 1 FROM contact AS other
+          WHERE other.hubspot_contact_id = $2 AND other.id <> $1
+        )
+      RETURNING id`,
+    [chosen, input.hubspotContactId],
+  );
+  if (!updated.length) {
     const owner = await query<{ id: string | number }>(
-      `SELECT id FROM contact WHERE hubspot_contact_id = $1 LIMIT 1`,
-      [input.hubspotContactId],
+      `SELECT id FROM contact WHERE hubspot_contact_id = $1 AND id <> $2 LIMIT 1`,
+      [input.hubspotContactId, chosen],
     );
-    if (!owner[0]) throw error;
+    if (!owner[0]) return chosen;
     chosen = Number(owner[0].id);
     await query(`UPDATE deal SET contact_id = $2, updated_at = now() WHERE id = $1`, [input.dealId, chosen]);
   }
