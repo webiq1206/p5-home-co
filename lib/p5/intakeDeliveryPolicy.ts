@@ -1,9 +1,12 @@
 /** Public-safe explanations only. Never expose transport errors, credentials or recipient addresses. */
 export const INTAKE_DELIVERY_REASONS={
+ 'sending-now':'Sending your request now.',
+ 'test-email-suppressed':'Test delivery suppressed.',
  'configuration-missing':'Delivery configuration is missing. The site operator must check the existing transport.',
  'runtime-proof-pending':'Delivery awaits verification of the receiving site, sender and original-file access.',
  'crm-contract-pending':'CRM awaits a verified unpriced-request contract, target and revision reconciliation.',
- 'crm-disabled':'CRM delivery remains disabled by the existing site setting.',
+ 'crm-disabled':'CRM is off. P5_CRM_DELIVERY must be the word on before a request is posted to HubSpot.',
+ 'crm-before-cutoff':'This request was saved before 18 November 2026, when HubSpot delivery began. It was not posted, and it will not be posted automatically.',
  'payload-review':'The saved request needs a delivery-format review; its complete contents are retained.',
  'file-delivery-unavailable':'The request is saved, but an original file could not be verified for delivery. No incomplete email was sent; the team must check the retained files.',
  'contact-review':'CRM requires review of the saved contact details. The original request and other delivery channels are retained.',

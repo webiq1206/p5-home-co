@@ -1,4 +1,8 @@
 export type CoverageState='readable'|'blank'|'unspecified'|'illegible'|'outside-view';
+/** The reader returned no page record. Replaced when the page's own text can be read, or after one retry. */
+export const MISSING_REVIEW_NOTE='No completed review record was returned for this page.';
+/** A page whose PDF text layer was readable, used when the reader omitted the page record. */
+export const TEXT_READ_NOTE='Read from the text on this page.';
 export interface PageRecord {coverageState?:CoverageState;source:string;page:number;sheet:string;revision:string;status:'read'|'unreadable'|'partial';notes:string[]}
 export interface DocumentCoverage {pages:PageRecord[];expectedPages:number;complete:boolean}
 export interface Takeoff {
@@ -178,10 +182,17 @@ export function coverageFor(expected:{source:string;page:number}[],reported:Page
   if(!exact&&singleSource&&expected.length>1)for(const r of reported)if(!used.has(r)&&r.page>=1&&r.page<=expected.length&&!bound.has(r.page-1))bind(r.page-1,r);
   const pages=expected.map((e,i)=>{
     const rows=bound.get(i)||[];
-    if(!rows.length)return {...e,sheet:'',revision:'',status:'unreadable' as const,notes:['No completed review record was returned for this page.']};
+    if(!rows.length)return {...e,sheet:'',revision:'',status:'unreadable' as const,notes:[MISSING_REVIEW_NOTE]};
     return {...rows[0],status:mergedPageStatus(rows),coverageState:mergedCoverageState(rows),notes:[...new Set(rows.flatMap(r=>r.notes))]};
   });
   return {pages,expectedPages:expected.length,complete:pages.length===expected.length&&pages.every(pageCovered)};
+}
+/** A missing reader record is a read page when that page's own text layer has words.
+ * Scanned pages and blank pages stay unreadable so a retry or a person can still see them. */
+export function readPageFromOwnText(page:PageRecord,text:string|undefined):PageRecord{
+ const words=(text||'').replace(/\s+/g,' ').trim();
+ if(!words||page.status!=='unreadable'||!page.notes.includes(MISSING_REVIEW_NOTE))return page;
+ return {...page,status:'read',coverageState:'readable',notes:[TEXT_READ_NOTE]};
 }
 /** Multiple detail-tile batches must ALL be read before one physical page is read. */
 export function combineCoverage(parts:DocumentCoverage[],expected?:{source:string;page:number}[]):DocumentCoverage{

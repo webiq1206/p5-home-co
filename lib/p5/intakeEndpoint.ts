@@ -7,7 +7,7 @@ import {intakeSite,intakeRoutingContext} from './intakePolicy.ts';
 import {intakeContact,intakeUnresolved,snapshotRouting,emptyIntakeDetails,intakeDetails,intakeScopeReviewed} from './intakeContract.ts';
 import {intakeStore,IntakeConflict} from './intakeStore.ts';
 import {SCOPE_FIELDS} from './scope.ts';
-import {kickDriver} from './estimateDriver.ts';
+import {deliverSavedIntake} from './intakeDeliveryRuntime.ts';
 
 export async function getIntake(request:Request){try{
   protectRequest(request);const {id,key}=draftCredentials(request);const draft=await readDraft(id,key);
@@ -31,6 +31,7 @@ export async function postIntake(request:Request){try{
   const receipt=await intakeStore(query).save({schema:1,projectId,reference,originSite:draft.intake?.originSite||site,currentSite:site,draftId:id,revision:draft.revision,contextVersion:draft.intake?.version||0,
     contact,details,scope:{text:draft.text,answers:draft.answers,extraction:draft.extraction,uploads:draft.uploads},routing,
     unresolved:[...new Set([...routing.unresolved,...intakeUnresolved(draft,SCOPE_FIELDS)])]});
-  kickDriver('intake-saved');
-  return json(receipt);
+  await deliverSavedIntake();
+  const latest=await intakeStore(query).read(id,draft.revision);
+  return json(latest||receipt);
 }catch(error){return failed(error instanceof IntakeConflict?new DraftError(error.message,409):error);}}

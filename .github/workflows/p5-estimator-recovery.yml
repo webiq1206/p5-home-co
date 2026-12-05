@@ -1,4 +1,9 @@
 name: Recover unfinished estimator work
+# This is the scheduled caller for POST /api/cron/p5-estimator-delivery.
+# It sends never-attempted project-request deliveries and the 10-minute team alert.
+# It stays off until P5_ESTIMATOR_RECOVERY_ENABLED is true and
+# P5_ESTIMATOR_CRON_SECRET equals the site CRON_SECRET. Point ESTIMATOR_ORIGIN
+# at the site this repository publishes (p5homeco.com here; each brand uses its own).
 on:
   schedule:
     - cron: '*/5 * * * *'

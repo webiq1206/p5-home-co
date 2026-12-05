@@ -6,9 +6,8 @@ import {ESTIMATOR_BRAND} from './brand.ts';
 import {intakeSite} from './intakePolicy.ts';
 import {intakeDeliveryWorker,type IntakeTransport} from './intakeDelivery.ts';
 import {INTAKE_RUNTIME_PROOF} from './intakeDeliveryPolicy.ts';
-import {suppressSyntheticEstimateNotifications} from './estimatorNotifications.ts';
 import {qaOperationContext} from './qaOperationContext.ts';
-import {P5_LEAD_RETRY_WINDOW_MS,projectRequestHold,projectRequestTooOld} from './p5LeadIntake.ts';
+import {P5_LEAD_RETRY_WINDOW_MS,crmDeliveryEnabled,crmReadiness,projectRequestHold,projectRequestTooOld} from './p5LeadIntake.ts';
 
 /**
  * The CRM channel on p5homeco.com is this site's own lead system (owner decision, 18 November 2026):
@@ -21,8 +20,8 @@ import {P5_LEAD_RETRY_WINDOW_MS,projectRequestHold,projectRequestTooOld} from '.
  *   sets another moment), so older requests the team already answered do not arrive all at once.
  * - No second team email: the `team` channel has mailed the request, and saving a lead in process
  *   sends none.
- * - A synthetic QA request never becomes a lead: the worker suppresses it, `validate` refuses it,
- *   and `send` checks once more.
+ * - A [QA] name is delivered: the team email and this lead are created, with the marker kept on
+ *   the email and the deal name. A customer confirmation is skipped only for @example.invalid.
  * - A retry is safe: the lead's id is the request's lead key, so a repeat is answered as a duplicate.
  *
  * The canonical review receiver is not used and stays gated (`INTAKE_RUNTIME_PROOF.crm`), untouched.
@@ -37,18 +36,18 @@ import {P5_LEAD_RETRY_WINDOW_MS,projectRequestHold,projectRequestTooOld} from '.
 type LocalLeadChecks=typeof import('./intakeCrmValidation.ts');
 function leadSystemTransport(local:LocalLeadChecks|null):IntakeTransport{
  return {retryWindowMs:P5_LEAD_RETRY_WINDOW_MS,identityScope:'p5-lead-system-in-process-v1',
-  readiness:async snapshot=>process.env.P5_CRM_DELIVERY!=='on'||projectRequestTooOld(snapshot,process.env.P5_REQUEST_LEADS_SINCE)?'crm-disabled':local?null:'configuration-missing',
+  readiness:async snapshot=>{const gate=crmReadiness(snapshot,{enabled:crmDeliveryEnabled(),since:process.env.P5_REQUEST_LEADS_SINCE});if(gate)return gate;return local?null:'configuration-missing';},
   // The site's own receiver checks when they are loaded, and the shared facts-only check otherwise.
   validate:envelope=>local?local.validateIntakeLocalCrm(envelope):projectRequestHold(envelope),
   send:async envelope=>{
-   if(process.env.P5_CRM_DELIVERY!=='on')throw new Error('crm-disabled');
+   if(!crmDeliveryEnabled())throw new Error('crm-disabled');
+   if(projectRequestTooOld({savedAt:envelope.request?.savedAt||''},process.env.P5_REQUEST_LEADS_SINCE))throw new Error('crm-before-cutoff');
    if(!local)throw new Error('configuration-missing');
    const held=local.validateIntakeLocalCrm(envelope);if(held)throw new Error(held);
    const lead=local.intakeInboundLead(envelope);
    // Loaded on demand, so the mail channels of this runtime never load the lead system.
-   const [{ingestLead},{loadSettings},{estimatorDeliveryMode}]=await Promise.all([import('../../app/lib/leads/intake.ts'),import('../../app/lib/leads/settings.ts'),import('../../app/lib/leads/synthetic-qa.ts')]);
-   // Throws for a QA name outside the authorized mailbox too: neither kind is ever a live lead.
-   if(estimatorDeliveryMode([lead.firstName,lead.lastName].filter(Boolean).join(' '),lead.email||'')!=='live')throw new Error('synthetic-suppressed');
+   const [{ingestLead},{loadSettings}]=await Promise.all([import('../../app/lib/leads/intake.ts'),import('../../app/lib/leads/settings.ts')]);
+   // A [QA] request is a live lead here, the same as an instant estimate. The name keeps the marker.
    const result=await ingestLead(lead,await loadSettings());
    if(result.status==='rejected')throw new Error('contact-review');
    if(!Number.isInteger(result.dealId)||result.dealId<=0)throw new Error('uncertain-send');
@@ -71,8 +70,20 @@ export async function runtimeIntakeTransports():Promise<Record<'customer'|'team'
  const local:LocalLeadChecks|null=await import('./intakeCrmValidation.ts').catch(()=>null);
  return {customer:email,team:email,crm:leadSystemTransport(local)};
 }
-export async function processIntakeDeliveries(limit=2){
+export async function processIntakeDeliveries(limit=2,options?:{budgetMs?:number;timeoutMs?:number}){
  if(qaOperationContext())return {processed:0};
  const site=intakeSite(ESTIMATOR_BRAND.id);if(!site)return {processed:0};
- return intakeDeliveryWorker({query,site,transports:await runtimeIntakeTransports(),suppressed:suppressSyntheticEstimateNotifications}).run(limit);
+ return intakeDeliveryWorker({query,site,transports:await runtimeIntakeTransports(),budgetMs:options?.budgetMs,timeoutMs:options?.timeoutMs}).run(limit);
+}
+/** How long the save request itself may spend delivering before the background driver takes over. */
+export const INTAKE_INLINE_BUDGET_MS=8_000;
+/**
+ * Deliver during the save, then keep the self-triggered driver as the fallback.
+ * A channel that finished is not sent again. A channel this pass did not start stays pending for the driver.
+ */
+export async function deliverSavedIntake():Promise<void>{
+ try{await processIntakeDeliveries(3,{budgetMs:INTAKE_INLINE_BUDGET_MS,timeoutMs:7_000});}
+ catch(error){console.error(`[p5-intake] inline delivery stopped: ${error instanceof Error?error.message:error}`);}
+ const {kickDriver}=await import('./estimateDriver.ts');
+ kickDriver('intake-saved');
 }

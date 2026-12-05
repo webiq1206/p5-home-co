@@ -24,7 +24,8 @@
  *  - ONE lead per project. A request's id at P5 is its lead key (`envelope.leadKey`), the same for
  *    every revision. The estimate carries that key as `request_external_id`, and P5 attaches it to the
  *    lead that holds it, whichever brand the request was filed under.
- *  - Nothing synthetic. A QA record is never posted.
+ *  - A [QA] project request is posted, with the marker kept on the name. A published
+ *    estimate that is only a synthetic QA record is not forwarded.
  *
  * The contract belongs to p5homeco.com (docs/lead-intake-contract.md there). This file is shared:
  * edit it in p5-home-co only and publish it with scripts/p5-sync.mjs. It imports nothing outside lib/p5.
@@ -322,7 +323,8 @@ export function projectRequestIntakeBody(envelope:IntakeDeliveryEnvelope):Record
 /** Why a request may not go to the lead system yet, from facts alone. Null when it may. */
 export function projectRequestHold(envelope:IntakeDeliveryEnvelope):IntakeDeliveryReason|null{
   try{
-    if(suppressSyntheticEstimateNotifications(envelope?.request))return 'synthetic-suppressed';
+    // A [QA] name is a real request on this path: the team email and the lead are sent.
+    // Only a customer confirmation to @example.invalid is skipped, and that happens in the delivery worker.
     const body=projectRequestIntakeBody(envelope);
     if(!body.email&&!body.phone)return 'contact-review';
     return bodyBytes(body)<=P5_INTAKE_BODY_LIMIT_BYTES?null:'payload-review';
@@ -333,6 +335,17 @@ export function projectRequestHold(envelope:IntakeDeliveryEnvelope):IntakeDelive
 export function projectRequestTooOld(snapshot:Pick<IntakeSnapshot,'savedAt'>,since:string=PROJECT_REQUEST_LEADS_SINCE):boolean{
   const saved=Date.parse(snapshot?.savedAt||''),start=Date.parse(since||PROJECT_REQUEST_LEADS_SINCE);
   return !Number.isFinite(saved)||saved<(Number.isFinite(start)?start:Date.parse(PROJECT_REQUEST_LEADS_SINCE));
+}
+/** The CRM switch is the word on, ignoring surrounding space and letter case. Any other value, including a secret that merely exists, is off. */
+export function crmDeliveryEnabled(value:string|undefined=process.env.P5_CRM_DELIVERY):boolean{
+  return typeof value==='string'&&value.trim().toLowerCase()==='on';
+}
+/** Why the CRM channel cannot post. Null when it may. The two holds are different facts and stay different reasons. */
+export function crmReadiness(snapshot:Pick<IntakeSnapshot,'savedAt'>,options:{enabled?:boolean;since?:string;env?:string}={}):IntakeDeliveryReason|null{
+  const enabled=options.enabled===true||crmDeliveryEnabled(options.env);
+  if(!enabled)return 'crm-disabled';
+  if(projectRequestTooOld(snapshot,options.since))return 'crm-before-cutoff';
+  return null;
 }
 
 /**
@@ -345,7 +358,7 @@ export function projectRequestTooOld(snapshot:Pick<IntakeSnapshot,'savedAt'>,sin
 export function p5LeadIntakeTransport(config:P5LeadIntakeTransportConfig):IntakeTransport{
   const url=config.url||P5_INTAKE_URL;
   const readiness=async(snapshot:Pick<IntakeSnapshot,'savedAt'>):Promise<IntakeDeliveryReason|null>=>
-    !config.enabled||projectRequestTooOld(snapshot,config.since)?'crm-disabled':null;
+    crmReadiness(snapshot,{enabled:config.enabled||crmDeliveryEnabled(),since:config.since});
   return {
     retryWindowMs:P5_LEAD_RETRY_WINDOW_MS,
     identityScope:createHash('sha256').update(JSON.stringify(['p5-lead-intake-v1',url])).digest('hex'),

@@ -7,7 +7,7 @@ import {intakeUnresolved,type IntakeContact,type IntakeContactField,type IntakeR
 import {SCOPE_FIELDS,type ScopeField} from '../lib/p5/scope';
 import styles from './P5Estimator.module.css';
 
-import {intakeServiceLabel as serviceLabel} from '../lib/p5/intakeDisplay';
+import {intakeServiceLabel as serviceLabel,intakeCustomerStatus} from '../lib/p5/intakeDisplay';
 export function P5IntakeReview({draft,brandId,id,onContact,onPreference,onAnswer,onText,onSupporting,details,error,headingRef,contactNameRef,contactEmailRef,contactPhoneRef,contactPreferenceRef,contactErrorFields=[],contactErrorId,onContactFocus}:{
   draft:BrowserDraft;brandId:string;id:string;
   onContact:(field:keyof BrowserDraft['contact'],value:string)=>void;onPreference:(value:IntakeContact['preferredContact'])=>void;
@@ -41,13 +41,16 @@ export function P5IntakeReview({draft,brandId,id,onContact,onPreference,onAnswer
     {error}
   </>;
 }
-const statusLabel=(value:string)=>({pending:'Pending',blocked:'Awaiting configuration review',sending:'In progress',retry:'Retry pending',accepted:'Provider accepted',received:'Receipt verified',confirmed:'Confirmed',unknown:'Outcome needs checking',failed:'Needs attention','not-requested':'No email requested',suppressed:'Test delivery suppressed'}[value]||'Pending review');
 export function P5IntakeReceipt({receipt,headingRef}:{receipt:IntakeReceipt;headingRef:Ref<HTMLDivElement>}){
+  const customer=intakeCustomerStatus(receipt.delivery.customer),team=intakeCustomerStatus(receipt.delivery.team);
+  const sending=customer==='Sending'||team==='Sending';
+  const followUp=customer==='We will follow up'||team==='We will follow up';
   return <>
     <div ref={headingRef} className={styles.stageHeading}><p className={styles.eyebrow}>Request {receipt.reference}</p><h2 tabIndex={-1} data-stage-heading>Your project request is saved</h2><p className={styles.lead}>{receipt.team.teamName} is the primary team for this request.</p></div>
     <section className={styles.card}><h3>What happens next</h3><p>{INTAKE_COPY.next}</p>{receipt.unresolved.length>0&&<><h3 style={{marginTop:16}}>Details still to confirm</h3><ul className={styles.bullets}>{receipt.unresolved.map((item,index)=><li key={index}>{item}</li>)}</ul></>}</section>
-    <ul className={styles.deliveryList} aria-label="Request status"><li>Project request<span>Saved</span></li><li>Customer confirmation<span>{statusLabel(receipt.delivery.customer)}</span></li><li>Team notification<span>{statusLabel(receipt.delivery.team)}</span></li></ul>
-    {receipt.deliveryDetails&&<ul className={styles.bullets}>{(['customer','team'] as const).filter(channel=>receipt.deliveryDetails?.[channel]).map(channel=><li key={channel}>{channel==='customer'?'Customer confirmation':'Team notification'}: {receipt.deliveryDetails![channel]}</li>)}</ul>}
+    <ul className={styles.deliveryList} aria-label="Request status"><li>Project request<span>Saved</span></li><li>Customer confirmation<span>{customer}</span></li><li>Team notification<span>{team}</span></li></ul>
+    {sending&&<p className={styles.hint}>Sending your request now.</p>}
+    {followUp&&<p className={styles.hint}>Your request is saved. We will follow up using the contact details you gave.</p>}
     <p className={styles.hint}>Your request is recorded even if a notification is pending. You do not need to submit it again.</p>
   </>;
 }

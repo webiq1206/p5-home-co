@@ -224,6 +224,13 @@ test("deal names follow Last Name | Brand | Project Type | City", () => {
   );
 });
 
+test("a [QA] name stays on the deal so a test lead can be found", () => {
+  assert.equal(
+    dealName({ firstName: "[QA]", lastName: "Acceptance", brand: "Boise Remodeling Co", projectType: "bathroom", propertyCity: null }),
+    "[QA] Acceptance | Boise Remodeling Co | bathroom",
+  );
+});
+
 test("deal names degrade gracefully when optional parts are missing", () => {
   assert.equal(
     dealName({ firstName: "Jane", lastName: null, brand: "P5 Home Co", projectType: null, propertyCity: null }),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PDFDocument} from 'pdf-lib';
+import {PDFDocument,StandardFonts} from 'pdf-lib';
 import {analyzeScope,analyzeBatch,AnalysisBusyError,anthropicExtractionSchema} from '../lib/p5/extraction.ts';
 import {validateExtraction} from '../lib/p5/scope.ts';
 const variables=['P5_SCOPE_PROVIDER','OPENAI_API_KEY','OPENAI_BASE_URL','AI_INTEGRATIONS_OPENAI_API_KEY','AI_INTEGRATIONS_OPENAI_BASE_URL','ANTHROPIC_API_KEY'];
@@ -41,10 +41,42 @@ test('provider cooldown is retained without dispatching a fallback',async()=>{
 });
 test('missing page reports are incomplete even when all returned pages say read',async()=>{
  const before=Object.fromEntries(variables.map(k=>[k,process.env[k]]));for(const k of variables)delete process.env[k];process.env.OPENAI_API_KEY='fixture-only';
+ const logged:string[]=[];const error=console.error;console.error=(...args:unknown[])=>{logged.push(args.map(String).join(' '));};
  try{
   const pdf=await PDFDocument.create();pdf.addPage();pdf.addPage();
-  const result=await analyzeBatch('',[{name:'plans.pdf',type:'application/pdf',data:Buffer.from(await pdf.save()),pages:[{source:'plans.pdf',page:1},{source:'plans.pdf',page:2}]}],{},async()=>Response.json({status:'completed', model:'gpt-4.1-2025-04-14',output:[{content:[{type:'output_text',text:JSON.stringify({...extraction,pages:[{source:'plans.pdf',page:1,sheet:'',revision:'',status:'read',notes:[]}]})}]}]}));
+  let calls=0;
+  const result=await analyzeBatch('',[{name:'plans.pdf',type:'application/pdf',data:Buffer.from(await pdf.save()),pages:[{source:'plans.pdf',page:1},{source:'plans.pdf',page:2}]}],{},async(_url,options)=>{
+   calls++;
+   const body=JSON.parse(String(options?.body));
+   const manifest=JSON.parse(body.input[0].content.find((v:{type?:string;text?:string})=>v.type==='input_text'&&String(v.text).startsWith('Source filename:')).text.split('Original page manifest: ')[1]);
+   const pages=manifest.length===1?[]:[{source:'plans.pdf',page:1,sheet:'',revision:'',status:'read',notes:[]}];
+   return Response.json({status:'completed', model:'gpt-4.1-2025-04-14',output:[{content:[{type:'output_text',text:JSON.stringify({...extraction,pages})}]}]});
+  });
+  assert.equal(calls,2,'the missing page is retried once on its own');
   assert.equal(result.extraction.documentCoverage?.complete,false);assert.equal(result.extraction.documentCoverage?.expectedPages,2);assert.equal(result.extraction.documentCoverage?.pages[1].status,'unreadable');
+  assert.match(result.extraction.documentCoverage?.pages[1].notes.join(' ')||'',/The reader did not return a review for this page/);
+  assert.ok(logged.some(line=>line.includes('missing-page-record plans.pdf page 2')));
+  assert.ok(!result.extraction.reviewNotes.join(' ').includes('No completed review record was returned'));
+ }finally{console.error=error;for(const k of variables){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k];}}
+});
+test('a two-page text PDF is read from its own text when the reader returns no page records',async()=>{
+ const before=Object.fromEntries(variables.map(k=>[k,process.env[k]]));for(const k of variables)delete process.env[k];process.env.OPENAI_API_KEY='fixture-only';
+ try{
+  const pdf=await PDFDocument.create();const font=await pdf.embedFont(StandardFonts.Helvetica);
+  pdf.addPage([612,792]).drawText('Page one: replace 20 feet of baseboard in the hall.',{x:72,y:700,size:12,font});
+  pdf.addPage([612,792]).drawText('Page two: paint the bedroom ceiling.',{x:72,y:700,size:12,font});
+  let calls=0;
+  const result=await analyzeBatch('',[{name:'notes.pdf',type:'application/pdf',data:Buffer.from(await pdf.save()),pages:[{source:'notes.pdf',page:1},{source:'notes.pdf',page:2}]}],{},async(_url,options)=>{
+   calls++;
+   assert.doesNotMatch(String(options?.body),/Return empty pages\/takeoffs for text without page references/);
+   assert.match(String(options?.body),/Do not return an empty pages list for that text/);
+   return Response.json({status:'completed', model:'gpt-4.1-2025-04-14',output:[{content:[{type:'output_text',text:JSON.stringify({...extraction,pages:[]})}]}]});
+  });
+  assert.equal(calls,1,'text on the page is enough; the missing record is not sent to the reader again');
+  assert.equal(result.extraction.documentCoverage?.complete,true);
+  assert.deepEqual(result.extraction.documentCoverage?.pages.map(page=>page.status),['read','read']);
+  assert.ok(result.extraction.documentCoverage?.pages.every(page=>page.notes.includes('Read from the text on this page.')));
+  assert.deepEqual(result.extraction.reviewNotes,[]);
  }finally{for(const k of variables){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k];}}
 });
 test('configured OpenAI reads all four scope pages together within its token limit',async()=>{

@@ -7,6 +7,8 @@ import {reconcileQuestionMemory,recordQuestion,answerState,mergeQuestionMemory,t
 import {intakeQuestions} from '../lib/p5/intakeQuestions';
 import {captureAttribution} from "../lib/p5/browserAttribution";
 import {emptyIntakeDetails,intakeContact,IntakeContactError,type IntakeContactField,requireIntakeReceipt,intakeReviewFingerprint,intakeScopeReviewed,type IntakeReceipt} from '../lib/p5/intakeContract';
+import {INTAKE_STATUS_POLL_MS,intakeDeliverySettled} from '../lib/p5/intakeDisplay';
+import {applyIntakeReload,intakeReloadScreen} from '../lib/p5/intakeReload';
 import {estimateDeliveryStates,DELIVERY_LABEL} from '../lib/p5/deliveryPresentation.ts';
 import {P5EstimatorNavigation} from './P5EstimatorNavigation';
 import {P5ExitOffer,type ExitOfferHandle} from './P5ExitOffer';
@@ -79,6 +81,7 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
   const initialView=savedPreview?.view;
   const initialDraft:BrowserDraft|null=initialView?{id:initialView.id,key:'',revision:initialView.revision,text:'',answers:{service:initialView.document.service},extraction:null,contact:{name:'',email:'',phone:''},step:2,updatedAt:0,uploads:[],wizard:{skipped:[],resolutions:{}},dirty:false,transcript:[]}:null;
   const [draft,setDraft]=useState<BrowserDraft|null>(initialDraft);const current=useRef<BrowserDraft|null>(initialDraft);
+  const intakePoll=useRef(0);
   const [files,setFiles]=useState<File[]>([]);const filesRef=useRef<File[]>([]);const fileInput=useRef<HTMLInputElement|null>(null);const composerRef=useRef<HTMLTextAreaElement|null>(null);
   // What the PDF card claims is what actually happened: nothing is called "Ready" before it exists.
   const [pdfState,setPdfState]=useState<'available'|'preparing'|'downloaded'|'failed'>('available');
@@ -178,7 +181,13 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
         return;
       }}
     mounted.current=true;const loaded=loadBrowserDraft(defaultService,projectSource?.id);let d=projectSource&&!loaded.sourceDetached?mergeProjectSource(loaded,projectSource):loaded;
-    try{d={...d,intakeTransfer:recoverOutgoingTransfer(d,intakeSite(brandId)||'p5')||undefined};}catch{setStatus('Outgoing transfer recovery needs attention. Keep this page open.');}resume(d);
+    try{d={...d,intakeTransfer:recoverOutgoingTransfer(d,intakeSite(brandId)||'p5')||undefined};}catch{setStatus('Outgoing transfer recovery needs attention. Keep this page open.');}
+    const cachedReceipt=intakeMode&&intakeReloadScreen(d.savedIntake)==='confirmation'?d.savedIntake:undefined;
+    if(intakeMode&&(d.revision>0||cachedReceipt))setRestoringDraft(true);
+    if(cachedReceipt){
+      const confirmed=applyIntakeReload({...d,savedIntake:cachedReceipt},cachedReceipt);
+      apply(confirmed);setActive(null);setIntakeReceipt(cachedReceipt);void watchIntakeReceipt(confirmed,cachedReceipt);
+    }else resume(d);
     try{
       const incoming=incomingTransfer(intakeSite(brandId)||'p5');
       if(incoming){setTransferView({role:'destination',state:'importing',proof:incoming,binding:incoming.binding});setPreparingFiles(false);return()=>{mounted.current=false;};}
@@ -220,13 +229,24 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
     // Read before enabling another save, including that recoverable zero-revision state.
     if(d.revision>0||intakeMode){setRestoringDraft(true);withTimeout(fetch('/api/p5-estimator/draft',{headers:draftHeaders(d),cache:'no-store'}),15000,'Saved project recovery did not respond.').then(r=>r.ok?r.text().then(b=>{try{return JSON.parse(b);}catch{return null;}}):null).then(async data=>{
       if(!mounted.current||!data?.draft||current.current?.id!==d.id)return;
-      checkOperation();const saved=requireDraftReceipt(data);if(current.current.revision>saved.revision)return;setVersions(Array.isArray(data.versions)?data.versions:[]);
+      checkOperation();const saved=requireDraftReceipt(data);setVersions(Array.isArray(data.versions)?data.versions:[]);
       if(['intake-transferring','intake-transferred','intake-importing'].includes(saved.status)){
         setTransferView({role:'source',state:'recovering'});setPreparingFiles(false);
         const response=await fetch('/api/p5-estimator/intake-transfer/status',{headers:draftHeaders(d),cache:'no-store'});const value=await readJson(response);
         if(value.transfer)setTransferView({role:'source',state:value.transfer.state,binding:value.transfer.binding});
         setStatus('This project has a transfer in progress. Resume on the browser where the transfer began. Its original details and files are retained.');return;
       }
+      if(intakeMode){
+        const response=await fetch('/api/p5-estimator/intake',{headers:draftHeaders(d),cache:'no-store'});
+        const value=response.ok?await readJson(response):null;
+        let receipt:IntakeReceipt|null=null;try{if(value?.receipt)receipt=requireIntakeReceipt(value.receipt);}catch{receipt=null;}
+        // A saved request stays on its confirmation, even when this device still has the review step or unsaved edits.
+        if(intakeReloadScreen(receipt)==='confirmation'&&receipt){
+          const confirmed=applyIntakeReload({...d,...saved,key:d.key,transcript:saved.intake?.transcript||d.transcript,savedIntake:receipt} as BrowserDraft,receipt);
+          apply(confirmed);setActive(null);setIntakeReceipt(receipt);void watchIntakeReceipt(confirmed,receipt);return;
+        }
+      }
+      if(current.current.revision>saved.revision)return;
       if(saved.status==='submitted'){
         if(!sourceSnapshotsEqual(sourceSnapshot(d),sourceSnapshot(current.current as BrowserDraft)))return;
         const response=await operationFetch('/api/p5-estimator/submit',{method:'POST',headers:{...draftHeaders(d),'Content-Type':'application/json'},body:JSON.stringify({revision:saved.revision})});const value=await readJson(response);
@@ -236,19 +256,12 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
       // An estimate still being prepared on the server (the page was closed, or opened from the emailed
       // link): show its live progress; the existing pricing poll picks the job up where it is.
       if(!intakeMode&&data.submission?.state==='processing'&&saved.revision===d.revision){resume({...d,...saved,key:d.key,step:2,updatedAt:d.updatedAt,transcript:d.transcript} as BrowserDraft);setPaused({kind:'pricing',processing:null});setStatus('Your estimate is still being prepared. It will appear here when it is ready.');return;}
-      if(intakeMode&&!d.dirty&&current.current.updatedAt===d.updatedAt){
-        const response=await fetch('/api/p5-estimator/intake',{headers:draftHeaders(d),cache:'no-store'});
-        if(response.ok){const value=await readJson(response);if(value.receipt&&value.receipt.revision===saved.revision){
-          apply({...d,...saved,key:d.key,transcript:saved.intake?.transcript||d.transcript,step:3,dirty:false} as BrowserDraft);setActive(null);setIntakeReceipt(requireIntakeReceipt(value.receipt));return;
-        }}
-      }
       if(intakeMode&&d.dirty&&saved.revision>d.revision&&!sourceSnapshotsEqual(sourceSnapshot(d),sourceSnapshot({...saved,text:String(saved.text||'')}))){
         setDraftConflict({...d,...saved,key:d.key,transcript:saved.intake?.transcript||[],step:0,dirty:false} as BrowserDraft);
         setError('The saved project has different details. Your local edits are retained. Open the saved version to review it; this device copy will remain in saved recovery.');return;
       }
       if(!d.dirty&&current.current.updatedAt===d.updatedAt&&saved.revision>=d.revision){const restored={...d,...saved,key:d.key,step:d.step,updatedAt:d.updatedAt,transcript:saved.intake?.transcript||d.transcript} as BrowserDraft;resume(restored);}
       else apply({...current.current,revision:saved.revision,uploads:saved.uploads,analyzedUploads:saved.analyzedUploads,extraction:current.current.extraction||saved.extraction||null});
-      if(intakeMode){const response=await fetch('/api/p5-estimator/intake',{headers:draftHeaders(d),cache:'no-store'});if(response.ok){const value=await readJson(response);if(value.receipt&&!current.current?.dirty&&value.receipt.revision===saved.revision)setIntakeReceipt(requireIntakeReceipt(value.receipt));}}
     }).catch(()=>setStatus('Your saved answers are available on this device. Reconnect to save online.')).finally(()=>{if(mounted.current&&current.current?.id===d.id)setRestoringDraft(false);});}
     const preventFileNavigation=(event:DragEvent)=>{if(event.dataTransfer?.types.includes('Files'))event.preventDefault();};
     window.addEventListener("drop",preventFileNavigation);window.addEventListener("dragover",preventFileNavigation);
@@ -644,7 +657,24 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
     apply({...remember(current.current!,{field:'otherDetails',label:'Project review',reason:'Review with the details I have',semanticId:'intake-review'},'answered','Continue with saved materials'),pendingReply:undefined});
     await saveMaterials();setActive(null);apply({...current.current!,step:2});setConfirmed(false);setError('');setStatus('Your saved details are ready to review. Unknown details can stay open.');
   });
+  async function watchIntakeReceipt(saved:BrowserDraft,receipt:IntakeReceipt){
+    const token=++intakePoll.current;const started=Date.now();let latest=receipt;
+    while(Date.now()-started<INTAKE_STATUS_POLL_MS&&intakePoll.current===token&&!intakeDeliverySettled(latest.delivery)){
+      await new Promise(resolve=>setTimeout(resolve,2000));
+      if(intakePoll.current!==token||current.current?.id!==saved.id)return;
+      try{
+        const response=await fetch('/api/p5-estimator/intake',{headers:draftHeaders(saved),cache:'no-store'});
+        if(!response.ok)continue;
+        const value=await readJson(response);
+        if(!value.receipt)continue;
+        const next=requireIntakeReceipt(value.receipt);
+        if(next.revision!==saved.revision)return;
+        latest=next;if(intakePoll.current===token)setIntakeReceipt(next);
+      }catch{/* The last receipt stays on screen. The next poll tries again. */}
+    }
+  }
   async function submitIntake(){
+    if(intakeReceipt||current.current?.savedIntake){if(current.current?.savedIntake)setIntakeReceipt(current.current.savedIntake);return;}
     if(!contactReached){continueToContact();return;}
     const d=current.current;if(!d)return;
     try{intakeContact({...d.contact,preferredContact:d.intake?.contact.preferredContact||'either'});}catch(error){setValidationTarget('contact');setError(error instanceof Error?error.message:'Check your contact details.');const fields=error instanceof IntakeContactError?error.fields:['name' as const];setContactErrorFields(fields);focusCorrection({name:contactNameRef,email:contactEmailRef,phone:contactPhoneRef,preferredContact:contactPreferenceRef}[fields[0]].current);return;}
@@ -661,7 +691,9 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
       const response=await operationFetch('/api/p5-estimator/intake',{method:'POST',headers:{...draftHeaders(latest),'Content-Type':'application/json'},body:JSON.stringify({revision:latest.revision,confirmed:true})});
       const value=await readJson(response);if(!response.ok)throw new Error(value.error||'Your request was not confirmed. Your work is retained; please retry.');
       const receipt=requireIntakeReceipt(value);if(receipt.revision!==latest.revision)throw new Error('The saved request version could not be confirmed. Retry to check the same request.');
-      setIntakeReceipt(receipt);setStatus('');trackGoogleAdsLeadConversion({service:latest.answers.service},`intake:${receipt.projectId}`,{accepted:receipt.accepted===true});
+      const confirmed=applyIntakeReload({...latest,savedIntake:receipt},receipt);
+      apply(confirmed);setIntakeReceipt(receipt);setStatus('');trackGoogleAdsLeadConversion({service:latest.answers.service},`intake:${receipt.projectId}`,{accepted:receipt.accepted===true});
+      void watchIntakeReceipt(confirmed,receipt);
     });
   }
   async function submit(event:React.FormEvent){
@@ -705,7 +737,7 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
         if(scopeTextChanged(saved.text,next.text)){next={...refreshAnalyzedScope(next,next.text),revision:saved.revision,uploads:saved.uploads,dirty:true};}
         else{if(next.dirty){const serverSnapshot={...next,...saved,key:next.key,namespace:next.namespace,dirty:false} as BrowserDraft;if(!archiveBrowserDraft(serverSnapshot))throw new Error('The newer server version could not be backed up. Neither version has been changed.');if(JSON.stringify((next.uploads||[]).map(f=>f.sha256).sort())!==JSON.stringify(saved.uploads.map((f:ScopeUpload)=>f.sha256).sort()))throw new Error('The saved project has a different file set. Both versions are retained in recovery; review them before replacing the project.');next={...next,revision:saved.revision,uploads:saved.uploads,extraction:saved.extraction,step:0,dirty:true};}else next={...next,...saved,key:next.key,namespace:next.namespace,step:0,dirty:false,transcript:next.transcript} as BrowserDraft;}
       }
-      filesRef.current=pending;setFiles(pending);setIntakeReceipt(null);setResult(null);setEstimateDoc(null);setDelivery([]);setError('');setWarning('');setConfirmed(false);setReply('');setAddingDetails(false);setMissingFields([]);setVerificationItems([]);started.current=false;resume(next);setRecoveries(listBrowserDraftRecoveries(next.namespace));setStatus(recovery?'Saved project restored. Review it before continuing.':'New project started. Previous answers and uploaded files are not included.');
+      filesRef.current=pending;setFiles(pending);intakePoll.current++;setIntakeReceipt(null);setResult(null);setEstimateDoc(null);setDelivery([]);setError('');setWarning('');setConfirmed(false);setReply('');setAddingDetails(false);setMissingFields([]);setVerificationItems([]);started.current=false;resume(next);setRecoveries(listBrowserDraftRecoveries(next.namespace));setStatus(recovery?'Saved project restored. Review it before continuing.':'New project started. Previous answers and uploaded files are not included.');
     });
   };
   const stage=result||intakeReceipt?3:draft?.step??0;
@@ -868,7 +900,7 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
   const processingStage=(busy||preparingFiles||runKind)&&<Message role="assistant">{preparingFiles?<section className={styles.processing} role="status" aria-live="polite"><h2>Preparing your saved project on this device</h2><p>Loading or saving text and attachments in this browser.</p></section>:<P5ProcessingStatus hasAttachments={Boolean(draft.uploads?.length||files.length||attachedProjectSource?.imageUrl)} message={busy||(runKind==='pricing'?'Preparing your estimate...':'Reviewing your project...')} processing={processing} uploadPercent={uploadPercent} materials={materials} kind={operationKind} waitChoice={operationKind==='pricing'?waitChoice:null} onPause={busy?()=>operationBudget.current?.controller.abort(new ProcessingDeadlineError()):undefined}/>}</Message>;
   const stepLabel=intakeReceipt?'Request saved':result?'Estimate ready':`Step ${draft.step+1} of 3 · ${intakeMode&&draft.step===2?'Review':STEP_LABELS[draft.step]}`;const showBack=!intakeReceipt&&!result&&!busy&&draft.step>0;const collapsedWithProgress=layout==='embedded'&&!expanded&&hasProgress;
   const dock=readOnly?<div className={styles.dockBar}><button type="button" className={styles.secondary} disabled={locked} onClick={()=>savedPreview?.restore()}>Reload saved estimate</button><a className={styles.secondary} href="/admin/p5-estimators/qa-recovery?case=case-1">Return to QA</a></div>:locked&&stage!==2&&stage!==3?<div className={styles.dockHint} role="status">{preparingFiles?'Preparing saved text and files on this device.':'Working on your project. Your progress is saved.'}</div>
-    :intakeReceipt?<div className={styles.dockBar}><button type="button" className={styles.secondary} onClick={()=>{setIntakeReceipt(null);setConfirmed(false);apply({...draft,step:2});}}>Review saved details</button><a className={styles.secondary} href={phoneHref(brand.phone)}>Call {brand.phone}</a></div>:stage===3?<div className={styles.dockBar}><a className={styles.primary} href="#p5-project-review" onClick={()=>trackScopeEvent("onsiteRequested",draft.answers.service)}>{estimateDoc?estimateDoc.review.label:'Schedule a consultation'}</a><a className={styles.secondary} href={phoneHref(brand.phone)}>Call {brand.phone}</a></div>
+    :intakeReceipt?<div className={styles.dockBar}><a className={styles.secondary} href={phoneHref(brand.phone)}>Call {brand.phone}</a></div>:stage===3?<div className={styles.dockBar}><a className={styles.primary} href="#p5-project-review" onClick={()=>trackScopeEvent("onsiteRequested",draft.answers.service)}>{estimateDoc?estimateDoc.review.label:'Schedule a consultation'}</a><a className={styles.secondary} href={phoneHref(brand.phone)}>Call {brand.phone}</a></div>
     :stage===2?<>{addingDetails&&composer}<div className={styles.dockBar} data-final-action><button type={intakeMode&&(!contactReached||intakeContactIssue)?"button":"submit"} onClick={intakeMode&&(!contactReached||intakeContactIssue)?event=>{event.preventDefault();continueToContact();}:undefined} form={formId} className={styles.primary} disabled={locked} aria-describedby={error?submitErrorId:undefined}>{intakeMode?(busy?'Saving your request…':!contactReached||intakeContactIssue?'Continue to contact details':intakeRouting.handoff?`Continue with ${intakeRouting.teamName}`:INTAKE_COPY.submit):busy?'Preparing your estimate…':'Get my estimate'}</button></div><div className={styles.dockRow}><span className={styles.dockHint}>{intakeMode?'Review your details and choose how the team should contact you.':contactReady?(confirmed?(hasEmail?'Your estimate opens right here and is emailed to you.':'Your estimate opens right here. You can download a PDF when it is ready.'):'Confirm your project details above, then get your estimate.'):'Add your name above. Email is optional; check it or leave it blank.'}</span><button type="button" className={styles.ghost} disabled={locked} onClick={()=>setAddingDetails(v=>!v)} aria-expanded={addingDetails}>{addingDetails?'Cancel editing':'Add or edit details'}</button></div></>
     :stage===1&&active?.handoff?<div className={styles.dockBar}><a className={styles.primary} href={active.handoff.url} onClick={e=>{e.preventDefault();void carryProject(active.handoff!.url);}}>{active.handoff.label}</a></div>
     :canContinueSaved?<>{composer}<div className={styles.dockBar}><button type="button" className={styles.primary} disabled={locked} onClick={continueSaved}>Continue</button></div><p className={styles.dockHint}>Your reviewed project is saved. Edit the description above to update it, or continue where you left off.</p></>

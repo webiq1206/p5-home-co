@@ -330,7 +330,7 @@ test('the request summary is bounded, and campaign fields travel under the names
 
 test('what is held back: a synthetic request, one nobody can be reached about, and an envelope that is not this request',()=>{
   assert.equal(projectRequestHold(envelopeFor(snapshot('p5','kitchen'))),null);
-  assert.equal(projectRequestHold(envelopeFor(snapshot('p5','kitchen',{contact:{name:'[QA] Acceptance',email:'qa@example.invalid',phone:'',preferredContact:'either'}}))),'synthetic-suppressed');
+  assert.equal(projectRequestHold(envelopeFor(snapshot('p5','kitchen',{contact:{name:'[QA] Acceptance',email:'qa@example.invalid',phone:'',preferredContact:'either'}}))),null,'a [QA] request is delivered; only its customer email is skipped later');
   assert.equal(projectRequestHold(envelopeFor(snapshot('p5','kitchen',{contact:{name:'Pat Example',email:'',phone:'',preferredContact:'either'}}))),'contact-review');
   const good=envelopeFor(snapshot('p5','kitchen'));
   assert.equal(projectRequestHold({...good,leadKey:'p5-intake-'+'0'.repeat(64)}),'payload-review');
@@ -357,12 +357,12 @@ test('the transport: readiness, a side-effect free validate, one post, and a pro
   const envelope=envelopeFor(request);
   assert.equal(await transport.readiness(request),null);
   assert.equal(await p5LeadIntakeTransport({enabled:false,fetch:fetcher}).readiness(request),'crm-disabled');
-  assert.equal(await transport.readiness(snapshot('remodeling','kitchen',{savedAt:'2026-10-20T12:00:00.000Z'})),'crm-disabled');
+  assert.equal(await transport.readiness(snapshot('remodeling','kitchen',{savedAt:'2026-10-20T12:00:00.000Z'})),'crm-before-cutoff');
   assert.equal(await p5LeadIntakeTransport({enabled:true,fetch:fetcher,since:'2026-10-01T00:00:00Z'}).readiness(snapshot('remodeling','kitchen',{savedAt:'2026-10-20T12:00:00.000Z'})),null);
   // validate is deterministic and never touches the network.
   assert.equal(transport.validate!(envelope),null);
   assert.equal(transport.validate!(envelope),null);
-  assert.equal(transport.validate!(envelopeFor(snapshot('remodeling','kitchen',{contact:{name:'[QA] run',email:'qa@example.invalid',phone:'',preferredContact:'either'}}))),'synthetic-suppressed');
+  assert.equal(transport.validate!(envelopeFor(snapshot('remodeling','kitchen',{contact:{name:'[QA] run',email:'qa@example.invalid',phone:'',preferredContact:'either'}}))),null);
   assert.equal(calls.length,0);
   assert.equal(await transport.send(envelope),`p5-intake:${envelope.leadKey}`);
   assert.equal(calls.length,1);
@@ -375,15 +375,17 @@ test('the transport: readiness, a side-effect free validate, one post, and a pro
   assert.ok(transport.retryWindowMs>0&&transport.retryWindowMs<=6*60*60*1000);
   assert.match(transport.identityScope,/^[0-9a-f]{64}$/);
   assert.notEqual(transport.identityScope,p5LeadIntakeTransport({enabled:true,url:'https://staging.example.invalid/api/leads/intake'}).identityScope);
-  // Never posted: a disabled transport, a synthetic request, a refused answer is an error.
+  // Never posted: a disabled transport. A [QA] request is posted, with the marker still in the name.
   await assert.rejects(p5LeadIntakeTransport({enabled:false,fetch:fetcher}).send(envelope),/crm-disabled/);
-  await assert.rejects(transport.send(envelopeFor(snapshot('remodeling','kitchen',{contact:{name:'[QA] run',email:'qa@example.invalid',phone:'',preferredContact:'either'}}))),/synthetic-suppressed/);
-  assert.equal(calls.length,1);
+  const qaEnvelope=envelopeFor(snapshot('remodeling','kitchen',{contact:{name:'[QA] run',email:'qa@example.invalid',phone:'',preferredContact:'either'}}));
+  assert.equal(await transport.send(qaEnvelope),`p5-intake:${qaEnvelope.leadKey}`);
+  assert.equal(JSON.parse(String(calls.at(-1)!.init.body)).name,'[QA] run');
+  assert.equal(calls.length,2);
   const refused=fakeFetch(()=>ok({ok:false,error:'SECRET'},429));
   await assert.rejects(p5LeadIntakeTransport({enabled:true,fetch:refused.fetcher}).send(envelope),/^Error: P5 intake refused the project request \(HTTP 429\)$/);
 });
 
-test('in the delivery worker: a failed post is retried with the same id, and a synthetic request is never posted',async()=>{
+test('in the delivery worker: a failed post is retried with the same id, and a [QA] request is posted once',async()=>{
   const db=await isolatedDatabase();
   try{
     await db.exec(`CREATE TABLE p5_estimator_drafts(id uuid PRIMARY KEY,revision integer,brand text,status text);
@@ -403,7 +405,7 @@ test('in the delivery worker: a failed post is retried with the same id, and a s
       delete input.savedAt;
       await intakeStore(query,()=>new Date(clock).toISOString()).save(input as Omit<IntakeSnapshot,'savedAt'>);
     };
-    const run=()=>intakeDeliveryWorker({query,site,transports,now:()=>clock,suppressed:s=>/^\[QA\]/.test(s.contact.name)}).run();
+    const run=()=>intakeDeliveryWorker({query,site,transports,now:()=>clock}).run();
     await save(DRAFT,{name:'Pat Example',email:'pat@example.invalid',phone:'',preferredContact:'email'});
     await run();
     let state=await channels(DRAFT);
@@ -417,13 +419,37 @@ test('in the delivery worker: a failed post is retried with the same id, and a s
     assert.deepEqual(posted[0],posted[1],'the retry is the same post: the same id, so P5 keeps one lead');
     assert.equal(posted[0].team_alert,'site');
     assert.equal(INTAKE_CHANNELS.indexOf('team')<INTAKE_CHANNELS.indexOf('crm'),true,'the team email is sent before the lead is posted');
-    // A synthetic request: every channel suppressed, nothing posted.
+    // A [QA] request still creates the lead. Only the reserved customer mailbox is skipped.
     const qa='22345678-1234-4234-8234-123456789abc';
     await save(qa,{name:'[QA] Acceptance',email:'qa@example.invalid',phone:'',preferredContact:'email'});
     await run();
-    assert.equal((await channels(qa)).crm.status,'suppressed');
-    assert.equal(posted.length,2);
+    const qaChannels=await channels(qa);
+    assert.equal(qaChannels.customer.status,'suppressed');
+    assert.equal(qaChannels.customer.reason,'test-email-suppressed');
+    assert.equal(qaChannels.team.status,'accepted');
+    assert.equal(qaChannels.crm.status,'accepted');
+    assert.equal(posted.length,3);
+    assert.equal(posted[2].name,'[QA] Acceptance');
+    await run();
+    assert.equal(posted.length,3,'the same [QA] request is not posted again');
   }finally{await db.close();}
+});
+
+test('on with surrounding space still posts a new request, and an October request is blocked without a second post',async()=>{
+  const previous=process.env.P5_CRM_DELIVERY;
+  process.env.P5_CRM_DELIVERY=' ON ';
+  try{
+    const {calls,fetcher}=fakeFetch(()=>ok({ok:true,accepted:true,alert:'none'}));
+    const transport=p5LeadIntakeTransport({enabled:process.env.P5_CRM_DELIVERY==='on',fetch:fetcher});
+    assert.equal(process.env.P5_CRM_DELIVERY==='on',false,'the brand check is exact, so a spaced value used to look off');
+    const recent=snapshot('remodeling','kitchen',{savedAt:'2026-12-05T12:00:00.000Z'});
+    assert.equal(await transport.readiness(recent),null);
+    assert.equal(await transport.readiness(snapshot('remodeling','kitchen',{savedAt:'2026-10-09T15:00:00.000Z'})),'crm-before-cutoff');
+    assert.equal(await transport.send(envelopeFor(recent)),`p5-intake:${envelopeFor(recent).leadKey}`);
+    assert.equal(calls.length,1);
+    await assert.rejects(transport.send(envelopeFor(snapshot('remodeling','kitchen',{savedAt:'2026-10-30T15:00:00.000Z'}))),/crm-before-cutoff/);
+    assert.equal(calls.length,1,'an October request is not posted, and not posted again');
+  }finally{if(previous===undefined)delete process.env.P5_CRM_DELIVERY;else process.env.P5_CRM_DELIVERY=previous;}
 });
 
 test('house style and wiring: no em dash, nothing outside lib/p5, and the figures file imports nothing',()=>{

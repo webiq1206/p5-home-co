@@ -43,7 +43,7 @@ export function intakeStore(query:IntakeQuery,now=()=>new Date().toISOString()) 
   async function save(input:Omit<IntakeSnapshot,'savedAt'>):Promise<IntakeReceipt>{
     const digest=intakeDigest(input),snapshot={...input,savedAt:now()};
     const job={schema:1,projectId:input.projectId,revision:input.revision,channels:{
-      customer:{status:input.contact.email?'pending':'not-requested',recipient:input.contact.email,attempts:0,reason:input.contact.email?'runtime-proof-pending':undefined},team:{status:'pending',recipient:INTAKE_RECIPIENTS[input.currentSite],attempts:0,reason:'runtime-proof-pending'},crm:{status:'pending',attempts:0,reason:'crm-contract-pending'}}};
+      customer:{status:input.contact.email?'pending':'not-requested',recipient:input.contact.email,attempts:0,reason:input.contact.email?'sending-now':undefined},team:{status:'pending',recipient:INTAKE_RECIPIENTS[input.currentSite],attempts:0,reason:'sending-now'},crm:{status:'pending',attempts:0,reason:'sending-now'}}};
     await query(SAVE_INTAKE_SQL,[input.draftId,input.revision,input.currentSite,snapshotKey(input.revision),JSON.stringify({digest,snapshot}),deliveryKey(input.revision),JSON.stringify(job),INTAKE_SUBMISSION_KEY]);
     const [saved]=await query('SELECT payload FROM p5_estimator_work WHERE draft_id=$1 AND work_key=$2',[input.draftId,snapshotKey(input.revision)]);
     // A historical retry may acquire its existing display reference after the registry migration.
