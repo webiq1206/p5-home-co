@@ -81,7 +81,7 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                     <ul className="sc-lines">
                       {d.items.map((l) => {
                         const code = l.bookCode || l.sku || ws.doc.tasks.find((t) => t.id === l.taskId)?.costCode || null;
-                        const supplied = l.id.endsWith(":fixture") && ws.doc.tasks.find((t) => t.id === l.taskId)?.clientSuppliedFixture === true;
+                        const supplied = ws.doc.tasks.find((t) => t.id === l.taskId)?.clientSuppliedFixture === true;
                         const costLabel = !internal ? "" : internalMarginLabel(l) === "in overhead"
                           ? `${money(l.cost ?? 0)} (cost in overhead)`
                           : l.cost === null ? "unknown" : money(l.cost);
@@ -105,7 +105,7 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                               {internal && l.cost === null && (
                                 <p className="sc-small">{costHref ? <a className="sc-link" href={costHref}>Enter this cost</a> : "Enter this cost in Details."}</p>
                               )}
-                              {internal && l.id.endsWith(":fixture") && (
+                              {(l.id.endsWith(":fixture") || l.bookCode === "22-42-01") && (
                                 <label className="sc-check">
                                   <input
                                     type="checkbox"
@@ -118,7 +118,7 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
                                       onWorkspace(workspace);
                                     }}
                                   />
-                                  Owner/client-supplied fixture
+                                  Owner or client supplies the toilet
                                 </label>
                               )}
                             </div>

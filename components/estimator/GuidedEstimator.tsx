@@ -19,6 +19,7 @@ import { familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
 import { FLOWS, tradeCards } from "@/app/lib/estimator/flows";
 import {
   TIER_LABELS,
+  clampNumber,
   isVisible,
   resolveAnswers,
   type Answers,
@@ -437,7 +438,7 @@ export default function GuidedEstimator({
       // A confirmed living area answers the question that asks for it.
       const target = flow?.questions.find((q) => q.kind === "number" && q.prefill === "homeSqft");
       if (target && target.kind === "number" && property.livingSqft) {
-        const fitted = Math.min(target.max, Math.max(target.min, Math.round(property.livingSqft / target.step) * target.step));
+        const fitted = clampNumber(property.livingSqft, target.min, target.max);
         setAnswers((current) => ({ ...current, [target.id]: fitted }));
       }
     } else {
@@ -629,7 +630,7 @@ export default function GuidedEstimator({
       body = <Cards options={q.options} selected={answers[q.id] as string | undefined} onPick={(id) => answer(q.id, id, true)} label={q.prompt} images={imageSet} />;
     } else if (q.kind === "number") {
       const value = Number(resolved[q.id] ?? q.default);
-      const set = (n: number) => answer(q.id, Math.min(q.max, Math.max(q.min, n)), false);
+      const set = (n: number) => answer(q.id, clampNumber(n, q.min, q.max), false);
       body = (
         <div className={styles.number}>
           {q.presets ? (

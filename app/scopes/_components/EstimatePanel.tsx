@@ -60,7 +60,10 @@ export default function EstimatePanel({ ws, onWorkspace, onScope, onPricing }: {
   }
 
   const needsProject = Boolean(p.qbo_customer_id) && !p.qbo_project_id;
-  const release = ws.pricing.policy?.pricingRelease?.version ?? ws.pricing.policy?.costBookVersion ?? null;
+  const storedRelease = ws.pricing.policy?.pricingRelease;
+  const release = storedRelease?.version && storedRelease.digest
+    ? `Pricing release ${storedRelease.version} (${storedRelease.digest.slice(0, 8)})`
+    : null;
 
   const estimateAction = (body: Record<string, unknown>) =>
     api<{ workspace?: Workspace; candidates?: Candidate[]; projects?: typeof projects }>(`/api/scopes/${p.id}/estimate`, { method: "POST", json: body });
@@ -329,7 +332,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope, onPricing }: {
             )}
             <p className="sc-muted">
               Creates the estimate in QuickBooks. It is not sent until you send it.
-              {release && ` Priced from cost book ${release}.`}
+              {release ? ` Priced from ${release}.` : " Pricing release: not recorded on this estimate."}
             </p>
             <button
               type="button"

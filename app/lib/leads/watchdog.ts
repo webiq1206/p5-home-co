@@ -17,7 +17,7 @@ import { processPendingMetaLeads } from "../integrations/meta-leadgen.ts";
 import { maintainMetaSubscriptions } from "../integrations/meta-schedule.ts";
 import { sweepAbandonedSessions } from "./estimatorSessions.ts";
 import { syncHubSpotAlertTasks } from "../integrations/hubspot-tasks.ts";
-import { pullHubSpotLeadActions } from "../integrations/hubspot-operations.ts";
+import { pullHubSpotLeadActions, reconcileHubSpotDealClosures } from "../integrations/hubspot-operations.ts";
 import { reconcileIncidents } from "../notifications/incidents.ts";
 import { evaluateDeal, type DealEvaluation, type DealSnapshot } from "./rules.ts";
 import { loadSettings, type LeadManagerSettings } from "./settings.ts";
@@ -266,6 +266,11 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogSumma
   try {
     const settings = await loadSettings();
     await pullHubSpotLeadActions(now);
+    // Deleted and Closed Lost deals close the lead even when they were not in
+    // the 25-lead read above. A failure here never stops the rest of the pass.
+    await reconcileHubSpotDealClosures().catch((error) => {
+      console.error("[watchdog] HubSpot closure sync failed", error instanceof Error ? error.message : error);
+    });
     const rows = await loadDeals();
 
     for (const row of rows) {

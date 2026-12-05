@@ -28,6 +28,7 @@ import {
 import type { LeadManagerSettings } from "./settings.ts";
 import { addBusinessMinutes, isWithinBusinessHours } from "./time.ts";
 import type { Brand, InboundLead, LeadFileLink, RequestKind } from "./types.ts";
+import { findReusableContact } from "./contact-link.ts";
 import { detailsBlock, detailsFingerprint, detailLines, hasAnyDetail, isUnsureProject, type LeadDetails } from "./intakeContract.ts";
 import { submittedFieldsFingerprint } from "./submittedFields.ts";
 import { isMetaLead } from "./meta-contact.ts";
@@ -76,6 +77,36 @@ async function upsertContact(
   const phone = normalizePhone(lead.phone) ?? (isMetaLead(lead) ? lead.phone : null);
   const firstName = normalizeText(lead.firstName);
   const lastName = normalizeText(lead.lastName);
+
+  // A returning person reuses the row HubSpot already has, then the same email,
+  // then the same phone. A synthetic identity never attaches to a real contact.
+  if (!identityKey.startsWith("synthetic:")) {
+    let existing = await findReusableContact(
+      async <T extends Record<string, unknown>>(text: string, values?: readonly unknown[]) =>
+        (await client.query<T>(text, values as unknown[])).rows,
+      { email, phone },
+    );
+    if (existing?.via === "phone") {
+      // A phone that already belongs to an email stays with that person.
+      // HubSpot sync links a later lead when it is the same contact there.
+      const held = await client.query<{ email: string | null }>("SELECT email FROM contact WHERE id = $1", [existing.id]);
+      if (normalizeEmail(held.rows[0]?.email)) existing = null;
+    }
+    if (existing) {
+      const keepExisting = existing.via !== "email";
+      await client.query(
+        `UPDATE contact SET
+           first_name = COALESCE(${keepExisting ? "contact.first_name, $2" : "$2, contact.first_name"}),
+           last_name = COALESCE(${keepExisting ? "contact.last_name, $3" : "$3, contact.last_name"}),
+           email = COALESCE(${keepExisting ? "contact.email, $4" : "$4, contact.email"}),
+           phone = COALESCE(${keepExisting ? "contact.phone, $5" : "$5, contact.phone"}),
+           updated_at = now()
+         WHERE id = $1`,
+        [existing.id, firstName, lastName, email, phone],
+      );
+      return existing.id;
+    }
+  }
 
   const { rows } = await client.query<{ id: string }>(
     `INSERT INTO contact (identity_key, first_name, last_name, email, phone)

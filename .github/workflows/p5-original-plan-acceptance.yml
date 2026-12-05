@@ -40,6 +40,6 @@ jobs:
       - name: Crash, liability, identity and exact-replay guards
         run: node --test scripts/test-p5-recovery-epoch.mjs scripts/test-p5-pricing-replay.mjs scripts/test-p5-recovery-transport.mjs scripts/test-p5-recovery-request.mjs
       - name: Actual persistence, PDF and CRM-off checks (synthetic only)
-        run: node --import tsx scripts/test-p5-pricing-qualification.mts
+        run: P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-pricing-qualification.mts
       - name: Actual pricing engine through exact replay and persistence (synthetic only)
-        run: node --import tsx scripts/test-p5-original-plan-replay.mts
+        run: P5_COMPILED_BOOK=test node --import tsx scripts/test-p5-original-plan-replay.mts

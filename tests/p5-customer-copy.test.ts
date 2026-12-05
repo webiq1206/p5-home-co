@@ -1,10 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {bannedCustomerCopy,customerSafeQuestion,plainCustomerLine} from '../lib/p5/customerCopy.ts';
+import {bannedCustomerCopy,customerSafeQuestion,plainCustomerLine,withoutCostBookLanguage} from '../lib/p5/customerCopy.ts';
 import {publicPricingText,customerPresentation} from '../lib/p5/customerProjection.ts';
 import {processingTitles,pricingActivity} from '../lib/p5/processingStatus.ts';
 import {customerPricingQuestions} from '../lib/p5/missingFields.ts';
+
+test('an RE-10 customer result does not name the construction cost book',()=>{
+  const raw="This estimate covers RE-10 repairs. It was developed from the selections you made and Boise Handyman Co's construction cost book. This project is priced as a whole from our cost book.";
+  assert.equal(withoutCostBookLanguage(raw),"This estimate covers RE-10 repairs. It was developed from the selections you made. This project is priced as a whole.");
+  const shown=customerPresentation({
+    status:'ready',
+    range:{low:480,high:480},
+    summary:raw,
+    message:"Priced from Boise Handyman Co's construction cost book.",
+    assumptions:["The range uses our construction cost book."],
+    disclaimer:'A preliminary estimate for the repairs listed.',
+  });
+  const words=JSON.stringify(shown);
+  assert.doesNotMatch(words,/cost book/i);
+  assert.equal(shown.summary.includes('RE-10 repairs'),true);
+});
 
 test('rate-book typical bands do not leave orphan customer scope text, including saved projections',()=>{
  assert.equal(publicPricingText('New home construction, complete (excl. land). Boise metro typical band $150-$350/SF; Builder OH&P (~15%) removed from published pricing'),'New home construction, complete (excl. land).');
