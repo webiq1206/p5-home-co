@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "6b89bca4f8cff787ad5674b9703369d9ec6f1637",
-  "generatedAt": "2026-12-05T06:38:03.549Z",
+  "commit": "339251d17f01398a256b3362484699d5b2bea1dc",
+  "generatedAt": "2026-12-05T06:54:40.939Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -330,7 +330,7 @@
     "scripts/p5-renderer-build.mjs": "e9aeee7509ee6cbb30e3831e522c4a8a80316e6a1d7eeeeaf0ccbe33fd78246b",
     "scripts/p5-runtime-acceptance.mjs": "7b872dc7be1b8226a679d63ea93d8679a62905a8462a04a6eff4bec2dd2a9824",
     "scripts/p5-runtime-acceptance.mts": "feac60f3e0300f6de0be2f3f71a76f182364cc580f3517dd05e772f669ed8be5",
-    "scripts/p5-schema-safety.mjs": "0bb3e004ef3a75718430de5a6f4f4f9a0aee8ff6c387aaee360818a6c89831b1",
+    "scripts/p5-schema-safety.mjs": "77f136230ae21b3c69b3a0cca84dd2c7103aebcf67ca5c6d6e646a6654efec5a",
     "scripts/p5-storage-check.ts": "87dcfbb0b77f53b08e220c51729323a06851837232c30a8b179ec0aed2807e4b",
     "scripts/p5-sync-patch.mjs": "13c7a5a1b81fa0a1839d11c7852ae01892737cd18856a2dd682636e0485c5317",
     "scripts/p5-sync-selected.mjs": "3cc8a68b927c2ae44de95e36fde7f5d567cf9760d0eac22d5b49f236309c9753",
