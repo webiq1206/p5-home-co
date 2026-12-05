@@ -22,6 +22,7 @@ import type { FinancePolicy } from "../../../lib/p5/pricing.ts";
 import {newProjectServices,projectServiceCode,projectServiceDefaults,isSuperintendentCode,type ProjectServiceDefaults} from "../../../lib/p5/projectServices.ts";
 import { COST_BOOK_SOURCE, costBookVersion, costBookEntry, costBookRate } from "../scopes/costbook.ts";
 import type { RiskFactor } from "../../../lib/p5/pricing.ts";
+import { cabinetSourceNote } from "../../../lib/p5/cabinetSource.ts";
 import { defaultPhase, divisionName, groupByPhaseDivision, phaseName } from "../scopes/divisions.ts";
 import { priceMultiplier, priceScope } from "../scopes/pricing.ts";
 import { DEFAULT_SCOPE_SETTINGS, emptyScope, type EstimateLine, type PricingResult, type ScopeDoc, type ScopeSettings, type ScopeTask } from "../scopes/types.ts";
@@ -500,6 +501,9 @@ export function internalReport(estimate: PricedEstimate): InternalReport {
   if(base.some(l=>l.sku))adjustments.push(`Project service exception: final $${estimate.doc.projectServices?.hourlyRate ?? 120}/person-hour, no markup. Frozen defaults: ${Object.entries(projectServiceDefaults(estimate.doc.projectServices?.defaults)).map(([code,d])=>`${code}: ${d.hoursPer1000} hours per $1,000 outside costs, whole-project minimum ${d.minimumHours} hours`).join("; ")}. Milestone cost shares or equal allocation; internal overrides prevail. Owner-salary overlap is credited once; distinct outside supervision remains chargeable.`);
   if (estimate.usesFinish) adjustments.push(`Cost book finish tier: ${p.finishTier}`);
   if (base.some((l) => /remodel premium/i.test(l.source) || / remodel direct cost/.test(l.source))) adjustments.push("Existing-home remodel premium applied where the cost book carries one");
+  // Internal only (owner, 5 December 2026): cabinetry not yet on a ProCraft quote.
+  const cabinetNote = cabinetSourceNote(base.map((l) => ({ code: codeByTask.get(l.taskId) ?? null, text: l.description })));
+  if (cabinetNote) adjustments.push(cabinetNote);
   if (base.some((l) => l.basis === "trip-charge")) adjustments.push("Handyman trip charge shown with an equal credit (owner rule)");
   if (base.some((l) => l.taskId === "gmin")) {
     const hourly = estimate.doc.tasks.some((t) => t.id === "gmin" && t.title.startsWith("One-hour"));
