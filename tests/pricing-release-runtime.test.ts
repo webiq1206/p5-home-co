@@ -25,6 +25,67 @@ function release(version: string, edit: (snapshot: PricingSnapshot) => void): Ac
 }
 const row = (snapshot: PricingSnapshot, code: string) => snapshot.lines.find(line => line[0] === code)!;
 
+const verifiedTerms = { costsVerified: true, scopeDefined: true, capacityOrRepeat: true, ownerReturnConfirmed: true, cashCovered: true, reason: "Verified scope, costs and funding." };
+
+test("a published release with today's cabinet nets still loads and prices those nets", () => {
+  const live = release("P5-BID-LIVE-CABINETS", snapshot => {
+    snapshot.rules.jobPolicies["builder-cabinets"] = [0.25, null, 0.22];
+    snapshot.rules.jobPolicies["retail-cabinets"] = [0.30, null, 0.30];
+    snapshot.rules.jobPolicies["installed-cabinets"] = [0.32, null, 0.30];
+  });
+  const economics = { direct: 7000, otherCostDollars: 1400, otherCostRate: 0 };
+  const priced = runWithPricing(live, () => netQuotePrice({ ...economics, jobClass: "installed-cabinets" }));
+  assert.equal(priced.netTarget, 0.30);
+  assert.equal(priced.price, 12000);
+  const builder = runWithPricing(live, () => netQuotePrice({
+    ...economics, jobClass: "builder-cabinets", competitive: verifiedTerms, builder: { steady: false, priorBookedProjects: 2 },
+  }));
+  assert.equal(builder.jobClass, "builder-cabinets");
+  assert.equal(builder.netTarget, 0.22);
+  assert.equal(builder.price, 10770);
+  const firstBid = runWithPricing(live, () => netQuotePrice({
+    ...economics, jobClass: "builder-cabinets", competitive: verifiedTerms,
+    builder: { steady: false, priorBookedProjects: 0, production: true, dealerCostRef: "dealer-portal-cost" },
+  }));
+  assert.equal(firstBid.jobClass, "builder-cabinets");
+  assert.equal(firstBid.netTarget, 0.22);
+  assert.equal(firstBid.price, 10770);
+  assert.throws(() => runWithPricing(live, () => netQuotePrice({
+    ...economics, jobClass: "installed-cabinets", competitive: verifiedTerms, ownerConcession: { approvedBy: "Jared", netTarget: 0.15 },
+  })));
+  const fallback = netQuotePrice({ ...economics, jobClass: "installed-cabinets" });
+  assert.equal(fallback.netTarget, 0.20);
+  assert.equal(fallback.price, 10500);
+});
+
+test("a v3 cabinet policy validates and is the six rule changes against today's release", () => {
+  const live = release("P5-BID-LIVE-CABINETS", snapshot => {
+    snapshot.rules.jobPolicies["builder-cabinets"] = [0.25, null, 0.22];
+    snapshot.rules.jobPolicies["retail-cabinets"] = [0.30, null, 0.30];
+    snapshot.rules.jobPolicies["installed-cabinets"] = [0.32, null, 0.30];
+  });
+  const next = release("P5-BID-CABINET-RESET", snapshot => {
+    snapshot.rules.jobPolicies["builder-cabinets"] = [0.25, 0.25, 0.18];
+    snapshot.rules.jobPolicies["retail-cabinets"] = [0.30, 0.30, 0.20];
+    snapshot.rules.jobPolicies["installed-cabinets"] = [0.32, 0.30, 0.20];
+  });
+  assert.deepEqual(diffSnapshots(live.snapshot, next.snapshot).ruleChanges, [
+    { rule: "builder-cabinets: concession gross floor", before: "none", after: "25%" },
+    { rule: "builder-cabinets: net target", before: "22%", after: "18%" },
+    { rule: "retail-cabinets: concession gross floor", before: "none", after: "30%" },
+    { rule: "retail-cabinets: net target", before: "30%", after: "20%" },
+    { rule: "installed-cabinets: concession gross floor", before: "none", after: "30%" },
+    { rule: "installed-cabinets: net target", before: "30%", after: "20%" },
+  ]);
+  assert.equal(diffSnapshots(live.snapshot, next.snapshot).rateChanges.length, 0);
+  const concession = runWithPricing(next, () => netQuotePrice({
+    direct: 7000, otherCostDollars: 1400, otherCostRate: 0, jobClass: "installed-cabinets",
+    competitive: verifiedTerms, ownerConcession: { approvedBy: "Jared", netTarget: 0.15 },
+  }));
+  assert.equal(concession.netTarget, 0.15);
+  assert.equal(concession.price, 10000);
+});
+
 test("the compiled catalog is a valid release and is what an unscoped calculation uses", () => {
   const base = baselinePricing();
   assert.equal(base.version, "P5-BID-2026-11-25");

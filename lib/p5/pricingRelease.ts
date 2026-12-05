@@ -30,6 +30,14 @@ export type PricingSnapshot = {
 
 // Frozen schema-1 guardrails, not mutable defaults imported from the current build.
 // Changing a protected floor requires a new contract, not silently reinterpreting a historical release.
+// Approved cabinet reset, owner, 4 December 2026. The first net is the release live today.
+// The second is the approved reset. A concession is allowed only with the reset net, so an
+// earlier release cannot gain one and still loads exactly as it was published.
+const CABINET_CONTRACT = {
+  "builder-cabinets": { gross: .25, nets: [.22, .18] as const, concessionFloor: .25 },
+  "retail-cabinets": { gross: .30, nets: [.30, .20] as const, concessionFloor: .30 },
+  "installed-cabinets": { gross: .32, nets: [.30, .20] as const, concessionFloor: .30 },
+} as const;
 const JOBS = {
   "builder-cabinets": [.25, null, .22],
   "retail-cabinets": [.30, null, .30],
@@ -69,6 +77,8 @@ const exactKeys = (v: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v, key));
 const validNumber = (v: unknown, min: number, max: number): v is number =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+const nearRate = (value: unknown, target: number) =>
+  typeof value === "number" && Number.isFinite(value) && Math.abs(value - target) < 1e-9;
 const cleanText = (v: unknown, min: number, max: number): v is string =>
   typeof v === "string" && v.length <= max && v.trim().length >= min && !/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(v);
 export const validPricingVersion = (v: unknown): v is string =>
@@ -130,7 +140,7 @@ export function validatePricingSnapshot(value: unknown): PricingSnapshot {
       }
     }
     if (rules.minimumNetMargin !== .15) issue("The private concession floor must be 15% net.");
-    if (rules.builderMinimumDistinctBookedProjects !== 2) issue("Builder stock pricing requires two prior distinct booked projects or verified steady-builder status.");
+    if (rules.builderMinimumDistinctBookedProjects !== 2) issue("Builder stock pricing requires two prior distinct booked projects, a verified steady builder, or a production builder with a dealer cost attached.");
     if (!validNumber(rules.rushMinNet, .25, .95) || !validNumber(rules.rushCabinetMinNet, .30, .95) ||
         Number(rules.rushCabinetMinNet) < Number(rules.rushMinNet)) issue("Rush requires at least 25% net; rush cabinets require at least 30% and may not be lower than the rush rule.");
     if (!object(rules.jobPolicies) || !exactKeys(rules.jobPolicies, Object.keys(JOBS))) {
@@ -140,6 +150,17 @@ export function validatePricingSnapshot(value: unknown): PricingSnapshot {
         const policy = rules.jobPolicies[job];
         if (!Array.isArray(policy) || policy.length !== 3) { issue(`${job}: invalid job policy.`); continue; }
         const [gross, concession, net] = policy;
+        const cabinet = Object.hasOwn(CABINET_CONTRACT, job) ? CABINET_CONTRACT[job as keyof typeof CABINET_CONTRACT] : undefined;
+        if (cabinet) {
+          const resetNet = nearRate(net, cabinet.nets[1]);
+          if (!validNumber(gross, cabinet.gross, .95) || !cabinet.nets.some(allowed => nearRate(net, allowed))) {
+            issue(`${job}: gross floor or net target conflicts with approved limits.`);
+          }
+          if (!(concession === null || (resetNet && validNumber(concession, cabinet.concessionFloor, .95) && concession <= gross))) {
+            issue(`${job}: invalid or prohibited concession gross floor.`);
+          }
+          continue;
+        }
         const flexible = ["complex-remodel", "protected"].includes(job);
         if (!validNumber(gross, grossFloor, .95) || (flexible ? !validNumber(net, netFloor, .95) : net !== netFloor)) {
           issue(`${job}: gross floor or net target conflicts with approved limits.`);

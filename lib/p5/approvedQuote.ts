@@ -34,7 +34,7 @@ export type QuoteInput = {
 type Checks = { scopeDefined:boolean; costsVerified:boolean; capacityOrRepeat:boolean; ownerReturnConfirmed:boolean; cashCovered:boolean; reason:string };
 type TrustedGroup = {
   checks?: Checks;
-  builder?: { steady:boolean; priorDistinctBooked:number; evidenceRef:string };
+  builder?: { steady:boolean; priorDistinctBooked:number; evidenceRef:string; production?:boolean; dealerCostRef?:string };
   privateConcession?: { netBps:number; actorId:string; approvalId:string; reason:string };
   bundledVisit?:boolean;
 };
@@ -105,7 +105,7 @@ export function priceApprovedScope(release:Release,input:QuoteInput,trust:Trust)
     const approval=facts?.privateConcession;
     const b=facts?.builder;
     const qualifies=!g.rush&&trust.audience==="internal"&&verified(facts?.checks)&&!!b&&clean(b.evidenceRef)&&
-      (b.steady||(cash(b.priorDistinctBooked,1_000_000)&&b.priorDistinctBooked>=2));
+      (b.steady||(b.production===true&&clean(b.dealerCostRef))||(cash(b.priorDistinctBooked,1_000_000)&&b.priorDistinctBooked>=2));
     const applied=g.jobClass==="builder-cabinets"&&!qualifies?"retail-cabinets":g.jobClass;
     const p=release.classes[applied];
     must(cash(p.normalNetBps,9999)&&p.normalNetBps>=release.hardFloorBps&&cash(p.grossBps,9999),"Invalid approved job-class policy.");

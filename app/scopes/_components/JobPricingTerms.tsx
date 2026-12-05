@@ -19,6 +19,8 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
   const [error,setError]=useState("");
   const [saving,setSaving]=useState(false);
   const current=saved?.jobClass??ws.pricing.netPricing?.jobClass??defaultJobClass(ws.project.service,ws.doc.summary);
+  const [jobClass,setJobClass]=useState<JobClass>(current);
+  const concessionMax=(JOB_POLICIES[jobClass][2]*100-0.01).toFixed(2);
   async function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data=new FormData(event.currentTarget);
@@ -28,7 +30,10 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
       costSource:String(data.get("source")??"").trim(),
       ...(data.get("protectedPrice")?{approvedSameScopePrice:Number(data.get("protectedPrice"))}:{}),
       rush:data.has("rush"), bundledVisit:data.has("bundledVisit"),
-      builder:{priorBookedProjects:Number(data.get("priorJobs") || 0),steady:data.has("steady")},
+      builder:{
+        priorBookedProjects:Number(data.get("priorJobs") || 0),steady:data.has("steady"),production:data.has("production"),
+        ...(String(data.get("dealerCostRef")??"").trim()?{dealerCostRef:String(data.get("dealerCostRef")??"").trim()}:{}),
+      },
       ...(data.get("privateTarget") ? {ownerConcession:{netTarget:Number(data.get("privateTarget")) / 100,approvedBy:""}} : {}),
       competitive:{costsVerified:data.has("costsVerified"),scopeDefined:data.has("scopeDefined"),capacityOrRepeat:data.has("capacityOrRepeat"),
         ownerReturnConfirmed:data.has("ownerReturnConfirmed"),cashCovered:data.has("cashCovered"),reason}
@@ -42,7 +47,7 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
   }
   return <details className="sc-card"><summary>Review job pricing and order eligibility</summary>
     <form onSubmit={submit}><fieldset disabled={saving}>
-      <label>Job class <select name="jobClass" defaultValue={current}>{Object.keys(JOB_POLICIES).map(id=><option key={id} value={id}>{LABELS[id as JobClass]}</option>)}</select></label>
+      <label>Job class <select name="jobClass" value={jobClass} onChange={event=>setJobClass(event.target.value as JobClass)}>{Object.keys(JOB_POLICIES).map(id=><option key={id} value={id}>{LABELS[id as JobClass]}</option>)}</select></label>
       <p>Include both owners’ compensation, overhead, company interest and taxes once. Enter expenses already included in direct costs as zero here.</p>
       <label>Other costs allocated in dollars <input required type="number" min="0" step="0.01" name="dollars" defaultValue={saved?.otherCostDollars??0}/></label>
       <label>Additional expenses as a percent of sales <input required type="number" min="0" max="84.99" step="0.01" name="rate" defaultValue={((saved?.otherCostRate??ws.pricing.policy.overheadRate)*100).toFixed(2)}/></label>
@@ -52,9 +57,11 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
       <label><input name="bundledVisit" type="checkbox" defaultChecked={saved?.bundledVisit}/> Repair tasks bundled into one efficient visit</label>
       <label>Previously booked cabinet projects <input name="priorJobs" type="number" min="0" step="1" defaultValue={saved?.builder?.priorBookedProjects ?? 0}/></label>
       <label><input name="steady" type="checkbox" defaultChecked={saved?.builder?.steady}/> Established steady builder</label>
-      <p>Stock supply qualifies on project three or for a steady builder. Verify the layout, costs, owner hours and payment covering the order.</p>
-      <label>Private owner-approved net target (%) <input name="privateTarget" type="number" min="15" max="17.99" step="0.01" defaultValue={saved?.ownerConcession ? Number((saved.ownerConcession.netTarget * 100).toFixed(2)) : ""}/></label>
-      <p>Leave the target blank for standard pricing. An owner can approve a concession on defined routine work after confirming all five items.</p>
+      <label><input name="production" type="checkbox" defaultChecked={saved?.builder?.production}/> Production builder</label>
+      <label>Dealer cost reference <input name="dealerCostRef" maxLength={160} defaultValue={saved?.builder?.dealerCostRef??""}/></label>
+      <p>Stock supply qualifies on project three or for a steady builder, or from the first bid for a production builder with a dealer-portal cost attached. Verify the layout, costs, owner hours and payment covering the order.</p>
+      <label>Private owner-approved net target (%) <input name="privateTarget" type="number" min="15" max={concessionMax} step="0.01" defaultValue={saved?.ownerConcession ? Number((saved.ownerConcession.netTarget * 100).toFixed(2)) : ""}/></label>
+      <p>Leave the target blank for standard pricing. An owner can approve a concession on defined routine work or cabinet supply and installation after confirming all five items.</p>
       {CHECKS.map(([key,label])=><label key={key}><input type="checkbox" name={key} defaultChecked={saved?.competitive?.[key]}/>{label}</label>)}
       <label>Pricing decision and supporting evidence <input name="reason" defaultValue={saved?.competitive?.reason}/></label>
       {error&&<p role="alert">{error}</p>}<button type="submit">{saving?"Saving":"Save pricing review"}</button>
