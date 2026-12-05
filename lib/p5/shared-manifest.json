@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "5a8f922410b7d44204b18d63cc5b91c8243d9151",
-  "generatedAt": "2026-12-05T07:09:29.341Z",
+  "commit": "9f6832d7a17230150abab77a8fad3e453a19190d",
+  "generatedAt": "2026-12-05T07:46:45.898Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -462,7 +462,7 @@
     "tests/p5-intake-transfer-store.test.ts": "a6648abc5bc1fda724c9a6464c3567aac5a9b26fbba9c3f1a744010daa865fb4",
     "tests/p5-keyed-crm.test.ts": "ffd30b0748a3d39474ea8a23eb20ef22b07014d430932d41fb739e895748e2bb",
     "tests/p5-latency.test.ts": "19d4d0e7972ad73d3a032ecf80108d38defbbe370c289cac660ad765c096dfc0",
-    "tests/p5-lead-intake.test.ts": "d78ecd197fffe1eff885c776ca7972ee08d977438f2ae8bbc37f8546913825cf",
+    "tests/p5-lead-intake.test.ts": "58832cfa7408d40390b2a912536a32d25112bdd9f96371c95ad9df01c85ee690",
     "tests/p5-learned-book.test.ts": "b9a2b1758862066a91fb9dd5a4cde30c7f994e6f41f40645ddad5d36ba6ea202",
     "tests/p5-legacy-entrypoints.test.ts": "82991a3752c58309ba8e943dd91c2c49b455bb0a06bffd577d99253279ae324b",
     "tests/p5-live-consumables.test.ts": "1f40f4f85ff8e93e9e5f3fe6de8d7aaa458afa997d903d823a4c12a42c2d853e",
