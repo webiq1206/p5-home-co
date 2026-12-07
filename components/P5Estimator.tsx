@@ -668,7 +668,7 @@ export function P5Estimator({defaultService='',entryLabel,headingAs='h1',project
   });
   async function watchIntakeReceipt(saved:BrowserDraft,receipt:IntakeReceipt){
     const token=++intakePoll.current;const started=Date.now();let latest=receipt;
-    while(Date.now()-started<INTAKE_STATUS_POLL_MS&&intakePoll.current===token&&!intakeDeliverySettled(latest.delivery)){
+    while(Date.now()-started<INTAKE_STATUS_POLL_MS*15&&intakePoll.current===token&&!intakeDeliverySettled(latest.delivery)){
       await new Promise(resolve=>setTimeout(resolve,2000));
       if(intakePoll.current!==token||current.current?.id!==saved.id)return;
       try{

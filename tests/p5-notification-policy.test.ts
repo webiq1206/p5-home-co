@@ -26,7 +26,7 @@ test('delivery presentation follows receipts and never rewrites past sends as su
  assert.equal(DELIVERY_LABEL.suppressed,'Not sent (test estimate)');
 });
 
-test('real outbox SQL saves synthetic results atomically with a terminal suppression receipt and no sends',async()=>{
+test('a [QA] name sends the team email and the CRM lead, and skips only a reserved customer mailbox',async()=>{
  const db=new PGlite();const attempts:string[]=[];let lookups=0;
  try{
   await db.exec(`CREATE TABLE p5_estimator_drafts(id uuid PRIMARY KEY,revision int,status text,submitted_at timestamptz,internal_estimate jsonb,customer_estimate jsonb);
@@ -42,30 +42,31 @@ test('real outbox SQL saves synthetic results atomically with a terminal suppres
   };
   vm.runInNewContext(ts.transpileModule(readFileSync('lib/p5/outbox.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,
    {exports,require:(name:string)=>{assert.ok(name in dependencies,name);return dependencies[name];},process:{env:{P5_CRM_DELIVERY:'on'}},console,Date});
-  const id=crypto.randomUUID(),record={contact:{name:`SYNTHETIC QA .13 ${String.fromCharCode(0x2014)} DO NOT CONTACT`,email:'',phone:''},internal:{directCost:285},customer:{range:{low:450,high:555}}};
+  const id=crypto.randomUUID(),record={contact:{name:`SYNTHETIC QA .13 ${String.fromCharCode(0x2014)} DO NOT CONTACT`,email:'qa@example.invalid',phone:''},internal:{directCost:285},customer:{range:{low:450,high:555}}};
   await query("INSERT INTO p5_estimator_drafts VALUES($1,1,'draft',null,null,null)",[id]);
   assert.equal(await exports.enqueueSubmission(id,1,record),true);
   assert.equal(await exports.enqueueSubmission(id,1,record),false);
-  assert.equal(lookups,0,'a synthetic save does not require an administrator or lookup recipients');
-  const receipts:any[]=await query('SELECT * FROM p5_estimator_outbox');assert.equal(receipts.length,1);
-  assert.equal(receipts[0].status,'suppressed');assert.equal(receipts[0].destination,'suppressed:synthetic-qa');
+  const receipts:any[]=await query('SELECT destination,status FROM p5_estimator_outbox ORDER BY destination');
+  assert.deepEqual(receipts.map(row=>row.destination).sort(),['admin:admin@example.invalid','crm']);
   assert.equal((await query('SELECT status FROM p5_estimator_drafts'))[0].status,'submitted');
-  await exports.processOutbox({draftId:id,revision:1});assert.deepEqual(attempts,[]);
-  assert.deepEqual(JSON.parse(JSON.stringify(await exports.deliveryStatus(id))),[{channel:'suppressed',status:'suppressed'}]);
-  // A pending row from the old version is stopped; a previously sent row is
-  // left intact. No fake provider acknowledgement or failure alert is created.
-  await query("INSERT INTO p5_estimator_outbox(id,draft_id,revision,destination,payload,status,provider_id) VALUES($1,$2,2,'admin:old@example.invalid',$3,'pending',null),($4,$2,2,'customer:old@example.invalid',$3,'sent','old-real-ack')",[crypto.randomUUID(),id,JSON.stringify(record),crypto.randomUUID()]);
-  await query("INSERT INTO p5_estimator_outbox(id,draft_id,revision,destination,payload) VALUES($1,$2,2,'alert:old@example.invalid',$3)",[crypto.randomUUID(),id,JSON.stringify({error:'Prior fixture failure',failedDestination:'admin:old@example.invalid'})]);
-  await exports.processOutbox({draftId:id,revision:2});assert.deepEqual(attempts,[]);
+  await exports.processOutbox({draftId:id,revision:1});
+  assert.deepEqual(attempts.sort(),['admin@example.invalid','crm'].sort());
+  const sentQa:any[]=await query('SELECT destination,status FROM p5_estimator_outbox WHERE revision=1 ORDER BY destination');
+  assert.equal(sentQa.every(row=>row.status==='sent'),true);
+  // A reserved customer mailbox is skipped. The team email still goes.
+  attempts.length=0;
+  await query("INSERT INTO p5_estimator_outbox(id,draft_id,revision,destination,payload,status,provider_id) VALUES($1,$2,2,'admin:old@example.invalid',$3,'pending',null),($4,$2,2,'customer:old@example.invalid',$3,'pending',null)",[crypto.randomUUID(),id,JSON.stringify(record),crypto.randomUUID()]);
+  await exports.processOutbox({draftId:id,revision:2});
+  assert.deepEqual(attempts,['old@example.invalid']);
   const historical:any[]=await query('SELECT destination,status,provider_id FROM p5_estimator_outbox WHERE revision=2 ORDER BY destination');
-  assert.equal(historical[0].status,'suppressed');assert.equal(historical[0].provider_id,null);
-  assert.equal(historical[1].status,'suppressed');assert.equal(historical[1].provider_id,null);
-  assert.equal(historical[2].status,'sent');assert.equal(historical[2].provider_id,'old-real-ack');
+  assert.equal(historical[0].destination,'admin:old@example.invalid');assert.equal(historical[0].status,'sent');
+  assert.equal(historical[1].destination,'customer:old@example.invalid');assert.equal(historical[1].status,'suppressed');
   // Ordinary customer delivery still uses the existing adapters and records
   // their acknowledgements. All adapters are local stubs in this test.
   const realId=crypto.randomUUID();await query("INSERT INTO p5_estimator_drafts VALUES($1,1,'draft',null,null,null)",[realId]);
-  assert.equal(await exports.enqueueSubmission(realId,1,{...record,contact:{name:'Ordinary Customer',email:'customer@example.invalid',phone:''}}),true);
-  await exports.processOutbox({draftId:realId,revision:1});assert.deepEqual(attempts.sort(),['admin@example.invalid','crm','customer@example.invalid'].sort());
+  attempts.length=0;
+  assert.equal(await exports.enqueueSubmission(realId,1,{...record,contact:{name:'Ordinary Customer',email:'customer@example.com',phone:''}}),true);
+  await exports.processOutbox({draftId:realId,revision:1});assert.deepEqual(attempts.sort(),['admin@example.invalid','crm','customer@example.com'].sort());
   // Failed queue creation must roll back the saved/submitted state as well.
   const failed=crypto.randomUUID();await query("INSERT INTO p5_estimator_drafts VALUES($1,99,'draft',null,null,null)",[failed]);
   await db.exec('ALTER TABLE p5_estimator_outbox ADD CONSTRAINT reject_fixture_revision CHECK (revision<>99)');

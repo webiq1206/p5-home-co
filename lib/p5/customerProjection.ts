@@ -1,4 +1,4 @@
-import {plainCustomerLine,customerSentence} from './customerCopy.ts';
+import {plainCustomerLine,customerSentence,withoutCostBookLanguage} from './customerCopy.ts';
 import {SCOPE_FIELDS} from './scopeFields.ts';
 /**
  * The one customer boundary for every brand. The estimator page, customer
@@ -62,7 +62,7 @@ function stripRateFigures(sentence:string):string{
 const PRIVATE_COMPONENT_TEXT=/\b(?:master book|(?:labor|labour|material)(?: cost)? share|complete installed line)\b/i;
 const isPrivatePricingText=(value:string)=>PRIVATE_PRICING_TEXT.test(value)||PRIVATE_COMPONENT_TEXT.test(value);
 export function publicPricingText(value:unknown):string{
- const text=typeof value==='string'?value.trim():'';
+ const text=withoutCostBookLanguage(typeof value==='string'?value.trim():'');
  if(!text)return '';
  const repairSentence=(sentence:string):string[]=>{
    // Rate-book benchmark annotations are internal evidence, not physical scope.

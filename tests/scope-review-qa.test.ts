@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { fileReadReport, takenFromFile } from "../app/lib/scopes/fileStatus.ts";
-import { deriveQuestions, nearDuplicatePrompt } from "../app/lib/scopes/gaps.ts";
+import { applyAnswer, deriveQuestions, nearDuplicatePrompt } from "../app/lib/scopes/gaps.ts";
 import { internalMarginLabel } from "../app/lib/scopes/lineCost.ts";
 import { priceEstimate } from "../app/lib/estimator/price.ts";
 import { costBookRate } from "../app/lib/scopes/costbook.ts";
@@ -165,6 +165,32 @@ test("a toilet replacement adds the release fixture beside the labor, and a supp
     task({ id: "fixture", title: "Toilet, floor-mount", division: "22", costCode: "22-41-01", quantity: { value: 2, unit: "EA" } }),
   ]), ctx());
   assert.equal(already.lines.filter((line) => line.id.endsWith(":fixture")).length, 0);
+});
+
+test("the toilet supply choice is on the details step and the line editor, with no customer cost", () => {
+  const labor = task({
+    id: "toilet",
+    title: "Replace the toilet",
+    description: "Set the toilet.",
+    division: "22",
+    costCode: "22-42-01",
+    quantity: { value: 1, unit: "EA" },
+  });
+  const priced = priceScope(doc([labor]), ctx());
+  const questions = deriveQuestions(doc([labor]), priced, new Map());
+  const ask = questions.find((item) => item.key === "fixture:toilet");
+  assert.ok(ask);
+  assert.match(ask.prompt, /Who is supplying the toilet/);
+  assert.doesNotMatch(`${ask.prompt} ${ask.help}`, /\bcost\b|\bmargin\b|\$\d/);
+  const supplied = applyAnswer(doc([labor]), "fixture:toilet", { value: "The owner or client supplies the toilet" });
+  assert.equal(supplied.tasks[0].clientSuppliedFixture, true);
+  const kept = applyAnswer(doc([labor]), "fixture:toilet", { value: "We supply the toilet" });
+  assert.equal(kept.tasks[0].clientSuppliedFixture, false);
+  assert.equal(deriveQuestions(supplied, priceScope(supplied, ctx()), new Map()).some((item) => item.key === "fixture:toilet"), false);
+  const screen = read("app/scopes/_components/PricingView.tsx");
+  assert.match(screen, /Owner or client supplies the toilet/);
+  assert.match(screen, /fixture-supplied/);
+  assert.doesNotMatch(screen.slice(screen.indexOf("Owner or client supplies the toilet") - 400, screen.indexOf("Owner or client supplies the toilet") + 80), /\bmargin\b/);
 });
 
 test("near-duplicate optional questions are asked once", () => {

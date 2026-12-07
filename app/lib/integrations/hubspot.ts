@@ -23,6 +23,7 @@ import { hubspotRetryDue, recordHubspotFailure, clearHubspotBackoff } from "./hu
 import { loadSettings } from "../leads/settings.ts";
 import {
   contactProperties,
+  contactUpdateProperties,
   dealProperties,
   detailsNoteBody,
   newRecordOwnerId,
@@ -35,6 +36,7 @@ import {
 import { detailLines, type LeadDetails } from "../leads/intakeContract.ts";
 import { leadFileAdminUrl } from "../leads/leadRequestFiles.ts";
 import { normalizeEmail, normalizePhone } from "../leads/normalize.ts";
+import { linkHubSpotContact } from "../leads/contact-link.ts";
 import { metaReviewLines } from "../leads/meta-contact.ts";
 import { ensureP5HubSpotPortal } from "./hubspot-portal.ts";
 import { attributionFields, type SubmittedField } from "../leads/submittedFields.ts";
@@ -144,7 +146,16 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
 
 type IdResponse = { id: string };
 type SearchResponse = { total: number; results: { id: string; properties?: Record<string, string | null> }[] };
-type FoundContact = { id: string; ownerId: string | null };
+type FoundContact = { id: string; ownerId: string | null; firstName: string | null; lastName: string | null };
+
+function foundContact(id: string, properties: Record<string, string | null> | undefined): FoundContact {
+  return {
+    id,
+    ownerId: properties?.hubspot_owner_id || null,
+    firstName: properties?.firstname?.trim() || null,
+    lastName: properties?.lastname?.trim() || null,
+  };
+}
 
 /** Find a contact by email, the identifier HubSpot itself deduplicates on. */
 async function findContactByEmail(email: string): Promise<FoundContact | null> {
@@ -154,12 +165,12 @@ async function findContactByEmail(email: string): Promise<FoundContact | null> {
       filterGroups: [
         { filters: [{ propertyName: "email", operator: "EQ", value: email }] },
       ],
-      properties: ["email", "hubspot_owner_id"],
+      properties: ["email", "firstname", "lastname", "hubspot_owner_id"],
       limit: 1,
     }),
   });
   const found = res.results[0];
-  return found ? { id: found.id, ownerId: found.properties?.hubspot_owner_id || null } : null;
+  return found ? foundContact(found.id, found.properties) : null;
 }
 
 /**
@@ -175,23 +186,23 @@ async function findContactByPhone(phone: string): Promise<FoundContact | null> {
     method: "POST",
     body: JSON.stringify({
       query: normalized.startsWith("+1") ? normalized.slice(2) : normalized.slice(1),
-      properties: ["phone", "mobilephone", "hubspot_owner_id"],
+      properties: ["phone", "mobilephone", "firstname", "lastname", "hubspot_owner_id"],
       limit: 20,
     }),
   });
   const exact = (res.results ?? []).filter((row) =>
     [row.properties?.phone, row.properties?.mobilephone].some((value) => normalizePhone(value ?? null) === normalized));
   if (exact.length !== 1) return null;
-  return { id: exact[0].id, ownerId: exact[0].properties?.hubspot_owner_id || null };
+  return foundContact(exact[0].id, exact[0].properties);
 }
 
-/** The owner a known contact already has, so a sync never reassigns it. */
-async function contactOwner(id: string): Promise<string | null> {
+/** The name and owner a known contact already has, so a sync never renames or reassigns it. */
+async function existingContact(id: string): Promise<FoundContact> {
   const res = await call<{ properties?: Record<string, string | null> }>(
-    `/crm/v3/objects/contacts/${encodeURIComponent(id)}?properties=hubspot_owner_id`,
+    `/crm/v3/objects/contacts/${encodeURIComponent(id)}?properties=hubspot_owner_id,firstname,lastname`,
     { method: "GET" },
   );
-  return res.properties?.hubspot_owner_id || null;
+  return foundContact(id, res.properties);
 }
 
 /** Find a deal previously synced from this P5 deal id. */
@@ -226,7 +237,9 @@ async function upsertContact(
 ): Promise<string> {
   const properties = contactProperties(input);
   const update = async (found: FoundContact): Promise<string> => {
-    const patch = { ...properties, ...(ownerId && !found.ownerId ? { hubspot_owner_id: ownerId } : {}) };
+    // Keep a name the contact already has. A later lead on the same phone
+    // or email must not rename them. A contact with no name still takes one.
+    const patch = { ...contactUpdateProperties(input, found), ...(ownerId && !found.ownerId ? { hubspot_owner_id: ownerId } : {}) };
     if (Object.keys(patch).length) {
       await call<IdResponse>(`/crm/v3/objects/contacts/${found.id}`, {
         method: "PATCH",
@@ -237,8 +250,8 @@ async function upsertContact(
   };
 
   if (knownId) {
-    let owner: string | null = null;
-    try { owner = await contactOwner(knownId); }
+    let existing: FoundContact | null = null;
+    try { existing = await existingContact(knownId); }
     catch (error) {
       // The contact was deleted in HubSpot (404). A lead that is still being
       // sent needs a contact, so fall through and find or create one; the
@@ -246,7 +259,7 @@ async function upsertContact(
       if (!(error instanceof HubSpotError && error.httpStatus === 404)) throw error;
       knownId = null;
     }
-    if (knownId) return update({ id: knownId, ownerId: owner });
+    if (knownId && existing) return update(existing);
   }
 
   // Search before create: HubSpot rejects a duplicate email with 409, and a
@@ -744,10 +757,13 @@ async function syncLeasedDeal(dealId: number, row: DealRow): Promise<SyncOutcome
         [String(dealId), JSON.stringify({ attributionKeys: Object.keys(row.utm) }), "HubSpot attribution properties are unavailable or could not be verified."],
       );
     }
-    await query("UPDATE contact SET hubspot_contact_id = $2 WHERE id = $1", [
-      row.contact_id,
-      contactId,
-    ]);
+    await linkHubSpotContact(query, {
+      dealId,
+      localContactId: Number(row.contact_id),
+      hubspotContactId: contactId,
+      email: row.email,
+      phone: row.phone,
+    });
     await query(
       `INSERT INTO audit_log (record_type, record_id, action, new_value, action_source, integration_source)
        VALUES ('deal',$1,'hubspot_synced',$2::jsonb,'integration','hubspot')`,

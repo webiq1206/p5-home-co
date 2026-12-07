@@ -92,7 +92,11 @@ export async function POST(request: Request, { params }: Ctx) {
         const { payload, missingItems } = await buildPayloadFor(latest, version, pricing, doc, settings);
         if (missingItems.length) throw new Error(`These QuickBooks items were not found: ${missingItems.join(", ")}. An administrator can map them in Pricing setup.`);
         if (!payload) throw new Error("The estimate could not be prepared.");
-        payload.PrivateNote = `${payload.PrivateNote} Cost book version: ${pricing.policy.costBookVersion}.`.slice(0, 4000);
+        const pricedFrom = pricing.policy.pricingRelease;
+        const releaseNote = pricedFrom?.version && pricedFrom.digest
+          ? `Pricing release ${pricedFrom.version} (${pricedFrom.digest.slice(0, 8)}).`
+          : "Pricing release: not recorded on this estimate.";
+        payload.PrivateNote = `${payload.PrivateNote} ${releaseNote}`.slice(0, 4000);
         const prior = await latestEstimate(project.id);
         if (prior?.qbo_estimate_id && prior.txn_status !== "Deleted") {
           const preview = await qboRequest<{ Estimate?: { Id?: string; TxnStatus?: string; EmailStatus?: string; CustomerRef?: { value?: string } } }>(

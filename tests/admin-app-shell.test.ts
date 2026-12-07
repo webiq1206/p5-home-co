@@ -63,6 +63,27 @@ test("folding and clamping are phone only and the app shell never reaches the pu
   assert.ok(!css.includes("—") && !enhance.includes("—"));
 });
 
+test("phone tab strips scroll the last pill into view and a lead keeps the tab bar", () => {
+  const block = (selector: string) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{[^}]*\\}`))?.[0] ?? "";
+  const tabs = block(".admin-body .app-tabs");
+  const fin = block(".admin-body .fin-nav, .admin-body .kb-nav, .admin-body .fin-subnav");
+  assert.match(block(".admin-body .app-tab"), /flex: 0 0 auto/);
+  for (const rule of [tabs, fin]) {
+    assert.match(rule, /min-width: 0/);
+    assert.match(rule, /overflow-x: auto/);
+  }
+  assert.match(css, /\.admin-body \.app-tabs::after/);
+  assert.match(css, /\.admin-body \.fin-nav::after/);
+  const lead = read("app/admin/lead/[id]/page.tsx");
+  assert.match(lead, /AdminChrome/);
+  assert.match(lead, /Client folder: not created yet/);
+  assert.match(lead, /QuickBooks/);
+  const pricing = read("app/admin/pricing/PricingReleases.tsx");
+  assert.match(pricing, /Discard this check/);
+  assert.match(pricing, /This file matches live pricing exactly/);
+  assert.ok(pricing.indexOf("app-counts") < pricing.indexOf("This file matches live pricing exactly"));
+});
+
 test("touch targets in the shell are at least 44px", () => {
   for (const [name, pattern] of [
     ["tab bar link", /\.admin-body \.admin-nav-link \{[^}]*min-height: (\d+)px/],

@@ -336,7 +336,7 @@ test("the switch, the wiring and the house style", () => {
 
   // The document estimator: after its lead is saved, never for a QA record, loaded on demand.
   const adapter = read("lib/p5/deliveryAdapter.ts");
-  assert.match(adapter, /if\(mode!=='synthetic_qa'\)await documentEstimateToQuickBooks\(record,result\.dealId\);\s*return String\(result\.dealId\);/);
+  assert.match(adapter, /if\(!qa\)await documentEstimateToQuickBooks\(record,result\.dealId\);\s*return String\(result\.dealId\);/);
   assert.match(adapter, /await import\("\.\.\/\.\.\/app\/lib\/leads\/site-estimate\.ts"\)/);
   assert.doesNotMatch(adapter, /^import [^\n]*site-estimate/m, "not a static import: the mail paths never load QuickBooks code");
 

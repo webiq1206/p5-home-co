@@ -69,7 +69,19 @@ describe("HubSpot deletions are mirrored, not failures", { skip: TEST_DB ? false
       const method = init?.method ?? "GET";
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       requests++;
-      if (method !== "GET" && !path.endsWith("/search")) writes.push({ method, path, body });
+      // A batch read is a read. It must not count as a write to HubSpot.
+      if (method !== "GET" && !path.endsWith("/search") && !path.endsWith("/batch/read")) writes.push({ method, path, body });
+      if (path === "/crm/v3/objects/deals/batch/read" && method === "POST") {
+        const inputs = (body?.inputs ?? []) as { id: string }[];
+        const results: Remote[] = [];
+        const errors: { category: string; context: { ids: string[] } }[] = [];
+        for (const input of inputs) {
+          const row = deals.get(String(input.id));
+          if (!row || row.archived) errors.push({ category: "OBJECT_NOT_FOUND", context: { ids: [String(input.id)] } });
+          else results.push(row);
+        }
+        return json({ status: "COMPLETE", results, errors });
+      }
 
       if (path.startsWith("/account-info/v3/details")) return json({ portalId: 247066159 });
       if (path.startsWith("/crm/v3/properties/deals")) return json({ results: [] });
