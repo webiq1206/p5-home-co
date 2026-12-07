@@ -2,6 +2,7 @@ import {rgb} from 'pdf-lib';
 import {buildEstimateDocument,SERVICE_TITLE,estimateReference,type EstimateBrand,type EstimateDocument,type EstimateIssue} from './estimateDocument.ts';
 import {clean,openSheet,wrap} from './estimatePdf.ts';
 import {suppressSyntheticEstimateNotifications} from './estimatorNotifications.ts';
+import {cabinetSourceNote} from './cabinetSource.ts';
 /**
  * The internal estimate record, in the template the owner approved on 4 December 2026 (the Scopes
  * internal pricing PDF): every priced line with our cost and the client price, a total per trade and
@@ -81,7 +82,8 @@ export function buildAdminSummary(input:{id:string;record:any;brand:EstimateBran
       return {item:words.length>160?`${words.slice(0,157).replace(/\s+\S*$/,'')}...`:words,qty:`${Number(l.quantity).toLocaleString('en-US')} ${l.unit||''}`.trim(),unitCost:money(l.unitCost,true),cost:money(l.cost,true),basis:basisOf(l),
         trade:String(l.trade||TRADE_LABEL(String(l.category||'Other'))),unitPrice:price===null?'':money(typeof l.sellingUnitPrice==='number'?l.sellingUnitPrice:price/(Number(l.quantity)||1),true),price:price===null?'':money(price,true),
         margin:price===null||price<=0?'':pct((price-cost)/price),costValue:cost,priceValue:price};}),
-    checks:groupedChecks(r.warnings),
+    // Internal only (owner, 5 December 2026): cabinetry not yet on a ProCraft quote.
+    checks:[...groupedChecks(r.warnings),...[cabinetSourceNote(lines.map(l=>({code:String(l.code||l.rateCode||l.sourceCode||''),text:`${l.trade||l.category||''} ${l.description||''}`,supplier:String(l.supplier||'')})))].filter((n):n is string=>Boolean(n)).map(n=>`Review: ${n}`)],
     // Owner report 2026-09-22: 'Not priced' listed every remark the pricing check made, so fully priced
     // estimates looked full of unpriced work. It now lists only work that is truly outside the total (carried
     // out, or holding a withheld estimate); the check's remarks are review notes.

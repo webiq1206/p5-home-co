@@ -16,7 +16,16 @@ type Listing = {
   history: { generation: number; version: string; action: string; previousVersion: string | null; reason: string; verificationReference: string; activatedAt: string; by: string | null }[];
   pricing: { version: string; digest: string; source: string };
   liveWorkbook: boolean;
+  health: Health | null;
 };
+type SiteHealth = {
+  id: string; brand: string; url: string; estimators: string[]; status: "green" | "yellow" | "red"; reasons: string[];
+  version: string | null; digest: string | null; source: string | null; probeCases: number | null;
+  build: { sha: string | null; builtAt: string | null }; differences: { id: string; code: string; expected: number | null; actual: number | null }[]; checkedAt: string;
+};
+type Health = { status: "green" | "yellow" | "red"; kind: string; checkedAt: string; expected: { version: string; digest: string }; sites: SiteHealth[] };
+const HEALTH_BADGE = { green: ["app-badge-good", "Matches"], yellow: ["app-badge-wait", "Check"], red: ["app-badge-bad", "Problem"] } as const;
+const money = (n: number | null) => n === null ? "no price" : `$${n.toLocaleString("en-US")}`;
 type RateChange = { code: string; item: string; unit: string; before: number[]; after: number[]; premiumBefore: number; premiumAfter: number };
 type Preview = {
   ok: boolean; revision: string; digest?: string; unchanged?: boolean; issues?: string[]; error?: string;
@@ -153,6 +162,49 @@ export default function PricingReleases() {
           ? <p className="app-muted">{active.action === "rollback" ? "Restored" : "Published"} {when(active.activatedAt)}. {active.reason}</p>
           : <p className="app-muted">Nothing has been published from the cost book yet. Every site is pricing from the rates built into the website.</p>}
         {behind && <p className="app-banner app-banner-bad">This server is still pricing from {listing.pricing.version}. The published version could not be verified here, so no price moved.</p>}
+      </section>
+
+
+      <section className="app-card" aria-labelledby="pr-sites" data-keep>
+        <div className="app-row">
+          <h2 id="pr-sites">All five sites</h2>
+          {listing.health && <span className={`app-badge ${HEALTH_BADGE[listing.health.status][0]}`}>{listing.health.status === "green" ? "All match" : HEALTH_BADGE[listing.health.status][1]}</span>}
+        </div>
+        <p className="app-muted">
+          {listing.health
+            ? `Checked ${when(listing.health.checkedAt)} against ${listing.health.expected.version}. Each site reports the pricing it uses and prices the same test jobs. A site matches only when both agree with this one.`
+            : "Not checked yet. A check asks each site which pricing it uses and has it price the same test jobs."}
+        </p>
+        {listing.health && (
+          <ul className="app-list">
+            {listing.health.sites.map(site => (
+              <li key={site.id}>
+                <details className="app-details">
+                  <summary>
+                    <span className={`app-badge ${HEALTH_BADGE[site.status][0]}`}>{HEALTH_BADGE[site.status][1]}</span>{" "}
+                    <strong>{site.brand}</strong>
+                  </summary>
+                  <p>{site.reasons.join(" ")}</p>
+                  <p className="app-muted">
+                    Pricing in use: {site.version ?? "not reported"}{site.digest ? `, fingerprint ${site.digest.slice(0, 12)}` : ""}{site.source ? ` (${site.source})` : ""}.
+                    {site.probeCases ? ` ${site.probeCases} test calculations.` : ""}
+                    {site.build.builtAt ? ` Website built ${when(site.build.builtAt)}${site.build.sha ? `, ${site.build.sha.slice(0, 7)}` : ""}.` : ""}
+                  </p>
+                  <p className="app-muted">Covers: {site.estimators.join("; ")}.</p>
+                  {site.differences.length > 0 && (
+                    <ul>
+                      {site.differences.slice(0, 12).map(d => <li key={d.id}>{d.id} ({d.code}): this site {money(d.expected)}, that site {money(d.actual)}</li>)}
+                    </ul>
+                  )}
+                </details>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button type="button" className="app-btn app-btn-secondary" disabled={Boolean(busy)}
+          onClick={() => run("health", async () => { const { body } = await send({ action: "health" }, null); if (body.error) throw new Error(body.error); await load(); setDone("Checked all five sites."); })}>
+          {busy === "health" ? "Checking the sites" : "Check all five sites now"}
+        </button>
       </section>
 
       {waiting.map(release => (

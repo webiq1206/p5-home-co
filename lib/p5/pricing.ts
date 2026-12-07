@@ -1,3 +1,4 @@
+import {activePricing} from './pricingContext.ts';
 import {STANDING_NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,NET_POLICY_VERSION,isNetPricingVersion,releasedJobPolicies,defaultJobClass,allocatePrice,creditVisitMinimum,quoteForScope,checkFixedQuote,residualRate,fixedBookCharge,releasedVisitMinimum,type NetFinance,type ReviewedJobTerms} from './netPricingPolicy.ts';
 import {publicPricingText} from './customerProjection.ts';
 import {projectServiceLines,projectServiceCode,projectOverheadCredit,billsInternalLaborInFull,PROJECT_OVERHEAD_CREDIT_ID,duplicateOwnerServiceCost,documentProjectServiceBasis} from './projectServices.ts';
@@ -412,8 +413,11 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     else if (contractPrice < input.benchmark.low || contractPrice > input.benchmark.high) warn("benchmark-outlier", "This estimate is outside the documented project benchmark. Review scope and costs; do not automatically reduce profit.");
   } else warn("benchmark-missing", "Add a current, scope-comparable project benchmark for administrator review.");
   for (const a of input.manualAdjustments ?? []) if (!ids.has(a.costLineId) || !a.reason.trim()) throw new Error("Every manual adjustment needs a valid cost line and written reason");
+  const release=activePricing();
   return {
     ...(economics?{netPricing:economics}:{}),policyVersion: economics?.version??POLICY_VERSION, revision: input.revision, evaluatedAt: now.toISOString(),
+    // Which approved release priced this, so a saved estimate can always be traced to the exact book and rules.
+    ...(release?{pricingRelease:{version:release.version,digest:release.digest,source:release.source}}:{}),
     estimatePurpose: input.estimatePurpose||'verified-cost-review',
     currentCostsConfirmed: !lines.some(line=>['owner-estimating-schedule','sourced-market-average','regional-planning-average','owner-budget-allowance'].includes(line.evidence.basis)),
     service, requestedService: input.service, matrix, lines:pricedLines, coverage: input.coverage,
