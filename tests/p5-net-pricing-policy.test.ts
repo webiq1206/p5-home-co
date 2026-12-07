@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {STANDING_NET_POLICY_VERSION,NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,allocatePrice,netQuotePrice,quoteForScope,residualRate,type ReviewedJobTerms} from "../lib/p5/netPricingPolicy.ts";
+import {STANDING_NET_POLICY_VERSION,NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,allocatePrice,netQuotePrice,quoteForScope,residualRate,validateReviewedTerms,type ReviewedJobTerms} from "../lib/p5/netPricingPolicy.ts";
 import {newProjectServices,projectServiceLines,resolveProjectServiceLine} from "../lib/p5/projectServices.ts";
 import {priceEstimate,customerEstimate,priceWithheld} from "../app/lib/estimator/price.ts";
 import {BRAND_CONFIGS} from "../app/lib/estimator/brands.ts";
@@ -49,6 +49,11 @@ test("private bid and builder eligibility match released cost-book rules",()=>{
   assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:firstBid}).jobClass,"builder-cabinets");
   assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:firstBid}).price,10244);
   assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:0,production:true}}).jobClass,"retail-cabinets");
+  const account={steady:false,priorBookedProjects:0,account:{company:"Example Builders LLC",registrationNumber:"RCE-12345"}};
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:account}).jobClass,"builder-cabinets");
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:account}).price,10244);
+  assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{...account,account:{company:"Example Builders LLC",registrationNumber:" "}}}).jobClass,"retail-cabinets");
+  assert.throws(()=>validateReviewedTerms({jobClass:"builder-cabinets",otherCostDollars:0,otherCostRate:.2,costSource:"x",builder:{...account,account:{company:"",registrationNumber:"1"}}}),/company name and the contractor registration/);
   assert.equal(netQuotePrice({...base,jobClass:"builder-cabinets",builder:{steady:false,priorBookedProjects:0,production:true,dealerCostRef:"  "}}).price,10500);
   const eligible={...base,jobClass:"standard-remodel" as const,direct:67000,otherCostDollars:15000};
   assert.equal(netQuotePrice(eligible).price,100000);

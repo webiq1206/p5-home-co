@@ -11,6 +11,7 @@ import {
 } from "../../../lib/pricing-release/store.ts";
 import { previewWorkbook, readLiveWorkbook, readUploadedWorkbook, workbookConfigured, type WorkbookValues } from "../../../lib/pricing-release/workbook.ts";
 import { chooseReleaseVersion, DEFAULT_CHECK, defaultReason, releaseAudit } from "../../../lib/pricing-release/naming.ts";
+import { latestPricingHealth, recordPricingHealth } from "../../../lib/pricing-release/health-store.ts";
 import { validPricingDigest, validPricingVersion } from "../../../../lib/p5/pricingRelease.ts";
 
 export const runtime = "nodejs";
@@ -37,7 +38,7 @@ export async function GET() {
   try {
     const listing = await listPricingReleases();
     const active = await activeRelease();
-    return json({ ...listing, pricing: { version: active.version, digest: active.digest, source: active.source }, liveWorkbook: workbookConfigured() });
+    return json({ ...listing, pricing: { version: active.version, digest: active.digest, source: active.source }, liveWorkbook: workbookConfigured(), health: await latestPricingHealth() });
   } catch (error) { return failure(error); }
 }
 
@@ -56,6 +57,12 @@ export async function POST(request: Request) {
     const form = multipart ? await request.formData() : null;
     const body = (form ? Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === "string")) : await request.json().catch(() => ({}))) as Record<string, unknown>;
     const action = String(body.action ?? "");
+
+    // Ask all five sites which release they price from, now. Reads only; changes no price.
+    if (action === "health") {
+      const report = await recordPricingHealth("manual");
+      return json({ ok: true, health: report });
+    }
 
     if (action === "preview" || action === "stage" || action === "release") {
       const values = await workbookFrom(request, form);
