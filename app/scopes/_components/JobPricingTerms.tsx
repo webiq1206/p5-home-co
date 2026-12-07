@@ -33,6 +33,7 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
       builder:{
         priorBookedProjects:Number(data.get("priorJobs") || 0),steady:data.has("steady"),production:data.has("production"),
         ...(String(data.get("dealerCostRef")??"").trim()?{dealerCostRef:String(data.get("dealerCostRef")??"").trim()}:{}),
+        ...(String(data.get("builderCompany")??"").trim()&&String(data.get("builderLicense")??"").trim()?{account:{company:String(data.get("builderCompany")).trim(),licenseNumber:String(data.get("builderLicense")).trim()}}:{}),
       },
       ...(data.get("privateTarget") ? {ownerConcession:{netTarget:Number(data.get("privateTarget")) / 100,approvedBy:""}} : {}),
       competitive:{costsVerified:data.has("costsVerified"),scopeDefined:data.has("scopeDefined"),capacityOrRepeat:data.has("capacityOrRepeat"),
@@ -59,6 +60,9 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
       <label><input name="steady" type="checkbox" defaultChecked={saved?.builder?.steady}/> Established steady builder</label>
       <label><input name="production" type="checkbox" defaultChecked={saved?.builder?.production}/> Production builder</label>
       <label>Dealer cost reference <input name="dealerCostRef" maxLength={160} defaultValue={saved?.builder?.dealerCostRef??""}/></label>
+      <label>Builder company name <input name="builderCompany" maxLength={160} defaultValue={saved?.builder?.account?.company??""}/></label>
+      <label>Builder contractor license number <input name="builderLicense" maxLength={60} defaultValue={saved?.builder?.account?.licenseNumber??""}/></label>
+      <p>A builder with a verified account (company name and contractor license number, both checked by us) gets builder pricing.</p>
       <p>Stock supply qualifies on project three or for a steady builder, or from the first bid for a production builder with a dealer-portal cost attached. Verify the layout, costs, owner hours and payment covering the order.</p>
       <label>Private owner-approved net target (%) <input name="privateTarget" type="number" min="15" max={concessionMax} step="0.01" defaultValue={saved?.ownerConcession ? Number((saved.ownerConcession.netTarget * 100).toFixed(2)) : ""}/></label>
       <p>Leave the target blank for standard pricing. An owner can approve a concession on defined routine work or cabinet supply and installation after confirming all five items.</p>

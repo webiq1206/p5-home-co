@@ -56,7 +56,9 @@ export type ReviewedJobTerms = {
   approvedSameScopePrice?: number;
   rush?: boolean;
   bundledVisit?: boolean;
-  builder?: { priorBookedProjects: number; steady: boolean; production?: boolean; dealerCostRef?: string };
+  /** account: a builder we verified by company name and contractor license number (owner, 7 December 2026). */
+  builder?: { priorBookedProjects: number; steady: boolean; production?: boolean; dealerCostRef?: string;
+    account?: { company: string; licenseNumber: string } };
   ownerConcession?: { netTarget: number; approvedBy: string };
   competitive?: {
     costsVerified: boolean; scopeDefined: boolean; capacityOrRepeat: boolean;
@@ -91,6 +93,11 @@ export function validateReviewedTerms(value: ReviewedJobTerms): ReviewedJobTerms
         (builder.production !== undefined && typeof builder.production !== "boolean") ||
         (ref !== undefined && (typeof ref !== "string" || ref.length > 160))) {
       throw new Error("Enter the number of distinct prior booked cabinet projects.");
+    }
+    const account = builder.account;
+    if (account !== undefined && (typeof account?.company !== "string" || typeof account.licenseNumber !== "string" ||
+        !account.company.trim() || !account.licenseNumber.trim() || account.company.length > 160 || account.licenseNumber.length > 60)) {
+      throw new Error("A builder account needs the company name and the contractor license number.");
     }
   }
   return value;
@@ -134,7 +141,9 @@ export function netQuotePrice(input: QuoteEconomics) {
   if (!isNetPricingVersion(version)) throw new Error("Unknown bid pricing version.");
   const relationship = input.builder;
   const firstBid = relationship?.production === true && Boolean(relationship.dealerCostRef?.trim());
-  const qualifiedBuilder = verified && (!current || relationship?.steady === true || firstBid ||
+  // Owner, 7 December 2026: a builder with a verified account (company name and contractor license number) qualifies.
+  const account = Boolean(relationship?.account?.company?.trim() && relationship.account.licenseNumber?.trim());
+  const qualifiedBuilder = verified && (!current || relationship?.steady === true || firstBid || account ||
     (Number.isInteger(relationship?.priorBookedProjects) && (relationship?.priorBookedProjects ?? 0) >= 2));
   const jobClass = !legacy && input.jobClass === "builder-cabinets" && !qualifiedBuilder
     ? "retail-cabinets" : input.jobClass;

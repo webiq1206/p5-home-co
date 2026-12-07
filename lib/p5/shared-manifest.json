@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "01f9e94aa7680822f5a606ec922a270c6fc4f6ac",
-  "generatedAt": "2026-12-07T16:45:10.682Z",
+  "commit": "50904f176c47ccd1e6437c2565321b8109296b6e",
+  "generatedAt": "2026-12-07T17:07:30.078Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -169,7 +169,7 @@
     "lib/p5/mobileActionPolicy.ts": "d4386dec49f05a015e1d7a864787ae2f16654782bba33e1d6ee002389b0f3cef",
     "lib/p5/modelPolicy.ts": "303f2956edc9841031c80ca893048732b0d758b4098d246aa050ed72f215f3fd",
     "lib/p5/multipart.ts": "7a6fc7409f7d2eb79e6d95ebde4232a88f4a5c3e0b0f0eb01d6caa3cbaa991f2",
-    "lib/p5/netPricingPolicy.ts": "c53ddd203cd622d1fea7c12b0f00d94118afaa022b24e4d6f91ea5d0b8bbf90f",
+    "lib/p5/netPricingPolicy.ts": "904a99b15732f9471c72ac578c0d79bb364debf35602511728680aa378d34214",
     "lib/p5/objectStorage.ts": "85847be9ed74090540c80ee54a5dfb14e4bd96c796f9d1e3fee6ab29e6fcacb5",
     "lib/p5/openaiReasoning.ts": "4df761635a8b0bbd3618500e63a85c97ab35b4461ddc1888f5299a49044bba04",
     "lib/p5/origin.ts": "14590525c4e443514bd0e73ec20b8190209842631893fac5606c55de7d25924e",
