@@ -27,6 +27,7 @@ import { storeLeadRequestFiles } from "../../../lib/leads/leadRequestFiles.ts";
 import { issueRequestToken, REQUEST_TOKEN_TTL_SECONDS } from "../../../lib/leads/requestToken.ts";
 import { CONTACT_PREFERENCE_LABELS } from "../../../lib/leads/intakeContract.ts";
 import { collectAttribution, sourceFromAttribution } from "../../../lib/leads/attribution.ts";
+import { requestAllowsOptionalTracking } from "../../lib/optionalTrackingConsent.ts";
 import { notifyLeadCreated, type LeadCreatedNotifyInput } from "../../../lib/notifications/lead-created.ts";
 import { sendRequestConfirmation } from "../../../lib/leads/sendLeadConfirmation.ts";
 import { syncDealToHubSpot } from "../../../lib/integrations/hubspot.ts";
@@ -84,7 +85,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       );
     }
   } catch (error) {
-    console.error("[short-request] anti-abuse check failed:", (error as Error).message);
+    console.error("[short-request] anti-abuse check failed.");
     return NextResponse.json({ ok: false, error: "We could not safely accept that request just now." }, { status: 503 });
   }
 
@@ -103,10 +104,11 @@ export async function POST(request: Request): Promise<NextResponse> {
   for (const [key, value] of form.entries()) {
     if (typeof value === "string") rawBody[key] = value;
   }
-  const attribution = collectAttribution(rawBody);
+  const trackingAllowed = requestAllowsOptionalTracking(request, form.get("optional_tracking_consent"));
+  const attribution = trackingAllowed ? collectAttribution(rawBody) : null;
   const isQuoteForm = formName === "Quote Landing Page";
   const attributedSource = sourceFromAttribution(attribution);
-  const resolvedSource = isQuoteForm || attributedSource !== "Organic Website" ? attributedSource : "Organic Website";
+  const resolvedSource = !trackingAllowed || isQuoteForm || attributedSource !== "Organic Website" ? attributedSource : "Organic Website";
   const service = QUOTE_SERVICES.find((entry) => entry.project === project);
   const brand = brandForProject(project);
 
@@ -116,7 +118,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     uploads = await readEachUpload([...form.getAll("files")].filter(isUpload));
   } catch (error) {
-    console.error("[short-request] could not read files:", (error as Error).message);
+    console.error("[short-request] could not read uploaded files.");
   }
   const files = uploads.flatMap((upload) => (upload.file ? [upload.file] : []));
   // The browser says how many files it is about to send, for the team email.
@@ -135,13 +137,13 @@ export async function POST(request: Request): Promise<NextResponse> {
         brand,
         projectType: project,
         source: resolvedSource,
-        sourceDetail: attribution?.gclid ?? attribution?.gbraid ?? attribution?.wbraid ?? attribution?.first_gclid ?? attribution?.utm_campaign ?? null,
+        sourceDetail: trackingAllowed ? attribution?.gclid ?? attribution?.gbraid ?? attribution?.wbraid ?? attribution?.first_gclid ?? attribution?.utm_campaign ?? null : null,
         propertyAddress: submitted.address,
         propertyCity: null,
         summary,
         externalLeadId: null,
         originalForm: formName,
-        originalCampaign: attribution?.first_utm_campaign ?? attribution?.utm_campaign ?? null,
+        originalCampaign: trackingAllowed ? attribution?.first_utm_campaign ?? attribution?.utm_campaign ?? null : null,
         utm: (() => {
           const values = { ...(attribution ?? {}), ...(service ? { service: service.slug } : {}) };
           return Object.keys(values).length ? values : null;
@@ -171,7 +173,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         }
         filesAttached = true;
       } catch (error) {
-        console.error("[short-request] lead saved but files did not attach:", (error as Error).message);
+        console.error("[short-request] lead saved but files did not attach.");
         filesFailed.push(...files.map((file) => ({ name: file.fileName, error: "That file did not attach." })));
       }
     }
@@ -183,7 +185,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       try {
         requestKey = { id: result.dealId, token: issueRequestToken(result.dealId), expiresIn: REQUEST_TOKEN_TTL_SECONDS };
       } catch (error) {
-        console.error("[short-request] could not issue a request token:", (error as Error).message);
+        console.error("[short-request] could not issue a request token.");
       }
     }
 
@@ -251,7 +253,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: created ? 201 : 200 },
     );
   } catch (error) {
-    console.error("[short-request] failed:", (error as Error).message);
+    console.error("[short-request] request failed.");
     return NextResponse.json(
       { ok: false, error: "We could not record that just now. Please call (208) 477-1169." },
       { status: 500 },

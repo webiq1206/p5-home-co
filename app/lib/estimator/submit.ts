@@ -11,6 +11,7 @@
 
 import { isDatabaseConfigured } from "../db.ts";
 import { collectAttribution } from "../leads/attribution.ts";
+import { requestAllowsOptionalTracking } from "../optionalTrackingConsent.ts";
 import { savedFinance } from "../scopes/engine.ts";
 import {loadProjectServiceDefaults} from "../../../lib/p5/projectServicePolicy.ts";
 import { globalAcknowledgements, loadScopeSettings } from "../scopes/store.ts";
@@ -119,7 +120,7 @@ export async function handleSubmit(request: Request, deps: SubmitDeps = {}): Pro
       allowed = await deps.allow(request);
     } catch (error) {
       // The limiter itself failed (database down). Say so plainly instead of blaming the visitor.
-      console.error("[estimator] rate limit check failed:", (error as Error).message);
+      console.error("[estimator] rate limit check failed.");
       return Response.json({ ok: false, error: `We could not prepare your estimate just now. Please call ${brand.phoneDisplay}.` }, { status: 503 });
     }
     if (!allowed) return Response.json({ ok: false, error: `Too many requests from this connection. Please call ${brand.phoneDisplay}.` }, { status: 429 });
@@ -140,7 +141,9 @@ export async function handleSubmit(request: Request, deps: SubmitDeps = {}): Pro
     property: readProperty(body.property),
     contact,
     clientKey,
-    attribution: collectAttribution((body.attribution ?? {}) as Record<string, unknown>) ?? {},
+    attribution: requestAllowsOptionalTracking(request, body.optionalTrackingConsent)
+      ? collectAttribution((body.attribution ?? {}) as Record<string, unknown>) ?? {}
+      : {},
     elapsedMs: typeof body.elapsedMs === "number" && body.elapsedMs > 0 && body.elapsedMs < 86_400_000 ? Math.round(body.elapsedMs) : null,
   };
 
@@ -172,7 +175,7 @@ export async function handleSubmit(request: Request, deps: SubmitDeps = {}): Pro
     // publicEstimate also strips division prices from an estimate stored before 16 November 2026.
     return Response.json({ ok: true, estimate: publicEstimate(row.customer_view) }, { status: created ? 201 : 200 });
   } catch (error) {
-    console.error("[estimator] submit failed:", (error as Error).message);
+    console.error("[estimator] submit failed.");
     return Response.json({ ok: false, error: `We could not prepare your estimate just now. Please call ${brand.phoneDisplay}.` }, { status: 500 });
   }
 }

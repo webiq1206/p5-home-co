@@ -8,6 +8,7 @@ import { brandConfig } from "../../../lib/estimator/brands.ts";
 import { flowById } from "../../../lib/estimator/flows.ts";
 import { recordEvent } from "../../../lib/estimator/store.ts";
 import { collectAttribution } from "../../../lib/leads/attribution.ts";
+import { requestAllowsOptionalTracking } from "../../lib/optionalTrackingConsent.ts";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,6 +18,7 @@ export async function POST(request: Request): Promise<Response> {
     const text = await request.text();
     if (text.length > 4000 || !isDatabaseConfigured()) return new Response(null, { status: 204 });
     const body = JSON.parse(text) as Record<string, unknown>;
+    if (!requestAllowsOptionalTracking(request, body.optionalTrackingConsent)) return new Response(null, { status: 204 });
     const brand = brandConfig(String(body.brand ?? ""));
     if (!brand) return new Response(null, { status: 204 });
     await recordEvent({

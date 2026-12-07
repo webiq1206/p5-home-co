@@ -1,16 +1,18 @@
 /**
  * Analytics for the family chrome. SHARED FILE (lib/family/manifest.json).
- * Sends a GA4 event when gtag is present and never throws: a missing or broken
- * tag must not stop a visitor reaching the quote form. Call, text and email
- * links are tracked by each site's delegated listener, not here.
+ * All events use P5's consent-aware wrapper; a missing or refused tag never
+ * stops a visitor reaching the quote form.
  */
-type Gtag = (command: 'event', name: string, params: Record<string, unknown>) => void;
+import { track } from "../../app/analytics";
 
 export function trackFamilyEvent(name: string, params: Record<string, unknown>): void {
-  if (typeof window === 'undefined' || !name) return;
+  if (typeof window === "undefined" || !name) return;
   try {
-    const gtag = (window as unknown as { gtag?: Gtag }).gtag;
-    if (typeof gtag === 'function') gtag('event', name, params);
+    const safe: Record<string, string | number | boolean> = {};
+    for (const [key, value] of Object.entries(params)) {
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") safe[key] = value;
+    }
+    track(name, safe);
   } catch {
     // Analytics never blocks navigation.
   }

@@ -14,8 +14,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { trackAcceptedInquiry } from "@/app/analytics";
+import { track, trackAcceptedInquiry } from "@/app/analytics";
 import { familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
+import { hasOptionalTrackingConsent } from "@/app/lib/optionalTrackingConsent";
 import { FLOWS, tradeCards } from "@/app/lib/estimator/flows";
 import {
   TIER_LABELS,
@@ -28,7 +29,7 @@ import {
   type Question,
   type Tier,
 } from "@/app/lib/estimator/types";
-import { captureAttribution } from "@/lib/p5/browserAttribution";
+import { captureAttribution } from "@/app/quote/attribution";
 import EstimateView from "./EstimateView";
 import styles from "./GuidedEstimator.module.css";
 
@@ -52,6 +53,7 @@ function randomKey(): string {
 
 /** Attribution the page was opened with. Click ids and campaign tags only, never a person. */
 function readAttribution(): Record<string, string> {
+  if (!hasOptionalTrackingConsent()) return {};
   const out: Record<string, string> = {};
   try {
     const params = new URLSearchParams(window.location.search);
@@ -259,19 +261,24 @@ export default function GuidedEstimator({
     (name: string, extra: { step?: string; project?: string | null } = {}) => {
       const project = extra.project ?? flow?.id ?? null;
       const payload = { session: session.current, brand: brand.id, project, name, step: extra.step ?? null, attribution: attribution.current };
-      try {
-        const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
-        if (!navigator.sendBeacon?.("/api/estimator/event", blob)) void fetch("/api/estimator/event", { method: "POST", body: JSON.stringify(payload), keepalive: true });
-      } catch {
-        // Analytics never interrupts the customer.
-      }
-      // Advertising and analytics tags get the event name and project only.
-      const event = { type: "p5-estimator", name: `estimator_${name}`, brand: brand.id, project };
-      try {
-        (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag?.("event", event.name, { estimator_brand: brand.id, estimator_project: project ?? "" });
-        if (embedded && window.parent !== window) window.parent.postMessage(event, "*");
-      } catch {
-        // Same.
+      if (hasOptionalTrackingConsent()) {
+        const consentedPayload = { ...payload, optionalTrackingConsent: true };
+        try {
+          const blob = new Blob([JSON.stringify(consentedPayload)], { type: "application/json" });
+          if (!navigator.sendBeacon?.("/api/estimator/event", blob)) {
+            void fetch("/api/estimator/event", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(consentedPayload), keepalive: true });
+          }
+        } catch {
+          // Analytics never interrupts the customer.
+        }
+        // The message contains only event categories. Never include contact, address or free-text values.
+        const event = { type: "p5-estimator", name: `estimator_${name}`, brand: brand.id, project, optionalTrackingConsent: true };
+        try {
+          track(event.name, { estimator_brand: brand.id, estimator_project: project ?? "" });
+          if (embedded && window.parent !== window) window.parent.postMessage(event, "*");
+        } catch {
+          // Same.
+        }
       }
     },
     [brand.id, embedded, flow],
@@ -405,7 +412,11 @@ export default function GuidedEstimator({
     setAddress(full);
     report("address_selected");
     try {
-      const json = (await (await fetch(`/api/estimator/property?address=${encodeURIComponent(full)}`)).json()) as { property?: PropertyFacts | null };
+      const json = (await (await fetch("/api/estimator/property", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ address: full }),
+      })).json()) as { property?: PropertyFacts | null };
       setProperty(json.property ?? null);
       if (!json.property) forward();
     } catch {
@@ -421,7 +432,11 @@ export default function GuidedEstimator({
   const continueWithTypedAddress = () => {
     const typed = address.trim();
     if (typed.length >= 8 && !property) {
-      fetch(`/api/estimator/property?address=${encodeURIComponent(typed)}`)
+      fetch("/api/estimator/property", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ address: typed }),
+      })
         .then((r) => r.json())
         .then((json: { property?: PropertyFacts | null }) => setProperty((current) => current ?? json.property ?? null))
         .catch(() => undefined);
@@ -479,6 +494,7 @@ export default function GuidedEstimator({
           company_website: contact.company_website,
           clientKey: clientKey.current,
           attribution: attribution.current,
+          optionalTrackingConsent: hasOptionalTrackingConsent(),
           elapsedMs: startedAt.current ? Date.now() - startedAt.current : null,
         }),
       });
@@ -491,7 +507,7 @@ export default function GuidedEstimator({
         if (response.status === 201) {
           report("completed");
           // A framed estimator leaves its conversion to the site that frames it.
-          if (!embedded) trackAcceptedInquiry("instant_estimator");
+          if (!embedded) trackAcceptedInquiry("instant_estimator", clientKey.current);
         }
         window.scrollTo?.({ top: 0 });
       } else if (json.errors?.length) {

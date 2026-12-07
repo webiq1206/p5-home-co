@@ -14,7 +14,7 @@ export default function PrivacyPage() {
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: breadcrumbJsonLd("Privacy policy", "/legal/privacy") }} />
       <h1>Privacy policy</h1>
-      <p className="legal-updated">Last updated 13 November 2026</p>
+      <p className="legal-updated">Last updated 7 December 2026</p>
 
       <p className="legal-lead">
         P5 Home Co. LLC operates p5homeco.com and the private finance platform
@@ -107,9 +107,11 @@ export default function PrivacyPage() {
 
       <h2>4. Who we share it with</h2>
       <p>
-        <strong>We do not sell personal information. We share limited
-        information with Google and Meta to measure our ads, as described in
-        section 5.</strong> We share it only with:
+        <strong>We do not sell personal information. Optional analytics and
+        advertising tags share limited visit and device information with Google,
+        Meta and HubSpot only after you allow them, as described in section 5.</strong>{" "}
+        The information you submit in a quote or contact request is handled
+        separately so we can respond and manage the project. We share it only with:
       </p>
       <ul>
         <li>
@@ -131,68 +133,57 @@ export default function PrivacyPage() {
         </li>
       </ul>
 
-      <h2>5. Cookies and analytics</h2>
+      <h2 id="cookies-and-analytics">5. Cookies and analytics</h2>
       <p>
-        The public website uses analytics and marketing cookies to understand
-        how the site is used and which inquiries come from where. You can block
-        or delete cookies in your browser settings; the site will still work.
-        The portals use a strictly necessary cookie to keep you signed in, which
-        cannot be turned off without ending your session.
+        Optional analytics and advertising tracking is off by default. The
+        first time you visit, choose “Allow optional tracking” or “Reject
+        optional”; you can reopen “Privacy choices” on any public page to
+        change or withdraw that choice. Global Privacy Control is honored and
+        keeps optional tracking off. Automated test browsers are also suppressed.
+        Your estimates, calls, forms and CRM follow-up work either way. The
+        portals use a strictly necessary sign-in cookie, which is separate from
+        optional tracking.
       </p>
       <p>
-        We use Google Analytics to understand how visitors use this site and
-        Google Ads to measure which of our ads lead to quote requests, calls
-        and texts. These tools set cookies and receive information about your
-        visit, including your IP address, which Google processes under its own
+        If you allow optional tracking, Google Analytics and Google Ads measure
+        site use and accepted inquiries, estimate completions, Call and Text
+        taps. They may receive your IP address, browser details, the page path,
+        and an allowlisted advertising or campaign identifier. We remove other
+        query parameters before tags load and do not send your name, email,
+        phone, address, message, project details or internal project identifiers
+        in analytics events. Google processes the information under its own
         privacy policy (<a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a>).
-        When you tap Call or Text on our site, Google Ads is told that the tap
-        happened, on which page, and the ad click identifier Google&apos;s tag
-        saved if you arrived from one of our ads, so we can count calls and
-        texts that come from our ads. The tap itself doesn&apos;t send Google
-        your name, your own phone number or what you say or write. On some of
-        our Call and Text links, Google Analytics also records which link you
-        used, such as the one in the header or footer.
       </p>
       <p>
-        If your call goes through a Google forwarding number, Google connects the
-        call and can see the calling number and call length, but not what&apos;s
-        said.
+        If your call goes through a Google forwarding number, Google connects
+        the call and can see the calling number and call length, but not what
+        is said.
       </p>
       <p>
-        If you arrive from one of our ads or a link with campaign tags, our site
-        saves the ad click identifier from that link (such as gclid, gbraid or
-        wbraid) and the campaign tags in your browser for the rest of that visit.
-        If you then send an inquiry, we keep them with your inquiry in our
-        customer records so we can tell which ad or campaign led to it.
+        With your affirmative choice, we keep allowlisted ad click identifiers
+        (such as gclid, gbraid, wbraid or fbclid) and campaign tags in your
+        browser for attribution. If you then send an inquiry, we may keep those
+        campaign values with the inquiry to identify its source. If you decline
+        or withdraw, the browser tags stop, attribution values are cleared, and
+        new inquiries are still saved and routed without campaign attribution.
       </p>
       <p>
-        We do not currently send your name, email, phone number or project details to Google.{" "}
-        {"Google's tag also adds visitors to remarketing lists, and Google may use this data to show you relevant ads on other websites (remarketing)."}{" "}
-        You can opt out of Google Analytics with the <a href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out browser add-on</a>,
-        and you can opt out of Google ads at <a href="https://adssettings.google.com">Google Ads Settings</a>.
+        HubSpot browser tracking also loads only after you allow optional
+        tracking. HubSpot CRM record creation and staff follow-up are operational
+        services, not advertising tags, and continue when optional tracking is
+        declined. You can also opt out of Google Analytics with the <a href="https://tools.google.com/dlpage/gaoptout">Google Analytics opt-out browser add-on</a>,
+        or manage Google ads at <a href="https://adssettings.google.com">Google Ads Settings</a>.
       </p>
 
       <p>
-        Google Analytics 4 records site use. Google Ads conversion tracking receives a conversion event when a quote inquiry is accepted,
-        and a separate conversion event when a project estimate is finished.
-        Those events do not include your name, email, phone number, or project
-        details.
-      </p>
-      <p>
-        We also use the Meta Pixel to measure visits and inquiries that come
-        from our Facebook and Instagram ads. The pixel loads after you first
-        interact with a page, for example by scrolling, tapping or typing, or
-        shortly after the page has finished loading. It sets cookies and sends
-        Meta a page view, which includes the page address, your IP address and
-        your browser details. When we accept an inquiry or an instant estimate
-        request you send from this site, the pixel also sends Meta a Lead
-        event. That event carries a category only, such as the form you used.
-        We do not send Meta your name, email, phone number, address or project
-        details. Meta processes what the pixel collects under its own privacy
-        policy (<a href="https://www.facebook.com/privacy/policy">https://www.facebook.com/privacy/policy</a>)
-        and may use it to show you relevant ads on Facebook and Instagram. You
-        can change how Meta uses this information for ads in your <a href="https://www.facebook.com/adpreferences/ad_settings">Meta ad settings</a>.
-        The pixel does not load on the portals.
+        We also use the Meta Pixel only after you allow optional tracking. It
+        records public-page visits and accepted inquiry categories, not contact
+        or project details. The pixel does not load in the embedded estimator;
+        that estimator reports only consented event categories to its host.
+        There is no server-side Meta Conversions API in this app. Meta processes
+        browser data under its own privacy policy
+        (<a href="https://www.facebook.com/privacy/policy">https://www.facebook.com/privacy/policy</a>).
+        You can manage Meta ads at <a href="https://www.facebook.com/adpreferences/ad_settings">Meta ad settings</a>.
       </p>
 
       <h2>6. How long we keep it</h2>

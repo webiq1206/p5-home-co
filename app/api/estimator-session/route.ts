@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     const sweep = await sweepIfDue();
     return NextResponse.json({ ok: true, stored, sweep: sweep.skipped ? "skipped" : `sent ${sweep.sent}` });
   } catch (error) {
-    console.error("[estimator-session] record failed", error instanceof Error ? error.message : error);
+    console.error("[estimator-session] record failed.");
     return NextResponse.json({ ok: false, error: "persistence_failed" }, { status: 503 });
   }
 }

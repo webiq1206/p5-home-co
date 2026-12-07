@@ -5,7 +5,7 @@ import {publicProjectMode,intakeSite,routeIntake,intakeRoutingContext,INTAKE_COP
 import {incomingTransfer,clearIncomingTransfer,persistOutgoingTransfer,outgoingTransfer,recoverOutgoingTransfer,clearOutgoingTransfer,newTransferSeed,browserTransferProof,openTransferredProject,acceptTransferredDraft,persistTransferredDraft,type BrowserTransferView,type BrowserTransferProof} from '../lib/p5/intakeTransferBrowser';
 import {reconcileQuestionMemory,recordQuestion,answerState,mergeQuestionMemory,type QuestionState} from '../lib/p5/intakeQuestionMemory';
 import {intakeQuestions} from '../lib/p5/intakeQuestions';
-import {captureAttribution} from "../lib/p5/browserAttribution";
+import {captureAttribution} from "../app/quote/attribution";
 import {emptyIntakeDetails,intakeContact,IntakeContactError,type IntakeContactField,requireIntakeReceipt,intakeReviewFingerprint,intakeScopeReviewed,type IntakeReceipt} from '../lib/p5/intakeContract';
 import {INTAKE_STATUS_POLL_MS,intakeDeliverySettled} from '../lib/p5/intakeDisplay';
 import {applyIntakeReload,intakeReloadScreen} from '../lib/p5/intakeReload';

@@ -12,6 +12,7 @@
  */
 
 import {collectAttribution,sourceFromAttribution} from "../../../lib/leads/attribution.ts";
+import { requestAllowsOptionalTracking } from "../../lib/optionalTrackingConsent.ts";
 
 import { isDatabaseConfigured } from "../../../lib/db.ts";
 import {
@@ -159,7 +160,7 @@ function queueSiteEstimate(
         await siteEstimates.noteSiteEstimateRefused(dealId, problem);
       }
     } catch (error) {
-      console.error("[intake] the site estimate was not carried to QuickBooks:", (error as Error).message);
+      console.error("[intake] the site estimate was not carried to QuickBooks.");
     }
   };
 }
@@ -205,7 +206,7 @@ async function checkLimit(
   try {
     verdict = await allowLeadIntake(request, lead);
   } catch (error) {
-    console.error("[intake] anti-abuse check failed:", (error as Error).message);
+    console.error("[intake] anti-abuse check failed.");
     return Response.json({ ok: false, error: "We could not safely accept that request just now." }, { status: 503 });
   }
   if (verdict.ok) return null;
@@ -409,7 +410,7 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
         );
       }
     } catch (error) {
-      console.error("[intake] details merge failed:", (error as Error).message);
+      console.error("[intake] details merge failed.");
       return Response.json(
         { ok: false, error: "We could not record that just now. Please call (208) 477-1169." },
         { status: 500 },
@@ -433,7 +434,8 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
   }
 
   const settings = await loadSettings();
-  const attribution = collectAttribution(body);
+  const trackingAllowed = requestAllowsOptionalTracking(request, body.optionalTrackingConsent);
+  const attribution = trackingAllowed ? collectAttribution(body) : null;
   // Quote pages are public campaign destinations. Their source must reflect
   // retained click context, not a hardcoded label supplied by the browser.
   const isQuoteForm = str(body.form) === "Quote Landing Page";
@@ -442,7 +444,7 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
   // Website" label when the same submission carries paid campaign evidence.
   const declaredSource = pickSource(body.source);
   const attributedSource = sourceFromAttribution(attribution);
-  const resolvedSource = (isQuoteForm || (declaredSource === "Organic Website" &&
+  const resolvedSource = (!trackingAllowed && isQuoteForm) ? "Organic Website" : (isQuoteForm || (declaredSource === "Organic Website" &&
     attributedSource !== "Organic Website")) ? attributedSource : declaredSource;
 
   const summary = composeIntakeSummary(str(body.summary ?? body.message ?? body.description), extras);
@@ -460,7 +462,7 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
         brand,
          projectType: str(body.projectType ?? body.project_type ?? body.project),
          source: resolvedSource,
-         sourceDetail: (isQuoteForm || resolvedSource !== declaredSource)
+         sourceDetail: !trackingAllowed ? null : (isQuoteForm || resolvedSource !== declaredSource)
            ? attribution?.gclid ?? attribution?.gbraid ?? attribution?.wbraid ??
               attribution?.first_gclid ?? attribution?.utm_campaign ?? attribution?.fbclid ?? null
            : str(body.sourceDetail ?? body.source_detail),
@@ -469,12 +471,12 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
         summary,
         externalLeadId: str(body.externalLeadId ?? body.external_lead_id),
         originalForm: str(body.form ?? body.originalForm),
-         originalCampaign: (isQuoteForm || resolvedSource !== declaredSource)
+         originalCampaign: !trackingAllowed ? null : (isQuoteForm || resolvedSource !== declaredSource)
            ? attribution?.first_utm_campaign ?? attribution?.utm_campaign ?? null
            : str(body.campaign ?? body.originalCampaign),
           utm: (() => {
             const values = {
-              ...(collectUtm(body) ?? {}),
+              ...(trackingAllowed ? collectUtm(body) ?? {} : {}),
               ...(attribution ?? {}),
               ...(str(body.service) ? { service: str(body.service)! } : {}),
             };
@@ -518,14 +520,14 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
           // The estimator's own team email already carries this request.
           if (!deps.skipLeadAlert) followUp(alerts, after, late, "Request added");
         } catch (error) {
-          console.error("[intake] late request merge failed:", (error as Error).message);
+          console.error("[intake] late request merge failed.");
         }
       }
       // Any Step 2 that was waiting for this Step 1.
       try {
         for (const pending of await applyPendingDetails(brand, extras.externalId)) followUp(alerts, after, pending);
       } catch (error) {
-        console.error("[intake] pending details not applied:", (error as Error).message);
+        console.error("[intake] pending details not applied.");
       }
     }
 
@@ -613,7 +615,7 @@ async function runIntake(request: Request, after: AfterResponse, deps: IntakeDep
       { status: result.status === "created" ? 201 : 200 },
     );
   } catch (error) {
-    console.error("[intake] failed:", (error as Error).message);
+    console.error("[intake] request failed.");
     return Response.json(
       { ok: false, error: "We could not record that just now. Please call (208) 477-1169." },
       { status: 500 },

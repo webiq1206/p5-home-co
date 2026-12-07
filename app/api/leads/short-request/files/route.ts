@@ -59,7 +59,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ ok: false, error: "Too many uploads from this connection. Text the photos to (208) 477-1169." }, { status: 429 });
     }
   } catch (error) {
-    console.error("[short-request/files] anti-abuse check failed:", (error as Error).message);
+    console.error("[short-request/files] anti-abuse check failed.");
     return NextResponse.json({ ok: false, error: "We could not safely accept that file just now." }, { status: 503 });
   }
 
@@ -118,7 +118,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       { status: outcome.status === "stored" ? 201 : 200 },
     );
   } catch (error) {
-    console.error("[short-request/files] failed:", (error as Error).message);
+    console.error("[short-request/files] request failed.");
     return NextResponse.json({ ok: false, error: "That file did not attach. Try again, or text it to (208) 477-1169." }, { status: 500 });
   }
 }

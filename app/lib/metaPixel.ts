@@ -30,9 +30,8 @@ const EXACT_PREFIXES = [...PRIVATE_PREFIXES, "/estimator/embed"] as const;
 
 /**
  * Whether the pixel may run on a path. The public site only: never the admin,
- * the portals or any other private path (the same test HubSpot uses), and
- * never the framed estimator, which is shown inside a brand site's page. That
- * site measures its own visitors and counts its own leads.
+ * portals, other private paths, or the framed estimator. The frame reports
+ * only consented event categories to its host; no pixel loads inside it.
  */
 export function metaPixelAllowedOn(pathname: string): boolean {
   if (BARE_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return false;
@@ -52,27 +51,33 @@ export function metaPixelAllowedOn(pathname: string): boolean {
  * disablePushState stops the pixel sending a PageView for every in-app
  * navigation on its own. app/MetaPixel.tsx sends those, for public paths only.
  */
-export function metaPixelSnippet(options: { id: string; hostname: string }): string {
+export function metaPixelSnippet(options: { id: string; hostname: string; consentGranted?: boolean }): string {
   const id = readMetaPixelId(options.id);
-  if (!id) return "";
+  if (!id || options.consentGranted !== true) return "";
   const config = JSON.stringify({ id, hostname: options.hostname, src: META_PIXEL_SCRIPT_URL, bare: BARE_PREFIXES, exact: EXACT_PREFIXES }).replace(/</g, "\\u003c");
   return `(function () {
   var config = ${config};
   var host = window.location.hostname.toLowerCase();
   if (host !== config.hostname && host !== 'www.' + config.hostname) return;
   if (navigator.webdriver === true) return;
+  if (navigator.globalPrivacyControl === true) return;
   var path = window.location.pathname || '';
   var i;
   for (i = 0; i < config.bare.length; i++) if (path.indexOf(config.bare[i]) === 0) return;
   for (i = 0; i < config.exact.length; i++) if (path === config.exact[i] || path.indexOf(config.exact[i] + '/') === 0) return;
-  try { if (sessionStorage.getItem('p5_analytics_disabled') === '1') return; } catch (e) {}
+  try {
+    var choice = window.localStorage.getItem('p5_optional_tracking_v1');
+    if (choice !== 'v1.1') return;
+  } catch (e) { return; }
   if (window.fbq) return;
   var n = window.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
   if (!window._fbq) window._fbq = n;
   n.push = n; n.loaded = true; n.version = '2.0'; n.queue = [];
   n.disablePushState = true;
   window.fbq('set', 'autoConfig', false, config.id);
+  window.fbq('consent', 'revoke');
   window.fbq('init', config.id);
+  window.fbq('consent', 'grant');
   window.fbq('track', 'PageView');
   var tag = document.createElement('script');
   tag.async = true;

@@ -13,7 +13,8 @@ import { PROJECT_OPTIONS, brandForProject } from "../app/quote/options.ts";
 import { saveQuoteReceipt } from "../app/quote/thanksState.ts";
 import ThanksQuestions from "../app/quote/ThanksQuestions";
 import TrackedPhoneLink from "../app/quote/TrackedPhoneLink";
-import { captureAttribution } from "../lib/p5/browserAttribution.ts";
+import { captureAttribution } from "../app/quote/attribution";
+import { hasOptionalTrackingConsent } from "../app/lib/optionalTrackingConsent";
 import { AttachmentTile, type PickedFile } from "./AttachmentTile";
 
 const FALLBACK_PROJECT = "Something else, or I am not sure";
@@ -410,6 +411,7 @@ export function ShortRequestForm({
     for (const [key, value] of Object.entries(captureAttribution())) {
       if (value) body.set(key, value);
     }
+    body.set("optional_tracking_consent", hasOptionalTrackingConsent() ? "true" : "false");
 
     setPending(true);
     setStatus(null);

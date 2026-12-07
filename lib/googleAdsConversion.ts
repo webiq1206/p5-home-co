@@ -1,5 +1,7 @@
 /** Estimator finishes emit a primary form conversion only for explicit server acceptance.
  * Session and project identity deduplication protect against repeated finish paths. */
+import { hasOptionalTrackingConsent } from "../app/lib/optionalTrackingConsent.ts";
+import { isPrivatePath } from "../app/lib/privacy.ts";
 
 /** Missing acceptance never implies an accepted lead. */
 export const ESTIMATOR_FINISH_CREATES_ACCEPTED_LEAD = false;
@@ -19,20 +21,21 @@ function storageKey(sendTo: string, transactionId: string) {
   return `p5_ads_fired:${conversionId(sendTo, transactionId)}`;
 }
 
-/** Same visitor gate as googleTagBootstrap: live host, no webdriver, not the saved-QA path, and not the explicit analytics opt-out. */
+function safeReferrer(): string {
+  try {
+    return typeof document !== "undefined" && document.referrer ? new URL(document.referrer).origin : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Same consent, host, automation and private-path gates as the tag bootstrap. */
 function analyticsAllowed(): boolean {
   if (typeof window === "undefined") return false;
   const host = String(window.location?.hostname || "").toLowerCase();
   if (host !== ADS_HOST && host !== `www.${ADS_HOST}`) return false;
-  if (window.navigator?.webdriver === true) return false;
   const path = window.location?.pathname || "";
-  if (path === "/estimate/qa-saved" || path.startsWith("/estimate/qa-saved/")) return false;
-  try {
-    if (window.sessionStorage?.getItem("p5_analytics_disabled") === "1") return false;
-  } catch {
-    // The tag bootstrap still loads when storage throws.
-  }
-  return true;
+  return !isPrivatePath(path) && hasOptionalTrackingConsent();
 }
 
 /** Draft id shared by `intake:p5:<id>` and `estimator:<id>`, or the suffix of a shorter key. */
@@ -78,7 +81,6 @@ export function estimatorLeadGa4Params(context: { service?: string }, completion
   return {
     lead_source: completionKey.startsWith("intake:") ? "estimator_intake" : "estimator",
     project_type: context.service || "unknown",
-    event_id: projectIdentity(completionKey),
   };
 }
 
@@ -88,7 +90,14 @@ async function fireWhenReady(sendTo: string, transactionId: string, ga4Lead: Rec
     try {
       const gtag = window.gtag;
       if (typeof gtag === "function") {
-        gtag("event", "conversion", { send_to: sendTo, transaction_id: transactionId });
+        if (!analyticsAllowed()) return;
+        gtag("set", {
+          page_location: `${window.location.origin}${window.location.pathname || "/"}`,
+          page_referrer: safeReferrer(),
+        });
+        // The project/draft key is local-only for deduplication. Never send it
+        // as Google Ads transaction_id or a GA4 event_id.
+        gtag("event", "conversion", { send_to: sendTo });
         if (ga4Lead) gtag("event", "generate_lead", ga4Lead);
         return;
       }

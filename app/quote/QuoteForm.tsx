@@ -21,6 +21,7 @@ import { AbandonmentPrompt } from "./AbandonmentPrompt.tsx";
 import { useAbandonmentRecovery } from "./useAbandonmentRecovery.ts";
 import { markEstimatorCompleted, reportEstimatorProgress } from "./estimatorSession.ts";
 import { captureAttribution } from "./attribution";
+import { hasOptionalTrackingConsent } from "../lib/optionalTrackingConsent";
 import { isNewAcceptedInquiry } from "./conversion.ts";
 import {
   PROJECT_OPTIONS,
@@ -144,7 +145,11 @@ export default function QuoteForm({ defaultProject = "" }: { defaultProject?: st
       const response = await fetch("/api/leads/intake", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...buildIntakePayload(values, captureAttribution()), website_url: trap }),
+        body: JSON.stringify({
+          ...buildIntakePayload(values, captureAttribution()),
+          optionalTrackingConsent: hasOptionalTrackingConsent(),
+          website_url: trap,
+        }),
       });
 
       const body: unknown = await response.json().catch(() => null);

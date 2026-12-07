@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePathname } from "next/navigation";
 import { track } from "@/app/analytics";
+import { isPrivatePath } from "@/app/lib/privacy";
+import { OPTIONAL_TRACKING_EVENT, hasOptionalTrackingConsent } from "@/app/lib/optionalTrackingConsent";
+import PrivacyChoices from "@/components/PrivacyChoices";
 
 /** Which part of the family chrome a click came from, in the location names P5 already reports. */
 const SURFACES: Array<[selector: string, location: string]> = [
@@ -27,6 +31,8 @@ function surfaceOf(element: Element): string | null {
  * conversions by the tel: and sms: listener in lib/analyticsBootstrap.ts.
  */
 export default function FamilyChromeAnalytics() {
+  const pathname = usePathname() || "/";
+
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
       const target = event.target instanceof Element ? event.target : null;
@@ -47,5 +53,14 @@ export default function FamilyChromeAnalytics() {
     document.addEventListener("click", onClick, { capture: true });
     return () => document.removeEventListener("click", onClick, { capture: true });
   }, []);
-  return null;
+  useEffect(() => {
+    const pageView = () => {
+      if (hasOptionalTrackingConsent() && !isPrivatePath(pathname)) track("page_view", { page_path: pathname });
+    };
+    pageView();
+    window.addEventListener(OPTIONAL_TRACKING_EVENT, pageView);
+    return () => window.removeEventListener(OPTIONAL_TRACKING_EVENT, pageView);
+  }, [pathname]);
+  if (isPrivatePath(pathname) || pathname === "/estimator/embed" || pathname.startsWith("/estimator/embed/")) return null;
+  return <PrivacyChoices />;
 }

@@ -4,50 +4,46 @@ import Script from "next/script";
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { isPrivatePath } from "./lib/privacy";
+import { OPTIONAL_TRACKING_EVENT, hasOptionalTrackingConsent } from "./lib/optionalTrackingConsent";
 import { hubspotPortalId } from "./site";
 
-// The first real interaction a visitor makes. Any one of them starts HubSpot.
-const INTERACTION_EVENTS = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
+declare global {
+  interface Window {
+    _hsq?: unknown[][];
+  }
+}
 
-// A visitor who only reads still gets tracked, this long after the load event.
-const IDLE_FALLBACK_MS = 5000;
+function applyHubSpotChoice(allowed: boolean) {
+  window._hsq = window._hsq || [];
+  if (allowed) {
+    window._hsq.push(["doNotTrack", { track: true }]);
+    window._hsq.push(["setHubSpotConsent", { analytics: true, advertisement: true, functionality: false }]);
+  } else {
+    window._hsq.push(["doNotTrack"]);
+    window._hsq.push(["setHubSpotConsent", { analytics: false, advertisement: false, functionality: false }]);
+  }
+}
 
-// HubSpot is a marketing tool, so it loads on the public site only. The
-// finance admin and the vendor/client portals must never report visits or
-// form data into the CRM.
-//
-// No third-party script except gtag may load before the visitor interacts, so
-// the loader is not rendered at all until the first pointerdown, keydown,
-// scroll or touchstart, or IDLE_FALLBACK_MS after the page load event,
-// whichever comes first. Once rendered, lazyOnload still waits for the load
-// event and an idle moment, so the tracker never competes with the hero.
 export default function HubSpotScript() {
   const pathname = usePathname();
   const isPublic = !(pathname.startsWith("/admin") || pathname.startsWith("/portal") || isPrivatePath(pathname));
-  const [interacted, setInteracted] = useState(false);
+  const [consented, setConsented] = useState(false);
 
   useEffect(() => {
-    if (!isPublic || interacted) return;
-    let timer: number | undefined;
-    const start = () => setInteracted(true);
-    const armFallback = () => {
-      timer = window.setTimeout(start, IDLE_FALLBACK_MS);
+    const sync = (event?: Event) => {
+      const detail = (event as CustomEvent<{ allowed?: boolean }> | undefined)?.detail;
+      const next = isPublic && (detail ? detail.allowed === true && hasOptionalTrackingConsent() : hasOptionalTrackingConsent());
+      applyHubSpotChoice(next);
+      setConsented(next);
     };
-    for (const name of INTERACTION_EVENTS) {
-      window.addEventListener(name, start, { once: true, passive: true, capture: true });
-    }
-    if (document.readyState === "complete") armFallback();
-    else window.addEventListener("load", armFallback, { once: true });
+    sync();
+    window.addEventListener(OPTIONAL_TRACKING_EVENT, sync);
     return () => {
-      for (const name of INTERACTION_EVENTS) {
-        window.removeEventListener(name, start, { capture: true });
-      }
-      window.removeEventListener("load", armFallback);
-      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener(OPTIONAL_TRACKING_EVENT, sync);
     };
-  }, [isPublic, interacted]);
+  }, [isPublic]);
 
-  if (!isPublic || !interacted) return null;
+  if (!isPublic || !consented) return null;
   return (
     <Script
       id="hs-script-loader"

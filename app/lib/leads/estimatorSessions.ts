@@ -216,7 +216,7 @@ export async function recordCallbackRequest(req: CallbackRequest, now = new Date
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await query(`UPDATE estimator_sessions SET callback_notified_at = NULL, notify_last_error = $2, updated_at = now() WHERE id = $1`, [req.sessionId, `callback: ${message}`.slice(0, 500)]);
-    console.error("[estimator-recovery] callback notification failed", { sessionId: req.sessionId, message });
+    console.error("[estimator-recovery] callback notification failed.");
     return { stored: true, notified: false, error: message };
   }
 }
@@ -301,7 +301,7 @@ export async function sweepAbandonedSessions(opts: { now?: Date; limit?: number 
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await query(`UPDATE estimator_sessions SET notify_last_error = $2, notify_locked_at = NULL, updated_at = $3 WHERE id = $1`, [id, message.slice(0, 500), now]);
-        console.error("[estimator-recovery] abandonment email failed", { sessionId: id, message });
+        console.error("[estimator-recovery] abandonment email failed.");
         result.failed += 1;
       }
     }

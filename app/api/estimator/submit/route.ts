@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<Response> {
         try {
           await deliverEstimate({ id: row.id, origin, clientAddress: address, doc: estimate.doc, pricing: estimate.pricing, service: estimate.service });
         } catch (error) {
-          console.error("[estimator] delivery failed:", (error as Error).message);
+          console.error("[estimator] delivery failed.");
         }
       }),
   });

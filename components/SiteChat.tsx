@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { track, trackAcceptedInquiry } from "../app/analytics";
 import { PUBLIC_PHONE_DISPLAY } from "../app/publicIdentity";
 import { isNewAcceptedInquiry } from "../app/quote/conversion.ts";
-import { captureAttribution } from "../lib/p5/browserAttribution.ts";
+import { captureAttribution } from "../app/quote/attribution";
+import { hasOptionalTrackingConsent } from "../app/lib/optionalTrackingConsent";
 import styles from "./SiteChat.module.css";
 import SaveContactButton from "./SaveContactButton";
 
@@ -166,6 +167,7 @@ export default function SiteChat() {
           source: "Organic Website",
           website_url: trapRef.current?.value ?? "",
           ...captureAttribution(),
+          optionalTrackingConsent: hasOptionalTrackingConsent(),
         }),
       });
       const payload = (await response.json().catch(() => ({}))) as { accepted?: unknown; error?: string; message?: string };

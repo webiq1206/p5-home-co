@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ ok: false, error: "Too many requests from this connection. Call or text (208) 477-1169." }, { status: 429 });
     }
   } catch (error) {
-    console.error("[short-request/details] anti-abuse check failed:", (error as Error).message);
+    console.error("[short-request/details] anti-abuse check failed.");
     return NextResponse.json({ ok: false, error: "We could not safely accept that just now." }, { status: 503 });
   }
 
@@ -125,7 +125,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       team: result.status === "merged" ? result.brand : null,
     });
   } catch (error) {
-    console.error("[short-request/details] failed:", (error as Error).message);
+    console.error("[short-request/details] request failed.");
     return NextResponse.json({ ok: false, error: "We could not save that just now. Call or text (208) 477-1169." }, { status: 500 });
   }
 }

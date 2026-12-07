@@ -13,8 +13,16 @@ import { isPropertyLookupConfigured, lookupProperty } from "../../../lib/estimat
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET(request: Request): Promise<Response> {
-  const address = new URL(request.url).searchParams.get("address") ?? "";
+export async function POST(request: Request): Promise<Response> {
+  let address = "";
+  try {
+    const body = await request.text();
+    if (body.length > 2000) return Response.json({ ok: true, property: null });
+    const parsed = JSON.parse(body) as { address?: unknown };
+    address = typeof parsed.address === "string" ? parsed.address.slice(0, 240) : "";
+  } catch {
+    return Response.json({ ok: true, property: null });
+  }
   if (!isPropertyLookupConfigured() || address.trim().length < 8) return Response.json({ ok: true, property: null });
   try {
     if (!(await allowIntakeRequest(request, new Date(), { name: "estimator-property", max: 30 }))) return Response.json({ ok: true, property: null });

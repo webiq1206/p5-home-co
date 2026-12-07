@@ -145,7 +145,7 @@ async function sendLead(row: GuidedRow, origin: string, scopeProjectId: number |
   // The team email (step 4) links to the HubSpot deal, so keep hold of the
   // sync the intake starts and give it a little longer to finish.
   let syncing: Promise<unknown> | null = null;
-  const response = await handleIntake(request, (task) => void pending.push(task().catch((error) => console.error("[estimator] lead follow-up failed:", (error as Error).message))), {
+  const response = await handleIntake(request, (task) => void pending.push(task().catch(() => console.error("[estimator] lead follow-up failed."))), {
     syncHubSpot: (dealId) => (syncing = syncDealToHubSpot(dealId)),
     // One team email per estimate: the report in step 4 replaces the alert.
     skipLeadAlert: true,

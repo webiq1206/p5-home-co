@@ -150,7 +150,7 @@ export async function dispatchNotifications(now: Date = new Date()): Promise<Dis
       for (const i of bundle.items) delivered.add(i.alertId);
     } else {
       failed += 1;
-      console.error(`[notify] send to ${bundle.recipient.email} failed: ${result.error}`);
+      console.error("[notify] alert delivery failed.");
     }
   }
 
