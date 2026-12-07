@@ -327,6 +327,14 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogSumma
     } catch (error) {
       console.error("[watchdog] site estimate retry failed", error instanceof Error ? error.message : error);
     }
+    // Pricing health: once after a publish or restore, and once a night at 9 PM
+    // Boise time, ask every site which release it prices from. Never stops the watchdog.
+    try {
+      const { settlePricingHealth } = await import("../pricing-release/health-store.ts");
+      await settlePricingHealth({ now });
+    } catch (error) {
+      console.error("[watchdog] pricing health check failed", error instanceof Error ? error.message : error);
+    }
     // Google review requests that are due (a job recorded complete a day ago,
     // REVIEW_REQUEST_DELAY_HOURS). Off unless REVIEW_REQUEST=on. Never stops the watchdog.
     try {

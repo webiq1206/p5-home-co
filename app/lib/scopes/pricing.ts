@@ -24,7 +24,7 @@ import {
   companyAllocation,
   type FinancePolicy,
 } from "../../../lib/p5/pricing.ts";
-import {MINIMUM_NET_MARGIN, NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, defaultJobClass, fixedBookCharge, releasedHandymanHour, releasedJobPolicies, releasedVisitMinimum, residualRate, type JobClass, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
+import {MINIMUM_NET_MARGIN, NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, defaultJobClass, fixedBookCharge, releasedHandymanHour, releasedProjectServiceRate, releasedJobPolicies, releasedVisitMinimum, residualRate, type JobClass, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
 import { cabinetSourceNote } from "../../../lib/p5/cabinetSource.ts";
 import type { FinishTier } from "../../../lib/p5/priceBook.ts";
 import { activePricing } from "../../../lib/p5/pricingContext.ts";
@@ -162,7 +162,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const { multiplier, overhead, profit } = priceMultiplier(ctx.service, now, ctx.finance);
   const settings = ctx.settings;
   const newPolicy = isNetPricingVersion(doc.pricingVersion);
-  const laborRate = newPolicy ? (ctx.service === "handyman" || doc.handymanAllIn ? releasedHandymanHour() : 125) : laborRateFor(ctx.service, settings);
+  const laborRate = newPolicy ? (ctx.service === "handyman" || doc.handymanAllIn ? releasedHandymanHour() : releasedProjectServiceRate()) : laborRateFor(ctx.service, settings);
   const fixedLines = new Set<string>();
   const visitMinimumIds = new Set<string>();
   const lines: EstimateLine[] = [];
@@ -622,7 +622,9 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   }
 
   let serviceBasis:ProjectServiceBasis|undefined;
-  if (doc.projectServices && lines.some(l => !l.optional && l.basis !== "trip-charge")) {
+  // Pricing Policy: Boise Handyman labor is all-in. "No separate P5 coordination recovery on these jobs."
+  const allInHandyman = newPolicy && (ctx.service === "handyman" || doc.handymanAllIn === true);
+  if (doc.projectServices && !allInHandyman && lines.some(l => !l.optional && l.basis !== "trip-charge")) {
     const ordinary = lines.filter(l => !l.optional && l.basis !== "trip-charge");
     const byTask=new Map<string,typeof ordinary>();
     for(const line of ordinary)byTask.set(line.taskId,[...(byTask.get(line.taskId)??[]),line]);

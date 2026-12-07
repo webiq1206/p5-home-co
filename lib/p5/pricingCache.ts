@@ -1,4 +1,5 @@
 import {NET_POLICY_VERSION} from "./netPricingPolicy.ts";
+import {currentPricing} from './pricingReleaseScope.ts';
 import {createHash} from 'node:crypto';
 import {ESTIMATOR_BRAND} from './brand.ts';
 import {MODEL_POLICY_VERSION} from './modelPolicy.ts';
@@ -42,6 +43,8 @@ const answerIdentity=(answers:Record<string,unknown>)=>Object.keys(answers).sort
 /** What the owner is pricing against: every rate, its unit and its amount, plus the margin policy. */
 export const configurationIdentity=(configuration:EstimatorConfiguration)=>digest([
   NET_POLICY_VERSION,POLICY_VERSION,SERVICE_MATRIX,configuration.catalogVersion||null,
+  // The approved release in force: a release that changes only a bid rule must never replay a cached price.
+  currentPricing().digest,
   configuration.planningCatalog?.version||null,
   (configuration.planningCatalog?.rates||[]).map(rate=>[rate.code,rate.unit,rate.amount,rate.type,rate.description,rate.source,rate.basis]).sort(),
   configuration.finance,

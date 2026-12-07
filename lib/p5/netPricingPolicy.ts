@@ -235,6 +235,8 @@ export const FIXED_CHARGES:Readonly<Record<string,{price:number;hours?:number;ze
 /** The one-visit minimum and the all-in handyman hour of the release in scope. */
 export const releasedVisitMinimum=():number=>fixedBookCharge("01-01-07")!.price;
 export const releasedHandymanHour=():number=>fixedBookCharge("01-01-01")!.price;
+/** The final hourly price of project management, administration and accounting in the release in scope. */
+export const releasedProjectServiceRate=():number=>activePricing()?.snapshot.rules.projectServices[0]?.rate??125;
 
 /** Credit other fixed charges against the dispatch minimum before flexible scope is priced. */
 export function creditVisitMinimum(amounts: (number | undefined)[], minimumIndexes: number[]) {
