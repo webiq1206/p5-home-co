@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "b4abc2b748da1fb15a426d65b3b7507ac2235043",
-  "generatedAt": "2026-12-07T16:20:53.098Z",
+  "commit": "fd740d785d36c90377ec4e20d352d133d77e8501",
+  "generatedAt": "2026-12-07T16:22:34.026Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
