@@ -340,6 +340,8 @@ function mergeSharedQuantities(doc: ScopeDoc, qs: (Question & { sort: Place })[]
   }
 }
 
+/** A line sold each is asked for as a count, never as "how many each". */
+const COUNT_UNIT = /^(EA|LS|JOB|LOT|SET|UNIT)$/i;
 const ASKS_QUANTITY = /\bhow (many|much|long|big|large|wide|tall)\b|\b(length|footage|square feet|square foot|sq ?ft|linear feet|linear foot|area|size|quantity|number of|count|dimensions?|measurements?)\b/i;
 const ASKS_CHOICE = /\b(which|what (type|kind|style|color|colour|finish|brand|material|model|species|grade|size))\b/i;
 
@@ -416,8 +418,8 @@ function issueQuestion(
     return {
       key: i.key,
       context: ctx,
-      prompt: i.kind === "estimated-quantity" ? `Confirm the quantity for ${t.title.toLowerCase()}.` : `How many ${unitLabel(unit)} for ${t.title.toLowerCase()}?`,
-      help: i.kind === "estimated-quantity" ? `Estimated at ${t.quantity?.value} ${unit}.` : `Enter the quantity in ${unitLabel(unit)}.`,
+      prompt: i.kind === "estimated-quantity" ? `Confirm the quantity for ${t.title.toLowerCase()}.` : (COUNT_UNIT.test(unit) ? `How many for ${t.title.toLowerCase()}?` : `How many ${unitLabel(unit)} for ${t.title.toLowerCase()}?`),
+      help: i.kind === "estimated-quantity" ? `Estimated at ${t.quantity?.value} ${unit}.` : (COUNT_UNIT.test(unit) ? "Enter the number as a count." : `Enter the quantity in ${unitLabel(unit)}.`),
       input: { type: "number", unit },
       blocking: i.blocking,
       suggested: i.kind === "estimated-quantity" ? (t.quantity?.value ?? null) : null,

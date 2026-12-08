@@ -22,6 +22,8 @@
  *   2. correctAssemblyCodes: a whole-project rate is only ever applied to what
  *      it names. A porch, patio, garage, bonus room or basement priced at the
  *      new-home living-area rate is moved to its own cost book line.
+ *   2b. splitCombinedLines: work the book prices as two lines in two units
+ *      (doors each, trim by the foot) written as one line becomes two.
  *   3. rematch (in engine.ts, with the model): a line with no code, or whose
  *      stated unit the chosen line cannot price, is offered the closest lines
  *      from the WHOLE book and the model picks the most relevant one whose
@@ -117,6 +119,72 @@ export function correctAssemblyCodes(doc: ScopeDoc): { corrected: { taskId: stri
     }
   }
   return { corrected };
+}
+
+/**
+ * Work the book prices as two lines in two units, written as one line.
+ *
+ * Owner, 8 December 2026, on "Repaint all doors and trim throughout the
+ * house" asked for in linear feet: "This should have asked how many doors,
+ * not how many doors in linear feet. The doors and trim should probably be
+ * separate." The book prices a door each and trim by the foot, so one line
+ * can never be priced honestly: it becomes two, each on its own line of the
+ * book, each asked for in its own unit.
+ *
+ * Only a line the reader wrote and nobody has touched is split, and only on
+ * the title, which names the work. A quantity already on the line stays with
+ * the part whose unit can price it; nothing is invented for the other part.
+ * The new line's id is the old id plus a suffix, so reading the same scope
+ * again gives the same two lines.
+ */
+type SplitPart = { suffix: string; code: string; title: string; description: string };
+const COMBINED_LINES: { both: RegExp[]; not?: RegExp; when?: RegExp; keep: SplitPart; add: SplitPart; name: string }[] = [
+  {
+    name: "exterior doors and trim painting",
+    both: [/\b(?:re)?paint(?:ing|ed)?\b/i, /\bdoors?\b/i, /\b(?:trim|fascia)\b/i], when: /\bexterior\b/i, not: /\bcabinet|\bgarage\s+door/i,
+    keep: { suffix: "", code: "09-91-09", title: "Paint exterior trim", description: "Prepare and paint the exterior trim." },
+    add: { suffix: "-doors", code: "09-91-10", title: "Paint exterior doors", description: "Prepare and paint the exterior doors." },
+  },
+  {
+    name: "interior doors and trim painting",
+    both: [/\b(?:re)?paint(?:ing|ed)?\b/i, /\bdoors?\b/i, /\b(?:trim|casings?|baseboards?|millwork)\b/i], not: /\bcabinet|\bgarage\s+door|\bexterior\b/i,
+    keep: { suffix: "", code: "09-91-04", title: "Paint trim", description: "Prepare and paint the trim, including baseboard and door and window casing." },
+    add: { suffix: "-doors", code: "09-91-05", title: "Paint interior doors, both sides", description: "Prepare and paint the interior doors on both sides." },
+  },
+];
+
+export function splitCombinedLines(doc: ScopeDoc): { split: { taskId: string; added: string; name: string }[] } {
+  const split: { taskId: string; added: string; name: string }[] = [];
+  for (const task of [...doc.tasks]) {
+    if (task.edited?.length || task.dismissed || task.quote || task.allowance || (task.origin && task.origin !== "generated")) continue;
+    const place = `${task.title} ${task.area ?? ""}`;
+    const rule = COMBINED_LINES.find((r) => r.both.every((w) => w.test(task.title)) && !r.not?.test(task.title) && (!r.when || r.when.test(place)));
+    if (!rule) continue;
+    const kept = costBookEntry(rule.keep.code), added = costBookEntry(rule.add.code);
+    if (!kept || !added) continue;
+    const addedId = `${task.id}${rule.add.suffix}`;
+    const where = /\bthroughout\b|\bwhole\s+house\b|\bentire\s+house\b/i.test(place) ? " throughout the house" : "";
+    const unit = taskUnit(task, doc);
+    // A quantity the line already carries belongs to the part that can price it.
+    const toKept = Boolean(unit && unitsAgree(unit, kept.uom));
+    const toAdded = Boolean(unit && !toKept && unitsAgree(unit, added.uom));
+    const why = `Split from "${task.title}": the cost book prices doors each and trim by the foot.`;
+    if (!doc.tasks.some((t) => t.id === addedId)) {
+      doc.tasks.splice(doc.tasks.indexOf(task) + 1, 0, {
+        ...task, id: addedId, title: `${rule.add.title}${where}`, description: `${rule.add.description.replace(/\.$/, "")}${where}.`,
+        costCode: rule.add.code, division: added.division, quantity: toAdded ? (task.quantity ?? null) : null, laborHours: null,
+        materials: [], selections: [], evidence: [...task.evidence], notes: why,
+      });
+    }
+    task.title = `${rule.keep.title}${where}`;
+    task.description = `${rule.keep.description.replace(/\.$/, "")}${where}.`;
+    task.costCode = rule.keep.code;
+    task.division = kept.division;
+    if (!toKept) task.quantity = null;
+    task.notes = [task.notes, why].filter(Boolean).join(" ");
+    split.push({ taskId: task.id, added: addedId, name: rule.name });
+  }
+  return { split };
 }
 
 // ---------------------------------------------------------------------------
