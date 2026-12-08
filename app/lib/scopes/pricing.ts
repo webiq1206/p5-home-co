@@ -788,8 +788,10 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     const netProfit = real ? real.netProfit : round2(grossProfit - overheadShare - reserve);
     const netMargin = Math.round((netProfit / basePrice) * 10000) / 10000;
     const notes: string[] = [];
+    // The target is what the company keeps after every cost, all owner pay included, so the job is judged on that.
+    const judged = real ? real.marginAfterAllOwnerPay : netMargin;
     const status: ProfitCheck["status"] =
-      netMargin >= target * 2 ? "high" : netMargin >= target ? "on-target" : netMargin >= target / 2 ? "thin" : "below";
+      judged + 1e-9 >= target * 2 ? "high" : judged + 1e-9 >= target ? "on-target" : judged >= target / 2 ? "thin" : "below";
     if (settings.laborLoadedCost !== null && settings.laborLoadedCost >= laborRate) {
       notes.push(`P5 labor costs $${settings.laborLoadedCost}/hour and is billed at $${laborRate}/hour, so every labor hour loses money.`);
     }

@@ -208,7 +208,9 @@ function ProfitPanel({ ws }: { ws: Workspace }) {
         <span className={`sc-pill sc-pill-${s.tone === "good" ? "ready" : s.tone === "warn" ? "needs_information" : "est-declined"}`}>{s.label}</span>
       </div>
       <p>
-        {s.line} Expected profit is <b>{money(t.profit.netProfit)}</b> ({pct(t.profit.netMargin)} of the price) against a target of {pct(t.profit.targetNetMargin)}.
+        {t.profit.ownerLabor?.netAfterAllOwnerPay !== undefined
+          ? <>{s.line} After every cost, all owner pay included, this job leaves <b>{money(t.profit.ownerLabor.netAfterAllOwnerPay)}</b> ({pct(t.profit.ownerLabor.marginAfterAllOwnerPay ?? 0)} of the price) against a target of {pct(t.profit.targetNetMargin)}. Counting owner pay only for our hours on this job, it leaves {money(t.profit.netProfit)} ({pct(t.profit.netMargin)}).</>
+          : <>{s.line} Expected profit is <b>{money(t.profit.netProfit)}</b> ({pct(t.profit.netMargin)} of the price) against a target of {pct(t.profit.targetNetMargin)}.</>}
       </p>
       <dl className="sc-ledger">
         <div><dt>Base estimate</dt><dd>{money(t.basePrice)}</dd></div>
@@ -216,7 +218,7 @@ function ProfitPanel({ ws }: { ws: Workspace }) {
         <div className="sc-ledger-sum"><dt>Gross profit ({t.margin === null ? "" : pct(t.margin)} gross margin)</dt><dd>{money(t.profit.grossProfit)}</dd></div>
         <div><dt>{t.profit.overheadRate === undefined ? `Overhead (${pct(policy.overheadRate)} of the price)` : `Overhead without owner salaries (${pct(t.profit.overheadRate)} of the price)`}</dt><dd>− {money(t.profit.overhead)}</dd></div>
         <div><dt>Reserve for surprises ({pct(policy.contingencyRate)} of marked-up cost)</dt><dd>− {money(t.profit.reserve)}</dd></div>
-        <div className="sc-ledger-sum"><dt>Expected profit</dt><dd>{money(t.profit.netProfit)}</dd></div>
+        <div className="sc-ledger-sum"><dt>{t.profit.ownerLabor?.netAfterAllOwnerPay !== undefined ? "Profit on this job" : "Expected profit"}</dt><dd>{money(t.profit.netProfit)}</dd></div>
         {t.profit.ownerLabor?.netAfterAllOwnerPay !== undefined && <>
           <div><dt>Owner pay these hours do not carry (rest of this job&apos;s share)</dt><dd>− {money(t.profit.ownerLabor.notOnJob ?? 0)}</dd></div>
           <div className="sc-ledger-sum"><dt>Left after all owner pay ({pct(t.profit.ownerLabor.marginAfterAllOwnerPay ?? 0)})</dt><dd>{money(t.profit.ownerLabor.netAfterAllOwnerPay)}</dd></div>
