@@ -622,13 +622,13 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
       <section className="sc-card">
         <h2 className="sc-h2">Recordings, notes and files ({ws.assets.length})</h2>
         {ws.assets.length === 0 && <p className="sc-muted">Nothing yet.</p>}
-        <ul className="sc-assets">
+        <ul className="sc-assets sc-rows">
           {ws.assets.map((a) => (
             <li key={a.id}>
-              <div className="sc-row-between">
+              <div>
                 <span>
-                  <b>{a.label || a.fileName}</b>{" "}
-                  <span className="sc-muted sc-small">
+                  <b className="sc-rows-title">{a.label || a.fileName}</b>
+                  <span className="sc-rows-meta">
                     {a.kind}
                     {a.durationSeconds ? `, ${clock(a.durationSeconds)}` : ""} · {when(a.createdAt)} ·{" "}
                     {(() => {
@@ -637,7 +637,7 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
                     })()}
                   </span>
                 </span>
-                {a.kind !== "text" && <a className="sc-btn sc-btn-small" href={assetUrl(id, a.id)} target="_blank" rel="noreferrer">Open</a>}
+                {a.kind !== "text" && <div className="sc-actions"><a className="sc-btn sc-btn-small" href={assetUrl(id, a.id)} target="_blank" rel="noreferrer">Open</a></div>}
               </div>
               {a.copies.length > 0 && (
                 <p className="sc-small sc-muted">
@@ -672,14 +672,13 @@ function FilesAndHistory({ ws, onWorkspace, onPlay, onError }: { ws: WS; onWorks
       <section className="sc-card">
         <h2 className="sc-h2">Scope versions ({ws.versions.length})</h2>
         <p className="sc-muted">Every change is kept. Restoring makes a copy as the newest version.</p>
-        <ul className="sc-plain">
+        <ul className="sc-rows">
           {ws.versions.map((v) => (
-            <li key={v.id} className="sc-row-between">
-              <span>
-                <b>Version {v.versionNo}</b> <span className="sc-muted sc-small">{when(v.createdAt)} · {v.source}{v.note ? ` · ${v.note}` : ""}</span>
-                {ws.estimate?.versionId === v.id && <span className="sc-pill sc-pill-ready">Sent to QuickBooks</span>}
-              </span>
-              {ws.version?.id !== v.id && <button type="button" className="sc-btn sc-btn-small" onClick={() => restore(v.id)}>Restore</button>}
+            <li key={v.id}>
+              <b className="sc-rows-title">Version {v.versionNo}{ws.version?.id === v.id ? " (current)" : ""}</b>
+              <span className="sc-rows-meta">{when(v.createdAt)} · {v.source}{v.note ? ` · ${v.note}` : ""}</span>
+              {ws.estimate?.versionId === v.id && <p><span className="sc-pill sc-pill-ready">Sent to QuickBooks</span></p>}
+              {ws.version?.id !== v.id && <div className="sc-actions"><button type="button" className="sc-btn sc-btn-small" onClick={() => restore(v.id)}>Restore</button></div>}
             </li>
           ))}
         </ul>

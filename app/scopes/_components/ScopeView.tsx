@@ -69,11 +69,11 @@ export default function ScopeView({ ws, onWorkspace, onPlay }: Props) {
         <section className="sc-card sc-card-warn">
           <h2 className="sc-h2">Conflicting information</h2>
           <p className="sc-muted">Resolve these in Complete details. Affected work is not priced until then.</p>
-          <ul className="sc-plain">
+          <ul className="sc-rows">
             {doc.conflicts.filter((c) => !c.resolution).map((c) => (
               <li key={c.id}>
-                <b>{c.topic}</b>
-                <ul>
+                <b className="sc-rows-title">{c.topic}</b>
+                <ul className="sc-plain">
                   {c.statements.map((s, i) => (
                     <li key={i}>
                       {s.text} <EvidenceLinks projectId={ws.project.id} evidence={s.evidence} assets={ws.assets} onPlay={onPlay} />
@@ -176,8 +176,11 @@ export default function ScopeView({ ws, onWorkspace, onPlay }: Props) {
           <summary>Removed or declined ({dismissed.length})</summary>
           {dismissed.map((t) => (
             <div key={t.id} className="sc-suggest">
-              <span>{t.title} <span className="sc-muted">{divisionLabel(t.division)}</span></span>
-              <button type="button" className="sc-btn sc-btn-small" onClick={() => run([{ op: "restore-task", id: t.id }])}>Restore</button>
+              <b className="sc-suggest-title">{t.title}</b>
+              <span className="sc-suggest-division">{divisionLabel(t.division)}</span>
+              <div className="sc-actions">
+                <button type="button" className="sc-btn sc-btn-small" onClick={() => run([{ op: "restore-task", id: t.id }])}>Restore</button>
+              </div>
             </div>
           ))}
         </details>
@@ -509,7 +512,7 @@ function ProposalReview({ ws, onWorkspace }: { ws: Workspace; onWorkspace: (w: W
     <section className="sc-card sc-card-suggest" aria-labelledby="proposal-h">
       <h2 className="sc-h2" id="proposal-h">Proposed changes from new information</h2>
       <p className="sc-muted">Your edits and confirmed values are kept. Choose what to apply; the current version stays in history either way.</p>
-      <ul className="sc-changes">
+      <ul className="sc-changes sc-rows">
         {changes.map((c) => (
           <li key={c.id} className={c.informational ? "sc-change-info" : ""}>
             {c.informational ? (
@@ -538,7 +541,7 @@ function ProposalReview({ ws, onWorkspace }: { ws: Workspace; onWorkspace: (w: W
         ))}
       </ul>
       {error && <p className="sc-alert sc-alert-bad" role="alert">{error}</p>}
-      <div className="sc-actions">
+      <div className="sc-actions sc-actions-even">
         {applicable.length > 0 && (
           <button type="button" className="sc-btn sc-btn-primary" onClick={() => act("accept")} disabled={busy}>
             Apply {selected.size} change{selected.size === 1 ? "" : "s"}

@@ -117,7 +117,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope, onPricing }: {
       {!ready && (
         <section className="sc-card sc-card-warn">
           <h2 className="sc-h2">Not ready to create the estimate</h2>
-          <ul className="sc-plain">{ws.readiness.blockers.slice(0, 10).map((b, i) => <li key={i}>{b}</li>)}</ul>
+          <ul className="sc-rows">{ws.readiness.blockers.slice(0, 10).map((b, i) => <li key={i}>{b}</li>)}</ul>
           {ws.viewer.canManagePricing && ws.readiness.blockers.some((b) => b.startsWith("Company costs are not confirmed")) && (
             <p><a className="sc-btn" href="/admin/p5-estimators">Confirm company costs once</a></p>
           )}
