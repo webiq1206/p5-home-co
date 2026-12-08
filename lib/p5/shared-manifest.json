@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "9c0bb56a7a05e4650710d4568fa2fe6db1b91e91",
-  "generatedAt": "2026-12-08T16:42:51.598Z",
+  "commit": "986f26a7bd9522671640b38cf6f0abf27cdb77f7",
+  "generatedAt": "2026-12-08T16:50:32.544Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -32,7 +32,7 @@
     "components/P5EstimatorNavigation.tsx": "427346f6a31453e01f54900b1350c222c59a74d9c23691a6fc346b5cc26da8f3",
     "components/P5ExitOffer.module.css": "3d24e27f07bcd049e2770054d34b9342bdec6ac777ea3cfb5d812108d5c0b2c6",
     "components/P5ExitOffer.tsx": "e74c84e1b22aa8929da0a3d4d8804b48dda736f784f1e878829bb7618773620e",
-    "components/P5IntakeQueue.tsx": "cb9638fa46c9e88bf6f7609cd08e4cf26c24564c20bba50d124dc1c3bf5c8fab",
+    "components/P5IntakeQueue.tsx": "ad29b2863c0d5f05f2d1683c632179c4bb84da599e941cce6695ad3276e5da48",
     "components/P5IntakeReview.tsx": "06d2d7277bb1f5ed08e6543f65c2bfe809e2f593f4c8ced0d78bc2bb3476e5b8",
     "components/P5LazyEstimator.tsx": "44952d803cb508548eaf796b715c692483da029c8a7336d542e9f8c85b3514e0",
     "components/P5LinePricing.tsx": "fa872117d1c3ed4f75a5cb0fe901499f2bb38cecb0380f4acf5e575b32ea71f8",
