@@ -83,7 +83,9 @@ Owner: the internal estimate must show our cost for project management, administ
 * Prices, ranges and every gate are unchanged. The price is still set from the work's own cost with the full company rate; the margin floors read `totals.pricedBasis` (Scopes, instant estimator) and `directCost` stays the outside cost (document estimator). Never let the costed hours move a price or withhold one.
 * Handyman and RE-10 jobs have no project service lines, so their overhead stays whole and P5 labor uses the Pricing setup labor cost.
 * Not done: the finance dashboard's job margins (`app/lib/finance/position.ts`) still take the full company rate. Estimates saved before this date keep their figures until repriced.
-* Guards: `tests/scope-review-qa.test.ts` (figures worked by hand), `tests/guided-estimator.test.ts`, `tests/p5-owner-labor.test.ts` (shared).
+* Two figures, both shown (audit, 8 December 2026). The hours on a job carry only part of the two salaries (0.8 hours per $1,000 of outside cost; the salaries are fully carried by job hours only at about $5.2 million of outside cost a year). `trueNet()` also returns `ownerPayNotOnJob` (the rest of the job's share of owner salaries) and `netAfterAllOwnerPay`, which equals the pricing-basis net (18% or 20%). Every internal surface prints "Left after all owner pay" under the job profit. Never present the higher figure as what the company keeps.
+* Our hours and P5 labor are INSIDE the price, never on top: the total is always (outside cost + reserve) / (1 - company rate - net), or the gross requirement when higher; the $125 lines are carved out of it and the other lines take the rest. Making them additive is a price increase and the owner's call.
+* Guards: `tests/pricing-audit.test.ts` (every instant estimator project and finish re-derived by hand, the document estimator and Scopes on the same costs, owner pay once), `tests/scope-review-qa.test.ts`, `tests/guided-estimator.test.ts`, `tests/p5-owner-labor.test.ts` (shared).
 
 ## Development workflow
 

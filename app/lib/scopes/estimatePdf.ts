@@ -358,6 +358,10 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
     row("Reserve built into the lines", usd(t.profit.reserve));
     row("Profit after overhead and reserve", usd(t.profit.netProfit), true);
     row("Profit margin", `${pct(t.profit.netMargin)} (target ${pct(t.profit.targetNetMargin)})`, true);
+    if (t.profit.ownerLabor?.netAfterAllOwnerPay !== undefined) {
+      row("Owner pay these hours do not carry (rest of this job's share)", usd(t.profit.ownerLabor.notOnJob ?? 0));
+      row("Left after all owner pay", `${usd(t.profit.ownerLabor.netAfterAllOwnerPay)} (${pct(t.profit.ownerLabor.marginAfterAllOwnerPay ?? 0)})`, true);
+    }
     s.list(t.profit.notes ?? []);
     s.y -= 6;
   }

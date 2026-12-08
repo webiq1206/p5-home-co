@@ -208,7 +208,9 @@ export type ProfitCheck = {
   /** The overhead rate actually taken out. Present when our own hours carry their cost: owner salaries are left out of it. */
   overheadRate?: number;
   /** Our project management, administration and accounting hours: what they cost us and what they are billed at. */
-  ownerLabor?: { hours: number; cost: number; billed: number };
+  ownerLabor?: { hours: number; cost: number; billed: number;
+    /** The rest of this job's share of owner pay, which the hours on the job do not carry. Absent before 8 December 2026. */
+    notOnJob?: number; netAfterAllOwnerPay?: number; marginAfterAllOwnerPay?: number };
 };
 
 export type PriceBasis =

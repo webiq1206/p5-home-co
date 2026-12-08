@@ -217,6 +217,10 @@ function ProfitPanel({ ws }: { ws: Workspace }) {
         <div><dt>{t.profit.overheadRate === undefined ? `Overhead (${pct(policy.overheadRate)} of the price)` : `Overhead without owner salaries (${pct(t.profit.overheadRate)} of the price)`}</dt><dd>− {money(t.profit.overhead)}</dd></div>
         <div><dt>Reserve for surprises ({pct(policy.contingencyRate)} of marked-up cost)</dt><dd>− {money(t.profit.reserve)}</dd></div>
         <div className="sc-ledger-sum"><dt>Expected profit</dt><dd>{money(t.profit.netProfit)}</dd></div>
+        {t.profit.ownerLabor?.netAfterAllOwnerPay !== undefined && <>
+          <div><dt>Owner pay these hours do not carry (rest of this job&apos;s share)</dt><dd>− {money(t.profit.ownerLabor.notOnJob ?? 0)}</dd></div>
+          <div className="sc-ledger-sum"><dt>Left after all owner pay ({pct(t.profit.ownerLabor.marginAfterAllOwnerPay ?? 0)})</dt><dd>{money(t.profit.ownerLabor.netAfterAllOwnerPay)}</dd></div>
+        </>}
       </dl>
       {t.profit.notes.length > 0 && <ul className="sc-plain">{t.profit.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
       <p className="sc-small sc-muted">

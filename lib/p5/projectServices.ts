@@ -50,7 +50,12 @@ export function trueNet(input:{price:number;outsideCost:number;reserve:number;ow
   const overhead=cents(price*rate+companyDollars);
   const grossProfit=cents(price-outsideCost-ownerLabor);
   const netProfit=cents(grossProfit-overhead-reserve);
-  return {grossProfit,overheadRate:rate,overhead,netProfit,netMargin:price>0?Math.round(netProfit/price*10000)/10000:0,ownerSalariesInOverhead:ownerLabor<=0};
+  // Owner pay the hours on this job do not carry: the rest of this job's share of the owner salaries in overhead.
+  // The salaries are paid whether or not the hours are billed, so this is what the job leaves the company after all owner pay.
+  const ownerPayNotOnJob=ownerLabor>0?Math.max(0,cents(price*salaryRate-ownerLabor)):0;
+  const netAfterAllOwnerPay=cents(netProfit-ownerPayNotOnJob);
+  return {grossProfit,overheadRate:rate,overhead,netProfit,netMargin:price>0?Math.round(netProfit/price*10000)/10000:0,ownerSalariesInOverhead:ownerLabor<=0,
+    ownerPayNotOnJob,netAfterAllOwnerPay,marginAfterAllOwnerPay:price>0?Math.round(netAfterAllOwnerPay/price*10000)/10000:0};
 }
 export const PROJECT_SERVICE_ROLES = [
   { code: "01-31-03", name: "Project management", minimum: .25, costFactor: .0005, qboItemId:"48" },

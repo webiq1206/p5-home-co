@@ -63,6 +63,7 @@ export function buildAdminSummary(input:{id:string;record:any;brand:EstimateBran
     ['Contingency'+contingencyRate,money(r.contingency)],
     [`Overhead without owner salaries (${pct(own.overheadRate)} of the price)`,money(own.overhead)],
     [`Profit after overhead${target}`,`${money(own.netProfit)} (${pct(own.netMargin)})`],
+    ...(typeof own.netAfterAllOwnerPay==='number'?[["Owner pay these hours do not carry (rest of this job's share)",money(own.ownerPayNotOnJob,true)],['Left after all owner pay',`${money(own.netAfterAllOwnerPay)} (${pct(own.marginAfterAllOwnerPay)})`]]:[]),
   ]:[
     ['Direct project cost',money(r.directCost)],
     ['Contingency'+contingencyRate,money(r.contingency)],

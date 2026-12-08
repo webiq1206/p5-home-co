@@ -807,9 +807,11 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     if (real) {
       const hours = round2(ownerLines.reduce((n, l) => n + l.quantity, 0));
       notes.unshift(`Our own hours: ${hours} at $${(ownerLines[0].unitCost ?? 0).toFixed(2)} an hour cost $${ownerLaborCost.toLocaleString("en-US", { minimumFractionDigits: 2 })} and are billed at $${round2(serviceRecovery).toLocaleString("en-US", { minimumFractionDigits: 2 })}. Overhead here leaves owner salaries out, because these hours already carry them. The price was set the same way as before and has not changed.`);
+      notes.splice(1, 0, `The two owner salaries are paid whether or not the hours are billed. These hours carry $${ownerLaborCost.toLocaleString("en-US", { minimumFractionDigits: 2 })} of them; the rest of this job's share is $${real.ownerPayNotOnJob.toLocaleString("en-US", { minimumFractionDigits: 2 })}. After all owner pay this job leaves $${real.netAfterAllOwnerPay.toLocaleString("en-US", { minimumFractionDigits: 2 })} (${(real.marginAfterAllOwnerPay * 100).toFixed(1)}% of the price).`);
     }
     profitCheck = { grossProfit, overhead: overheadShare, reserve, netProfit, netMargin, targetNetMargin: target, status, notes,
-      ...(real ? { overheadRate: Math.round(real.overheadRate * 10000) / 10000, ownerLabor: { hours: round2(ownerLines.reduce((n, l) => n + l.quantity, 0)), cost: ownerLaborCost, billed: round2(serviceRecovery) } } : {}) };
+      ...(real ? { overheadRate: Math.round(real.overheadRate * 10000) / 10000, ownerLabor: { hours: round2(ownerLines.reduce((n, l) => n + l.quantity, 0)), cost: ownerLaborCost, billed: round2(serviceRecovery),
+        notOnJob: real.ownerPayNotOnJob, netAfterAllOwnerPay: real.netAfterAllOwnerPay, marginAfterAllOwnerPay: real.marginAfterAllOwnerPay } } : {}) };
   }
 
   return {

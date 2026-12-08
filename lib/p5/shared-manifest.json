@@ -1,7 +1,7 @@
 {
   "source": "p5-home-co",
-  "commit": "986f26a7bd9522671640b38cf6f0abf27cdb77f7",
-  "generatedAt": "2026-12-08T16:50:32.544Z",
+  "commit": "93da0ffae8f307c27dca547e59ea6871daa115d7",
+  "generatedAt": "2026-12-08T17:05:30.502Z",
   "note": "Shared estimator engine published from p5-home-co. Edit shared files there and run scripts/p5-sync.mjs; hash checks remain mandatory in every brand.",
   "files": {
     "app/admin/p5-estimators/page.tsx": "5b6fe750391ad1fda72d8885f338b1f72597c02034a5d8060ad0eb9d83ac90a2",
@@ -48,7 +48,7 @@
     "components/ProjectServiceEditor.tsx": "60bddaa7b4733a0b59649edbb655b795b8b58851dfb41a2d985c5f4ab2d5be6c",
     "lib/p5/adaptive.ts": "d874b26921c2c77a028d6609d2530a084e193699b0e9786d06e44a03f52430f4",
     "lib/p5/adminEndpoint.ts": "8e24a9be75abd48fb77ddd9a532f488e67aff00b95c3f54566aa08818b7954ef",
-    "lib/p5/adminEstimate.ts": "ea69f73e0e39d1527d91426c55798b6be30604430a2e34e72e5c78d4bb158ac8",
+    "lib/p5/adminEstimate.ts": "ca633dee32674a067ecef9ee8e67a50e712949a567739c1d08802ecbe031f2fc",
     "lib/p5/advisoryProvenance.ts": "460df392ecd625d9dbe037309367eef65b2b52b1e5b43889a0eb9dd746ac1fcc",
     "lib/p5/analysisProgress.ts": "2f41c2b12c5b6551241967b63c6f36479e5b41f799811b81b55e92ab8a6eb539",
     "lib/p5/analysisReuse.ts": "ff2ddb4e4afa143d829b0822a07a12ff50dbf7bf9a3d8c6240dce4b8fbe3ff10",
@@ -222,7 +222,7 @@
     "lib/p5/projectReviewContract.ts": "135b89dcf786b29dc5ec064e5e9912e0dc9c9459423148b06b77141a4a5dcb83",
     "lib/p5/projectReviewEvidence.ts": "48fcd5589c6cf6e33fcddd7a8fe541041e62e3cb5e9aaccd6adf50680f4cc640",
     "lib/p5/projectServicePolicy.ts": "43406d3d1b8c4253b23f17d3f2fb174270d68848377e8811ec7a9ecef529c605",
-    "lib/p5/projectServices.ts": "c4d526c83e5844105cd5e4fb84dea05c98992bf1ea6c8ff0bcbd8c2eea3eced5",
+    "lib/p5/projectServices.ts": "bb19b7cc9500a528d803a5e29df623df4a5dbc9094aa0f1c14a9c95d72b56f7e",
     "lib/p5/projectSource.ts": "77edf216923253458a562e08b4822bf6ede89952d001e968cd3bac2ab07b8cce",
     "lib/p5/projectSpecifications.ts": "8b274d67c2a76960b0318c64bea8d27eea002495c39473182d020d9caa1f389c",
     "lib/p5/projectUnits.ts": "53953807731aff9ad2495cbed31d78e36703ebf35128d1b4bb296af858adb0a0",

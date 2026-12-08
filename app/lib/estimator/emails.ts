@@ -90,6 +90,7 @@ function profitLines(r: GuidedRow["internal_report"]): string[] {
     `Overhead${p.overheadRate === undefined ? "" : " without owner salaries"} (${pct(rate)} of the price): ${money(p.overhead)}.`,
     `Reserve built into the lines: ${money(p.reserve)}.`,
     `Profit after overhead and reserve: ${money(p.netProfit)}, ${pct(p.netMargin)} of the price (target ${pct(p.targetNetMargin)}).`,
+    p.ownerLabor?.netAfterAllOwnerPay !== undefined ? `After all owner pay, billed to this job or not: ${money(p.ownerLabor.netAfterAllOwnerPay)}, ${pct(p.ownerLabor.marginAfterAllOwnerPay ?? 0)} of the price.` : "",
   ].filter(Boolean);
 }
 
