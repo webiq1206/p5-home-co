@@ -12,7 +12,7 @@
  */
 
 import {collectAttribution,sourceFromAttribution} from "../../../lib/leads/attribution.ts";
-import { requestAllowsOptionalTracking } from "../../lib/optionalTrackingConsent.ts";
+import { requestAllowsOptionalTracking } from "../../../lib/optionalTrackingConsent.ts";
 
 import { isDatabaseConfigured } from "../../../lib/db.ts";
 import {

@@ -1,8 +1,8 @@
 "use client";
 
 import { googleAdsDestinationId, googleAdsLeadLabel } from "./site.ts";
-import { hasOptionalTrackingConsent } from "./lib/optionalTrackingConsent";
-import { isPrivatePath } from "./lib/privacy";
+import { hasOptionalTrackingConsent } from "./lib/optionalTrackingConsent.ts";
+import { isPrivatePath } from "./lib/privacy.ts";
 
 // Thin wrapper so components never touch gtag directly and nothing breaks
 // when the tag is absent, which is the case in development.

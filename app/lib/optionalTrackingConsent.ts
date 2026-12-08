@@ -51,11 +51,12 @@ export function hasGlobalPrivacyControl(): boolean {
 }
 
 export function isAutomatedBrowser(): boolean {
-  return typeof navigator !== "undefined" && (navigator as Navigator & { webdriver?: boolean }).webdriver === true;
+  return (typeof window !== "undefined" && window.navigator?.webdriver === true) || (typeof navigator !== "undefined" && navigator.webdriver === true);
 }
 
 export function readStoredOptionalTrackingChoice(): boolean | null {
   if (typeof window === "undefined") return null;
+  try { if (window.sessionStorage.getItem("p5_analytics_disabled") === "1") return false; } catch {}
   if (volatileChoice !== null) return volatileChoice;
 
   try {
@@ -65,14 +66,10 @@ export function readStoredOptionalTrackingChoice(): boolean | null {
     // The first-party cookie below is an independent fallback.
   }
 
-  const cookieChoice = readCookie(document.cookie);
+  let cookieChoice: boolean | null = null;
+  try { if (typeof document !== "undefined") cookieChoice = readCookie(document.cookie); } catch {}
   if (cookieChoice !== null) return cookieChoice;
 
-  try {
-    if (window.sessionStorage.getItem("p5_analytics_disabled") === "1") return false;
-  } catch {
-    // No affirmative choice remains the safe default.
-  }
   return null;
 }
 
@@ -82,8 +79,9 @@ export function hasOptionalTrackingConsent(): boolean {
 
 function clearAttributionStorage(): void {
   if (typeof window === "undefined") return;
-  for (const storage of [window.sessionStorage, window.localStorage]) {
+  for (const name of ["sessionStorage", "localStorage"] as const) {
     try {
+      const storage = window[name];
       for (const key of [
         "p5.quote-attribution.v1",
         "p5_attribution_first_v1",

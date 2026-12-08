@@ -10,7 +10,7 @@ const options = { hostname: 'example.com', measurementId: 'G-EXAMPLE', adsId: 'A
 function browser(hostname: string, webdriver = false, disabled = false) {
   const nodes: Record<string, unknown>[] = [];
   const storage = new Map(disabled ? [['p5_analytics_disabled', '1']] : []);
-  const window = { location: { hostname, pathname: '/quote' }, dataLayer: [['event', 'queued_before_load']] };
+  const window = { addEventListener() {}, localStorage: { getItem: () => 'v1.1' }, location: { hostname, pathname: '/quote' }, dataLayer: [['event', 'queued_before_load']] };
   const context = vm.createContext({ window, navigator: { webdriver }, sessionStorage: {
     getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value),
   }, document: { getElementById: (id: string) => nodes.find(n => n.id === id), createElement: () => ({}), head: { appendChild: (n: Record<string, unknown>) => nodes.push(n) } } });
@@ -161,7 +161,7 @@ test('call and text conversions set no user_data and send no personal data', () 
   };
   const b = clickBrowser('example.com');
   const source = googleTagBootstrap(tapOnly);
-  assert.equal(source.includes('user_data'), false);
+  assert.doesNotMatch(source, /gtag\(['"]set['"],\s*['"]user_data['"]/);
   vm.runInContext(source, b.context);
   click(b.listeners[0][1], 'tel:+12084771169');
   click(b.listeners[0][1], 'sms:+12084771169?body=Please%20call%20Nick');
@@ -290,4 +290,15 @@ test('the forwarding-number snippet is installed behind the analytics gates', ()
   assert.match(site, /YHR0CIaPz_ccEKzf-q9E/);
   assert.match(site, new RegExp(googleAdsCallClickLabel));
   assert.match(site, new RegExp(googleAdsTextClickLabel));
+});
+
+test('no decision and GPC suppress optional Google tags even with a click ID', () => {
+  for (const state of ['window.localStorage.getItem=()=>null', 'navigator.globalPrivacyControl=true']) {
+    const b=browser('example.com');
+    vm.runInContext(state+"; window.location.search='?gclid=fixture'", b.context);
+    vm.runInContext(googleTagBootstrap(options), b.context);
+    assert.equal(b.nodes.length,0);
+    assert.equal(b.storage.size,0);
+    assert.equal(conversions(b.window.dataLayer).length,0);
+  }
 });

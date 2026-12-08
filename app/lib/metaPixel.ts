@@ -66,6 +66,7 @@ export function metaPixelSnippet(options: { id: string; hostname: string; consen
   for (i = 0; i < config.bare.length; i++) if (path.indexOf(config.bare[i]) === 0) return;
   for (i = 0; i < config.exact.length; i++) if (path === config.exact[i] || path.indexOf(config.exact[i] + '/') === 0) return;
   try {
+    if (window.sessionStorage?.getItem('p5_analytics_disabled') === '1') return;
     var choice = window.localStorage.getItem('p5_optional_tracking_v1');
     if (choice !== 'v1.1') return;
   } catch (e) { return; }

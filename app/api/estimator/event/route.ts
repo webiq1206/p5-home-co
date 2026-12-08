@@ -8,7 +8,7 @@ import { brandConfig } from "../../../lib/estimator/brands.ts";
 import { flowById } from "../../../lib/estimator/flows.ts";
 import { recordEvent } from "../../../lib/estimator/store.ts";
 import { collectAttribution } from "../../../lib/leads/attribution.ts";
-import { requestAllowsOptionalTracking } from "../../lib/optionalTrackingConsent.ts";
+import { requestAllowsOptionalTracking } from "../../../lib/optionalTrackingConsent.ts";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";

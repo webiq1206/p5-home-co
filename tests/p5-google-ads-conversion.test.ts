@@ -7,7 +7,7 @@ import { adsConversionsToSend, projectIdentity, trackGoogleAdsLeadConversion } f
 const ESTIMATOR = "AW-18354188204/cEzmCPOagKAdEKzf-q9E";
 const FORM = `${googleAdsDestinationId}/${googleAdsLeadLabel}`;
 
-type Conversion = { send_to: string; transaction_id: string };
+type Conversion = { send_to: string; transaction_id?: never };
 type Calls = Array<[string, string, Conversion]>;
 
 function install(options: {
@@ -22,11 +22,13 @@ function install(options: {
   if (options.disabled) storage.set("p5_analytics_disabled", "1");
   const calls: Calls = [];
   const view: {
+    localStorage: { getItem: (key: string) => string | null };
     location: { hostname: string; pathname: string };
     navigator: { webdriver: boolean };
     sessionStorage: { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void };
     gtag?: (...args: unknown[]) => void;
   } = {
+    localStorage: {getItem:(key)=>key==="p5_optional_tracking_v1"?"v1.1":null},
     location: { hostname: options.hostname ?? "p5homeco.com", pathname: options.pathname ?? "/estimate" },
     navigator: { webdriver: options.webdriver ?? false },
     sessionStorage: {
@@ -53,7 +55,7 @@ test("an intake completion fires the estimator label only, once, with its key", 
     assert.equal(trackGoogleAdsLeadConversion({ service: "kitchen" }, "intake:project-1"), true);
     assert.equal(trackGoogleAdsLeadConversion({ service: "kitchen" }, "intake:project-1"), false);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(calls, [["event", "conversion", { send_to: ESTIMATOR, transaction_id: "intake:project-1" }]]);
+    assert.deepEqual(calls.filter(c=>c[0]==="event"), [["event", "conversion", { send_to: ESTIMATOR }]]);
   } finally { cleanup(); }
 });
 
@@ -62,7 +64,7 @@ test("an estimator completion fires the estimator label only", async () => {
   try {
     assert.equal(trackGoogleAdsLeadConversion({}, "estimator:draft-9"), true);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(calls, [["event", "conversion", { send_to: ESTIMATOR, transaction_id: "estimator:draft-9" }]]);
+    assert.deepEqual(calls.filter(c=>c[0]==="event"), [["event", "conversion", { send_to: ESTIMATOR }]]);
   } finally { cleanup(); }
 });
 
@@ -71,7 +73,7 @@ test("any other key fires the form label only", async () => {
   try {
     assert.equal(trackGoogleAdsLeadConversion({}, "quote:lead-4"), true);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.deepEqual(calls, [["event", "conversion", { send_to: FORM, transaction_id: "quote:lead-4" }]]);
+    assert.deepEqual(calls.filter(c=>c[0]==="event"), [["event", "conversion", { send_to: FORM }]]);
   } finally { cleanup(); }
 });
 
@@ -82,8 +84,8 @@ test("a repeated completion does not fire again after the tag was slow", async (
     assert.equal(trackGoogleAdsLeadConversion({}, "intake:slow-1"), false);
     view.gtag = (...args: unknown[]) => { calls.push(args as Calls[number]); };
     await new Promise((resolve) => setTimeout(resolve, 80));
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0][2].transaction_id, "intake:slow-1");
+    assert.equal(calls.filter(c=>c[1]==="conversion").length, 1);
+    assert.equal(JSON.stringify(calls).includes("intake:slow-1"), false);
   } finally { cleanup(); }
 });
 
@@ -100,7 +102,7 @@ test("www is allowed and other hosts, webdriver, the opt-out, and saved QA are n
   try {
     const live = install({ hostname: "www.p5homeco.com" });
     assert.equal(trackGoogleAdsLeadConversion({}, "intake:www"), true);
-    assert.equal(live.calls.length, 1);
+    assert.equal(live.calls.filter(c=>c[1]==="conversion").length, 1);
     cleanup();
 
     for (const options of [
@@ -186,8 +188,8 @@ test("explicit acceptance emits one primary conversion across finish paths and d
     assert.equal(trackGoogleAdsLeadConversion({}, "intake:p5:accepted-runtime", {accepted: true}), true);
     assert.equal(trackGoogleAdsLeadConversion({}, "intake:p5:accepted-runtime", {accepted: true}), false);
     assert.equal(trackGoogleAdsLeadConversion({}, "estimator:accepted-runtime", {accepted: true}), true);
-    assert.deepEqual(calls.filter(call => call[2].send_to === FORM), [
-      ["event", "conversion", {send_to: FORM, transaction_id: "accepted-runtime"}],
+    assert.deepEqual(calls.filter(call => call[2]?.send_to === FORM), [
+      ["event", "conversion", {send_to: FORM}],
     ]);
   } finally { cleanup(); }
 });
@@ -198,7 +200,7 @@ test("replays, missing acceptance and invalid acceptance never emit primary form
     for (const [index, accepted] of [false, undefined, "true", 1, null].entries()) {
       trackGoogleAdsLeadConversion({}, `estimator:invalid-runtime-${index}`, {accepted: accepted as boolean});
     }
-    assert.equal(calls.length, 5);
-    assert.equal(calls.filter(call => call[2].send_to === FORM).length, 0);
+    assert.equal(calls.filter(c=>c[1]==="conversion").length, 5);
+    assert.equal(calls.filter(call => call[2]?.send_to === FORM).length, 0);
   } finally { cleanup(); }
 });

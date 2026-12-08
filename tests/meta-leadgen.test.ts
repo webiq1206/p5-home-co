@@ -276,3 +276,60 @@ test("slow receipt storage is not falsely acknowledged and does not trigger prov
     assert.equal(afterRegistered, false);
   } finally { pool.query = original; }
 });
+
+test("each brand keeps its existing form and retains proposed project answers without losing responses", () => {
+  const cases = [
+  {
+    "brand": "P5 Home Co",
+    "service": "routing",
+    "formName": "P5 Home Co | Project fit | Dec 2026",
+    "question": "Have you set a project budget?",
+    "answer": "Yes, I have a range",
+    "original": "1807836587099476"
+  },
+  {
+    "brand": "Boise Cabinet Co",
+    "service": "cabinetry",
+    "formName": "Boise Cabinet Co | Project fit | Dec 2026",
+    "question": "What do you need for your cabinets?",
+    "answer": "Supply only",
+    "original": "1636211868536619"
+  },
+  {
+    "brand": "Boise Construction Co",
+    "service": "custom-home",
+    "formName": "Boise Construction Co | Project fit | Dec 2026",
+    "question": "Where are you in the land search?",
+    "answer": "I own the lot",
+    "original": "965115442960999"
+  },
+  {
+    "brand": "Boise Remodeling Co",
+    "service": "remodel",
+    "formName": "Boise Remodeling Co | Project fit | Dec 2026",
+    "question": "What budget range are you considering?",
+    "answer": "Under $25,000",
+    "original": "1152385197288111"
+  },
+  {
+    "brand": "Boise Handyman Co",
+    "service": "repair-list",
+    "formName": "Boise Handyman Co | Project fit | Dec 2026",
+    "question": "How much work is on your list?",
+    "answer": "One repair",
+    "original": "3570634953094714"
+  }
+] as const;
+  cases.forEach(({brand, service, formName, question, answer, original}, i) => {
+    const formId = String(9000000000000000 + i);
+    const pageId = "1228704823655951";
+    const lead = {id: String(500000 + i), form_id: formId, field_data: [{name:question,values:[answer]}]};
+    const mapping = {pages:{},forms:{[formId]:{brand,service,formName}}};
+    const resolved = meta.resolveMetaBrand(lead,{pageId,formId},null,mapping);
+    assert.equal(resolved.brand,brand);
+    assert.equal(resolved.service,service);
+    assert.equal(resolved.resolvedBy,"form");
+    assert.deepEqual(meta.metaSubmittedFields(lead,resolved)[0],{label:question,value:answer});
+    assert.equal(meta.resolveMetaBrand({...lead,form_id:original},{pageId}).brand,brand);
+  });
+});

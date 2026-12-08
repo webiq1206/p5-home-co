@@ -42,7 +42,7 @@ test("earlier Google Ads landing-page click reaches the existing quote form", ()
   const originals = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
   try {
     Object.defineProperty(globalThis, "window", { configurable: true, value: {
-      location: { search: "", pathname: "/quote", origin: "https://p5homeco.com" },
+      localStorage: {getItem: () => "v1.1"}, location: { search: "", pathname: "/quote", origin: "https://p5homeco.com" },
     } });
     Object.defineProperty(globalThis, "document", { configurable: true, value: { referrer: "" } });
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {

@@ -27,7 +27,7 @@ import { storeLeadRequestFiles } from "../../../lib/leads/leadRequestFiles.ts";
 import { issueRequestToken, REQUEST_TOKEN_TTL_SECONDS } from "../../../lib/leads/requestToken.ts";
 import { CONTACT_PREFERENCE_LABELS } from "../../../lib/leads/intakeContract.ts";
 import { collectAttribution, sourceFromAttribution } from "../../../lib/leads/attribution.ts";
-import { requestAllowsOptionalTracking } from "../../lib/optionalTrackingConsent.ts";
+import { requestAllowsOptionalTracking } from "../../../lib/optionalTrackingConsent.ts";
 import { notifyLeadCreated, type LeadCreatedNotifyInput } from "../../../lib/notifications/lead-created.ts";
 import { sendRequestConfirmation } from "../../../lib/leads/sendLeadConfirmation.ts";
 import { syncDealToHubSpot } from "../../../lib/integrations/hubspot.ts";

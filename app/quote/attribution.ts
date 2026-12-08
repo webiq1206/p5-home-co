@@ -7,7 +7,7 @@ import {
   storedAttribution as readSharedAttribution,
   type Attribution,
 } from "../../lib/p5/browserAttribution.ts";
-import { hasOptionalTrackingConsent } from "../lib/optionalTrackingConsent";
+import { hasOptionalTrackingConsent } from "../lib/optionalTrackingConsent.ts";
 
 const KEYS = new Set([
   "gclid", "gbraid", "wbraid", "fbclid",

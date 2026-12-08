@@ -9,12 +9,36 @@ export function googleTagBootstrap(options: {
   textClickLabel?: string;
 }): string {
   const config = JSON.stringify(options).replace(/</g, '\\u003c');
-  return `(function () {
+  return `(function initializeP5Tags() {
   var config = ${config};
+  var host = window.location.hostname.toLowerCase();
+  if (host !== config.hostname && host !== 'www.' + config.hostname) return;
+  if (automated() || privatePath(window.location.pathname || '/')) return;
+  function disabled() {
+    try { return sessionStorage.getItem('p5_analytics_disabled') === '1'; } catch (e) { return false; }
+  }
+  if (disabled() && !window.addEventListener) return;
+  if (window.__p5RefreshCampaign) { window.__p5RefreshCampaign(); return; }
+  if (disabled()) {
+    if (!window.__p5WaitingForChoice) {
+      window.__p5WaitingForChoice = true;
+      window.addEventListener('p5:optional-tracking-consent', function onChoice(event) {
+        if (!event.detail?.allowed || disabled()) return;
+        window.removeEventListener('p5:optional-tracking-consent', onChoice);
+        window.__p5WaitingForChoice = false;
+        initializeP5Tags();
+      });
+    }
+    return;
+  }
   var denied = { analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
   var granted = { analytics_storage: 'granted', ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' };
   window.dataLayer = window.dataLayer || [];
-  window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+  var previousTag = window.gtag || function () { window.dataLayer.push(arguments); };
+  window.gtag = function () {
+    if (arguments[0] === 'event' && !eligible()) return;
+    return previousTag.apply(window, arguments);
+  };
   // Consent Mode defaults are queued before any tag configuration or vendor request.
   window.gtag('consent', 'default', denied);
   function gpc() { return navigator.globalPrivacyControl === true; }
@@ -39,7 +63,7 @@ export function googleTagBootstrap(options: {
   }
   function eligible() {
     var path = window.location.pathname || '/';
-    return storedChoice() && !gpc() && !automated() && !privatePath(path);
+    return !disabled() && storedChoice() && !gpc() && !automated() && !privatePath(path);
   }
   function safeLocation() {
     return window.location.origin + (window.location.pathname || '/');
@@ -153,8 +177,8 @@ export function googleTagBootstrap(options: {
       });
     } catch (e) {}
   }
-  var host = window.location.hostname.toLowerCase();
-  if (host !== config.hostname && host !== 'www.' + config.hostname) return;
+
+  window.__p5RefreshCampaign = function () { if (eligible()) loadTags(); else revokeTags(); };
   window.addEventListener('p5:optional-tracking-consent', function (event) {
     if (event && event.detail && event.detail.allowed === true) loadTags();
     else revokeTags();
