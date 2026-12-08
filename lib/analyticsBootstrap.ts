@@ -34,7 +34,11 @@ export function googleTagBootstrap(options: {
   var denied = { analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
   var granted = { analytics_storage: 'granted', ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted' };
   window.dataLayer = window.dataLayer || [];
-  window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+  var previousTag = window.gtag || function () { window.dataLayer.push(arguments); };
+  window.gtag = function () {
+    if (arguments[0] === 'event' && !eligible()) return;
+    return previousTag.apply(window, arguments);
+  };
   // Consent Mode defaults are queued before any tag configuration or vendor request.
   window.gtag('consent', 'default', denied);
   function gpc() { return navigator.globalPrivacyControl === true; }
