@@ -87,15 +87,33 @@ test("a website estimate and a scopes job for the same scope share one price, ma
   assert.equal(scopes.policy.overheadRate, web.pricing.policy.overheadRate);
   assert.equal(scopes.policy.contingencyRate, web.pricing.policy.contingencyRate);
   assert.equal(scopes.policy.jobClass, web.pricing.policy.jobClass);
-  assert.equal(Math.round((scopes.totals.margin ?? 0) * 1000) / 10, 43.6);
+  // The price is set from the work's own cost: 43.6% gross and 18% net on that basis, exactly as before our hours were costed.
+  assert.equal(Math.round((scopes.totals.pricedBasis?.grossMargin ?? 0) * 1000) / 10, 43.6);
+  assert.equal(scopes.totals.pricedBasis?.netMargin, 0.18);
+  // Worked by hand (owner, 8 December 2026). Outside cost $12,810.30, price $22,728 = 12,810.30 x 1.1 / 0.62.
+  // Our hours: 0.8 per $1,000 = 10.24824 at $48.08 ($200,000 / 2 owners / 2,080 hours): 307.96 + 123.18 + 61.59 = $492.73.
+  assert.equal(scopes.totals.basePrice, 22728);
+  assert.equal(scopes.totals.baseCost, 13303.03);
+  assert.equal(scopes.totals.profit?.ownerLabor?.cost, 492.73);
+  assert.equal(scopes.totals.profit?.ownerLabor?.billed, 1281.03);
+  // Gross profit 22,728 - 13,303.03. Overhead without owner salaries: 20% x 220,000 / 420,000 = 10.48% of the price.
+  assert.equal(scopes.totals.profit?.grossProfit, 9424.97);
+  assert.equal(scopes.totals.profit?.overheadRate, 0.1048);
+  assert.equal(scopes.totals.profit?.overhead, 2381.03);
+  assert.equal(scopes.totals.profit?.reserve, 1281.03);
+  // 9,424.97 - 2,381.03 - 1,281.03 = 5,762.91, which is 25.36% of the price.
+  assert.equal(scopes.totals.profit?.netProfit, 5762.91);
+  assert.equal(scopes.totals.profit?.netMargin, 0.2536);
+  assert.equal(Math.round((scopes.totals.margin ?? 0) * 1000) / 10, 41.5);
   assert.equal(scopes.policy.profitRate, 0.18);
   assert.deepEqual(scopes.lines.map((line) => [line.id, line.price]), web.pricing.lines.map((line) => [line.id, line.price]));
 });
 
-test("project service cost stays zero and is labeled cost in overhead, and a null cost counts", () => {
+test("our project hours carry what an owner hour costs, an older plan stays in overhead, and a null cost counts", () => {
+  // An estimate priced before 8 December 2026 saved these lines at $0: that still reads "in overhead", never a 100% margin.
   assert.equal(internalMarginLabel({ basis: "project-service", cost: 0, price: 125 }), "in overhead");
+  assert.equal(internalMarginLabel({ basis: "project-service", cost: 48.08, price: 125 }), "figure");
   assert.equal(internalMarginLabel({ basis: "internal-labor", cost: null, price: 250 }), "unknown");
-  assert.notEqual(internalMarginLabel({ basis: "project-service", cost: 0, price: 125 }), "figure");
   const priced = priceScope(withReleasePricing(doc([
     task({ id: "labor", title: "Set the toilet", performer: "internal", costCode: null, laborHours: { value: 2, basis: "confirmed", note: null } }),
   ], { projectServices: newProjectServices() })), ctx());
@@ -104,8 +122,20 @@ test("project service cost stays zero and is labeled cost in overhead, and a nul
   assert.equal(priced.totals.costGaps?.lines, 1);
   assert.ok((priced.totals.costGaps?.laborHours ?? 0) > 0);
   const services = priced.lines.filter((line) => line.basis === "project-service");
-  assert.ok(services.length >= 1, "project management, administration and accounting are on the estimate");
+  assert.equal(services.length, 3, "project management, administration and accounting are on the estimate");
   for (const line of services) {
+    // $200,000 of owner salary / 2 owners / 2,080 hours.
+    assert.equal(line.unitCost, 48.08);
+    assert.equal(line.cost, Math.round(line.quantity * 48.08 * 100) / 100);
+    assert.equal(line.unitPrice, 125);
+    assert.equal(internalMarginLabel(line), "figure");
+    assert.ok(line.source.includes("48.08 an hour"));
+  }
+  // A plan saved with the older salary credit keeps its hours at $0 and its overhead whole.
+  const older = priceScope(withReleasePricing(doc([
+    task({ id: "labor", title: "Set the toilet", performer: "internal", costCode: null, laborHours: { value: 2, basis: "confirmed", note: null } }),
+  ], { projectServices: { version: "project-services-v2", hourlyRate: 125 } })), ctx());
+  for (const line of older.lines.filter((l) => l.basis === "project-service")) {
     assert.equal(line.cost, 0);
     assert.equal(internalMarginLabel(line), "in overhead");
   }

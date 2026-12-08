@@ -54,13 +54,22 @@ export function buildAdminSummary(input:{id:string;record:any;brand:EstimateBran
   const contingencyRate=typeof r.contingencyRate==='number'&&r.contingency>0?` (${pct(r.contingencyRate)})`:'';
   const overhead=r.allocationDollars?.overhead;
   const ohp=typeof r.contractPrice==='number'&&typeof r.riskAdjustedDirectCost==='number'&&r.contractPrice>0?(r.contractPrice-r.riskAdjustedDirectCost)/r.contractPrice:undefined;
-  const build:[string,string][]=([
+  // Our own hours at their cost (owner, 8 December 2026). Overhead then leaves owner salaries out, so they count once.
+  const own=r.ownerLabor&&typeof r.ownerLabor.cost==='number'&&r.ownerLabor.cost>0?r.ownerLabor:null;
+  const target=typeof r.targetOperatingProfit==='number'?` (${pct(r.targetOperatingProfit)} target)`:'';
+  const build:[string,string][]=((own?[
+    ['Direct project cost, outside our own hours',money(r.directCost)],
+    [`Our own hours (${Number(own.hours).toLocaleString('en-US',{maximumFractionDigits:2})} at ${money(own.hourCost,true)}, billed ${money(own.billed)})`,money(own.cost,true)],
+    ['Contingency'+contingencyRate,money(r.contingency)],
+    [`Overhead without owner salaries (${pct(own.overheadRate)} of the price)`,money(own.overhead)],
+    [`Profit after overhead${target}`,`${money(own.netProfit)} (${pct(own.netMargin)})`],
+  ]:[
     ['Direct project cost',money(r.directCost)],
     ['Contingency'+contingencyRate,money(r.contingency)],
     ['Overhead recovery',money(overhead)],
-    [`Operating profit${typeof r.targetOperatingProfit==='number'?` (${pct(r.targetOperatingProfit)} target)`:''}`,money(r.operatingProfit)],
+    [`Operating profit${target}`,money(r.operatingProfit)],
     ['Overhead and profit share of price',ohp===undefined?'':pct(ohp)],
-  ] as [string,string][]).filter(([,v])=>v&&v!=='Not available');
+  ]) as [string,string][]).filter(([,v])=>v&&v!=='Not available');
   const lines:any[]=Array.isArray(r.lines)?r.lines:[];
   const byTrade=new Map<string,{lines:number;cost:number}>();
   for(const l of lines){const t=String(l.trade||TRADE_LABEL(String(l.category||'Other')));const g=byTrade.get(t)||{lines:0,cost:0};g.lines++;g.cost+=Number(l.cost)||0;byTrade.set(t,g);}

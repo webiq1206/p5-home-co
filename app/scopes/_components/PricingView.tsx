@@ -212,9 +212,9 @@ function ProfitPanel({ ws }: { ws: Workspace }) {
       </p>
       <dl className="sc-ledger">
         <div><dt>Base estimate</dt><dd>{money(t.basePrice)}</dd></div>
-        <div><dt>Direct cost (materials, trades, P5 labor)</dt><dd>− {money(t.baseCost)}</dd></div>
+        <div><dt>Direct cost (materials, trades, P5 labor{t.profit.ownerLabor ? `, and our own ${t.profit.ownerLabor.hours} hours at ${money(t.profit.ownerLabor.cost)}` : ""})</dt><dd>− {money(t.baseCost)}</dd></div>
         <div className="sc-ledger-sum"><dt>Gross profit ({t.margin === null ? "" : pct(t.margin)} gross margin)</dt><dd>{money(t.profit.grossProfit)}</dd></div>
-        <div><dt>Overhead ({pct(policy.overheadRate)} of the price)</dt><dd>− {money(t.profit.overhead)}</dd></div>
+        <div><dt>{t.profit.overheadRate === undefined ? `Overhead (${pct(policy.overheadRate)} of the price)` : `Overhead without owner salaries (${pct(t.profit.overheadRate)} of the price)`}</dt><dd>− {money(t.profit.overhead)}</dd></div>
         <div><dt>Reserve for surprises ({pct(policy.contingencyRate)} of marked-up cost)</dt><dd>− {money(t.profit.reserve)}</dd></div>
         <div className="sc-ledger-sum"><dt>Expected profit</dt><dd>{money(t.profit.netProfit)}</dd></div>
       </dl>

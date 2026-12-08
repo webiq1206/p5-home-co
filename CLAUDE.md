@@ -73,6 +73,18 @@ Owner: "whether the money we currently have is sufficient to cover all required 
 * Not done, do not assume: the older rollups (`reporting.projectRollup`, the daily report, WIP reports, funding, the money run's exposure figure) still read header-level customers; payroll cheques are not readable through the QuickBooks API, so payroll shows as the liability accounts and the profit and loss only; there is no cost book category level between division and line; none of the new reads (time activities, the profit and loss report shape, real account sub-types) has run against the real QuickBooks yet.
 * Guard: `tests/finance-dashboard.test.ts` (the rules as pure functions; the registry and line store against `TEST_DATABASE_URL`).
 
+## Our own hours carry a cost, and owner pay is counted once (owner, 8 December 2026)
+
+Owner: the internal estimate must show our cost for project management, administration and accounting, and the net margin must not take overhead off twice, because owner pay is already inside those hours. Owner decisions that day: an owner hour costs $48.08 ($100,000 salary / 2,080 hours), and prices stay as they are while the true net is shown.
+
+* One definition, shared: `ownerHourCost()`, `nonSalaryOverheadShare()` and `trueNet()` in `lib/p5/projectServices.ts`. The hour cost is `ownerSalaryOverheadAnnual` / 2 owners / 2,080 hours. Reporting only: none of them sets a price.
+* The three project service lines (01-31-03, 04, 05) carry that cost on every estimate priced under the current plan (`billsInternalLaborInFull()`): Scopes (`app/lib/scopes/pricing.ts`), the instant estimator (through Scopes pricing) and the document estimator (`lib/p5/pricing.ts`, result field `ownerLabor`). A plan saved under the older salary credit keeps its hours at $0 and reads "in overhead".
+* True net: gross profit is the price less outside cost less our hours at cost; overhead is the company rate less the owner salary share of the overhead rate (20% x 220,000 / 420,000 = 10.48% on the figures on file); then the reserve. Shown on the Scopes Pricing screen and internal PDF, the instant estimator's team email and the document estimator's internal PDF ("Totals and margin").
+* Prices, ranges and every gate are unchanged. The price is still set from the work's own cost with the full company rate; the margin floors read `totals.pricedBasis` (Scopes, instant estimator) and `directCost` stays the outside cost (document estimator). Never let the costed hours move a price or withhold one.
+* Handyman and RE-10 jobs have no project service lines, so their overhead stays whole and P5 labor uses the Pricing setup labor cost.
+* Not done: the finance dashboard's job margins (`app/lib/finance/position.ts`) still take the full company rate. Estimates saved before this date keep their figures until repriced.
+* Guards: `tests/scope-review-qa.test.ts` (figures worked by hand), `tests/guided-estimator.test.ts`, `tests/p5-owner-labor.test.ts` (shared).
+
 ## Development workflow
 
 Use `npm run dev` for local development. Run `npm run lint` and `npm run build` before considering any change complete.

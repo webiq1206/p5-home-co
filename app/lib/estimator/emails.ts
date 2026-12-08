@@ -80,6 +80,19 @@ export type TeamReportLinks = {
 /** The QuickBooks customer record: where it is, its name, and whether this estimate created it. */
 export type TeamReportQboCustomer = { url: string; name: string | null; how: "created" | "matched" | null };
 
+/** Where the money goes, in words (owner, 8 December 2026): our hours at their cost, and owner salaries counted once. */
+function profitLines(r: GuidedRow["internal_report"]): string[] {
+  const p = r.profit;
+  if (!p) return [];
+  const rate = p.overheadRate === undefined ? r.policy.overheadRate : p.overheadRate;
+  return [
+    p.ownerLabor ? `Our own hours: ${p.ownerLabor.hours} hours cost ${money(p.ownerLabor.cost)} and are billed at ${money(p.ownerLabor.billed)}. That cost is in the internal cost above.` : "",
+    `Overhead${p.overheadRate === undefined ? "" : " without owner salaries"} (${pct(rate)} of the price): ${money(p.overhead)}.`,
+    `Reserve built into the lines: ${money(p.reserve)}.`,
+    `Profit after overhead and reserve: ${money(p.netProfit)}, ${pct(p.netMargin)} of the price (target ${pct(p.targetNetMargin)}).`,
+  ].filter(Boolean);
+}
+
 export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
   const brand = brandConfig(row.brand as BrandId);
   const brandName = brand?.name ?? row.brand;
@@ -179,6 +192,7 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
     `Internal cost: ${money(r.totalCost)}`,
     `Gross profit: ${money(r.grossProfit)}`,
     `Gross margin: ${pct(r.grossMargin)}`,
+    ...profitLines(r),
     "",
     "PRICING ADJUSTMENTS",
     ...r.adjustments.map((x) => `- ${x}`),
@@ -284,6 +298,7 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
 <p style="margin:0;font-size:30px;font-weight:700;color:${INK}">${esc(money(Number(row.total)))}</p>
 <p style="margin:2px 0 12px;font-size:13px;color:${MUTED}">Base price. ${r.range ? `The customer was shown <strong style="color:${INK}">${esc(money(r.range.low))} to ${esc(money(r.range.high))}</strong>.` : "The customer was not shown a range."}</p>
 <table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 16px"><tr>${stat("Internal cost", money(r.totalCost))}${stat("Gross profit", money(r.grossProfit))}${stat("Gross margin", pct(r.grossMargin))}</tr></table>
+${r.profit ? `<table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 16px"><tr>${stat(r.profit.ownerLabor ? "Our hours, cost" : "Overhead", money(r.profit.ownerLabor ? r.profit.ownerLabor.cost : r.profit.overhead))}${stat("Profit after overhead", money(r.profit.netProfit))}${stat("Profit margin", pct(r.profit.netMargin))}</tr></table><p style="margin:-8px 0 16px;font-size:13px;color:${MUTED}">${esc(profitLines(r).join(" "))}</p>` : ""}
 ${needsReview ? `<div style="background:#fbf1e3;border-left:4px solid #c48d3f;padding:12px 14px;margin:0 0 16px;font-size:14px;color:${INK}"><strong>Needs review.</strong> ${row.price_withheld ? "The customer was not shown a price." : "The customer was shown this price."}<ul style="margin:6px 0 0;padding-left:18px">${review.map((x) => `<li>${esc(x.message)}</li>`).join("")}</ul></div>` : ""}
 ${tel ? button(tel, `Call ${phone}`, true) : ""}
 ${side([sms ? action(sms, "Text") : "", email ? action(`mailto:${email}`, "Email") : ""].filter(Boolean))}

@@ -16,7 +16,7 @@ export function P5OverheadReview({configuration,onChange,onSave,busy,rate,warnin
     <div className="app-card">
       <div className="app-row"><h2>Overhead on every job</h2><span className={`app-badge ${confirmed?"app-badge-good":"app-badge-wait"}`}>{confirmed?"Confirmed":"Needs confirming"}</span></div>
       <p className="app-hero">{(rate*100).toFixed(2)}%</p>
-      <p className="app-muted">of each contract covers owner pay, advertising, insurance, software and the rest of the office. It is already inside every price.</p>
+      <p className="app-muted">of each contract covers owner pay, advertising, insurance, software and the rest of the office. It is already inside every price. Owner pay is counted once: our project management, administration and accounting hours carry it as a cost on each job, so the overhead taken off that job afterwards leaves it out.</p>
     </div>
     <fieldset disabled={busy} className="app-fieldset app-stack" data-clarity-mask="true">
       <div className="app-card">
