@@ -457,3 +457,18 @@ details.sc-more[open] { padding-bottom: 16px; }
 /* The two estimate PDFs (EstimatePdfs.tsx). */
 .sc-pdfs { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0 4px; }
 .sc-pdfs p { flex-basis: 100%; margin: 0; }
+
+/* Suggested supporting work (owner, 8 December 2026: "designed better and contain better padding").
+   The panel rule above removed this card's side padding, so its words sat on the edge line.
+   Each suggestion is its own block: title, division on its own line, the words, then Add (filled) and Not needed. */
+.sc-sec-panel .sc-card-warn, .sc-sec-panel .sc-card-suggest { padding: 16px; }
+.sc-card-suggest > .sc-h2 { margin: 0 0 4px; }
+.sc-card-suggest > .sc-muted { margin: 0 0 12px; }
+.sc-suggest { display: block; margin-top: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--sc-r-sm, 10px); background: var(--paper); }
+.sc-suggest-title { display: block; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.sc-suggest-division { display: block; margin-top: 2px; color: var(--ink-2); font-size: 13px; }
+.sc-suggest p { margin: 8px 0 0; }
+.sc-suggest .sc-actions { margin-top: 12px; gap: 10px; }
+@media (max-width: 480px) {
+  .sc-suggest .sc-actions .sc-btn { flex: 1 1 0; }
+}

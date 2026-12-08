@@ -175,7 +175,7 @@ test("a pick from the second pass is used only when it is real, was offered and 
     return requests.map((r) => ({ taskId: r.taskId, code: r.taskId === "island" ? "12-32-06" : null, reason: "test" }));
   });
   assert.deepEqual(seen.sort(), ["island", "lath"]);
-  assert.deepEqual(report, { recovered: 1, corrected: 1, offered: 2, rematched: 1 });
+  assert.deepEqual(report, { recovered: 1, corrected: 1, offered: 2, rematched: 1, split: 0, sized: 0 });
   assert.equal(whole.tasks.find((t) => t.id === "porch")?.costCode, "06-15-06");
   assert.equal(whole.tasks.find((t) => t.id === "permit")?.quantity?.value, 1);
 });
@@ -188,4 +188,94 @@ test("the reader is told to keep stated quantities, to match by meaning and to k
   }
   const engine = readFileSync(new URL("../app/lib/scopes/engine.ts", import.meta.url), "utf8");
   assert.ok(engine.indexOf("improveMatches(generated)") > engine.indexOf("normalizeScope(raw"), "matching runs on every freshly read scope");
+});
+
+test("doors and trim written as one line become two: doors counted each, trim by the foot", async () => {
+  // Owner, 8 December 2026: the wizard asked how many linear feet of doors.
+  const { splitCombinedLines } = await import("../app/lib/scopes/matching.ts");
+  const d = doc([task({ id: "t1", title: "Repaint all doors and trim throughout the house", area: "Whole house", costCode: "09-91-04" })]);
+  const { split } = splitCombinedLines(d);
+  assert.equal(split.length, 1);
+  assert.deepEqual(d.tasks.map((t) => [t.id, t.costCode]), [["t1", "09-91-04"], ["t1-doors", "09-91-05"]]);
+  assert.equal(costBookEntry(d.tasks[0].costCode)?.uom, "LF");
+  assert.equal(costBookEntry(d.tasks[1].costCode)?.uom, "EA");
+  assert.match(d.tasks[0].title, /^Paint trim throughout the house$/);
+  assert.match(d.tasks[1].title, /^Paint interior doors, both sides throughout the house$/);
+  assert.ok(!/door/i.test(d.tasks[0].title), "the trim line no longer names doors");
+  // Reading the same scope again gives the same two lines, not a third.
+  assert.equal(splitCombinedLines(d).split.length, 0);
+  assert.equal(d.tasks.length, 2);
+
+  // A quantity already on the line stays with the part that can price it.
+  const lf = doc([task({ id: "a", title: "Paint doors and trim", costCode: "09-91-04", quantity: { measurementId: null, value: 400, unit: "LF", factor: null, estimated: false } })]);
+  splitCombinedLines(lf);
+  assert.equal(lf.tasks.find((t) => t.id === "a")?.quantity?.value, 400);
+  assert.equal(lf.tasks.find((t) => t.id === "a-doors")?.quantity, null);
+  const ea = doc([task({ id: "b", title: "Paint doors and trim", costCode: "09-91-05", quantity: { measurementId: null, value: 12, unit: "EA", factor: null, estimated: false } })]);
+  splitCombinedLines(ea);
+  assert.equal(ea.tasks.find((t) => t.id === "b")?.quantity, null);
+  assert.equal(ea.tasks.find((t) => t.id === "b-doors")?.quantity?.value, 12);
+
+  // Exterior work takes the exterior lines.
+  const ext = doc([task({ id: "x", title: "Paint exterior doors and trim" })]);
+  splitCombinedLines(ext);
+  assert.deepEqual(ext.tasks.map((t) => t.costCode), ["09-91-09", "09-91-10"]);
+
+  // Left alone: a line a person edited, cabinet doors, doors alone, trim alone.
+  for (const t of [
+    task({ id: "e", title: "Repaint all doors and trim", edited: ["title"] }),
+    task({ id: "c", title: "Paint cabinet doors and trim" }),
+    task({ id: "o", title: "Paint interior doors" }),
+    task({ id: "r", title: "Paint trim and baseboard" }),
+    task({ id: "i", title: "Install doors and trim" }),
+  ]) {
+    const one = doc([t]);
+    assert.equal(splitCombinedLines(one).split.length, 0, t.title);
+    assert.equal(one.tasks.length, 1, t.title);
+  }
+
+  // It runs on every freshly read scope, and the reader is told the rule.
+  const fresh = doc([task({ id: "t1", title: "Repaint all doors and trim throughout the house", costCode: "09-91-04" })]);
+  const done = await improveMatches(fresh, async () => []);
+  assert.equal(done.split, 1);
+  const { readFileSync } = await import("node:fs");
+  assert.ok(readFileSync(new URL("../app/lib/scopes/ai.ts", import.meta.url), "utf8").includes("One task is one cost book line"));
+  const gaps = readFileSync(new URL("../app/lib/scopes/gaps.ts", import.meta.url), "utf8");
+  assert.ok(gaps.includes("How many for ${t.title.toLowerCase()}?"), "a count is not asked as 'how many each'");
+});
+
+test("a size in the wording is never priced as a count", async () => {
+  // Owner, 8 December 2026: one 5-foot island was priced as 5 EA, $58,899.99.
+  const { correctSizeAsCount } = await import("../app/lib/scopes/matching.ts");
+  const q = (value: number, unit: string | null = null) => ({ measurementId: null, value, unit, factor: null, estimated: false });
+  const island = doc([task({ id: "i", title: "Install a new 5-foot kitchen island.", costCode: "90-20-03", quantity: q(5) })]);
+  assert.deepEqual(correctSizeAsCount(island).corrected, [{ taskId: "i", from: 5, to: 1 }]);
+  assert.equal(island.tasks[0].quantity?.value, 1);
+  assert.equal(island.tasks[0].quantity?.unit, "EA");
+  const { p, by } = priced(island);
+  void p;
+  assert.ok(by("i").every((l) => l.quantity === 1), "one island is priced once");
+
+  // No "a" or "one" in the title: the count is asked, never guessed.
+  const vague = doc([task({ id: "v", title: "Kitchen island, 8 ft", costCode: "90-20-03", quantity: q(8, "EA") })]);
+  assert.deepEqual(correctSizeAsCount(vague).corrected, [{ taskId: "v", from: 8, to: null }]);
+  assert.equal(vague.tasks[0].quantity, null);
+
+  // Left alone: a real count, a count that happens to equal a size, a person's quantity, a line sold by the foot.
+  for (const t of [
+    task({ id: "a", title: "Paint 5 interior doors", costCode: "09-91-05", quantity: q(5) }),
+    task({ id: "b", title: "Install 5 islands, each 5 feet long", costCode: "90-20-03", quantity: q(5) }),
+    task({ id: "c", title: "Install a new 5-foot kitchen island", costCode: "90-20-03", quantity: q(5), edited: ["quantity"] }),
+    task({ id: "d", title: "Paint 400 ft of trim", costCode: "09-91-04", quantity: q(400, "LF") }),
+    task({ id: "e", title: "Install a new 5-foot kitchen island", costCode: "90-20-03", quantity: q(1) }),
+  ]) {
+    const one = doc([t]);
+    assert.equal(correctSizeAsCount(one).corrected.length, 0, t.title);
+    assert.equal(one.tasks[0].quantity?.value, t.quantity?.value, t.title);
+  }
+
+  const fresh = doc([task({ id: "i", title: "Install a new 5-foot kitchen island.", costCode: "90-20-03", quantity: q(5) })]);
+  assert.equal((await improveMatches(fresh, async () => [])).sized, 1);
+  const { readFileSync } = await import("node:fs");
+  assert.ok(readFileSync(new URL("../app/lib/scopes/ai.ts", import.meta.url), "utf8").includes("A size is not a count"));
 });
