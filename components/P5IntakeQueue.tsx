@@ -15,15 +15,20 @@ export default function P5IntakeQueue(){
  useEffect(()=>{let active=true;void read('/api/admin/p5-intake').then(body=>{if(active){setRequests(body.requests);setNextCursor(body.nextCursor);}}).catch(e=>{if(active)setError(e instanceof Error?e.message:'Requests could not be loaded.');}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[]);
  const saved=selected?.snapshot;
  const name=(site:IntakeSite)=>INTAKE_SITES[site].name;
- return <section aria-labelledby="p5-intake-queue-heading" style={{padding:'24px 0',overflowWrap:'anywhere'}}>
-  <h2 id="p5-intake-queue-heading">Project intake requests</h2>
-  <p>These requests are ready for scope review. Delivery and CRM status are separate from the saved project.</p>
-  <button style={{minHeight:44}} disabled={busy} onClick={()=>void load()}>Refresh project requests</button>
-  {error&&<p role="alert">{error}</p>}
-  {!requests.length&&!busy&&!error&&<p>No submitted intake requests yet.</p>}
-  <ul>{requests.map(r=><li key={r.projectId} style={{padding:'12px 0'}}><button style={{minHeight:44,textAlign:'left'}} disabled={busy} onClick={()=>void inspect(r.draftId,r.revision)}>{intakeReference(r.projectId,r.reference)} · {r.contact.name} · {r.routing.teamName}</button><p>{r.fileCount} saved files · Revision {r.revision} · {new Date(r.savedAt).toLocaleString()}</p></li>)}</ul>
-  {nextCursor&&<button style={{minHeight:44}} disabled={busy} onClick={()=>void load(nextCursor)}>Load older project requests</button>}
-  {requests.length>0&&<p>{requests.length} requests shown{nextCursor?'. More requests are available.':'. End of the saved request list.'} Refresh to check for new submissions.</p>}
+ const when=(value:string)=>new Date(value).toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});
+ return <section aria-labelledby="p5-intake-queue-heading" style={{overflowWrap:'anywhere'}}>
+  {saved&&<button type="button" className="app-back" onClick={()=>setSelected(null)}>All project requests</button>}
+  <h2 id="p5-intake-queue-heading">{saved?'Project request':'Project requests'}</h2>
+  {!saved&&<p className="app-muted">Tap a request to read what the customer sent.</p>}
+  {error&&<p role="alert" className="app-banner app-banner-bad">{error}</p>}
+  {!saved&&!requests.length&&!busy&&!error&&<p className="app-muted">No project requests yet.</p>}
+  {!saved&&requests.length>0&&<ul className="app-nav-list">{requests.map(r=><li key={r.projectId}><button type="button" className="app-nav-row" disabled={busy} onClick={()=>void inspect(r.draftId,r.revision)}>
+    <span><b>{r.contact.name}</b><small>{r.routing.teamName} · {when(r.savedAt)}</small><small>{intakeReference(r.projectId,r.reference)} · {r.fileCount===1?'1 file':`${r.fileCount} files`} · Revision {r.revision}</small></span>
+    <span aria-hidden="true" className="app-muted">Open</span></button></li>)}</ul>}
+  {!saved&&<div className="app-btns">
+   {nextCursor&&<button type="button" className="app-btn app-btn-quiet" disabled={busy} onClick={()=>void load(nextCursor)}>Show older requests</button>}
+   <button type="button" className="app-btn app-btn-quiet" disabled={busy} onClick={()=>void load()}>{busy?'Checking':'Check for new requests'}</button>
+  </div>}
   {saved&&<article aria-label="Submitted project details">
    <h3>{intakeReference(saved.projectId,saved.reference)} · Submitted revision {saved.revision}</h3>
    <p>Origin: {name(saved.originSite)}. Receiving site: {name(saved.currentSite)}. Primary project team: {saved.routing.teamName}.</p>

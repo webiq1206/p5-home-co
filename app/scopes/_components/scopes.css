@@ -472,3 +472,20 @@ details.sc-more[open] { padding-bottom: 16px; }
 @media (max-width: 480px) {
   .sc-suggest .sc-actions .sc-btn { flex: 1 1 0; }
 }
+
+/* The same padded rows everywhere a card holds a list (owner, 8 December 2026: "carry this through everywhere
+   else appropriate"): conflicts, proposed changes, what blocks the estimate, removed work, files and versions.
+   One block, `sc-rows`: a list of bordered rows with a title, a quiet second line and the buttons underneath. */
+.sc-rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+.sc-rows > li { margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--sc-r-sm, 10px); background: var(--paper); font-size: 15px; overflow-wrap: anywhere; }
+.sc-rows-title { display: block; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.sc-rows-meta { display: block; margin-top: 2px; color: var(--ink-2); font-size: 13px; }
+.sc-rows > li > p { margin: 8px 0 0; }
+.sc-rows > li .sc-plain { margin: 8px 0 0; }
+.sc-rows > li .sc-actions { margin-top: 12px; gap: 10px; }
+.sc-rows + .sc-actions, .sc-rows + .sc-alert + .sc-actions { margin-top: 14px; gap: 10px; }
+.sc-card-warn > .sc-link, .sc-card-warn > p:last-child { margin-top: 10px; }
+details.sc-more > .sc-suggest:last-child { margin-bottom: 4px; }
+@media (max-width: 480px) {
+  .sc-rows > li .sc-actions .sc-btn, .sc-actions-even .sc-btn { flex: 1 1 0; }
+}

@@ -263,7 +263,7 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   const marginText = (lines: EstimateLine[], t: { margin: number | null }) => {
     if (lines.some((l) => l.cost === null)) return "unknown";
     const sold = lines.filter((l) => l.price > 0);
-    if (sold.length && sold.every((l) => l.basis === "project-service")) return "in overhead";
+    if (sold.length && sold.every((l) => l.basis === "project-service" && !((l.cost ?? 0) > 0))) return "in overhead";
     return t.margin === null ? "-" : pct(t.margin);
   };
   const figures = (lines: EstimateLine[], t: { cost: number | null; price: number; margin: number | null }, bold: boolean) => {
@@ -352,11 +352,16 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
 
   if (t.profit) {
     s.heading("Where the money goes");
+    if (t.profit.ownerLabor) row(`Our own hours, in our cost (${t.profit.ownerLabor.hours} hours, billed at ${usd(t.profit.ownerLabor.billed)})`, usd(t.profit.ownerLabor.cost));
     row("Gross profit", usd(t.profit.grossProfit));
-    row(`Overhead (${pct(p.policy.overheadRate)} of the price)`, usd(t.profit.overhead));
+    row(t.profit.overheadRate === undefined ? `Overhead (${pct(p.policy.overheadRate)} of the price)` : `Overhead without owner salaries (${pct(t.profit.overheadRate)} of the price)`, usd(t.profit.overhead));
     row("Reserve built into the lines", usd(t.profit.reserve));
     row("Profit after overhead and reserve", usd(t.profit.netProfit), true);
     row("Profit margin", `${pct(t.profit.netMargin)} (target ${pct(t.profit.targetNetMargin)})`, true);
+    if (t.profit.ownerLabor?.netAfterAllOwnerPay !== undefined) {
+      row("Owner pay these hours do not carry (rest of this job's share)", usd(t.profit.ownerLabor.notOnJob ?? 0));
+      row("Left after all owner pay", `${usd(t.profit.ownerLabor.netAfterAllOwnerPay)} (${pct(t.profit.ownerLabor.marginAfterAllOwnerPay ?? 0)})`, true);
+    }
     s.list(t.profit.notes ?? []);
     s.y -= 6;
   }

@@ -15,6 +15,48 @@ export function projectOverheadCredit(fees:number,ordinaryPrice:number,overheadR
     throw new Error("Invalid project-service salary overlap budget.");
   return cents(Math.min(fees,ordinaryPrice*overheadRate*ownerSalaryOverheadAnnual/annualOverhead));
 }
+/**
+ * What our own project hours cost us (owner, 8 December 2026).
+ * "The internal document does not contain our internal pricing, though it needs to, based on the owner salaries",
+ * and the net margin must not take owner salaries out twice: once as the cost of these hours and again inside overhead.
+ * The cost of an owner hour is the documented salary budget divided by the working hours behind it: two owners,
+ * 2,080 hours a year each. With the $200,000 on file that is $48.08 an hour (owner's decision). It changes no price:
+ * the three services are still sold at their fixed hourly price and nothing else is priced from this figure.
+ */
+export const OWNER_COUNT = 2;
+export const OWNER_HOURS_PER_YEAR = 2080;
+export function ownerHourCost(ownerSalaryOverheadAnnual=200000):number {
+  if(!Number.isFinite(ownerSalaryOverheadAnnual)||ownerSalaryOverheadAnnual<0)throw new Error("Invalid owner salary budget.");
+  return cents(ownerSalaryOverheadAnnual/(OWNER_COUNT*OWNER_HOURS_PER_YEAR));
+}
+/** The share of the yearly overhead budget that is not owner salary: $220,000 of $420,000 on file. */
+export function nonSalaryOverheadShare(annualOverhead=420000,ownerSalaryOverheadAnnual=200000):number {
+  if(![annualOverhead,ownerSalaryOverheadAnnual].every(Number.isFinite)||annualOverhead<=0||ownerSalaryOverheadAnnual<0||ownerSalaryOverheadAnnual>annualOverhead)
+    throw new Error("Invalid overhead budget.");
+  return 1-ownerSalaryOverheadAnnual/annualOverhead;
+}
+/**
+ * Where the money goes on a job whose own hours carry their cost. Reporting only: it never sets a price.
+ * `companyRate` is the whole rate the job was priced with (overhead, interest and company taxes);
+ * the owner salary part of `overheadRate` is taken out of it, because those salaries are now in `ownerLabor`.
+ */
+export function trueNet(input:{price:number;outsideCost:number;reserve:number;ownerLabor:number;companyRate:number;companyDollars?:number;
+  overheadRate:number;annualOverhead?:number;ownerSalaryOverheadAnnual?:number}){
+  const {price,outsideCost,reserve,ownerLabor,companyRate,companyDollars=0,overheadRate}=input;
+  if(![price,outsideCost,reserve,ownerLabor,companyRate,companyDollars,overheadRate].every(Number.isFinite)||price<0||ownerLabor<0||companyRate<0||overheadRate<0)
+    throw new Error("Invalid job figures.");
+  const salaryRate=ownerLabor>0?overheadRate*(1-nonSalaryOverheadShare(input.annualOverhead,input.ownerSalaryOverheadAnnual)):0;
+  const rate=Math.max(0,companyRate-salaryRate);
+  const overhead=cents(price*rate+companyDollars);
+  const grossProfit=cents(price-outsideCost-ownerLabor);
+  const netProfit=cents(grossProfit-overhead-reserve);
+  // Owner pay the hours on this job do not carry: the rest of this job's share of the owner salaries in overhead.
+  // The salaries are paid whether or not the hours are billed, so this is what the job leaves the company after all owner pay.
+  const ownerPayNotOnJob=ownerLabor>0?Math.max(0,cents(price*salaryRate-ownerLabor)):0;
+  const netAfterAllOwnerPay=cents(netProfit-ownerPayNotOnJob);
+  return {grossProfit,overheadRate:rate,overhead,netProfit,netMargin:price>0?Math.round(netProfit/price*10000)/10000:0,ownerSalariesInOverhead:ownerLabor<=0,
+    ownerPayNotOnJob,netAfterAllOwnerPay,marginAfterAllOwnerPay:price>0?Math.round(netAfterAllOwnerPay/price*10000)/10000:0};
+}
 export const PROJECT_SERVICE_ROLES = [
   { code: "01-31-03", name: "Project management", minimum: .25, costFactor: .0005, qboItemId:"48" },
   { code: "01-31-04", name: "Project administration", minimum: .125, costFactor: .0002, qboItemId:"49" },

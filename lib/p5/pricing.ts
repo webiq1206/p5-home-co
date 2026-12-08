@@ -1,7 +1,7 @@
 import {activePricing} from './pricingContext.ts';
 import {STANDING_NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,NET_POLICY_VERSION,isNetPricingVersion,releasedJobPolicies,defaultJobClass,allocatePrice,creditVisitMinimum,quoteForScope,checkFixedQuote,residualRate,fixedBookCharge,releasedVisitMinimum,type NetFinance,type ReviewedJobTerms} from './netPricingPolicy.ts';
 import {publicPricingText} from './customerProjection.ts';
-import {projectServiceLines,projectServiceCode,projectOverheadCredit,billsInternalLaborInFull,PROJECT_OVERHEAD_CREDIT_ID,duplicateOwnerServiceCost,documentProjectServiceBasis} from './projectServices.ts';
+import {projectServiceLines,projectServiceCode,projectOverheadCredit,billsInternalLaborInFull,ownerHourCost,trueNet,PROJECT_OVERHEAD_CREDIT_ID,duplicateOwnerServiceCost,documentProjectServiceBasis} from './projectServices.ts';
 import {tradeForLine,apportionAmount,type TradeCategory} from "./trades.ts";
 /** Internal policy. Import only from server entry points, never client components. */
 export const POLICY_VERSION = "p5-2026-10-01-contingency-and-minor-work";
@@ -358,14 +358,31 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     const operatingProfit=economics?sellingAmount-riskAdjustedCost-overheadRecovery:sellingAmount*margin;
     return {...line,contingency:lineContingency,riskAdjustedCost,overheadRecovery,operatingProfit,sellingAmount,sellingUnitPrice:sellingAmount/line.quantity};
   });
-  for (const service of services) pricedLines.push({
-    id: service.code, category: "project-supervision", trade: "General Conditions", description: service.description,
-    quantity: service.quantity, unit: "HR", unitCost: 0, cost: 0,
-    evidence: {basis:"approved-cost-book",reference:service.source,verifiedAt:now.toISOString(),validUntil:"9999-12-31"},
-    quantitySource: service.source, allowance: true, priceBasis:"customer-price",
-    contingency:0,riskAdjustedCost:0,overheadRecovery:service.price,operatingProfit:0,
-    sellingAmount:service.price,sellingUnitPrice:service.unitPrice,
-  });
+  // Our own hours carry what an owner hour costs (owner, 8 December 2026): the owner salaries in overhead,
+  // spread over two owners' working hours. Reporting only: directCost, the price and every check are unchanged.
+  // A plan saved with the older salary credit keeps its hours at $0 and its overhead whole.
+  const ownerHour = billsInternalLaborInFull(input.projectServices) ? ownerHourCost(finance.ownerSalaryOverheadAnnual??200000) : 0;
+  let ownerLaborCost = 0, ownerLaborHours = 0;
+  for (const service of services) {
+    const cost = Math.round(service.quantity*ownerHour*100)/100;
+    ownerLaborCost += cost; ownerLaborHours += service.quantity;
+    pricedLines.push({
+      id: service.code, category: "project-supervision", trade: "General Conditions", description: service.description,
+      quantity: service.quantity, unit: "HR", unitCost: ownerHour, cost,
+      evidence: {basis:"approved-cost-book",reference:ownerHour>0?`${service.source} Our cost: owner salary / 2,080 hours = $${ownerHour.toFixed(2)} an hour.`:service.source,verifiedAt:now.toISOString(),validUntil:"9999-12-31"},
+      quantitySource: service.source, allowance: true, priceBasis:"customer-price",
+      contingency:0,riskAdjustedCost:cost,overheadRecovery:service.price-cost,operatingProfit:0,
+      sellingAmount:service.price,sellingUnitPrice:service.unitPrice,
+    });
+  }
+  ownerLaborCost = Math.round(ownerLaborCost*100)/100;
+  // What the job really leaves: our hours at their cost, and overhead without the owner salaries those hours carry.
+  const ownerLabor = ownerLaborCost>0 ? {
+    hours: Math.round(ownerLaborHours*100000)/100000, hourCost: ownerHour, cost: ownerLaborCost, billed: Math.round(projectServiceRecovery*100)/100,
+    ...trueNet({price:contractPrice,outsideCost:directCost,reserve:contingency,ownerLabor:ownerLaborCost,
+      companyRate:economics?economics.otherCostRate:allocations.overhead,companyDollars:economics?.otherCostDollars??0,
+      overheadRate:allocations.overhead,annualOverhead:finance.annualOverhead,ownerSalaryOverheadAnnual:finance.ownerSalaryOverheadAnnual??200000}),
+  } : undefined;
   if(overlapCredit>0) pricedLines.push({
     id:PROJECT_OVERHEAD_CREDIT_ID,category:"project-supervision",trade:"General Conditions",
     description:"Project coordination allowance adjustment",quantity:1,unit:"LS",unitCost:0,cost:0,
@@ -424,6 +441,7 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     ...(input.projectServices?{projectServices:input.projectServices,projectServiceBasis:serviceBasis,projectServiceOverheadCredit:overlapCredit}:{}),
     directByCategory, directCost, contingencyRate, contingency, riskAdjustedDirectCost,
     allocations, allocationDollars, targetOperatingProfit: economics?.netTarget??margin, operatingProfit, divisor,
+    ...(ownerLabor?{ownerLabor}:{}),
     contractPrice, planningRange, planningBandHigh, assumptions: input.assumptions, allowances: input.allowances,
     exclusions: input.exclusions, missingInformation: input.missingInformation,
     riskFactors: [...riskSet], manualAdjustments: input.manualAdjustments ?? [],

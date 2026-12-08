@@ -319,7 +319,13 @@ test("every estimate a customer can see holds the margin floor", () => {
 test("qualify refuses a margin under the floor, an unknown cost and anything outside the cross-check band", () => {
   const good = price("bathroom-remodel", { bath: "hall", scope: "full", bathing: "combo" });
   assert.deepEqual(good.review, []);
-  const thin = { ...good.pricing, totals: { ...good.pricing.totals, margin: MARGIN_FLOOR - 0.001 } };
+  // The floors are read from the figures the price was set from, and from the gross margin on an older saved result.
+  const thin = { ...good.pricing, totals: { ...good.pricing.totals, pricedBasis: { grossMargin: MARGIN_FLOOR - 0.001, netMargin: 0.18 } } };
+  const thinOlder = { ...good.pricing, totals: { ...good.pricing.totals, pricedBasis: undefined, margin: MARGIN_FLOOR - 0.001 } };
+  assert.ok(qualify(thinOlder, "preliminary", good.crossCheck, 5).some((r) => r.code === "margin-floor"));
+  // Costing our own hours lowers the reported gross margin and never withholds a price.
+  const costed = { ...good.pricing, totals: { ...good.pricing.totals, margin: MARGIN_FLOOR - 0.001 } };
+  assert.equal(qualify(costed, "preliminary", good.crossCheck, 5).some((r) => r.code === "margin-floor"), false);
   assert.ok(qualify(thin, "preliminary", good.crossCheck, 5).some((r) => r.code === "margin-floor"));
   const unknown = { ...good.pricing, totals: { ...good.pricing.totals, margin: null } };
   assert.ok(qualify(unknown, "preliminary", good.crossCheck, 5).some((r) => r.code === "margin-unknown"));

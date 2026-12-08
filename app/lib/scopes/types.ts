@@ -205,6 +205,12 @@ export type ProfitCheck = {
   /** on-target: at or above the profit target. thin: at least half of it. below: less. high: more than double it. */
   status: "on-target" | "thin" | "below" | "high";
   notes: string[];
+  /** The overhead rate actually taken out. Present when our own hours carry their cost: owner salaries are left out of it. */
+  overheadRate?: number;
+  /** Our project management, administration and accounting hours: what they cost us and what they are billed at. */
+  ownerLabor?: { hours: number; cost: number; billed: number;
+    /** The rest of this job's share of owner pay, which the hours on the job do not carry. Absent before 8 December 2026. */
+    notOnJob?: number; netAfterAllOwnerPay?: number; marginAfterAllOwnerPay?: number };
 };
 
 export type PriceBasis =
@@ -283,6 +289,8 @@ export type PricingResult = {
     laborHours: number;
     /** What is still missing before cost and margin can be worked out. Absent on versions priced before this was added. */
     costGaps?: { laborHours: number; lines: number };
+    /** The margins the price was set from (the work's own cost, the whole company rate). The floors are checked against these. */
+    pricedBasis?: { grossMargin: number; netMargin: number };
     /** Where the money goes on the base estimate. Null until every cost is known. */
     profit?: ProfitCheck | null;
   };

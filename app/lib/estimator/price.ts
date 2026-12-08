@@ -262,9 +262,12 @@ export function qualify(pricing: PricingResult, estimateClass: EstimateClass, cr
   if (recipeLineCount === 0) reasons.push({ code: "empty", message: "No work was selected." });
   else if (priced < recipeLineCount) reasons.push({ code: "unpriced-lines", message: `${recipeLineCount - priced} selected item(s) could not be priced from the cost book.` });
   if (pricing.totals.basePrice <= 0 && recipeLineCount > 0) reasons.push({ code: "zero-total", message: "The estimate total is zero." });
+  // The floors are checked on the figures the price was set from, so costing our own hours never withholds a price.
+  const pricedGross = pricing.totals.pricedBasis?.grossMargin ?? pricing.totals.margin ?? 0;
+  const pricedNet = pricing.totals.pricedBasis?.netMargin ?? pricing.totals.profit?.netMargin ?? 0;
   if (pricing.totals.margin === null) reasons.push({ code: "margin-unknown", message: "Internal cost is unknown for at least one line, so margin cannot be checked." });
-  else if (pricing.netPricing ? pricing.totals.margin < pricing.netPricing.grossTarget-0.00005 || (pricing.totals.profit?.netMargin??0)<0.15-0.00005 : pricing.totals.margin < MARGIN_FLOOR) {
-    reasons.push({ code: "margin-floor", message: `Gross margin ${(pricing.totals.margin * 100).toFixed(1)}% is below the applicable gross or net requirement.` });
+  else if (pricing.netPricing ? pricedGross < pricing.netPricing.grossTarget-0.00005 || pricedNet<0.15-0.00005 : pricedGross < MARGIN_FLOOR) {
+    reasons.push({ code: "margin-floor", message: `Gross margin ${(pricedGross * 100).toFixed(1)}% is below the applicable gross or net requirement.` });
   }
   if (crossCheck && !crossCheck.within) {
     reasons.push({
@@ -481,6 +484,8 @@ export type InternalReport = {
   totalPrice: number;
   grossProfit: number | null;
   grossMargin: number | null;
+  /** Where the money goes: our hours at their cost, overhead, the reserve and what is left. Absent on reports saved before 8 December 2026. */
+  profit?: PricingResult["totals"]["profit"];
   policy: PricingResult["policy"];
   adjustments: string[];
   /** What the customer was shown, and why the range is as wide as it is. */
@@ -534,6 +539,7 @@ export function internalReport(estimate: PricedEstimate): InternalReport {
     totalPrice: estimate.pricing.totals.basePrice,
     grossProfit: estimate.pricing.totals.baseCost === null ? null : round2(estimate.pricing.totals.basePrice - estimate.pricing.totals.baseCost),
     grossMargin: estimate.pricing.totals.margin,
+    profit: estimate.pricing.totals.profit ?? null,
     policy: estimate.pricing.policy,
     adjustments,
     range: { low: estimate.range.low, high: estimate.range.high, width: estimate.rangeWidth, risks: estimate.risks },
