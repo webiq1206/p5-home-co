@@ -118,9 +118,10 @@ test("our project hours carry what an owner hour costs, an older plan stays in o
     task({ id: "labor", title: "Set the toilet", performer: "internal", costCode: null, laborHours: { value: 2, basis: "confirmed", note: null } }),
   ], { projectServices: newProjectServices() })), ctx());
   const labor = priced.lines.find((line) => line.basis === "internal-labor");
-  assert.equal(labor?.cost, null);
-  assert.equal(priced.totals.costGaps?.lines, 1);
-  assert.ok((priced.totals.costGaps?.laborHours ?? 0) > 0);
+  // With no figure in Pricing setup, an hour of our labor costs what an owner hour costs: 2 x $48.08.
+  assert.equal(labor?.unitCost, 48.08);
+  assert.equal(labor?.cost, 96.16);
+  assert.equal(priced.totals.costGaps?.lines, 0);
   const services = priced.lines.filter((line) => line.basis === "project-service");
   assert.equal(services.length, 3, "project management, administration and accounting are on the estimate");
   for (const line of services) {
@@ -141,14 +142,22 @@ test("our project hours carry what an owner hour costs, an older plan stays in o
   }
 });
 
-test("the fixed-rate block names each line that still has no cost", () => {
-  const priced = priceScope(withReleasePricing(doc([
+test("P5 labor is never left without a cost: Pricing setup's figure, else the owner hour", () => {
+  const job = () => withReleasePricing(doc([
     task({ id: "labor", title: "Set the toilet", performer: "internal", costCode: null, laborHours: { value: 2, basis: "confirmed", note: null } }),
-  ])), ctx());
-  const block = priced.issues.find((issue) => issue.key === "unknown-direct-cost");
-  assert.ok(block?.blocking);
-  assert.match(block?.message ?? "", /Set the toilet/);
-  assert.ok(block?.lineIds?.some((id) => id.includes("labor")));
+  ]));
+  const priced = priceScope(job(), ctx());
+  assert.equal(priced.issues.some((issue) => issue.key === "unknown-direct-cost"), false);
+  const labor = priced.lines.find((line) => line.basis === "internal-labor")!;
+  assert.equal(labor.cost, 96.16);
+  assert.match(labor.source, /48\.08 an hour, what an owner hour costs/);
+  // A figure entered in Pricing setup always wins, and the line no longer says the cost is assumed.
+  const entered = priceScope(job(), { ...ctx(), settings: { ...ctx().settings, laborLoadedCost: 38 } });
+  const own = entered.lines.find((line) => line.basis === "internal-labor")!;
+  assert.equal(own.cost, 76);
+  assert.doesNotMatch(own.source, /owner hour/);
+  // The customer's hourly price is the same either way.
+  assert.equal(own.price, labor.price);
 });
 
 test("a toilet replacement adds the release fixture beside the labor, and a supplied fixture is zero", () => {

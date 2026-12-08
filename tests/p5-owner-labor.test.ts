@@ -76,3 +76,27 @@ test("an older plan keeps its hours at no cost and its overhead whole", () => {
   for (const line of older.lines.filter((l) => projectServiceCode(l.id))) assert.equal(line.cost, 0);
   assert.equal(older.ownerLabor, undefined);
 });
+
+test("a fixed handyman hour costs the owner hour, never the book's own cost cells, and is not withheld", () => {
+  // Two hours of handyman labor from the cost book. The book's cost cells for a fixed selling price are historical
+  // conversions and are never read: at $70 an hour the $95 hour would fail its margin and block the estimate.
+  // By hand: price 2 x $95 = $190; our cost 2 x $48.08 = $96.16; gross 49.4%, above the 40% short service target.
+  const hours = (basis: string, unitCost: number): PricingInput => ({
+    pricingVersion: NET_POLICY_VERSION, service: "handyman", revision: "a", scopeSummary: "Two hours of handyman work", locationProvided: true,
+    risks: [], assumptions: [], exclusions: [], allowances: [], missingInformation: [], uncertainty: "low", estimatePurpose: "preliminary",
+    lines: [{ id: "h", bookCode: "01-01-01", category: "field-labor", description: "Handyman labor", unit: "hour", quantity: 2, unitCost, quantitySource: "scope",
+      estimatingBasis: "owner-average-cost", evidence: { basis, reference: "PB-01-01-01", verifiedAt: "2026-12-01", validUntil: "2027-12-01" } }],
+    coverage: COST_CATEGORIES.map((category) => ({ category, status: category === "field-labor" ? "included" : "not-applicable", reason: "test" })),
+    projectServices: newProjectServices(),
+  } as never);
+  const book = calculateP5Estimate(hours("owner-estimating-schedule", 70), finance, [], new Date("2026-12-08"));
+  assert.equal(book.contractPrice, 190);
+  assert.equal(book.directCost, 96.16);
+  assert.equal(book.lines[0].unitCost, 48.08);
+  assert.equal(book.warnings.some((w) => w.code === "fixed-rate-conflict" || w.code === "fixed-rate-cost"), false);
+  assert.equal(book.publishable, true);
+  // A real cost with evidence is kept as entered, and a loss on it is still withheld.
+  const quoted = calculateP5Estimate(hours("written-quote", 70), finance, [], new Date("2026-12-08"));
+  assert.equal(quoted.directCost, 140);
+  assert.ok(quoted.warnings.some((w) => w.code === "fixed-rate-conflict"));
+});

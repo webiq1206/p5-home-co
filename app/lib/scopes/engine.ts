@@ -140,6 +140,16 @@ export async function compute(project: ProjectRow, doc: ScopeDoc, settings?: Sco
 }
 
 /** Normalize, add checklist suggestions, price and store a new version. */
+/**
+ * A scope saved before 8 December 2026 can still hold a size read as a count ("a new 5-foot island" as 5 each).
+ * Every save and every reprice corrects it, on a copy, by the same rule a fresh read uses: a quantity a person
+ * set is never touched.
+ */
+export function withoutSizesAsCounts(doc: ScopeDoc): ScopeDoc {
+  const copy = { ...doc, tasks: doc.tasks.map((task) => ({ ...task })) };
+  return correctSizeAsCount(copy).corrected.length ? copy : doc;
+}
+
 export async function commitDoc(
   project: ProjectRow,
   input: ScopeDoc,
@@ -155,6 +165,7 @@ export async function commitDoc(
   }
   if (!project.current_version_id) doc = {...doc, projectServices: doc.projectServices ?? newProjectServices(await loadProjectServiceDefaults())};
   doc = withReleasePricing(doc);
+  doc = withoutSizesAsCounts(doc);
   doc = { ...doc, tasks: [...doc.tasks, ...supportingSuggestions(doc, project.service)] };
   const computed = await compute(project, doc);
   const version = await saveVersion({
@@ -642,7 +653,7 @@ export async function reprice(projectId: number, userId: number, note: string, o
   // pricing change must not replace it with an empty one. Once a person builds
   // a scope in the project, that version is theirs and is priced as usual.
   if (version.source === "site-estimate" && !doc.tasks?.length) return;
-  const computed = await compute(project, doc);
+  const computed = await compute(project, withoutSizesAsCounts(doc));
   if (canonical(computed.pricing) === canonical(version.pricing)) {
     if (computed.readiness.status !== project.scope_status) await setProjectState(projectId, { scope_status: computed.readiness.status });
     return;

@@ -138,7 +138,7 @@ export function databasePricingCache():PricingCache{
   const query=async(statement:string,values:unknown[]=[])=>(await import('./database.ts')).query(statement,values);
   // Created on first use, the way the charge ledger creates its own tables: a table declared in
   // the shared schema but absent from a brand's database turns a publish into a schema migration.
-  let ready:Promise<unknown>|null=null;
+  const ready:Promise<unknown>|null=null;
   // Saved prices live as rows in the estimator's existing key-value table, under their own id
   // prefix. A table of their own would be a production schema change, and a schema change turns
   // every publish into a database review; this needs no migration on any brand. Every reader of

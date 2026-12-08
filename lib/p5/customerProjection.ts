@@ -84,7 +84,7 @@ export function publicPricingText(value:unknown):string{
    return /[A-Za-z0-9]/.test(safe)?[safe]:[];
   }
   const clauses=safe.split(/(?<=[,;])\s+|\s+(?=(?:and|but)\s+)/i).flatMap(clause=>{
-   let part=clause.trim().replace(/[,;]\s*$/,'');
+   const part=clause.trim().replace(/[,;]\s*$/,'');
    if(!isPrivatePricingText(part))return part?[part]:[];
    // Retain the useful scope before a private basis/rate appended to it.
    const introduced=part.match(/^(.+?)\s+(?:at|using|from|based on|with)\s+.+$/i);

@@ -233,6 +233,7 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     const code = line.bookCode ?? line.evidence?.reference.match(/\bPB-(\d\d-\d\d-\d\d)\b/)?.[1] ?? line.id;
     return useNetPolicy ? fixedBookCharge(code) : undefined;
   }
+  const bookHourlyWithoutEvidence = (line: DirectCostLine) => Boolean(fixedChargeFor(line)?.hours) && !["payroll","written-quote","market-replacement"].includes(line.evidence?.basis ?? "");
   const lines = input.lines.map(line => {
     const trade=tradeForLine(line);
     const modeled=input.estimatePurpose==='preliminary'&&((line.evidence?.basis==='owner-estimating-schedule'&&['owner-average-cost','historical-cost-budget'].includes(line.estimatingBasis||''))||(line.evidence?.basis==='sourced-market-average'&&line.estimatingBasis==='sourced-market-average')||(line.evidence?.basis==='regional-planning-average'&&line.estimatingBasis==='regional-planning-average'));
@@ -247,7 +248,12 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     if (!line.description.trim() || !line.unit.trim() || !line.quantitySource.trim()) throw new Error("Every cost line needs a description, unit and quantity source");
     const needsPositiveCost = !fixedChargeFor(line)?.zeroDirect;
     finite(line.quantity, "Quantity", true); finite(line.unitCost, "Unit cost", needsPositiveCost);
-    const cost = line.quantity * line.unitCost; finite(cost, "Extended cost", needsPositiveCost);
+    // A fixed hourly service is sold at its released price, and the book's own cost cells for it are historical
+    // conversions that are never read (pricing release rule). Its cost is what an hour of our time costs:
+    // the owner hour (owner, 8 December 2026), unless payroll, a written quote or a market replacement says otherwise.
+    const ownHours = useNetPolicy && bookHourlyWithoutEvidence(line) ? fixedChargeFor(line)!.hours! : 0;
+    const unitCost = ownHours ? Math.round(ownHours*ownerHourCost(finance.ownerSalaryOverheadAnnual??200000)*100)/100 : line.unitCost;
+    const cost = line.quantity * unitCost; finite(cost, "Extended cost", needsPositiveCost);
     if (line.category === "materials") {
       if (!line.landed) warn("landed-cost-missing", `${line.id}: net cost, tax, freight, delivery, waste, storage and handling must be itemized before a firm proposal.`, modeled?"review":"block");
       else if (Math.abs(landedUnitCost(line.landed) - line.unitCost) > 1e-8) throw new Error(`${line.id}: landed cost does not match unit cost`);
@@ -267,7 +273,7 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     }
     if(line.category==="owner-production"&&line.ownerLaborTreatment!=="additional-project-labor")warn("owner-salary-double-count",`${line.id}: both owner salaries are already in overhead. Include only additional project labor outside those salaries, and document that treatment.`,"block");
     directByCategory[line.category] += cost;
-    return { ...line, trade, cost };
+    return { ...line, unitCost, trade, cost };
   });
   const coverageIds = new Set<string>();
   for (const c of input.coverage) { if (!(COST_CATEGORIES as readonly string[]).includes(c.category) || !["included","missing","not-applicable"].includes(c.status) || typeof c.reason!=="string") throw new Error("Invalid scope coverage"); if (coverageIds.has(c.category)) throw new Error("Duplicate scope coverage category"); coverageIds.add(c.category); }
@@ -293,8 +299,6 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     if(!useNetPolicy) return undefined;
     const bookCharge=fixedChargeFor(line);
     if (bookCharge?.visitMinimum) minimumIndexes.push(index);
-    if(bookCharge?.hours && line.evidence.basis!=="payroll" && line.evidence.basis!=="written-quote" && line.evidence.basis!=="market-replacement")
-      warn("fixed-rate-cost","Verify the loaded labor cost or trade quote for the fixed hourly service.","block");
     const fixed=bookCharge?.price??line.fixedSaleUnitPrice;
     if(fixed!==undefined) finite(fixed,"Fixed selling rate");
     return fixed===undefined?undefined:Math.round(fixed*line.quantity*100)/100;

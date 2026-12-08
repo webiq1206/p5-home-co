@@ -29,7 +29,17 @@ jobs:
           node-version: 24
       - run: npm ci --no-audit --no-fund
       - name: Estimator and metadata regressions
-        run: node --import tsx --test --test-concurrency=1 tests/p5-*.test.ts
+        # The Node 24 runner has twice died inside V8 ("Check failed: jit_page_") in a test file that passes
+        # everywhere else. That one crash, and nothing else, is run once more; a failing test still fails the job.
+        run: |
+          set -o pipefail
+          if node --import tsx --test --test-concurrency=1 tests/p5-*.test.ts 2>&1 | tee p5-tests.log; then exit 0; fi
+          if grep -q "Check failed: jit_page_" p5-tests.log; then
+            echo "::warning::The Node runner crashed inside V8. Running the suite once more."
+            node --import tsx --test --test-concurrency=1 tests/p5-*.test.ts
+          else
+            exit 1
+          fi
       - run: npm run build
       - run: npx playwright install --with-deps chromium || npx playwright install chromium
       - name: Production app responsive and public metadata audit

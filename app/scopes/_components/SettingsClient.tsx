@@ -96,8 +96,12 @@ export default function SettingsClient({ initial, canManage, divisions }: { init
           <input inputMode="decimal" value={rateText} disabled={disabled} onChange={(e) => setRateText(e.target.value)} />
         </label>
         <label className="sc-field">
-          <span>P5&apos;s own cost per hour (optional, only used to show internal margin)</span>
-          <input id="p5-labor-cost" inputMode="decimal" value={costText} disabled={disabled} onChange={(e) => setCostText(e.target.value)} />
+          <span>What an hour of our own labor costs us</span>
+          <input id="p5-labor-cost" inputMode="decimal" placeholder="48.08" value={costText} disabled={disabled} onChange={(e) => setCostText(e.target.value)} />
+          <small className="sc-muted">
+            Left empty, an hour costs $48.08: what an owner hour costs (owner salary over two owners and 2,080 hours). Enter wages and burden
+            here when a crew member does the work. The customer&apos;s hourly price does not change.
+          </small>
         </label>
         <label className="sc-field">
           <span>Handyman trip charge (customer price)</span>

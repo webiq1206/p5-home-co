@@ -1,5 +1,5 @@
 "use client";
-/* eslint-disable @typescript-eslint/no-explicit-any -- the cost record is free-form saved JSON, carried through field for field */
+ 
 /**
  * The costs of one estimate, line by line (owner, 4 December 2026: the raw
  * text box is replaced by a real editor). It reads and writes the same record

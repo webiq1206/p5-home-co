@@ -26,7 +26,7 @@ test('included-work reconciliation is operation-based, not tied to a fixture or 
  const result=catalogResolution(mapping,config,[],new Date(date));assert.equal(result.rules.length,1);assert.deepEqual(mapping.tasks[1].existingLineIds,['scope-1']);
 });
 for(const kind of ['missing evidence','uncertain evidence','negated evidence','separate work','different quantity','different place','ambiguous installation','materials','separate buildings'])test(`does not silently merge ${kind}`,()=>{
- const mapping=fixture();let configuration=structuredClone(config);let scope:ReviewedScope|undefined;
+ const mapping=fixture();const configuration=structuredClone(config);let scope:ReviewedScope|undefined;
  if(kind==='missing evidence')mapping.tasks[1].additions[0].quantityEvidence='3 old fixtures';
  if(kind==='uncertain evidence')mapping.tasks[1].additions[0].quantityEvidence='Removal may be included in installation labor';
  if(kind==='negated evidence')mapping.tasks[1].additions[0].quantityEvidence='Removal not included in installation labor';

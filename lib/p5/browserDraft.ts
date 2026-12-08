@@ -154,7 +154,7 @@ export async function loadCachedFiles(draftId:string):Promise<File[]>{
     const tx=db.transaction('files','readonly');
     // Do not deserialize every archived project's potentially gigabyte-sized files.
     const r=tx.objectStore('files').openCursor(IDBKeyRange.bound(`${draftId}:`,`${draftId}:\uffff`));
-    let files:File[]=[];let bytes=0;
+    const files:File[]=[];let bytes=0;
     r.onsuccess=()=>{try{const item=r.result;if(!item)return;const x=item.value;
       const file=x.bytes instanceof ArrayBuffer?new File([x.bytes],x.name,{type:x.type,lastModified:x.lastModified}):x.file;
       if(x.draftId!==draftId||!(file instanceof File)||!file.size||(x.size!==undefined&&file.size!==x.size))throw new Error('A saved project file could not be fully recovered. Select the original file again before continuing.');
