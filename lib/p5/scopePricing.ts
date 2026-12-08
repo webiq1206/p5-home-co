@@ -2213,7 +2213,7 @@ export async function priceDetailedScope(scope:ReviewedScope,configuration:Estim
   // Findings written by a model stage (inventory, mapping, audit) as opposed to ones this code computed.
   const opinions=new Set<string>();
   // Tasks carried OUT of the total as "to confirm, quote after a site visit".
-  let carriedOut:{id:string;description:string}[]=[];
+  const carriedOut:{id:string;description:string}[]=[];
   const auditTrail:{version:string;catalog:{version:string|null;importedAt:string|null;rates:number};scopeHash:string;tasks:unknown[];adjustments:unknown;research:unknown;verification:unknown;issues:string[];policyDecisions?:unknown[];advisoryProvenance?:AdvisoryReviewRecord[]}={version:'complete-scope-v3',
     // The catalog snapshot this estimate was priced from, so a later price book edit never makes an old estimate unexplainable.
     catalog:{version:configuration.catalogVersion||configuration.planningCatalog?.version||null,importedAt:configuration.planningCatalog?.importedAt||null,rates:configuration.planningCatalog?.rates.length||0},scopeHash:createHash('sha256').update(JSON.stringify({scope:pricingScope,configuration})).digest('hex'),tasks:[],adjustments:null,research:null,verification:null,issues:[]};

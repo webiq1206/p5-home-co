@@ -55,7 +55,7 @@ export default async function SettingsPage() {
         <label className="app-label">What an hour of our own labor costs us ($)
           <input className="app-input" name="internalLaborRate" type="number" inputMode="decimal" step="0.01" min="0" max="500" defaultValue={s.internalLabor?.costRatePerHour ?? 0} disabled={!isAdmin} />
         </label>
-        <p className="app-muted">Wages and burden. It prices the hours logged on a job. Until both boxes are ticked, safe cash shows as provisional and one item stays open under Needs your attention.</p>
+        <p className="app-muted">Wages and burden of a crew member. It prices the hours logged on a job. Leave it at 0 for the owners&apos; own hours: owner pay is already in the overhead every job carries, so job profit here is what is left after all owner pay, and a figure for owner hours would count that pay twice. Until both boxes are ticked, safe cash shows as provisional and one item stays open under Needs your attention.</p>
         {isAdmin ? (
           <div className="app-savebar"><button className="app-btn app-btn-primary" type="submit">Save settings</button></div>
         ) : (

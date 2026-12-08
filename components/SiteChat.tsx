@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { track, trackAcceptedInquiry } from "../app/analytics";
@@ -227,9 +228,9 @@ export default function SiteChat() {
             <button className="button button-dark" type="submit" disabled={pending} aria-busy={pending}>
               {phase === "note" ? "Continue" : pending ? "Sending" : "Send to the team"}
             </button>
-            <a className={styles.continue} href="/quote">
+            <Link className={styles.continue} href="/quote">
               Prefer a short form? Request a quote
-            </a>
+            </Link>
           </div>
         </form>
       )}
@@ -237,9 +238,9 @@ export default function SiteChat() {
         <div className={styles.composer}>
           <p className={styles.sentNote}>We have your message. We answer your questions and help you work out the next step. Save our contact so you have Nick&apos;s number when we call.</p>
           <SaveContactButton className={styles.continue} location="chat_thanks" />
-          <a className={styles.continue} href="/quote">
+          <Link className={styles.continue} href="/quote">
             Request a quote
-          </a>
+          </Link>
         </div>
       )}
     </div>

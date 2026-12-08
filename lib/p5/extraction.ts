@@ -213,7 +213,7 @@ function providers(_files:readonly AnalysisFile[]=[]): Provider[] {
 
 /** An account that is out of credit refuses every request; skip it for a while instead of asking per page.
  * Live 2026-09-22: every page tried Anthropic twice (bytes, then text layer) before OpenAI read it. */
-let anthropicParkedUntil=0;
+const anthropicParkedUntil=0;
 export const ANTHROPIC_CREDIT_PARK_MS=Number(process.env.P5_ANTHROPIC_PARK_MS||10*60*1000);
 export const creditRefusal=(detail:string)=>/credit balance is too low|insufficient.{0,20}credit|billing/i.test(detail);
 

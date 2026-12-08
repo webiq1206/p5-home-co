@@ -233,7 +233,9 @@ const kitchenRemodel: Builder = ({ answers: a, property }) => {
 
   const crossCheck: CrossCheck =
     scope === "refresh"
-      ? { low: [{ code: "90-20-07", qty: 1 }], high: [{ code: "90-20-07", qty: 1 }], basis: "Kitchen refresh assembly" }
+      ? // The book's refresh assembly is one typical (medium) kitchen. The plausible range follows the kitchen's
+        // size, so a small kitchen with a budget counter is not sent to review for being smaller than typical.
+        { low: [{ code: "90-20-07", qty: Math.min(1, k.floor / KITCHEN.medium.floor) }], high: [{ code: "90-20-07", qty: Math.max(1, k.floor / KITCHEN.medium.floor) }], basis: "Kitchen refresh assembly, by kitchen size" }
       : {
           low: [{ code: "90-20-02", qty: k.floor }, ...(island ? [{ code: "90-20-03", qty: 1 }] : [])],
           high: [{ code: "90-20-01", qty: 1 }, ...(island ? [{ code: "90-20-03", qty: 1 }] : [])],

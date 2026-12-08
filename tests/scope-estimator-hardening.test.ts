@@ -196,3 +196,15 @@ test("a corrected client email or address is noticed; the same address in anothe
   assert.equal(clientFieldsDiffer(old, clientFieldsFor({ ...project, client_email: "pat.nelson@example.com" })), true);
   assert.equal(clientFieldsDiffer(old, clientFieldsFor({ ...project, project_address: "2004 Primrose Dr, Nampa, ID 83686" })), true);
 });
+
+test("a scope saved with a size read as a count is corrected on its next save, and a person's count is kept", async () => {
+  const { withoutSizesAsCounts } = await import("../app/lib/scopes/engine.ts");
+  const q = (value: number) => ({ measurementId: null, value, unit: null, factor: null, estimated: false });
+  const base = { phase: "construction", division: "12", bucket: "approved", certainty: "confirmed", performer: "subcontractor", evidence: [], description: "" };
+  const saved = { ...emptyScope(), tasks: [{ ...base, id: "i", title: "Install a new 5-foot kitchen island.", costCode: "90-20-03", quantity: q(5) }] } as unknown as ScopeDoc;
+  const fixed = withoutSizesAsCounts(saved);
+  assert.equal(fixed.tasks[0].quantity?.value, 1);
+  assert.equal(saved.tasks[0].quantity?.value, 5, "the stored scope is not changed in place");
+  const set = { ...emptyScope(), tasks: [{ ...base, id: "i", title: "Install a new 5-foot kitchen island.", costCode: "90-20-03", quantity: q(5), edited: ["quantity"] }] } as unknown as ScopeDoc;
+  assert.equal(withoutSizesAsCounts(set), set);
+});

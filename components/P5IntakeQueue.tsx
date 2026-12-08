@@ -29,20 +29,42 @@ export default function P5IntakeQueue(){
    {nextCursor&&<button type="button" className="app-btn app-btn-quiet" disabled={busy} onClick={()=>void load(nextCursor)}>Show older requests</button>}
    <button type="button" className="app-btn app-btn-quiet" disabled={busy} onClick={()=>void load()}>{busy?'Checking':'Check for new requests'}</button>
   </div>}
-  {saved&&<article aria-label="Submitted project details">
-   <h3>{intakeReference(saved.projectId,saved.reference)} · Submitted revision {saved.revision}</h3>
-   <p>Origin: {name(saved.originSite)}. Receiving site: {name(saved.currentSite)}. Primary project team: {saved.routing.teamName}.</p>
-   <p>Team recipient: {INTAKE_RECIPIENTS[saved.currentSite]}</p>
-   <p>Supporting work: {saved.routing.supportingServices.join(', ')||'None selected'}</p>
-   <h4>Customer and follow-up</h4><p>{saved.contact.name}<br/>Email: {saved.contact.email||'Not provided'}<br/>Phone: {saved.contact.phone||'Not provided'}<br/>Preferred contact: {saved.contact.preferredContact}</p>
-   <h4>Submitted scope</h4><p style={{whiteSpace:'pre-wrap'}}>{saved.scope.text}</p>
-   <dl>{([['Desired outcome',saved.details.desiredOutcome],['Project context',saved.details.workContext],['Budget',saved.details.budget],...Object.entries(saved.scope.answers).map(([field,value])=>[SCOPE_FIELDS[field as keyof typeof SCOPE_FIELDS]?.label||field,value])] as Array<[string,string|undefined]>).filter(([,value])=>value).map(([label,value])=><div key={label}><dt><strong>{label}</strong></dt><dd style={{whiteSpace:'pre-wrap'}}>{value}</dd></div>)}</dl>
-   <h4>Details to resolve</h4>{saved.unresolved.length?<ul>{saved.unresolved.map((note,i)=><li key={i}>{note}</li>)}</ul>:<p>No unresolved details were recorded at submission. Review the full scope before preparing an estimate.</p>}
-   <h4>Original submitted files</h4><p>Downloads require administrator sign-in and verify the saved file bytes for this revision.</p>
-   <ul>{saved.scope.uploads.map(f=><li key={f.id}><a href={`/api/admin/p5-intake/file?draftId=${encodeURIComponent(saved.draftId)}&revision=${saved.revision}&fileId=${encodeURIComponent(f.id)}`}>{f.name}</a> ({f.size.toLocaleString()} bytes)</li>)}</ul>
-   <details><summary>Complete submitted conversation</summary><ol>{saved.details.transcript.map((m,i)=><li key={`${m.id}:${i}`}><strong>{m.role==='user'?'Customer':'Project assistant'}</strong>{m.caption&&<p>{m.caption}</p>}{m.label&&<p><strong>{m.label}</strong></p>}<p style={{whiteSpace:'pre-wrap'}}>{m.text}</p>{m.files?.length?<ul>{m.files.map((file,j)=><li key={j}>{file}</li>)}</ul>:null}</li>)}</ol></details>
-   <details><summary>Saved extraction and file-reading evidence</summary><pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(saved.scope.extraction,null,2)}</pre></details>
-   <h4>Delivery status</h4><ul>{(['customer','team','crm'] as const).map(channel=><li key={channel}>{channel}: {selected?.delivery[channel]?.status||'unconfirmed'}{selected?.delivery[channel]?.reason&&<p>{deliveryReason(selected.delivery[channel].reason)}</p>}<small>Attempts: {selected?.delivery[channel]?.attempts||0}{selected?.delivery[channel]?.nextAttemptAt?` · Eligible after: ${new Date(selected.delivery[channel].nextAttemptAt!).toLocaleString()}`:''}</small></li>)}</ul>
+  {saved&&<article aria-label="Submitted project details" style={{display:'grid',gap:12}}>
+   <div className="app-card">
+    <h2>{intakeReference(saved.projectId,saved.reference)} · Revision {saved.revision}</h2>
+    <p className="app-big">{saved.contact.name}</p>
+    <p className="app-muted">{saved.routing.teamName} · Preferred contact: {saved.contact.preferredContact}</p>
+    <div className="app-btns">
+     {saved.contact.phone&&<a className="app-btn" href={`tel:${saved.contact.phone}`}>Call {saved.contact.phone}</a>}
+     {saved.contact.email&&<a className="app-btn app-btn-quiet" href={`mailto:${saved.contact.email}`}>Email</a>}
+    </div>
+    {!saved.contact.phone&&!saved.contact.email&&<p className="app-muted">No phone or email was provided.</p>}
+   </div>
+   <div className="app-card">
+    <h2>What they asked for</h2>
+    <p style={{whiteSpace:'pre-wrap'}}>{saved.scope.text}</p>
+    <ul className="app-list">{([['Desired outcome',saved.details.desiredOutcome],['Project context',saved.details.workContext],['Budget',saved.details.budget],...Object.entries(saved.scope.answers).map(([field,value])=>[SCOPE_FIELDS[field as keyof typeof SCOPE_FIELDS]?.label||field,value])] as Array<[string,string|undefined]>).filter(([,value])=>value).map(([label,value])=><li key={label}><b>{label}</b><span style={{whiteSpace:'pre-wrap'}}>{value}</span></li>)}</ul>
+   </div>
+   <div className="app-card">
+    <h2>Details to resolve</h2>
+    {saved.unresolved.length?<ul className="app-list">{saved.unresolved.map((note,i)=><li key={i}>{note}</li>)}</ul>:<p className="app-muted">Nothing was left open at submission. Read the full scope before preparing an estimate.</p>}
+   </div>
+   <div className="app-card">
+    <h2>Files they sent</h2>
+    {saved.scope.uploads.length?<ul className="app-list">{saved.scope.uploads.map(f=><li key={f.id}><a href={`/api/admin/p5-intake/file?draftId=${encodeURIComponent(saved.draftId)}&revision=${saved.revision}&fileId=${encodeURIComponent(f.id)}`}><b>{f.name}</b></a><small>{f.size>=1048576?`${(f.size/1048576).toFixed(1)} MB`:`${Math.max(1,Math.round(f.size/1024))} KB`}</small></li>)}</ul>:<p className="app-muted">No files were sent with this request.</p>}
+    <p className="app-muted">A download needs an administrator sign-in and checks the saved file for this revision.</p>
+   </div>
+   <div className="app-card">
+    <h2>Where it went</h2>
+    <ul className="app-list">{(['customer','team','crm'] as const).map(channel=>{const d=selected?.delivery[channel];const status=d?.status||'unconfirmed';
+     return <li key={channel}><b>{channel==='customer'?'Customer confirmation':channel==='team'?'Team email':'P5 lead and HubSpot'}</b>
+      <span className={`app-badge ${/sent|delivered|accepted|complete/i.test(status)?'app-badge-good':/fail|error|review/i.test(status)?'app-badge-bad':'app-badge-wait'}`}>{status}</span>
+      {d?.reason&&<small>{deliveryReason(d.reason)}</small>}
+      <small>Attempts: {d?.attempts||0}{d?.nextAttemptAt?` · Eligible after: ${new Date(d.nextAttemptAt).toLocaleString()}`:''}</small></li>;})}</ul>
+    <p className="app-muted">Origin: {name(saved.originSite)}. Receiving site: {name(saved.currentSite)}. Team recipient: {INTAKE_RECIPIENTS[saved.currentSite]}. Supporting work: {saved.routing.supportingServices.join(', ')||'none selected'}.</p>
+   </div>
+   <details className="app-details"><summary>The whole conversation</summary><ul className="app-list">{saved.details.transcript.map((m,i)=><li key={`${m.id}:${i}`}><b>{m.role==='user'?'Customer':'Project assistant'}</b>{m.caption&&<small>{m.caption}</small>}{m.label&&<small><strong>{m.label}</strong></small>}<span style={{whiteSpace:'pre-wrap'}}>{m.text}</span>{m.files?.length?<small>{m.files.join(', ')}</small>:null}</li>)}</ul></details>
+   <details className="app-details"><summary>What was read from the files</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12,margin:0,padding:'0 12px 12px'}}>{JSON.stringify(saved.scope.extraction,null,2)}</pre></details>
   </article>}
  </section>;
 }

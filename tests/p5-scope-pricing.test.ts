@@ -1662,7 +1662,7 @@ test('9 LF base and 12 LF wall installation prices labor, cleanup and one suppli
   make('wall','Install 12 LF owner-supplied fully assembled wall cabinets','QA-WALL',12,'12 LF wall cabinets'),
   make('cleanup','Minor cleanup after installation, no demolition','QA-CLEAN',1,'ALLOWANCE: One small cleanup visit for the stated installation'),
  ];
- let researchedProducts:string[]=[];
+ const researchedProducts:string[]=[];
  const response:PricingRequest=async(_instructions,input,search)=>{
   const data=input as any;
   if(search){

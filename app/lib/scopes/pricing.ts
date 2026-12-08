@@ -163,6 +163,11 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const settings = ctx.settings;
   const newPolicy = isNetPricingVersion(doc.pricingVersion);
   const laborRate = newPolicy ? (ctx.service === "handyman" || doc.handymanAllIn ? releasedHandymanHour() : releasedProjectServiceRate()) : laborRateFor(ctx.service, settings);
+  // What an hour of P5 labor costs. Pricing setup's figure when one is entered; otherwise what an owner hour
+  // costs (owner, 8 December 2026: owner salary / 2 owners / 2,080 hours), so a job with our own labor is
+  // never left without a cost. Older pricing versions keep the unknown cost they were saved with.
+  const laborCost: number | null = settings.laborLoadedCost ?? (newPolicy ? ownerHourCost((ctx.finance ?? DEFAULT_FINANCE).ownerSalaryOverheadAnnual ?? 200000) : null);
+  const laborCostAssumed = settings.laborLoadedCost === null && laborCost !== null;
   const fixedLines = new Set<string>();
   const visitMinimumIds = new Set<string>();
   const lines: EstimateLine[] = [];
@@ -218,7 +223,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     // Owner rule: the hourly rate is the customer's price. Overhead, reserve
     // and profit are never added to it, on any service.
     const unitPrice = laborRate;
-    const unitCost = settings.laborLoadedCost;
+    const unitCost = laborCost;
     lines.push({
       id: `${task.id}:labor`,
       taskId: task.id,
@@ -234,7 +239,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       unitPrice,
       price: round2(unitPrice * round2(hours)),
       basis: "internal-labor",
-      source: `P5 labor at $${unitPrice}/hour, billed as is with no markup; hours: ${basisNote}`,
+      source: `P5 labor at $${unitPrice}/hour, billed as is with no markup; hours: ${basisNote}${laborCostAssumed ? `. Our cost: $${laborCost!.toFixed(2)} an hour, what an owner hour costs, until Pricing setup holds another figure` : ""}`,
       optional: task.bucket === "optional",
       allowance: false,
       laborHours: round2(hours),
@@ -505,7 +510,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
 
     const fixed = newPolicy ? fixedBookCharge(entry.code) : undefined;
     const hours = fixed?.hours;
-    const unitCost = fixed ? (hours !== undefined && settings.laborLoadedCost !== null ? hours * settings.laborLoadedCost : fixed.zeroDirect ? 0 : null) : rate.amount;
+    const unitCost = fixed ? (hours !== undefined && laborCost !== null ? hours * laborCost : fixed.zeroDirect ? 0 : null) : rate.amount;
     const unitPrice = fixed?.price ?? sell(rate.amount);
     if (fixed) fixedLines.add(task.id + ":main");
     if (fixed?.visitMinimum) visitMinimumIds.add(task.id + ":main");
@@ -792,8 +797,8 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     const judged = real ? real.marginAfterAllOwnerPay : netMargin;
     const status: ProfitCheck["status"] =
       judged + 1e-9 >= target * 2 ? "high" : judged + 1e-9 >= target ? "on-target" : judged >= target / 2 ? "thin" : "below";
-    if (settings.laborLoadedCost !== null && settings.laborLoadedCost >= laborRate) {
-      notes.push(`P5 labor costs $${settings.laborLoadedCost}/hour and is billed at $${laborRate}/hour, so every labor hour loses money.`);
+    if (laborCost !== null && laborCost >= laborRate) {
+      notes.push(`P5 labor costs $${laborCost}/hour and is billed at $${laborRate}/hour, so every labor hour loses money.`);
     }
     const underwater = base.filter((l) => l.cost !== null && l.price < (l.cost ?? 0) && l.basis !== "trip-charge");
     if (underwater.length) notes.push(`${underwater.length} line${underwater.length === 1 ? " is" : "s are"} priced below cost: ${underwater.slice(0, 3).map((l) => l.description).join("; ")}.`);
