@@ -16,7 +16,7 @@ const ID = "123456789012345";
 
 function browser(options: { hostname?: string; pathname?: string; webdriver?: boolean; disabled?: boolean } = {}) {
   const nodes: Record<string, unknown>[] = [];
-  const window: Record<string, unknown> = { location: { hostname: options.hostname ?? "p5homeco.com", pathname: options.pathname ?? "/quote" } };
+  const window: Record<string, unknown> = { localStorage:{getItem:()=>"v1.1"},sessionStorage:{getItem:()=>options.disabled?"1":null}, location: { hostname: options.hostname ?? "p5homeco.com", pathname: options.pathname ?? "/quote" } };
   const context = vm.createContext({
     window,
     navigator: { webdriver: options.webdriver === true },
@@ -54,19 +54,19 @@ test("there is no pixel without NEXT_PUBLIC_META_PIXEL_ID, and no default id", (
   const loader = read("app/MetaPixel.tsx");
   // Without the id nothing is allowed, so no listener is armed and nothing is rendered.
   assert.match(loader, /const allowed = metaPixelId !== "" && metaPixelAllowedOn\(pathname\);/);
-  assert.match(loader, /if \(!allowed \|\| interacted\) return;/);
-  assert.match(loader, /if \(!allowed \|\| !interacted\) return null;/);
+  assert.match(loader, /hasOptionalTrackingConsent\(\)/);
+  assert.match(loader, /if \(!allowed \|\| !consented\) return null;/);
 });
 
-test("the loader is production only and waits for the first interaction", () => {
+test("the loader is production only and waits for optional tracking consent", () => {
   const layout = read("app/layout.tsx");
   assert.match(layout, /\{process\.env\.NODE_ENV === "production" && <MetaPixel \/>\}/);
   assert.equal((layout.match(/<MetaPixel \/>/g) ?? []).length, 1);
 
   const loader = read("app/MetaPixel.tsx");
-  for (const name of ["pointerdown", "keydown", "scroll", "touchstart"]) assert.match(loader, new RegExp(`"${name}"`));
-  const fallback = Number(loader.match(/IDLE_FALLBACK_MS = (\d+)/)?.[1]);
-  assert.ok(fallback >= 5000, `fallback is ${fallback} ms`);
+  assert.match(loader, /OPTIONAL_TRACKING_EVENT/);
+  assert.match(loader, /consentGranted: true/);
+  assert.equal(metaPixelSnippet({id:ID,hostname:"p5homeco.com"}),"");
   assert.match(loader, /strategy="lazyOnload"/);
   assert.doesNotMatch(loader, /strategy="(afterInteractive|beforeInteractive)"/);
   // The vendor file is requested by the gated snippet and from nowhere else.
@@ -87,19 +87,21 @@ test("the pixel runs on public paths only, never on a private path or in the fra
   // The snippet repeats the same rule, so a late start on a private page sends nothing.
   for (const path of ["/", "/quote", "/estimator", "/admin/lead/1", "/portal/vendor/x", "/scopes", "/estimator/e/token", "/estimator/embed", "/estimate/qa-saved"]) {
     const b = browser({ pathname: path });
-    vm.runInContext(metaPixelSnippet({ id: ID, hostname: "p5homeco.com" }), b.context);
+    vm.runInContext(metaPixelSnippet({ id: ID, hostname: "p5homeco.com", consentGranted:true }), b.context);
     assert.equal(typeof b.window.fbq === "function", metaPixelAllowedOn(path), path);
   }
 });
 
 test("the snippet starts one pixel, with automatic collection off and no visitor details", () => {
   const b = browser();
-  const snippet = metaPixelSnippet({ id: ID, hostname: "p5homeco.com" });
+  const snippet = metaPixelSnippet({ id: ID, hostname: "p5homeco.com", consentGranted:true });
   vm.runInContext(snippet, b.context);
   vm.runInContext(snippet, b.context);
   assert.deepEqual(queued(b.window), [
     ["set", "autoConfig", false, ID],
+    ["consent", "revoke"],
     ["init", ID],
+    ["consent", "grant"],
     ["track", "PageView"],
   ]);
   assert.deepEqual(b.nodes.map((node) => node.src), [META_PIXEL_SCRIPT_URL]);
@@ -109,7 +111,7 @@ test("the snippet starts one pixel, with automatic collection off and no visitor
 });
 
 test("the snippet stays off away from the live host, for automated browsers and when analytics is disabled", () => {
-  const snippet = metaPixelSnippet({ id: ID, hostname: "p5homeco.com" });
+  const snippet = metaPixelSnippet({ id: ID, hostname: "p5homeco.com", consentGranted:true });
   for (const options of [{ hostname: "localhost" }, { hostname: "p5-home-co.replit.app" }, { webdriver: true }, { disabled: true }]) {
     const b = browser(options);
     vm.runInContext(snippet, b.context);
@@ -124,12 +126,12 @@ test("the snippet stays off away from the live host, for automated browsers and 
 test("an accepted inquiry sends one Meta Lead with a category and nothing else", () => {
   const meta: unknown[][] = [];
   const google: unknown[][] = [];
-  Object.assign(globalThis, { window: { dataLayer: google, fbq: (...args: unknown[]) => void meta.push(args) } });
+  Object.assign(globalThis, { window: { localStorage:{getItem:()=>"v1.1"},location:{pathname:"/quote",origin:"https://p5homeco.com"},dataLayer: google, fbq: (...args: unknown[]) => void meta.push(args) } });
   try {
     trackAcceptedInquiry();
     assert.deepEqual(meta, [["track", "Lead", { content_category: "quote_landing_page" }]]);
     // The Google events are unchanged by the pixel.
-    assert.deepEqual(google.map((call) => call[1]), ["generate_lead", "conversion"]);
+    assert.deepEqual(google.filter(c=>c[0]==="event").map((call) => call[1]), ["generate_lead", "conversion"]);
     meta.length = 0;
     trackAcceptedInquiry("instant_estimator");
     assert.deepEqual(meta, [["track", "Lead", { content_category: "instant_estimator" }]]);
@@ -142,14 +144,14 @@ test("every Meta helper is a safe no-op when the pixel is absent", () => {
   // No window at all (server render).
   assert.doesNotThrow(() => trackMetaEvent("Lead", { content_category: "quote_landing_page" }));
   const google: unknown[][] = [];
-  const window: Record<string, unknown> = { dataLayer: google };
+  const window: Record<string, unknown> = { localStorage:{getItem:()=>"v1.1"},location:{pathname:"/quote",origin:"https://p5homeco.com"},dataLayer: google };
   Object.assign(globalThis, { window });
   try {
     assert.doesNotThrow(() => trackMetaEvent("PageView"));
     assert.doesNotThrow(() => trackAcceptedInquiry());
     // The helper never creates fbq by itself: only the gated loader does.
     assert.equal(window.fbq, undefined);
-    assert.equal(google.length, 2);
+    assert.equal(google.filter(c=>c[0]==="event").length, 2);
     // A pixel that throws does not break the form that reported the lead.
     window.fbq = () => {
       throw new Error("blocked");
@@ -175,7 +177,7 @@ test("a Meta Lead is sent from trackAcceptedInquiry only, and never from the fra
     assert.equal(/\bfbq\b|trackMetaEvent/.test(source), false, file);
   }
   // A framed estimator leaves the lead to the brand site that frames it.
-  assert.match(estimator, /if \(!embedded\) trackAcceptedInquiry\("instant_estimator"\)/);
+  assert.match(estimator, /if \(!embedded\) trackAcceptedInquiry\("instant_estimator", clientKey\.current\)/);
   assert.equal((estimator.match(/trackAcceptedInquiry\(/g) ?? []).length, 1);
   assert.match(read("app/estimator/embed/page.tsx"), /<GuidedEstimator[^>]* embedded \/>/);
   // And the pixel is never started inside the frame, so fbq does not exist there.
@@ -187,4 +189,22 @@ test("this is the browser pixel only: no Conversions API route or token", () => 
     const source = read(file);
     assert.equal(/meta-capi|graph\.facebook\.com|ACCESS_TOKEN|fetch\(/.test(source), false, file);
   }
+});
+
+test("a repeated accepted receipt emits one lead and a refusal sends none", () => {
+  const meta: unknown[][] = [], google: unknown[][] = [];
+  let choice="v1.0";
+  const mock = {location:{origin:"https://p5homeco.com",pathname:"/quote"}, localStorage:{getItem:(k:string)=>k==="p5_optional_tracking_v1"?choice:null},fbq:(...a:unknown[])=>meta.push(a),gtag:(...a:unknown[])=>google.push(a)};
+  Object.assign(globalThis,{window:mock});
+  try {
+    assert.equal(trackAcceptedInquiry("instant_estimator","fixture-p5-a"),false);
+    assert.equal(google.length+meta.length,0);
+    choice="v1.1";
+    assert.equal(trackAcceptedInquiry("instant_estimator","fixture-p5-a"),true);
+    assert.equal(trackAcceptedInquiry("instant_estimator","fixture-p5-a"),false);
+    assert.equal(meta.length,1);
+    assert.equal(google.filter(row=>row[1]==="generate_lead").length,1);
+    assert.equal(google.filter(row=>row[1]==="conversion").length,1);
+    assert.equal(JSON.stringify([google,meta]).includes("fixture-p5-a"),false);
+  } finally {Reflect.deleteProperty(globalThis,"window");}
 });

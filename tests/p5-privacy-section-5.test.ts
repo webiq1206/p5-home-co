@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 
 const page = readFileSync("app/legal/privacy/page.tsx", "utf8");
 
-const section = page.slice(page.indexOf("<h2>5. Cookies and analytics</h2>"), page.indexOf("<h2>6. How long we keep it</h2>"));
+const section = page.slice(page.search(/<h2[^>]*>5\. Cookies and analytics<\/h2>/), page.indexOf("<h2>6. How long we keep it</h2>"));
 
 test("privacy section 5 states enhanced conversions are off and remarketing is on", () => {
-  assert.ok(section.includes("<h2>5. Cookies and analytics</h2>"));
+  assert.match(section, /<h2[^>]*>5\. Cookies and analytics<\/h2>/);
   assert.match(section, /The public website uses analytics and marketing cookies/);
   assert.match(section, /The portals use a strictly necessary cookie to keep you signed in/);
   assert.ok(section.includes("We do not currently send your name, email, phone number or project details to Google.{\" \"}"));

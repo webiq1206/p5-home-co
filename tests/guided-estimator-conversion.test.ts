@@ -21,7 +21,7 @@ const reportBody = source.slice(reportStart, reportEnd).replace(
 function run(status: number, embedded: boolean) {
   const calls: string[] = [];
   vm.runInNewContext(successBlock, {
-    json: { ok: true, estimate: {} }, response: { status }, embedded,
+    clientKey: {current:"fixture"}, json: { ok: true, estimate: {} }, response: { status }, embedded,
     setEstimate: () => calls.push("show-result"),
     report: (name: string) => calls.push(name),
     trackAcceptedInquiry: () => calls.push("Lead"),
@@ -51,9 +51,9 @@ test("embedded duplicate sends no beacon, tag event or host completion message",
     const tags: unknown[] = [];
     const beacons: string[] = [];
     const context = vm.createContext({
-      json: { ok: true, estimate: {} }, response: { status }, embedded: true,
+      clientKey: {current:"fixture"}, json: { ok: true, estimate: {} }, response: { status }, embedded: true,
       setEstimate: () => {}, trackAcceptedInquiry: () => assert.fail("iframe must not send its own Lead"),
-      Blob, session: { current: "synthetic-session" }, brand: { id: "handyman" },
+      hasOptionalTrackingConsent:()=>true, track:(...args:unknown[])=>tags.push(args), Blob, session: { current: "synthetic-session" }, brand: { id: "handyman" },
       flow: { id: "repairs" }, attribution: { current: {} }, extra: {}, name: "completed",
       navigator: { sendBeacon: (url: string) => { beacons.push(url); return true; } },
       window: { scrollTo: () => {}, gtag: (...args: unknown[]) => tags.push(args), parent: { postMessage: (message: unknown) => messages.push(message) } },
@@ -65,7 +65,7 @@ test("embedded duplicate sends no beacon, tag event or host completion message",
     assert.equal(tags.length, count);
     assert.equal(beacons.length, count);
     if (count) assert.deepEqual(JSON.parse(JSON.stringify(messages[0])), {
-      type: "p5-estimator", name: "estimator_completed", brand: "handyman", project: "repairs",
+      type: "p5-estimator", name: "estimator_completed", brand: "handyman", project: "repairs", optionalTrackingConsent: true,
     });
   }
 });
