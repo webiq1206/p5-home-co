@@ -92,12 +92,13 @@ export default function ScopeView({ ws, onWorkspace, onPlay }: Props) {
           <p className="sc-muted">Often left out of walkthrough notes. Nothing here is priced until you add it.</p>
           {suggested.map((t) => (
             <div key={t.id} className="sc-suggest">
-              <div>
-                <b>{t.title}</b> <span className="sc-muted">{divisionLabel(t.division)}</span>
+              <div className="sc-suggest-body">
+                <b className="sc-suggest-title">{t.title}</b>
+                <span className="sc-suggest-division">{divisionLabel(t.division)}</span>
                 <p>{t.description}</p>
               </div>
               <div className="sc-actions">
-                <button type="button" className="sc-btn sc-btn-small" onClick={() => run([{ op: "task", task: { ...t, certainty: "confirmed" } }])}>Add</button>
+                <button type="button" className="sc-btn sc-btn-small sc-btn-primary" onClick={() => run([{ op: "task", task: { ...t, certainty: "confirmed" } }])}>Add</button>
                 <button type="button" className="sc-btn sc-btn-small" onClick={() => run([{ op: "remove-task", id: t.id }])}>Not needed</button>
               </div>
             </div>
