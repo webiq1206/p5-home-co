@@ -187,6 +187,43 @@ export function splitCombinedLines(doc: ScopeDoc): { split: { taskId: string; ad
   return { split };
 }
 
+/**
+ * A size is not a count.
+ *
+ * Owner, 8 December 2026: "Install a new 5-foot kitchen island" was priced as
+ * 5 EA of the add-an-island line, $58,899.99 for one island. The 5 was the
+ * island's length. When a line the book sells each carries a count that the
+ * line's own words give as a dimension ("5-foot", "5 ft", "60 inch", "5 LF")
+ * and nowhere as a number of things, the count is wrong. The words "a", "an"
+ * or "one" in the title make it one; otherwise the quantity is cleared and
+ * asked. A quantity a person set is never touched.
+ */
+const SIZE_UNITS = String.raw`(?:foot|feet|ft|lf|linear\s+f(?:oo|ee)t|inch(?:es)?|in|sf|sq\.?\s*ft|square\s+f(?:oo|ee)t|['"’”])`;
+const ONE_OF = /^(?:install|add|build|replace|provide|supply|remove|construct|frame)?\s*(?:a|an|one|1)\s+(?:new\s+)?\S/i;
+
+export function correctSizeAsCount(doc: ScopeDoc): { corrected: { taskId: string; from: number; to: number | null }[] } {
+  const corrected: { taskId: string; from: number; to: number | null }[] = [];
+  for (const task of doc.tasks) {
+    const q = task.quantity;
+    if (!q || q.measurementId || task.edited?.includes("quantity") || typeof q.value !== "number" || !(q.value > 1)) continue;
+    const line = costBookEntry(task.costCode);
+    if (!line || !COUNT_UNITS.has(line.uom.trim().toUpperCase())) continue;
+    if (q.unit && !COUNT_UNITS.has(q.unit.trim().toUpperCase())) continue;
+    const text = `${task.title} ${task.description}`;
+    const n = String(q.value).replace(".", String.raw`\.`);
+    const asSize = new RegExp(String.raw`(?<![\d.])${n}\s*-?\s*${SIZE_UNITS}(?![a-z])`, "i");
+    if (!asSize.test(text)) continue;
+    // "5 islands, each 5 feet" is five: the same number used as a count anywhere keeps it.
+    const asCount = new RegExp(String.raw`(?<![\d.])${n}(?![\d.])(?!\s*-?\s*${SIZE_UNITS}(?![a-z]))`, "i");
+    if (asCount.test(text)) continue;
+    const to = ONE_OF.test(task.title.trim()) ? 1 : null;
+    corrected.push({ taskId: task.id, from: q.value, to });
+    task.quantity = to === null ? null : { measurementId: null, value: 1, unit: line.uom, factor: null, estimated: false };
+    task.notes = [task.notes, `The ${q.value} in the wording is a size, not a count${to === 1 ? ": priced as one." : ": the count is asked."}`].filter(Boolean).join(" ");
+  }
+  return { corrected };
+}
+
 // ---------------------------------------------------------------------------
 // The closest lines in the whole book, for the second matching pass.
 // ---------------------------------------------------------------------------

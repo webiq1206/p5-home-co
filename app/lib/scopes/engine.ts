@@ -16,7 +16,7 @@ import {loadProjectServiceDefaults} from "../../../lib/p5/projectServicePolicy.t
 import type { FinancePolicy } from "../../../lib/p5/pricing.ts";
 import type { FinishTier } from "../../../lib/p5/priceBook.ts";
 import { chooseCostCodes, extractScope, transcribe, type RematchRequest, type SourceInput } from "./ai.ts";
-import { applyRematch, correctAssemblyCodes, needsRematch, recoverStatedQuantities, shortlist, splitCombinedLines, taskUnit } from "./matching.ts";
+import { applyRematch, correctAssemblyCodes, correctSizeAsCount, needsRematch, recoverStatedQuantities, shortlist, splitCombinedLines, taskUnit } from "./matching.ts";
 import { supportingSuggestions } from "./checklist.ts";
 import { costBookEntry, costBookVersion } from "./costbook.ts";
 import { activeRelease, runWithPricing } from "../pricing-release/runtime.ts";
@@ -84,7 +84,7 @@ export async function savedFinance(): Promise<FinancePolicy | undefined> {
 export async function improveMatches(
   doc: ScopeDoc,
   choose: typeof chooseCostCodes = chooseCostCodes,
-): Promise<{ recovered: number; corrected: number; offered: number; rematched: number; split: number }> {
+): Promise<{ recovered: number; corrected: number; offered: number; rematched: number; split: number; sized: number }> {
   const { recovered } = recoverStatedQuantities(doc);
   const { corrected } = correctAssemblyCodes(doc);
   const split = splitCombinedLines(doc).split.length;
@@ -111,7 +111,9 @@ export async function improveMatches(
   }
   // A new code may itself be a whole-project rate picked for a part of the house.
   const again = correctAssemblyCodes(doc).corrected.length;
-  return { recovered, corrected: corrected.length + again, offered: requests.length, rematched, split };
+  // Last, on the final codes: a length or area written into a line sold each is not a count.
+  const sized = correctSizeAsCount(doc).corrected.length;
+  return { recovered, corrected: corrected.length + again, offered: requests.length, rematched, split, sized };
 }
 
 export async function compute(project: ProjectRow, doc: ScopeDoc, settings?: ScopeSettings): Promise<Computed> {

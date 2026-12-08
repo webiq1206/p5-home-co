@@ -175,7 +175,7 @@ test("a pick from the second pass is used only when it is real, was offered and 
     return requests.map((r) => ({ taskId: r.taskId, code: r.taskId === "island" ? "12-32-06" : null, reason: "test" }));
   });
   assert.deepEqual(seen.sort(), ["island", "lath"]);
-  assert.deepEqual(report, { recovered: 1, corrected: 1, offered: 2, rematched: 1, split: 0 });
+  assert.deepEqual(report, { recovered: 1, corrected: 1, offered: 2, rematched: 1, split: 0, sized: 0 });
   assert.equal(whole.tasks.find((t) => t.id === "porch")?.costCode, "06-15-06");
   assert.equal(whole.tasks.find((t) => t.id === "permit")?.quantity?.value, 1);
 });
@@ -242,4 +242,40 @@ test("doors and trim written as one line become two: doors counted each, trim by
   assert.ok(readFileSync(new URL("../app/lib/scopes/ai.ts", import.meta.url), "utf8").includes("One task is one cost book line"));
   const gaps = readFileSync(new URL("../app/lib/scopes/gaps.ts", import.meta.url), "utf8");
   assert.ok(gaps.includes("How many for ${t.title.toLowerCase()}?"), "a count is not asked as 'how many each'");
+});
+
+test("a size in the wording is never priced as a count", async () => {
+  // Owner, 8 December 2026: one 5-foot island was priced as 5 EA, $58,899.99.
+  const { correctSizeAsCount } = await import("../app/lib/scopes/matching.ts");
+  const q = (value: number, unit: string | null = null) => ({ measurementId: null, value, unit, factor: null, estimated: false });
+  const island = doc([task({ id: "i", title: "Install a new 5-foot kitchen island.", costCode: "90-20-03", quantity: q(5) })]);
+  assert.deepEqual(correctSizeAsCount(island).corrected, [{ taskId: "i", from: 5, to: 1 }]);
+  assert.equal(island.tasks[0].quantity?.value, 1);
+  assert.equal(island.tasks[0].quantity?.unit, "EA");
+  const { p, by } = priced(island);
+  void p;
+  assert.ok(by("i").every((l) => l.quantity === 1), "one island is priced once");
+
+  // No "a" or "one" in the title: the count is asked, never guessed.
+  const vague = doc([task({ id: "v", title: "Kitchen island, 8 ft", costCode: "90-20-03", quantity: q(8, "EA") })]);
+  assert.deepEqual(correctSizeAsCount(vague).corrected, [{ taskId: "v", from: 8, to: null }]);
+  assert.equal(vague.tasks[0].quantity, null);
+
+  // Left alone: a real count, a count that happens to equal a size, a person's quantity, a line sold by the foot.
+  for (const t of [
+    task({ id: "a", title: "Paint 5 interior doors", costCode: "09-91-05", quantity: q(5) }),
+    task({ id: "b", title: "Install 5 islands, each 5 feet long", costCode: "90-20-03", quantity: q(5) }),
+    task({ id: "c", title: "Install a new 5-foot kitchen island", costCode: "90-20-03", quantity: q(5), edited: ["quantity"] }),
+    task({ id: "d", title: "Paint 400 ft of trim", costCode: "09-91-04", quantity: q(400, "LF") }),
+    task({ id: "e", title: "Install a new 5-foot kitchen island", costCode: "90-20-03", quantity: q(1) }),
+  ]) {
+    const one = doc([t]);
+    assert.equal(correctSizeAsCount(one).corrected.length, 0, t.title);
+    assert.equal(one.tasks[0].quantity?.value, t.quantity?.value, t.title);
+  }
+
+  const fresh = doc([task({ id: "i", title: "Install a new 5-foot kitchen island.", costCode: "90-20-03", quantity: q(5) })]);
+  assert.equal((await improveMatches(fresh, async () => [])).sized, 1);
+  const { readFileSync } = await import("node:fs");
+  assert.ok(readFileSync(new URL("../app/lib/scopes/ai.ts", import.meta.url), "utf8").includes("A size is not a count"));
 });
