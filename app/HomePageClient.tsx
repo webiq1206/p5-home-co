@@ -24,6 +24,7 @@ import SiteChrome from "@/components/SiteChrome";
 import { FamilyButton } from "@/components/family/Button";
 import { HeroPhoto } from "@/components/family/HeroPhoto";
 import HeroWalkthrough from "@/components/HeroWalkthrough";
+import { PhotoView } from "@/components/PhotoView";
 import CompanyFinder from "@/components/CompanyFinder";
 import {
   imageVariantFor,
@@ -60,6 +61,12 @@ const HERO_IMAGE_PHONE = {
   height: 608,
   unoptimized: true,
 };
+
+const roomPhotos = [
+  { ...DRIVE_DINING_ROOM, label: "Dining room" },
+  { ...DRIVE_KITCHEN, label: "Kitchen" },
+  { ...DRIVE_PRIMARY_BATH, label: "Primary bath" },
+];
 
 type CompanyKey = "construction" | "remodeling" | "cabinetry" | "handyman" | "adu";
 
@@ -546,40 +553,23 @@ export default function Home() {
             </p>
           </Reveal>
           <div className="content-shell featured-project-grid featured-project-grid-3" role="list">
-            <div className="featured-project-shot" role="listitem">
-              <img
-                src={DRIVE_DINING_ROOM.src}
-                style={{ objectPosition: "50% 62%" }}
-                alt={DRIVE_DINING_ROOM.alt}
-                width={DRIVE_DINING_ROOM.width}
-                height={DRIVE_DINING_ROOM.height}
-                loading="lazy"
-                decoding="async"
-              />
-              <span>Dining room</span>
-            </div>
-            <div className="featured-project-shot" role="listitem">
-              <img
-                src={DRIVE_KITCHEN.src}
-                alt={DRIVE_KITCHEN.alt}
-                width={DRIVE_KITCHEN.width}
-                height={DRIVE_KITCHEN.height}
-                loading="lazy"
-                decoding="async"
-              />
-              <span>Kitchen</span>
-            </div>
-            <div className="featured-project-shot" role="listitem">
-              <img
-                src={DRIVE_PRIMARY_BATH.src}
-                alt={DRIVE_PRIMARY_BATH.alt}
-                width={DRIVE_PRIMARY_BATH.width}
-                height={DRIVE_PRIMARY_BATH.height}
-                loading="lazy"
-                decoding="async"
-              />
-              <span>Primary bath</span>
-            </div>
+            {roomPhotos.map((photo, index) => (
+              <div className="featured-project-shot" role="listitem" key={photo.src}>
+                <div className="room-preview">
+                  <img
+                    src={photo.src}
+                    alt={photo.alt}
+                    style={index === 0 ? { objectPosition: "50% 62%" } : undefined}
+                    width={photo.width}
+                    height={photo.height}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <PhotoView photos={roomPhotos} start={index} />
+                </div>
+                <span>{photo.label}</span>
+              </div>
+            ))}
           </div>
         </section>
 

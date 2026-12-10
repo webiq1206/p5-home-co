@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Arrow from "@/components/Arrow";
 import { FamilyButton } from "@/components/family/Button";
@@ -43,7 +43,7 @@ const DETAILS: Record<
     reason: "Made-to-order kitchens, vanities, built-ins, and coordinated storage throughout the home.",
     url: "https://boisecabinet.co",
     cta: "Visit Boise Cabinet Co",
-    label: "Plan custom cabinets",
+    label: "Plan cabinets",
     accent: "#659b9a",
   },
   handyman: {
@@ -51,7 +51,7 @@ const DETAILS: Record<
     reason: "Finish work, installations, maintenance, and smaller projects that still deserve professional care.",
     url: "https://boisehandyman.co",
     cta: "Visit Boise Handyman Co",
-    label: "Complete repairs",
+    label: "Home repairs",
     accent: "#c56b4a",
   },
   adu: {
@@ -59,7 +59,7 @@ const DETAILS: Record<
     reason: ADU_D3_LINE,
     // The working P5 ADU entry. The ADU site is not launched, so do not link it here.
     url: "/quote/adu",
-    cta: "Request a quote from Boise ADU Co",
+    cta: "Request an ADU quote",
     label: "Add an ADU",
     accent: "#c97c99",
   },
@@ -70,21 +70,24 @@ const DETAILS: Record<
  */
 export default function CompanyFinder() {
   const [company, setCompany] = useState<CompanyKey | null>(null);
+  const lastChoice = useRef<CompanyKey | null>(null);
+  const section = useRef<HTMLElement>(null);
   const detail = company ? DETAILS[company] : null;
 
   useEffect(() => {
+    if (!lastChoice.current) return;
     if (company) track("company_finder_result", { company });
+    const selector = company ? "h3" : `[data-choice="${lastChoice.current}"]`;
+    section.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+    section.current?.scrollIntoView({ block: "center", behavior: "instant" });
   }, [company]);
 
   return (
-    <section className="company-finder" id="company-finder" aria-labelledby="company-finder-heading">
+    <section ref={section} className="company-finder" id="company-finder" data-family-bar-yield="" aria-labelledby="company-finder-heading">
       <div className="content-shell company-finder-inner">
-        <div className="company-finder-intro">
-          <p className="eyebrow">Interactive match</p>
-          <h2 id="company-finder-heading">Which company fits your project?</h2>
-          <p>
-            Pick the closest goal. You get a specialist recommendation right away, with no email required.
-          </p>
+        <div className="company-finder-intro" hidden={!!company}>
+          <h2 id="company-finder-heading">What are you planning?</h2>
+          <p>Pick a project to find your P5 team.</p>
         </div>
 
         {!company && (
@@ -96,27 +99,23 @@ export default function CompanyFinder() {
                 type="button"
                 className="choice-card"
                 style={{ ["--choice-accent" as string]: DETAILS[key].accent }}
-                onClick={() => setCompany(key)}
+                data-choice={key}
+                onClick={() => { lastChoice.current = key; setCompany(key); }}
               >
                 <span className="choice-card-mark" aria-hidden="true" />
                 <strong>{DETAILS[key].label}</strong>
               </button>
             ))}
-          </div>
-        )}
-
-        {!company && (
-          <div className="company-finder-actions">
-            <FamilyButton variant="secondary" size="lg" href="/quote" style={{ minHeight: 56 }}>
-              Request a quote from P5 <Arrow />
-            </FamilyButton>
+            <Link className="choice-card finder-quote" href="/quote">
+              Get a quote
+            </Link>
           </div>
         )}
 
         {company && detail && (
           <div className="company-finder-result" style={{ ["--choice-accent" as string]: detail.accent }}>
             <p className="company-finder-kicker">Your P5 match</p>
-            <h3>{detail.name}</h3>
+            <h3 tabIndex={-1}>{detail.name}</h3>
             <p>{detail.reason}</p>
             <div className="company-finder-actions">
               <FamilyButton
@@ -141,7 +140,7 @@ export default function CompanyFinder() {
               )}
             </div>
             <button type="button" className="company-finder-reset" onClick={() => setCompany(null)}>
-              Try another project
+              Choose another project
             </button>
           </div>
         )}
