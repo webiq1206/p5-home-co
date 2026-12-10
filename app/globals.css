@@ -1191,7 +1191,7 @@ main#main-content:focus { outline: none; }
    (owner, 10 December 2026). One continuous sliding row of same-size cards;
    a card opens the whole review in a dialog. components/ReviewsCarousel.tsx is
    the same file on every family site; each site sets the --rc-* colours. */
-.rc { --rc-card-w: clamp(17rem, 78vw, 22rem); --rc-card-h: 20rem; --rc-gap: 20px; position: relative; min-width: 0; }
+.rc { --rc-card-w: clamp(17rem, 78vw, 22rem); --rc-card-h: 20rem; --rc-gap: 20px; position: relative; min-width: 0; contain: inline-size; }
 .rc-viewport { overflow: hidden; padding-block: 4px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .rc-track { display: flex; width: max-content; margin: 0; padding: 0 0 0 4px; list-style: none; animation: rc-slide var(--rc-duration, 54s) linear infinite; will-change: transform; }
 .rc[data-paused="true"] .rc-track, .rc-viewport:hover .rc-track, .rc-viewport:focus-within .rc-track { animation-play-state: paused; }
@@ -1214,7 +1214,7 @@ main#main-content:focus { outline: none; }
 .rc-dialog::backdrop { background: rgba(32, 32, 31, 0.55); }
 .rc-dialog-body { position: relative; margin: 0; padding: 52px 32px 24px; }
 .rc-dialog blockquote { margin: 0; }
-.rc-dialog blockquote p { margin: 0; font-size: var(--fs-body, 17px); line-height: var(--lh-body, 1.6); }
+.rc-dialog .rc-dialog-body blockquote p { margin: 0; max-width: none; color: inherit; font-size: var(--fs-body, 17px); line-height: var(--lh-body, 1.6); }
 .rc-dialog figcaption { margin-top: 20px; }
 .rc-dialog .rc-link { margin-top: 12px; }
 .rc-close { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--rc-ink); cursor: pointer; }
