@@ -1185,18 +1185,46 @@ main#main-content:focus { outline: none; }
    strip's bone and line; the text is charcoal, never an accent. */
 .google-reviews { border-bottom: 1px solid var(--line); background: var(--paper); font-size: var(--fs-body); line-height: var(--lh-body); }
 .google-reviews-intro h2 { margin: 0 0 28px; font-family: var(--font-display); font-size: clamp(32px, 4vw, 48px); font-weight: 400; letter-spacing: -0.03em; line-height: 1.1; }
-.google-reviews-list { display: grid; grid-template-columns: 1fr; gap: 16px; margin: 0 0 28px; padding: 0; list-style: none; }
-.google-review { display: flex; flex-direction: column; justify-content: space-between; gap: 20px; padding: 28px 25px; border: 1px solid var(--line); border-radius: 4px; background: var(--bone); color: var(--charcoal, #383837); }
-.google-review blockquote { margin: 0; }
-.google-review blockquote p { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); }
-.google-review-by { margin: 0; }
-.google-review-by strong, .google-review-by span { display: block; }
-.google-review-by strong { font-weight: 700; }
-.google-review-by span { margin-top: 4px; color: #5f665f; font-size: var(--fs-small); line-height: var(--lh-small); }
-.google-reviews .text-link { font-size: var(--fs-button); line-height: 1; letter-spacing: 0; color: var(--charcoal, #383837); }
-@media (min-width: 800px) {
-  .google-reviews-list { grid-template-columns: 1fr 1fr; gap: 24px; }
+.google-reviews .rc { --rc-surface: var(--bone); --rc-dialog: var(--paper); --rc-line: var(--line); --rc-ink: var(--charcoal, #383837); --rc-muted: #5f665f; }
+
+/* ------------------------------------------------- Google reviews carousel
+   (owner, 10 December 2026). One continuous sliding row of same-size cards;
+   a card opens the whole review in a dialog. components/ReviewsCarousel.tsx is
+   the same file on every family site; each site sets the --rc-* colours. */
+.rc { --rc-card-w: clamp(17rem, 78vw, 22rem); --rc-card-h: 20rem; --rc-gap: 20px; position: relative; min-width: 0; contain: inline-size; }
+.rc-viewport { overflow: hidden; padding-block: 4px; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.rc-track { display: flex; width: max-content; margin: 0; padding: 0 0 0 4px; list-style: none; animation: rc-slide var(--rc-duration, 54s) linear infinite; will-change: transform; }
+.rc[data-paused="true"] .rc-track, .rc-viewport:hover .rc-track, .rc-viewport:focus-within .rc-track { animation-play-state: paused; }
+@keyframes rc-slide { to { transform: translate3d(-50%, 0, 0); } }
+.rc-item { flex: none; margin: 0 var(--rc-gap) 0 0; padding: 0; }
+.rc-card { box-sizing: border-box; display: flex; flex-direction: column; width: var(--rc-card-w); height: var(--rc-card-h); margin: 0; padding: 24px; border: 1px solid var(--rc-line); border-radius: 4px; background: var(--rc-surface); color: var(--rc-ink); font: inherit; text-align: left; letter-spacing: 0; text-transform: none; cursor: pointer; transition: border-color 200ms ease-out, box-shadow 200ms ease-out; }
+.rc-card:hover { border-color: var(--rc-ink); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+.rc-card:focus-visible { outline: 2px solid var(--rc-ink); outline-offset: 2px; }
+.rc-quote { flex: none; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; font-size: var(--fs-body, 17px); line-height: var(--lh-body, 1.6); }
+.rc-by { display: block; margin-top: auto; padding-top: 16px; }
+.rc-name { display: block; font-weight: 700; line-height: 1.3; }
+.rc-source { display: block; margin-top: 4px; color: var(--rc-muted); font-size: var(--fs-small, 14px); line-height: var(--lh-small, 1.5); }
+.rc-more { display: block; margin-top: 12px; font-size: 14px; font-weight: 600; line-height: 1.3; text-decoration: underline; text-underline-offset: 4px; }
+.rc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; margin-top: 20px; }
+.rc-toggle { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0 16px; border: 1px solid var(--rc-line); border-radius: 4px; background: transparent; color: var(--rc-ink); font: inherit; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer; transition: border-color 200ms ease-out; }
+.rc-toggle:hover { border-color: var(--rc-ink); }
+.rc-toggle:focus-visible, .rc-link:focus-visible, .rc-close:focus-visible { outline: 2px solid var(--rc-ink); outline-offset: 2px; }
+.rc-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--rc-ink); font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.rc-dialog { box-sizing: border-box; width: min(36rem, calc(100% - 32px)); max-height: calc(100svh - 48px); margin: auto; padding: 0; border: 0; border-radius: 4px; background: var(--rc-dialog, #fbfaf6); color: var(--rc-ink); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12); }
+.rc-dialog::backdrop { background: rgba(32, 32, 31, 0.55); }
+.rc-dialog-body { position: relative; margin: 0; padding: 52px 32px 24px; }
+.rc-dialog blockquote { margin: 0; }
+.rc-dialog .rc-dialog-body blockquote p { margin: 0; max-width: none; color: inherit; font-size: var(--fs-body, 17px); line-height: var(--lh-body, 1.6); }
+.rc-dialog figcaption { margin-top: 20px; }
+.rc-dialog .rc-link { margin-top: 12px; }
+.rc-close { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--rc-ink); cursor: pointer; }
+@media (max-width: 639px) {
+  .rc-dialog-body { padding: 52px 20px 20px; }
 }
-@media (max-width: 1023px) {
-  .google-reviews .text-link { min-height: var(--touch-min, 44px); }
+@media (prefers-reduced-motion: reduce) {
+  .rc-track { animation: none; }
+  .rc-item[data-copy] { display: none; }
+  .rc-viewport { overflow-x: auto; scroll-snap-type: x mandatory; -webkit-mask-image: none; mask-image: none; }
+  .rc-item { scroll-snap-align: start; }
+  .rc-toggle { display: none; }
 }

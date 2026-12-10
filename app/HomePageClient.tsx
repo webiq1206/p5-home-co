@@ -6,6 +6,7 @@ import { localAlt } from "./localAlt";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { GOOGLE_REVIEWS, GOOGLE_REVIEWS_URL } from "./reviews";
+import { ReviewsCarousel } from "../components/ReviewsCarousel";
 import { useEffect, useRef, useState } from "react";
 import {
   SHOW_UNPROVEN_SELF_PERFORM,
@@ -223,29 +224,21 @@ export default function Home() {
         </section>
 
         {/* Google reviews (owner, 20 November 2026): both reviews on the P5 Home Co
-            profile, verbatim, beside the first call to action. No rating markup. */}
+            profile, verbatim, beside the first call to action. No rating markup.
+            A continuous sliding row of same-size cards that open the whole
+            review (owner, 10 December 2026). */}
         <section className="google-reviews section-pad" aria-labelledby="google-reviews-heading">
           <div className="content-shell">
             <div className="google-reviews-intro">
               <p className="eyebrow">Google reviews</p>
               <h2 id="google-reviews-heading">What homeowners say</h2>
             </div>
-            <ul className="google-reviews-list">
-              {GOOGLE_REVIEWS.map((review) => (
-                <li key={review.name} className="google-review">
-                  <blockquote>
-                    <p>{review.text}</p>
-                  </blockquote>
-                  <p className="google-review-by">
-                    <strong>{review.name}</strong>
-                    <span>Google review</span>
-                  </p>
-                </li>
-              ))}
-            </ul>
-            <a className="text-link google-reviews-link" href={GOOGLE_REVIEWS_URL} target="_blank" rel="noopener">
-              See our Google reviews
-            </a>
+            <ReviewsCarousel
+              reviews={GOOGLE_REVIEWS}
+              profileUrl={GOOGLE_REVIEWS_URL}
+              source="Google review"
+              label="Google reviews of P5 Home Co"
+            />
           </div>
         </section>
 
