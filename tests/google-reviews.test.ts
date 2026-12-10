@@ -26,11 +26,14 @@ test("the two Google reviews are quoted verbatim, whole sentences only, with nam
 
 test("the homepage shows both reviews with a link to the profile, and no rating markup anywhere", () => {
   const home = readFileSync(join(root, "app/HomePageClient.tsx"), "utf8");
-  assert.match(home, /GOOGLE_REVIEWS\.map/);
-  assert.match(home, /Google review<\/span>/);
-  assert.match(home, /href=\{GOOGLE_REVIEWS_URL\}/);
-  assert.match(home, /See our Google reviews/);
-  const files = ["app/structuredData.ts", "app/reviews.ts", "app/HomePageClient.tsx", "app/about/page.tsx", "app/contact/content.ts", "app/quote/schema.ts"];
+  assert.match(home, /<ReviewsCarousel[\s\S]*reviews=\{GOOGLE_REVIEWS\}/);
+  assert.match(home, /profileUrl=\{GOOGLE_REVIEWS_URL\}/);
+  assert.match(home, /source="Google review"/);
+  const carousel = readFileSync(join(root, "components/ReviewsCarousel.tsx"), "utf8");
+  assert.match(carousel, /reviews\.length/);
+  assert.match(carousel, /See our Google reviews/);
+  assert.match(carousel, /href=\{profileUrl\}/);
+  const files = ["app/structuredData.ts", "app/reviews.ts", "app/HomePageClient.tsx", "components/ReviewsCarousel.tsx", "app/about/page.tsx", "app/contact/content.ts", "app/quote/schema.ts"];
   for (const file of files) {
     const source = readFileSync(join(root, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     assert.doesNotMatch(source, /AggregateRating|"@type": "Review"|ratingValue|reviewCount/, file);
@@ -38,4 +41,22 @@ test("the homepage shows both reviews with a link to the profile, and no rating 
   for (const name of readdirSync(join(root, "public")).filter((n) => n.startsWith("llms"))) {
     assert.doesNotMatch(readFileSync(join(root, "public", name), "utf8"), /ratingValue|5\.0 stars/, name);
   }
+});
+
+test("the reviews slide as one row of same-size cards, each opening the whole review", () => {
+  const carousel = readFileSync(join(root, "components/ReviewsCarousel.tsx"), "utf8");
+  const css = readFileSync(join(root, "app/globals.css"), "utf8");
+  // Every card has one fixed width and height; the text is cut on screen only.
+  assert.match(css, /\.rc-card \{[^}]*width: var\(--rc-card-w\); height: var\(--rc-card-h\)/);
+  // The row is two identical halves moved by half its width, so it never jumps.
+  assert.match(carousel, /const row = \[\.\.\.half, \.\.\.half\]/);
+  assert.match(css, /@keyframes rc-slide \{ to \{ transform: translate3d\(-50%, 0, 0\); \} \}/);
+  // It can be stopped, and it stops for reduced motion.
+  assert.match(carousel, /Pause reviews/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\n  \.rc-track \{ animation: none; \}/);
+  // A card opens the full stored text in a dialog; copies are hidden from screen readers and Tab.
+  assert.match(carousel, /showModal\(\)/);
+  assert.match(carousel, /\{current\.text\}/);
+  assert.match(carousel, /aria-hidden=\{copy \? true : undefined\}/);
+  assert.match(carousel, /tabIndex=\{copy \? -1 : undefined\}/);
 });
