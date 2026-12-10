@@ -10,6 +10,7 @@ import Link from "next/link";
 import { PUBLIC_PHONE_DISPLAY, PUBLIC_PHONE_SMS } from "../app/publicIdentity";
 import { isNewAcceptedInquiry } from "../app/quote/conversion.ts";
 import { PROJECT_OPTIONS, brandForProject } from "../app/quote/options.ts";
+import { clearQuoteDraft, readQuoteDraft, saveQuoteDraft } from "../app/quote/draftStorage.ts";
 import { saveQuoteReceipt } from "../app/quote/thanksState.ts";
 import ThanksQuestions from "../app/quote/ThanksQuestions";
 import TrackedPhoneLink from "../app/quote/TrackedPhoneLink";
@@ -17,7 +18,6 @@ import { captureAttribution } from "../lib/p5/browserAttribution.ts";
 import { AttachmentTile, type PickedFile } from "./AttachmentTile";
 
 const FALLBACK_PROJECT = "Something else, or I am not sure";
-const STORAGE_KEY = "p5-quote-form-v6";
 
 /** "How should we reach you?" P5 has a text line, so Text is the default. */
 const REACH_OPTIONS: ReadonlyArray<{ value: ContactPreference; label: string }> = [
@@ -107,7 +107,7 @@ function initialDraft(defaultProject?: string): Draft {
 function readDraft(defaultProject?: string): Draft {
   const fresh = initialDraft(defaultProject);
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
+    const raw = readQuoteDraft(sessionStorage, fresh.project);
     if (!raw) return fresh;
     const saved = JSON.parse(raw) as Partial<Draft>;
     const str = (value: unknown) => (typeof value === "string" ? value : "");
@@ -119,7 +119,7 @@ function readDraft(defaultProject?: string): Draft {
       email: str(saved.email),
       address: str(saved.address),
       reach: saved.reach ? contactPreferenceFrom(saved.reach) : DEFAULT_REACH,
-      project: knownProject(saved.project) || fresh.project,
+      project: fresh.project,
       bestTime: (BEST_TIMES as readonly string[]).includes(str(saved.bestTime)) ? str(saved.bestTime) : BEST_TIMES[0],
     };
   } catch {
@@ -216,12 +216,14 @@ export function ShortRequestForm({
   id,
   formName,
   defaultProject,
+  example,
   plain = false,
   compact = false,
 }: {
   id: string;
   formName: string;
   defaultProject?: string;
+  example?: string;
   plain?: boolean;
   compact?: boolean;
 }) {
@@ -269,7 +271,7 @@ export function ShortRequestForm({
   useEffect(() => {
     if (!hydrated || done) return;
     try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(draft));
+      saveQuoteDraft(sessionStorage, draft);
     } catch {
       /* private mode */
     }
@@ -442,7 +444,7 @@ export function ShortRequestForm({
       // Files are added on Step 2, after the request is saved; Step 1 sends none.
       saveQuoteReceipt({ project, team, files: 0, filesAttached: false });
       try {
-        sessionStorage.removeItem(STORAGE_KEY);
+        clearQuoteDraft(sessionStorage, draft.project);
       } catch {
         /* ignore */
       }
@@ -810,7 +812,7 @@ export function ShortRequestForm({
                   rows={3}
                   required
                   maxLength={4000}
-                  placeholder="For example: remodel the kitchen, finish the basement, or fix a few things around the house."
+                  placeholder={example ?? "Describe the work and where you need it."}
                   value={draft.note}
                   aria-invalid={errors.note ? true : undefined}
                   aria-describedby={describe("note")}
