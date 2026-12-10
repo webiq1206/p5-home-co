@@ -19,8 +19,11 @@ const render = (props = {}) => renderToStaticMarkup(React.createElement(Navigati
 test('direct-entry estimator has native Home, brand-home and Exit-home links', () => {
   const html = render();
   assert.equal((html.match(/href="\/"/g) || []).length, 3);
-  assert.match(html, /Back to the homepage/);
-  assert.match(html, /Boise Cabinet Co, back to the homepage/);
+  assert.match(html, /aria-label="Home\. Back to the homepage"/);
+  assert.match(html, /aria-description="Back to the homepage"/);
+  assert.match(html, /Boise Cabinet Co.*Project estimator.*Step 1 of 3/);
+  assert.equal(Navigation(base).props.children[1].props['aria-label'], undefined);
+  assert.match(render({onExit() {}}), /aria-label="Exit the estimator\. Your progress is saved\."/);
   assert.match(html, /Exit the estimator and return to the homepage/);
 });
 

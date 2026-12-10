@@ -180,7 +180,7 @@ for(const width of progressOnly?[]:[320,390,1440]){
   assert.equal(await est.getByRole('heading',{name:'Preparing your saved project on this device',exact:true}).count(),0);
   await est.getByLabel('Tell us about your project',{exact:true}).fill('Synthetic keyboard check.');
   const nav=est.getByRole('navigation',{name:'Estimator navigation'});
-  const step=nav.getByRole('link',{name:brand.name+', back to the homepage',exact:true}).locator('span').last();
+  const step=nav.getByRole('link').filter({has:page.locator('[data-brand]')}).locator('span').last();
   const originalStep=await step.innerText();
   // Exercise every header label in the actual rendered component and fonts,
   // including the short-lived saved-estimate restoration label.
