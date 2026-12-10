@@ -1212,4 +1212,56 @@ html:has(.quote-request-first) { scroll-behavior: auto; }
 
 /* The estimator offer under the quote page heading: one line, so the form's first field stays on the first screen. */
 .quote-estimate-link { margin: 0 0 16px; color: var(--ink-2); font-size: var(--fs-body); line-height: var(--lh-body); }
-.quote-estimate-link a { color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.quote-estimate-link a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Once interactive, edit optional contact preferences in the same space.
+   The required inputs stay mounted, with native form submission before hydration. */
+.quote-request-first .quote-form[data-contact-edit] > :is(.quote-form-field, .quote-form-pair, .short-request-submit, .quote-form-line) {
+  display: none;
+}
+.quote-request-first .quote-return {
+  width: 100%;
+  min-height: 48px;
+}
+.quote-request-first .quote-form[data-contact-edit] .quote-form-toggle { margin-bottom: 0; }
+.quote-request-first .quote-form:has(.quote-field-error:not(:empty)) .quote-field-error { margin-top: 4px; }
+@media (max-height: 719px) {
+  .quote-request-first .quote-form textarea {
+    min-height: 72px;
+    height: 4.5em;
+    padding-block: 8px;
+    line-height: 1.4;
+  }
+  .quote-request-first .quote-form > h2,
+  .quote-request-first .quote-form-field,
+  .quote-request-first .quote-form-reach,
+  .quote-request-first .quote-form-toggle { margin-bottom: 8px; }
+  .quote-request-first .quote-form .short-request-submit { min-height: 48px; }
+}
+
+/* The page already reserves the sticky header through scroll-padding. */
+.quote-request-first .quote-form { scroll-margin-top: 0; }
+@media (max-width: 359px) {
+  .quote-request-first .quote-form { scroll-margin-top: 16px; }
+  .quote-request-first .quote-form-pills { grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); }
+  .quote-request-first .quote-form-pill span { padding-inline: 4px; }
+  .quote-request-first .quote-form-pair .quote-form-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    align-items: baseline;
+  }
+  .quote-request-first .quote-form-pair input { grid-column: 1 / -1; grid-row: 2; }
+  .quote-request-first .quote-form-pair .quote-field-error {
+    margin: 0;
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1150px) {
+  .quote-request-first .quote-form { scroll-margin-top: 16px; }
+}
+/* The contact heading and return action replace the redundant disclosure
+   only while its fields are open. The native summary works without scripts. */
+.quote-request-first .quote-form[data-contact-edit] .quote-form-toggle[open] > summary { display: none; }
