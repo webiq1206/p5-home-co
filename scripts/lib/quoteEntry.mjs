@@ -45,7 +45,7 @@ export async function verifyQuoteEntry(page, path) {
   await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'note');
   assert.equal(await note.getAttribute('aria-invalid'),'true');
   const errors = await form.innerText();
-  for (const message of [/Tell us a little about what you need\./,/Enter your name\./,/Enter a phone number so we can reach you\./]) assert.match(errors, message);
+  for (const message of [/Describe the work\./,/Enter your name\./,/Enter a number\./]) assert.match(errors, message);
   await note.fill('Synthetic navigation check. '+ 'LongUnbrokenMaterialSpecification'.repeat(20));
   assert.equal(await note.getAttribute('aria-invalid'),null);
   await name.fill('Synthetic Navigation Check');
@@ -68,24 +68,24 @@ export async function verifyQuoteEntry(page, path) {
   assert.equal(await form.locator('.quote-form-hint').isVisible(),true);
   assert.ok(await address.evaluate((el,emailEl)=>el.getBoundingClientRect().bottom<=emailEl.getBoundingClientRect().top,await email.elementHandle()),'Address sits above email');
   await email.fill('invalid'); await email.blur();
-  assert.match(await form.innerText(), /That email address does not look right\./);
+  assert.match(await form.innerText(), /Check your email address\./);
   for (const label of ['Call','Text','Email']) assert.equal(await form.getByRole('radio',{name:label,exact:true}).count(),1);
   assert.equal(await form.getByRole('radio',{name:'Text',exact:true}).isChecked(),true,'Text is the default where the site has a text line');
-  // Closed again with a bad email inside: sending opens the dropdown and focuses the email, and nothing is sent.
-  await options.locator('summary').click();
-  assert.equal(await options.evaluate(el=>el.open),false);
-  await send.click();
+  // The inline editor keeps an invalid email in view and prevents a send.
+  const returnAction = form.getByRole('button',{name:'Back to request',exact:true});
+  assert.equal(await send.isVisible(),false);
+  assert.equal(await options.locator('summary').isVisible(),false);
+  await returnAction.click();
   await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'email');
-  assert.equal(await options.evaluate(el=>el.open),true,'An email error opens the dropdown');
+  assert.equal(await options.evaluate(el=>el.open),true,'An email error keeps contact preferences open');
   assert.equal(await email.getAttribute('aria-invalid'),'true');
-  // "Email" with no address needs one: the same dropdown opens on send.
+  // "Email" with no address needs one: stay in the editor until corrected.
   await email.fill('');
   await form.locator('label.quote-form-pill').filter({hasText:/^Email$/}).click();
-  await options.locator('summary').click();
-  await send.click();
+  await returnAction.click();
   await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'email');
   assert.equal(await options.evaluate(el=>el.open),true);
-  assert.match(await form.innerText(), /Enter an email address so we can reply by email\./);
+  assert.match(await form.innerText(), /Enter your email address\./);
   await form.locator('label.quote-form-pill').filter({hasText:/^Text$/}).click();
   // An address alone, with the default reach and no email, also reopens the toggle after a reload.
   await address.fill('412 N Synthetic St');
@@ -104,6 +104,10 @@ export async function verifyQuoteEntry(page, path) {
   // A restored draft that already has an email shows it: the dropdown comes back open.
   assert.equal(await options.evaluate(el=>el.open),true,'A draft with an email reopens the dropdown');
   assert.equal(await email.inputValue(),'navigation@example.invalid');
+  await returnAction.click();
+  await page.waitForFunction(()=>document.activeElement?.matches('[data-testid="quote-options"] > summary'));
+  assert.equal(await options.evaluate(el=>el.open),false);
+  assert.equal(await send.isVisible(),true);
   // "Send a request" | "Have us call you": the same two toggle buttons, now one muted line under the send
   // button. Only the one for the other mode shows, as a text link; the active one stays pressed but hidden.
   const request = form.getByRole('button',{name:'Send a request',exact:true});
