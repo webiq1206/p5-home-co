@@ -886,6 +886,7 @@ body[data-p5-chat-open] { overflow: hidden; }
 .about-hero h1 { margin: 0 0 var(--stack-heading); font-family: var(--font-display); font-size: var(--fs-page-title, var(--fs-h1)); font-weight: var(--weight-display); letter-spacing: var(--tracking-display); line-height: var(--lh-h1); }
 .about-answer { margin: 0 0 var(--stack-cta); font-size: var(--fs-body); line-height: var(--lh-body); max-width: 42rem; letter-spacing: 0; }
 .about-hero-actions { display: flex; flex-wrap: wrap; gap: var(--button-gap, 12px); align-items: center; }
+#warranty-heading + .about-hero-actions { margin-bottom: var(--stack-cta); }
 .about-hero-actions .fam-btn { max-width: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere; }
 .about-trust-line { margin: 18px 0 0; font-size: var(--fs-small); color: #6c756e; line-height: var(--lh-small); letter-spacing: 0; }
 .about-family-photo { margin: 0 auto 24px; padding: 0 0 24px; max-width: 920px; }

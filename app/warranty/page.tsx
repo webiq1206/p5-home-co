@@ -71,11 +71,6 @@ export default function WarrantyPage() {
               </nav>
               <p className="eyebrow">Warranty and project help</p>
               <h1 id="warranty-heading">How our workmanship coverage works</h1>
-              <p className="about-answer">
-                Work performed by our own team carries one year of workmanship coverage from documented Final
-                Completion. Work performed by subcontractors is covered by that subcontractor&apos;s own warranty, and
-                manufacturer product warranties are separate.
-              </p>
               <div className="about-hero-actions">
                 <FamilyButton href="#get-help" size="lg" data-cta="primary" data-hero-cta="primary">
                   Get project help
@@ -84,6 +79,11 @@ export default function WarrantyPage() {
                   Call {PUBLIC_PHONE_DISPLAY}
                 </a>
               </div>
+              <p className="about-answer">
+                Work performed by our own team carries one year of workmanship coverage from documented Final
+                Completion. Work performed by subcontractors is covered by that subcontractor&apos;s own warranty, and
+                manufacturer product warranties are separate.
+              </p>
             </div>
           </section>
 
