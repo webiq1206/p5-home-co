@@ -1,6 +1,7 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import styles from './PhotoView.module.css';
 
 type Photo = { src: string; alt: string; label?: string };
@@ -13,6 +14,9 @@ export function PhotoView({ photos, start = 0 }: { photos: Photo[]; start?: numb
   const [failed, setFailed] = useState(false);
   const photo = photos[index ?? start];
   const multiple = photos.length > 1;
+  useEffect(() => {
+    if (index !== null && !dialog.current?.open) dialog.current?.showModal();
+  }, [index]);
   if (!photo) return null;
 
   function move(by: number) {
@@ -27,13 +31,12 @@ export function PhotoView({ photos, start = 0 }: { photos: Photo[]; start?: numb
         onClick={() => {
           setFailed(false);
           setIndex(start);
-          dialog.current?.showModal();
         }}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           <path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" />
         </svg>
       </button>
-      <dialog ref={dialog} className={styles.viewer} aria-label="Photo viewer"
+      {index !== null && createPortal(<dialog ref={dialog} className={styles.viewer} aria-label="Photo viewer"
         onClick={e => { if (e.target === e.currentTarget) dialog.current?.close(); }}
         onClose={() => { setIndex(null); trigger.current?.focus({ preventScroll: true }); }}
         onKeyDown={e => {
@@ -48,14 +51,14 @@ export function PhotoView({ photos, start = 0 }: { photos: Photo[]; start?: numb
           <button type="button" aria-label="Close photo" onClick={() => dialog.current?.close()}>×</button>
         </div>
         {index !== null && (failed
-          ? <p role="alert">This photo couldn’t load. Close this view to return to the page.</p>
+          ? <p className={styles.image} role="alert">This photo couldn’t load. Close this view to return to the page.</p>
           : /* eslint-disable-next-line @next/next/no-img-element */
             <img key={photo.src} className={styles.image} src={photo.src} alt={photo.alt} onError={() => setFailed(true)} />)}
         {multiple && <div className={styles.controls}>
           <button type="button" onClick={() => move(-1)}>Previous</button>
           <button type="button" onClick={() => move(1)}>Next</button>
         </div>}
-      </dialog>
+      </dialog>, document.body)}
     </>
   );
 }

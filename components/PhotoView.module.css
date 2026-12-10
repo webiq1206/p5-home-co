@@ -42,7 +42,7 @@
   position: static;
   display: block;
   width: 100%;
-  height: auto;
+  height: min(100vw, 1280px);
   max-height: calc(100dvh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   min-height: 0;
   object-fit: contain;
@@ -71,3 +71,4 @@
 .tools button { padding: 0; font-size: 28px; border: none; }
 .viewer button:hover, .viewer button:focus-visible { background: #fbfaf6; color: #383837; }
 .viewer button:focus-visible { outline: 2px solid #fbfaf6; outline-offset: 2px; }
+.viewer p.image { display: grid; place-content: center; margin: 0; padding: 16px; box-sizing: border-box; }

@@ -78,7 +78,7 @@ export default function WarrantyPage() {
               </p>
               <div className="about-hero-actions">
                 <FamilyButton href="#get-help" size="lg" data-cta="primary" data-hero-cta="primary">
-                  Get help with a completed project
+                  Get project help
                 </FamilyButton>
                 <a className="text-link" href={PUBLIC_PHONE_TEL}>
                   Call {PUBLIC_PHONE_DISPLAY}

@@ -514,7 +514,8 @@ h1, h2, h3 { text-wrap:balance; }
   line-height: var(--lh-body);
 }
 .company-finder-cards {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  font-size: var(--fs-button);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8em, (100% - 8px) / 2)), 1fr));
   gap: 8px;
   margin: 0;
 }
@@ -525,7 +526,11 @@ h1, h2, h3 { text-wrap:balance; }
   font-size: var(--fs-button);
   line-height: 1.25;
   text-decoration: none;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+.company-finder-cards strong, .company-finder-result, .company-finder-intro {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .company-finder-cards .choice-card-mark { align-self: stretch; width: 4px; height: auto; border-radius: 0; }
 .company-finder-cards .finder-quote {
@@ -583,6 +588,16 @@ h1, h2, h3 { text-wrap:balance; }
 @media (max-width: 639px) {
   .company-finder-actions { flex-direction: column; align-items: flex-start; gap: 4px; }
   .company-finder-actions .fam-btn { width: 100%; white-space: normal; }
+}
+
+@media (min-width: 540px) and (max-height: 480px) {
+  .company-finder-inner { padding-block: var(--section-y-compact); }
+  .company-finder-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .company-finder-intro { margin-bottom: 8px; }
+  .company-finder-intro p, .company-finder-kicker { display: none; }
+  .company-finder-actions { flex-direction: row; align-items: center; gap: 12px; margin-top: 8px; }
+  .company-finder-actions .fam-btn { width: auto; }
+  .company-finder-reset { margin-top: 0; }
 }
 
 .short-request {
@@ -870,7 +885,8 @@ body[data-p5-chat-open] { overflow: hidden; }
 .about-breadcrumb a { text-decoration: underline; text-underline-offset: 2px; }
 .about-hero h1 { margin: 0 0 var(--stack-heading); font-family: var(--font-display); font-size: var(--fs-page-title, var(--fs-h1)); font-weight: var(--weight-display); letter-spacing: var(--tracking-display); line-height: var(--lh-h1); }
 .about-answer { margin: 0 0 var(--stack-cta); font-size: var(--fs-body); line-height: var(--lh-body); max-width: 42rem; letter-spacing: 0; }
-.about-hero-actions { display: flex; flex-wrap: wrap; gap: 22px; align-items: center; }
+.about-hero-actions { display: flex; flex-wrap: wrap; gap: var(--button-gap, 12px); align-items: center; }
+.about-hero-actions .fam-btn { max-width: 100%; white-space: normal; text-align: center; overflow-wrap: anywhere; }
 .about-trust-line { margin: 18px 0 0; font-size: var(--fs-small); color: #6c756e; line-height: var(--lh-small); letter-spacing: 0; }
 .about-family-photo { margin: 0 auto 24px; padding: 0 0 24px; max-width: 920px; }
 .about-family-photo img { margin-inline: auto; background: var(--bone); }

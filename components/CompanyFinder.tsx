@@ -24,7 +24,7 @@ const DETAILS: Record<
 > = {
   construction: {
     name: "Boise Construction Co",
-    reason: "Design-build for new homes, land evaluation, plans, permitting, and construction from the ground up.",
+    reason: "Plan a new home, from lot evaluation to construction.",
     url: "https://boiseconstruction.co",
     cta: "Visit Boise Construction Co",
     label: "Build a new home",
@@ -32,7 +32,7 @@ const DETAILS: Record<
   },
   remodeling: {
     name: "Boise Remodeling Co",
-    reason: "Accountable design-build for major renovations, additions, and projects that change how your home works.",
+    reason: "Plan a renovation, addition or a new layout for your home.",
     url: "https://boiseremodeling.co",
     cta: "Visit Boise Remodeling Co",
     label: "Remodel my home",
@@ -40,7 +40,7 @@ const DETAILS: Record<
   },
   cabinetry: {
     name: "Boise Cabinet Co",
-    reason: "Made-to-order kitchens, vanities, built-ins, and coordinated storage throughout the home.",
+    reason: "Explore made-to-order kitchens, vanities, built-ins and storage.",
     url: "https://boisecabinet.co",
     cta: "Visit Boise Cabinet Co",
     label: "Plan cabinets",
@@ -48,7 +48,7 @@ const DETAILS: Record<
   },
   handyman: {
     name: "Boise Handyman Co",
-    reason: "Finish work, installations, maintenance, and smaller projects that still deserve professional care.",
+    reason: "Get help with repairs, installations, maintenance and finish work.",
     url: "https://boisehandyman.co",
     cta: "Visit Boise Handyman Co",
     label: "Home repairs",
@@ -59,7 +59,7 @@ const DETAILS: Record<
     reason: ADU_D3_LINE,
     // The working P5 ADU entry. The ADU site is not launched, so do not link it here.
     url: "/quote/adu",
-    cta: "Request an ADU quote",
+    cta: "Request a quote for an ADU",
     label: "Add an ADU",
     accent: "#c97c99",
   },
@@ -79,7 +79,13 @@ export default function CompanyFinder() {
     if (company) track("company_finder_result", { company });
     const selector = company ? "h3" : `[data-choice="${lastChoice.current}"]`;
     section.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-    section.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    const region = section.current;
+    if (region) {
+      const header = document.querySelector(".fam-header")?.getBoundingClientRect().height ?? 0;
+      const rect = region.getBoundingClientRect();
+      const top = header + Math.max(0, (window.innerHeight - header - rect.height) / 2);
+      window.scrollBy({ top: rect.top - top, behavior: "instant" });
+    }
   }, [company]);
 
   return (
@@ -107,7 +113,7 @@ export default function CompanyFinder() {
               </button>
             ))}
             <Link className="choice-card finder-quote" href="/quote">
-              Get a quote
+              Request a quote
             </Link>
           </div>
         )}
@@ -135,12 +141,12 @@ export default function CompanyFinder() {
                   href={quotePath[company]}
                   onClick={() => track("quote_click", { company, location: "company_finder" })}
                 >
-                  Request a quote from P5 <Arrow />
+                  Request a quote <Arrow />
                 </Link>
               )}
             </div>
             <button type="button" className="company-finder-reset" onClick={() => setCompany(null)}>
-              Choose another project
+              Try another project
             </button>
           </div>
         )}

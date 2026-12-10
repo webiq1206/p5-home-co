@@ -596,7 +596,7 @@ export default function Home() {
               <Standard number="02" title="One accountable team">
                 You know who owns the next step, who to contact, and where the project stands.
               </Standard>
-              <Standard number="03" title={"Proactive\u00A0communication"}>
+              <Standard number="03" title="Proactive communication">
                 Decisions, schedule changes, and budget impacts are raised early and documented clearly.
               </Standard>
               <Standard number="04" title="The right company for the work">
