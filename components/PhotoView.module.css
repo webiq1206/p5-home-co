@@ -1,0 +1,74 @@
+.open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  background: transparent;
+  border: 0;
+  padding: 12px;
+  cursor: zoom-in;
+  color: #fbfaf6;
+}
+.open svg {
+  box-sizing: content-box;
+  padding: 12px;
+  background: #383837;
+  border-radius: 50%;
+  transition: transform var(--motion-fast, 200ms) ease-out;
+}
+.open:focus-visible { outline: 4px solid #fbfaf6; outline-offset: -8px; box-shadow: inset 0 0 0 12px #383837; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .open:hover svg { transform: scale(1.08); }
+}
+:global(html):has(.viewer[open]) { overflow: hidden; }
+.viewer {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(1280px, 100%);
+  max-width: 100%;
+  max-height: 100dvh;
+  padding: 0;
+  border: 0;
+  color: #fbfaf6;
+  background: #383837;
+  overscroll-behavior: contain;
+}
+.viewer::backdrop { background: rgb(0 0 0 / 88%); }
+.viewer[open] { display: flex; flex-direction: column; }
+.viewer .image {
+  position: static;
+  display: block;
+  width: 100%;
+  height: min(100vw, 1280px);
+  max-height: calc(100dvh - 128px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  min-height: 0;
+  object-fit: contain;
+  background: #181818;
+}
+.tools, .controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  font: 600 16px/1.4 var(--font-sans, sans-serif);
+}
+.tools { padding-top: max(8px, env(safe-area-inset-top)); }
+.controls { padding-bottom: max(8px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
+.viewer button {
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  padding: 0 16px;
+  font: inherit;
+  cursor: pointer;
+}
+.tools button { padding: 0; font-size: 28px; border: none; }
+.viewer button:hover, .viewer button:focus-visible { background: #fbfaf6; color: #383837; }
+.viewer button:focus-visible { outline: 2px solid #fbfaf6; outline-offset: 2px; }
+.viewer p.image { display: grid; place-content: center; margin: 0; padding: 16px; box-sizing: border-box; }
