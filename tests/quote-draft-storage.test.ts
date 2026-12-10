@@ -46,3 +46,12 @@ test("legacy session migrates once on its original route and never comes back af
   store.setItem(legacy, "{");
   assert.equal(readQuoteDraft(store, kitchen.project), null);
 });
+
+test("a contact email does not force a closed editor to reopen", () => {
+  const store = memory();
+  for (const optionsOpen of [true, false]) {
+    const draft = { project: "Kitchen remodel", email: "test@example.invalid", optionsOpen };
+    saveQuoteDraft(store, draft);
+    assert.deepEqual(JSON.parse(readQuoteDraft(store, draft.project)!), draft);
+  }
+});

@@ -50,6 +50,7 @@ type Mode = "request" | "callback";
 type Field = "note" | "name" | "phone" | "email";
 
 type Draft = {
+  optionsOpen?: boolean;
   mode: Mode;
   note: string;
   name: string;
@@ -120,6 +121,7 @@ function readDraft(defaultProject?: string): Draft {
       address: str(saved.address),
       reach: saved.reach ? contactPreferenceFrom(saved.reach) : DEFAULT_REACH,
       project: fresh.project,
+      optionsOpen: typeof saved.optionsOpen === "boolean" ? saved.optionsOpen : undefined,
       bestTime: (BEST_TIMES as readonly string[]).includes(str(saved.bestTime)) ? str(saved.bestTime) : BEST_TIMES[0],
     };
   } catch {
@@ -263,19 +265,25 @@ export function ShortRequestForm({
     const restored = readDraft(defaultProject);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from sessionStorage after hydration
     setDraft(restored);
-    // Anything already entered in the optional dropdown is shown, never hidden.
-    if (restored.address.trim() || restored.email.trim() || restored.reach !== DEFAULT_REACH) setOptionsOpen(true);
+    // New sessions remember the active view. Older drafts only have the fields.
+    if (restored.optionsOpen !== undefined) setOptionsOpen(restored.optionsOpen);
+    else if (restored.address.trim() || restored.email.trim() || restored.reach !== DEFAULT_REACH) setOptionsOpen(true);
+    if (restored.optionsOpen && restored.mode === "request") {
+      window.requestAnimationFrame(() => {
+        document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
+      });
+    }
     setHydrated(true);
-  }, [defaultProject]);
+  }, [defaultProject, id]);
 
   useEffect(() => {
     if (!hydrated || done) return;
     try {
-      saveQuoteDraft(sessionStorage, draft);
+      saveQuoteDraft(sessionStorage, { ...draft, optionsOpen });
     } catch {
       /* private mode */
     }
-  }, [draft, hydrated, done]);
+  }, [draft, hydrated, done, optionsOpen]);
 
   // Arriving on #<id>: the browser has already scrolled the form under the
   // header (scroll-margin-top). Screen readers start at its heading; no text

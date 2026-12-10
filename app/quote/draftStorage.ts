@@ -19,7 +19,7 @@ export function readQuoteDraft(store: Store, project: string): string | null {
   return matches(legacy, project) ? legacy : null;
 }
 
-export function saveQuoteDraft(store: Store, draft: { project: string }): void {
+export function saveQuoteDraft(store: Store, draft: { project: string; optionsOpen?: boolean }): void {
   const { project } = draft;
   store.setItem(keyFor(project), JSON.stringify(draft));
   // Retire a matching legacy entry only after a successful write.
