@@ -40,14 +40,14 @@ const ESTIMATOR_PROJECT: Record<string, string> = {
 };
 
 const EXAMPLES: Record<string, string> = {
-  "kitchen-remodel": "We’d like to move the sink and add an island.",
-  "bathroom-remodel": "We’d like to replace our tub with a walk-in shower.",
-  "home-addition": "We need a bedroom and bath off the back of the house.",
-  "custom-home": "We own a lot and want to build a three-bedroom home.",
-  adu: "We’re considering a detached ADU with one bedroom.",
-  "custom-cabinets": "We need built-ins on both sides of our fireplace.",
-  handyman: "We need a door adjusted and two shelves installed.",
-  "whole-home": "We want to update the kitchen, bathrooms and floors.",
+  "kitchen-remodel": "Move the sink and add an island.",
+  "bathroom-remodel": "Replace our tub with a shower.",
+  "home-addition": "Add a bedroom and bath.",
+  "custom-home": "Build a home on our lot.",
+  adu: "Build a one-bedroom ADU.",
+  "custom-cabinets": "Add built-ins by our fireplace.",
+  handyman: "Fix a door and add shelves.",
+  "whole-home": "Update our kitchen and baths.",
 };
 
 export default function QuoteLanding({ service, defaultService }: { service: QuoteService | null; entryLabel?: string; defaultService?: string }) {

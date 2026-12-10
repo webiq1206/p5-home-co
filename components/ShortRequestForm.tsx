@@ -131,15 +131,15 @@ function readDraft(defaultProject?: string): Draft {
 function fieldError(field: Field, draft: Draft): string | null {
   if (field === "name") return draft.name.trim() ? null : "Enter your name.";
   if (field === "phone") {
-    if (!draft.phone.trim()) return "Enter a phone number so we can reach you.";
-    return normalizePhone(draft.phone) ? null : "Enter a 10-digit phone number, area code first.";
+    if (!draft.phone.trim()) return "Enter a number.";
+    return normalizePhone(draft.phone) ? null : "Enter all 10 digits.";
   }
   if (draft.mode === "callback") return null;
-  if (field === "note") return draft.note.trim() ? null : "Tell us a little about what you need.";
+  if (field === "note") return draft.note.trim() ? null : "Describe the work.";
   if (field === "email") {
     const email = draft.email.trim();
-    if (!email) return draft.reach === "email" ? "Enter an email address so we can reply by email." : null;
-    return normalizeEmail(email) ? null : "That email address does not look right.";
+    if (!email) return draft.reach === "email" ? "Enter your email address." : null;
+    return normalizeEmail(email) ? null : "Check your email address.";
   }
   return null;
 }
@@ -321,6 +321,22 @@ export function ShortRequestForm({
   }, [done, id]);
 
   const callback = draft.mode === "callback";
+  const editingContact = hydrated && !callback && !done && optionsOpen;
+
+  function returnToRequest() {
+    const message = fieldError("email", draft);
+    if (message) {
+      setErrors(current => ({ ...current, email: message }));
+      focusField("email");
+      return;
+    }
+    setOptionsOpen(false);
+    window.requestAnimationFrame(() => {
+      const form = document.getElementById(id);
+      form?.scrollIntoView({ block: "start", behavior: "instant" });
+      form?.querySelector<HTMLElement>('details.quote-form-toggle > summary')?.focus({ preventScroll: true });
+    });
+  }
 
   function update(next: Partial<Draft>) {
     const merged = { ...draft, ...next };
@@ -353,7 +369,14 @@ export function ShortRequestForm({
       const element = document.getElementById(ids[field]);
       if (element) {
         element.focus({ preventScroll: true });
-        element.scrollIntoView({ block: "center" });
+        const form = document.getElementById(id);
+        const action = form?.querySelector(editingContact || field === "email" ? ".quote-return" : ".short-request-submit");
+        const available = window.visualViewport?.height ?? window.innerHeight;
+        if (form && action && action.getBoundingClientRect().bottom - form.getBoundingClientRect().top + (document.querySelector("header")?.getBoundingClientRect().height ?? 0) + 16 <= available) {
+          form.scrollIntoView({ block: "start", behavior: "instant" });
+        } else {
+          element.scrollIntoView({ block: "center", behavior: "instant" });
+        }
       }
     };
     if (field === "email" && !optionsOpen) {
@@ -378,6 +401,10 @@ export function ShortRequestForm({
 
   async function onSubmit() {
     if (pending || done) return;
+    if (editingContact) {
+      returnToRequest();
+      return;
+    }
     const found: Partial<Record<Field, string>> = {};
     for (const field of FIELD_ORDER) {
       const message = fieldError(field, draft);
@@ -474,7 +501,7 @@ export function ShortRequestForm({
     if (!done || detailsState === "saving") return;
     const email = details.email.trim();
     if (email && !normalizeEmail(email)) {
-      setDetailsError({ field: "email", message: "That email address does not look right." });
+      setDetailsError({ field: "email", message: "Check your email address." });
       document.getElementById(ids.detailsEmail)?.focus();
       return;
     }
@@ -595,6 +622,7 @@ export function ShortRequestForm({
       data-family-bar-yield=""
       data-form-mode={done ? "done" : draft.mode}
       data-ready={hydrated ? "" : undefined}
+      data-contact-edit={editingContact || undefined}
       aria-labelledby={ids.heading}
       // Before hydration a tap still posts to the lead route instead of
       // putting a name and phone number into this page's URL.
@@ -623,7 +651,7 @@ export function ShortRequestForm({
               : "Thanks. We have your request."
             : callback
               ? "Request a call"
-              : "Request a quote"}
+              : editingContact ? "Contact preferences" : "Request a quote"}
         </span>
       </h2>
 
@@ -812,7 +840,7 @@ export function ShortRequestForm({
                   rows={3}
                   required
                   maxLength={4000}
-                  placeholder={example ?? "Describe the work and where you need it."}
+                  placeholder={example ?? "What would you like done?"}
                   value={draft.note}
                   aria-invalid={errors.note ? true : undefined}
                   aria-describedby={describe("note")}
@@ -888,7 +916,16 @@ export function ShortRequestForm({
             <details
               className="quote-form-toggle"
               open={optionsOpen}
-              onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
+              onToggle={(event) => {
+                const opened = event.currentTarget.open;
+                setOptionsOpen(opened);
+                if (opened && !optionsOpen) {
+                  window.requestAnimationFrame(() => {
+                    document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
+                    headingRef.current?.focus({ preventScroll: true });
+                  });
+                }
+              }}
               data-testid="quote-options"
             >
               <summary>
@@ -952,6 +989,11 @@ export function ShortRequestForm({
                     ))}
                   </div>
                 </fieldset>
+                {editingContact && (
+                  <button type="button" className="button button-dark quote-return" onClick={returnToRequest}>
+                    Back to request
+                  </button>
+                )}
               </div>
             </details>
           )}
