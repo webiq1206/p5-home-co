@@ -1252,3 +1252,8 @@ main#main-content:focus { outline: none; }
   .rc-item { scroll-snap-align: start; }
   .rc-toggle { display: none; }
 }
+
+/* Reserve the fixed contact row while the estimator measures its header. */
+.estimator-contact ~ main [data-p5-estimator][data-layout="page"] {
+  top: max(48px, var(--p5-top, 0px), env(safe-area-inset-top, 0px));
+}
