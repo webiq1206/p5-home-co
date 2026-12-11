@@ -30,9 +30,9 @@ async function setup(width,mode='saved') {
   return route.fulfill({json:{ok:true,notified:mode!=='pending'}});
  });
  await page.goto(base+retainedEstimatorPath(sitePackage));
- await page.getByRole('button',{name:'Close the estimator. Your progress is saved.',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Exit the estimator. Your progress is saved.',exact:true}).waitFor();
  await page.getByText('Loading your project...', {exact:true}).waitFor({state:'hidden'});
- return {context,page,requests,exit:page.getByRole('button',{name:'Close the estimator. Your progress is saved.',exact:true}),offer:page.getByRole('dialog',{name:'Prefer to talk about your project?'})};
+ return {context,page,requests,exit:page.getByRole('button',{name:'Exit the estimator. Your progress is saved.',exact:true}),offer:page.getByRole('dialog',{name:'Prefer to talk about your project?'})};
 }
 try {
  for(const width of [320,390,1440]){
@@ -75,7 +75,7 @@ try {
   await f.exit.click();await page.waitForURL(base+'/');assert.equal(f.requests.length,2);await f.context.close();
   results.push({width,scenario:'partial-files-failure-retry-saved-reload',passed:true});
  }
- let f=await setup(1440,'pending');await f.page.getByRole('link',{name:'Back to the homepage',exact:true}).click();await f.offer.waitFor();
+ let f=await setup(1440,'pending');await f.page.getByRole('link',{name:'Home. Back to the homepage',exact:true}).click();await f.offer.waitFor();
  await f.offer.getByLabel('Your phone number').fill('2085550100');await f.offer.getByRole('button',{name:'Request a callback',exact:true}).click();
  await f.offer.getByText(/team notification has not been confirmed/).waitFor();
  await f.offer.getByRole('button',{name:'Leave without finishing'}).click();await f.page.waitForURL(base+'/');assert.equal(f.requests.length,1);await f.context.close();
