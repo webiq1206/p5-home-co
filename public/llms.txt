@@ -73,7 +73,7 @@ written scope before any price.
 P5 keeps the request in place with the appropriate discipline recorded:
 new homes and additions with Construction, kitchen or broader renovation work
 with Remodeling, cabinet-only work with Cabinet, and repairs with Handyman.
-Boise ADU Co projects run through Boise Construction Co; ADU requests start at
+Detached ADUs go to Construction and conversions to Remodeling. ADU requests start at
 https://p5homeco.com/quote/adu.
 
 The request needs a name and a valid email address or phone number, with a

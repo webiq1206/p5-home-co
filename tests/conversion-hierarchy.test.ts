@@ -16,12 +16,15 @@ const sessions = readFileSync("app/lib/leads/estimatorSessions.ts", "utf8");
 
 test("hub pages keep call and chat, with one request entry below the hero", () => {
   // The homepage hero is the family HeroPhoto: photograph, H1, one support line, one action.
-  const heroStart = home.indexOf("<HeroPhoto");
+  const heroStart = home.indexOf("<ProjectCover");
   const heroEnd = home.indexOf("/>", heroStart);
   const hero = home.slice(heroStart, heroEnd);
   assert.ok(heroStart > -1);
-  assert.match(hero, /image=\{\{ \.\.\.HERO_IMAGE/);
-  assert.match(hero, /title=/);
+  assert.match(hero, /brand="home"/);
+  const cover = readFileSync("components/ProjectCover.tsx","utf8");
+  const config = readFileSync("components/projectCollection.ts","utf8");
+  assert.ok(cover.includes('src={image.src}'));
+  assert.ok(cover.includes('<h1 id="family-hero-title">{brief.title}'));
   assert.doesNotMatch(hero, /ShortRequestForm/);
   // Phase 3 plan (owner approved 31 October): credibility before the ask. The
   // homepage carries one short entry that keeps the #request-form anchor.
@@ -138,11 +141,11 @@ test("hub pages keep call and chat, with one request entry below the hero", () =
   assert.match(readFileSync("styles/family-chrome.css", "utf8"), /--fam-hero-available: calc\(100svh - var\(--header-height\)/);
   assert.match(css, /--color-primary:\s*var\(--bronze\)/);
   assert.match(home, /CompanyFinder/);
-  // One action in the hero: the primary, with no phone link, microcopy or extra button.
-  assert.equal((hero.match(/primary=\{/g) || []).length, 1);
-  assert.doesNotMatch(hero, /\blink=|microcopy=|tel:|<button/);
-  assert.match(hero, /Get an instant estimate/);
-  assert.match(hero, /href: "\/estimator"/);
+  // One primary plus gallery controls and the planning link.
+  assert.equal((cover.match(/data-hero-cta="primary"/g) || []).length, 1);
+  assert.ok(cover.includes('href={brief.estimate}>Get an instant estimate'));
+  assert.ok(config.includes('"estimate": "/estimator"'));
+  assert.doesNotMatch(hero, /microcopy=|tel:/);
   assert.doesNotMatch(form, /quote-wizard|data-wizard-step|pushState/);
   assert.match(form, /data-suppress-mobile-bar=""/);
   // Call, text, or have us call you, on the form itself.

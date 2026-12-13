@@ -1,6 +1,6 @@
 /* Shared across the five production applications. Keep the published estimator and intake geometry independent. */
 html .p5-cover, html .p5-planner, html .p5-adu-info {
-  --p5-edge: max(5vw, (100vw - 1280px) / 2);
+  --p5-edge: max(var(--gutter,20px), (100vw - 1280px) / 2);
   --p5-body: var(--font-manrope, Manrope), Arial, sans-serif;
   --p5-display: var(--font-cormorant, "Cormorant Garamond"), Georgia, serif;
   font: 400 1.063rem/1.6 var(--p5-body);
@@ -14,7 +14,7 @@ html section.p5-cover {
   isolation: isolate;
   overflow: hidden;
   padding: clamp(72px, 10vh, 112px) var(--p5-edge) 108px;
-  min-height: min(68rem, calc(100svh - var(--header-height,76px) - var(--bar-height,0px) - env(safe-area-inset-bottom,0px)));
+  min-height: calc(100dvh - var(--header-height,76px) - env(safe-area-inset-top,0px) - var(--p5-bar,0px));
   color: #fff;
   background: #383837;
   touch-action: pan-y pinch-zoom;
@@ -25,7 +25,7 @@ html section.p5-cover {
 .p5-cover .p5-slides { z-index:-1 }
 .p5-cover .p5-slides img { opacity:0; transition:opacity .85s ease; }
 .p5-cover .p5-slides img[data-active="true"] { opacity:1 }
-.p5-cover .p5-slides:after { content:""; background:linear-gradient(90deg,rgba(15,18,15,.79),rgba(15,18,15,.60) 43%,rgba(15,18,15,.12) 88%),linear-gradient(0deg,#14151245,transparent 40%); }
+.p5-cover .p5-slides:after { content:""; background:rgba(0,0,0,.64); }
 .p5-cover .p5-cover-text { max-width:100%; }
 html .p5-cover .p5-cover-text h1, html .p5-planner .p5-plan-panel h2, html .p5-adu-info h2 {
   font:400 clamp(3.35rem,5.55vw,6rem)/1.02 var(--p5-display) !important;
@@ -77,15 +77,15 @@ html .p5-adu-info {padding:clamp(52px,7vw,112px) var(--p5-edge); color:#20231f; 
 @media(max-width:850px) {
   html section.p5-planner,.p5-adu-info article {grid-template-columns:minmax(0,1fr);gap:24px}
   .p5-plan-image {min-height:0;aspect-ratio:1.9}
-  .p5-cover .p5-slides:after {background:linear-gradient(0deg,rgba(12,15,12,.86),rgba(12,15,12,.60) 65%,rgba(12,15,12,.22));}
+  .p5-cover .p5-slides:after {background:rgba(0,0,0,.64);}
   html .p5-cover .p5-cover-text h1 {font-size:clamp(2.25rem,8vw,4rem) !important}
 }
 @media(max-width:640px) {
   html section.p5-cover {align-items:flex-end; padding-block:72px 82px}
   html .p5-cover .p5-cover-text h1 {font-size:clamp(2.15rem,10.65vw,3.3rem) !important;line-height:1 !important;max-width:10.5em}
-  html .p5-cover p.p5-intro {font-size:1rem;line-height:1.45;margin-top:16px}
+  html .p5-cover p.p5-intro {font-size:1.063rem;line-height:1.45;margin-top:16px}
   html :is(.p5-cover,.p5-planner) p.p5-kicker {font-size:.72rem;letter-spacing:.09em;margin-bottom:14px}
-  .p5-cover .p5-rotation {bottom:18px;right:auto;left:var(--p5-edge)}
+  .p5-cover .p5-rotation {bottom:26px;right:auto;left:var(--p5-edge)}
   html .p5-actions {margin-top:20px; gap:4px 18px}
   html .p5-cover .p5-actions a:first-child {padding:12px 16px}
   .p5-cover .p5-kicker:before {width:20px}
@@ -93,8 +93,8 @@ html .p5-adu-info {padding:clamp(52px,7vw,112px) var(--p5-edge); color:#20231f; 
   .p5-plan-image {aspect-ratio:1.55}
 }
 @media(max-height:675px) and (max-width:640px) {
-  html section.p5-cover {padding-block:26px 76px}
-  html .p5-cover p.p5-intro {font-size:.96rem; margin-top:12px}
+  html section.p5-cover {padding-block:64px 76px}
+  html .p5-cover p.p5-intro {font-size:1.063rem; margin-top:12px}
   html .p5-cover .p5-actions {margin-top:14px}
 }
 @media(prefers-reduced-motion:reduce) { .p5-cover .p5-slides img {transition:none} }
@@ -116,3 +116,39 @@ html .p5-step div:first-child {max-width:60ch;flex:1 1 28rem}
 html .p5-step h2 {margin:0 0 12px; font:500 clamp(1.9rem,3vw,2.65rem)/1.12 var(--font-cormorant,Georgia),serif; letter-spacing:-.02em; color:inherit;}
 html .p5-step p {margin:0; color:inherit; font:400 1.0625rem/1.6 var(--font-manrope,Arial),sans-serif;}
 html .p5-step a {display:flex;min-height:48px;align-items:center;color:#20231f;text-decoration:underline;text-underline-offset:5px;font:600 1rem/1.5 var(--font-manrope,Arial),sans-serif;}
+
+.p5-rotation[hidden] { display:none !important }
+.p5-plan-panel .p5-choices[data-count="4"] { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
+.p5-plan-panel .p5-choices button {overflow-wrap:anywhere}
+.p5-plan-panel {container-type:inline-size}
+@container (min-width:580px) { .p5-plan-panel .p5-choices[data-count="4"] {grid-template-columns:repeat(4,minmax(0,1fr))} }
+@media (max-width:480px) {
+  html .p5-planner .p5-choices button {padding:6px;min-height:44px}
+  .p5-planner .p5-choices {margin:12px 0;gap:6px}
+  html .p5-planner .p5-answer p {margin-top:6px;line-height:1.4}
+  html .p5-planner .p5-plan-panel h2 {font-size:2.05rem !important}
+  html .p5-planner .p5-actions {margin-top:4px}
+  .p5-planner .p5-kicker {margin-bottom:8px !important}
+  html .p5-planner .p5-answer a {min-height:44px}
+}
+@media(max-height:675px) and (max-width:640px) {
+  html .p5-cover .p5-cover-text h1 {font-size:clamp(2rem,9.6vw,2.45rem) !important}
+  html .p5-cover .p5-actions {gap:0 14px}
+  html .p5-cover p.p5-intro {line-height:1.35}
+  html .p5-cover p.p5-kicker {margin-bottom:10px}
+}
+
+.p5-planner .p5-plan-panel {scroll-margin-top:8px}
+.p5-plan-panel .p5-choices[data-count="5"] {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.p5-choices[data-count="5"] button {grid-column:span 2}
+.p5-choices[data-count="5"] button:nth-child(n+4) {grid-column:span 3}
+@container (min-width:540px) {
+  .p5-plan-panel .p5-choices[data-count="5"] {display:flex;flex-wrap:nowrap}
+}
+@media(max-width:375px) {
+  html .p5-planner .p5-choices[data-count="5"] button {font-size:1rem;padding-inline:3px}
+}
+@media (max-width:380px) and (max-height:675px) {
+  html section.p5-cover {padding-top:52px}
+  .p5-cover .p5-rotation {bottom:12px}
+}

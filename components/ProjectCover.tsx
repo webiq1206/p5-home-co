@@ -10,6 +10,7 @@ export default function ProjectCover({ brand }: { brand: Brand }) {
   const brief = collection[brand];
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [interactive, setInteractive] = useState(false);
   const [busy, setBusy] = useState(false);
   const [visible, setVisible] = useState(true);
   const [announce, setAnnounce] = useState("");
@@ -18,6 +19,7 @@ export default function ProjectCover({ brand }: { brand: Brand }) {
   const count = brief.images.length;
 
   useEffect(() => {
+    setInteractive(true);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const start = () => setPlaying(!motion.matches);
     start();
@@ -51,7 +53,7 @@ export default function ProjectCover({ brand }: { brand: Brand }) {
     setAnnounce((next + 1) + " of " + count + ". " + brief.images[next].alt);
   }
   return (
-    <section className="p5-cover" data-family-hero="" data-p5-hero="" data-p5-release="family-20261213"
+    <section className="p5-cover" data-family-hero="" data-p5-hero="" data-fit="viewport" data-brand={brand} data-p5-release="family-20261213"
       ref={region} aria-labelledby="family-hero-title" style={{ "--p5-accent": brief.accent } as CSSProperties}
       onTouchStart={e => { touch.current = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }}
       onTouchCancel={() => { touch.current = null; }}
@@ -78,7 +80,7 @@ export default function ProjectCover({ brand }: { brand: Brand }) {
           <a href="#project-planner">{brief.action}</a>
         </div>
       </div>
-      <div role="group" className="p5-rotation" aria-label="Slideshow controls"
+      <div hidden={!interactive} role="group" className="p5-rotation" aria-label="Slideshow controls"
         onPointerEnter={e => { if (e.pointerType === "mouse") setBusy(true); }}
         onPointerLeave={() => setBusy(false)}
         onKeyDown={e => {
@@ -104,15 +106,15 @@ export function ProjectPlanner({ brand }: {brand: Brand}) {
   const option = brief.ideas[choice];
   const image = brief.images[option.image];
   return (
-    <section id="project-planner" className="p5-planner" aria-labelledby="planner-heading"
+    <section className="p5-planner" aria-labelledby="planner-heading"
       style={{ "--p5-accent": brief.ink } as CSSProperties}>
       <div className="p5-plan-image">
         <img src={image.src} alt={image.alt} loading="lazy" width={image.width} height={image.height}/>
       </div>
-      <div className="p5-plan-panel">
+      <div id="project-planner" className="p5-plan-panel">
         <p className="p5-kicker">{brief.tool}</p>
         <h2 id="planner-heading">{brief.question}</h2>
-        <div className="p5-choices" role="group" aria-labelledby="planner-heading">
+        <div className="p5-choices" data-count={brief.ideas.length} role="group" aria-labelledby="planner-heading">
           {brief.ideas.map((item, n) => <button type="button" key={item.name} aria-pressed={n === choice}
              onClick={() => setChoice(n)}>{item.name}</button>)}
         </div>

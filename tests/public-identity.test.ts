@@ -242,12 +242,10 @@ test("the registration line is linked in the footer and plain text on funnel pag
 test("homepage preserves identity and location while explaining the three-step process", () => {
   const home = readFileSync("app/HomePageClient.tsx", "utf8");
   assert.equal(TRUSTED_H1, "Boise’s Trusted Home Specialists");
-  // The family HeroPhoto renders the H1 as title plus the accent second line.
-  // Owner call C (1 November): sentence case, same words.
-  const heroStart = home.indexOf("<HeroPhoto");
-  const hero = home.slice(heroStart, home.indexOf("/>", heroStart));
-  assert.match(hero, /title="Boise’s"/);
-  assert.match(hero, /titleAccent="home specialists"/);
+  const hero = readFileSync("components/projectCollection.ts","utf8");
+  assert.match(home, /<ProjectCover brand="home"/);
+  assert.ok(hero.includes('"title": "Custom Homes & Remodeling"'));
+  assert.ok(hero.includes('"place": "in Boise, Idaho"'));
   assert.doesNotMatch(hero, /PUBLIC_REGISTRATION|Trusted Home/);
   assert.match(home, /PUBLIC_REGISTRATION/);
   assert.match(home, /<strong>Insured<\/strong>/);

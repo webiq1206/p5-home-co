@@ -36,7 +36,6 @@ import {
   CRAFT_TRIM_DETAIL,
 } from "./imageVariants.ts";
 import {
-  ADU_D3_LINE,
   ADU_REQUEST_PATH,
   PUBLIC_REGISTRATION,
 } from "./publicIdentity";
@@ -96,7 +95,7 @@ const companyDetails: Record<
   },
   adu: {
     name: "Boise ADU Co",
-    reason: ADU_D3_LINE,
+    reason: "P5 routes detached units to Construction and conversions to Remodeling.",
     // No Boise ADU Co site yet: the match ends in the P5 ADU request.
     url: ADU_REQUEST_PATH,
     cta: "Request an ADU quote",
@@ -218,7 +217,6 @@ export default function Home() {
         </section>
 
         <CompanyFinder />
-        <ProjectPlanner brand="home" />
 
         <section id="companies" className="companies section-pad">
           <Reveal className="content-shell">
@@ -231,7 +229,7 @@ export default function Home() {
                   for your project.
                 </h2>
               </div>
-              <p>Specialist teams, each focused on its own kind of work. Choose the project you have in mind.</p>
+              <p>Choose a team for your project. Planning a second home on your property? <a href="/adu" style={{textDecoration:"underline"}}>Compare ADU options</a>.</p>
             </div>
             <nav className="company-index" aria-label="Choose the company for your project">
               <Link href="/#construction">
@@ -257,7 +255,7 @@ export default function Home() {
               <Link href="/#adu">
                 <span>05</span>
                 <strong>Accessory dwelling units</strong>
-                <small>Boise ADU Co · Through Construction</small>
+                <small>Boise ADU Co · New builds and conversions</small>
               </Link>
             </nav>
           </Reveal>
@@ -403,13 +401,14 @@ export default function Home() {
             </>
           }
           className="brand-adu"
-          description={ADU_D3_LINE}
+          description="Compare a backyard cottage, a connected suite or a conversion."
           services={["Detached ADU", "Garage conversion", "Basement or interior unit", "Feasibility and permits"]}
-          proof="Projects run through Boise Construction Co"
-          url="/adu"
-          linkLabel="Explore ADU options"
+          proof="Detached builds through Construction, conversions through Remodeling"
+          url={ADU_REQUEST_PATH}
+          linkLabel="Request an ADU quote"
         />
 
+        <ProjectPlanner brand="home" />
         <section
           id="request-form"
           className="request-entry estimate-band"
