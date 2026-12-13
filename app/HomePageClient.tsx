@@ -2,6 +2,8 @@
 
 /* eslint-disable @next/next/no-img-element */
 
+import ProjectStudio from "@/components/studio/ProjectStudio";
+import planningPage from "@/components/studio/home.json";
 import { localAlt } from "./localAlt";
 import ProjectCover, { ProjectPlanner } from "@/components/ProjectCover";
 import Link from "next/link";
@@ -154,48 +156,13 @@ export default function Home() {
       <SiteChrome main>
         <ProjectCover brand="home" />
 
-        {/*
-          Stat row (C14). Every figure is already published on this site and is the
-          owner's own statement; none is new:
-          - 5: the five companies in the stack below ("One standard across five companies").
-          - citiesServed.length (9): the cities listed in the service-area section and the /quote footer.
-          The former reply-time figure was removed on owner instruction: say that we answer,
-          never a response window.
-          Add a figure here only with the same kind of source. Project counts, years and
-          ratings stay out until the owner documents them (see app/publicClaims.ts).
-        */}
-        <section className="stat-row" aria-label="P5 Home Co at a glance">
-          <div className="content-shell stat-grid">
-            <p>
-              <strong>5</strong>
-              <span>companies</span>
-            </p>
-            <p>
-              <strong>{citiesServed.length}</strong>
-              <span>cities served</span>
-            </p>
-          </div>
-        </section>
-
-        <section className="trust-strip" aria-label="P5 Home Co credentials">
-          <div className="content-shell trust-grid trust-grid-compact">
-            <div>
-              <strong>{PUBLIC_REGISTRATION}</strong>
-            </div>
-            <div>
-              <strong>Insured</strong>
-              <span>Certificate on request</span>
-            </div>
-            <div>
-              <strong>Written scope first</strong>
-              <span>Price after the scope is clear</span>
-            </div>
-            <div>
-              <strong>Ada and Canyon</strong>
-              <span>Treasure Valley service area</span>
-            </div>
-          </div>
-        </section>
+        <ProjectStudio page={planningPage} />
+        <details className="p5-extra">
+          <summary>Company details, credentials and project examples</summary>
+          <aside className="content-shell" style={{paddingBlock:"24px"}} aria-label="P5 Home Co credentials">
+            <p>{PUBLIC_REGISTRATION} · Insured, certificate on request</p>
+            <p>We serve Ada and Canyon counties. We confirm your scope in writing before final pricing.</p>
+          </aside>
 
         {/* Google reviews (owner, 20 November 2026): both reviews on the P5 Home Co
             profile, verbatim, beside the first call to action. No rating markup.
@@ -218,7 +185,7 @@ export default function Home() {
 
         <CompanyFinder />
 
-        <section id="companies" className="companies section-pad">
+        <section id="company-details" className="companies section-pad">
           <Reveal className="content-shell">
             <div className="companies-heading">
               <div>
@@ -647,6 +614,8 @@ export default function Home() {
             </div>
           </Reveal>
         </section>
+
+        </details>
 
         <section id="faq" className="faq section-pad" aria-labelledby="faq-heading">
           <Reveal className="content-shell faq-layout">

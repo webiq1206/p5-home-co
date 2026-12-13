@@ -77,7 +77,7 @@ export default function ProjectCover({ brand }: { brand: Brand }) {
         <p className="p5-intro">{brief.intro}</p>
         <div className="p5-actions">
           <a data-hero-cta="primary" data-cta="primary" href={brief.estimate}>Get an instant estimate</a>
-          <a href="#project-planner">{brief.action}</a>
+          <a href={brand === "home" ? "#companies" : "#studio"}>{brand === "home" ? "Explore our companies" : "Size your space"}</a>
         </div>
       </div>
       <div hidden={!interactive} role="group" className="p5-rotation" aria-label="Slideshow controls"

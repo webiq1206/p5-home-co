@@ -39,7 +39,11 @@ test("hub pages keep call and chat, with one request entry below the hero", () =
   assert.match(home.slice(entry, entryEnd), /Get an instant estimate/);
   // The estimator button comes before the quote link: it is the first offer.
   assert.ok(home.indexOf('href="/estimator"', entry) < home.indexOf('href="/quote"', entry));
-  for (const before of ['className="stat-row"', 'className="trust-strip"', "<CompanyFinder", 'id="companies"', 'id="adu"']) {
+  assert.doesNotMatch(home, /className="(?:stat-row|trust-strip)"/);
+  const directory = JSON.parse(readFileSync("components/studio/home.json", "utf8")).content;
+  assert.match(directory, /id="companies"/);
+  assert.equal((directory.match(/class="company-row"/g) ?? []).length, 5);
+  for (const before of ["<ProjectStudio", "P5 Home Co credentials", "<CompanyFinder", 'id="company-details"', 'id="adu"']) {
     const at = home.indexOf(before);
     assert.ok(at > heroEnd && at < entry, `${before} sits between the hero and the request entry`);
   }
