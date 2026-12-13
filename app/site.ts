@@ -100,7 +100,7 @@ export const faqs = [
   },
   {
     q: "How do I start an ADU project?",
-    a: `${ADU_D3_LINE} Tell us whether you want a detached cottage, an attached suite or a conversion. Include the property location, approximate dimensions and any existing drawings so we can review the site and route your request.`,
+    a: `${ADU_D3_LINE} Start there for a detached cottage. For an attached suite or a garage or basement conversion, start with Boise Remodeling Co. If you’re unsure, send P5 the property location, approximate dimensions and any drawings so we can direct your request.`,
   },
   {
     q: "Which areas do the P5 companies serve?",
