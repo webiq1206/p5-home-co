@@ -1,3 +1,4 @@
+import { withBrandPageMetadata } from "@/lib/brand-page-metadata";
 import type { Metadata } from "next";
 
 import GuidedEstimator from "@/components/estimator/GuidedEstimator";
@@ -6,11 +7,11 @@ import { BRAND_CONFIGS } from "@/app/lib/estimator/brands";
 import { estimatorEntry } from "@/app/lib/estimator/flows";
 import { estimatorImages } from "@/app/lib/estimator/images";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = withBrandPageMetadata({
   title: { absolute: "Instant estimate for your home project | P5 Home Co" },
   description: "Instant estimate for your Treasure Valley home project. Answer a few questions and see a free preliminary price range on screen. No appointment needed.",
   alternates: { canonical: "/estimator" },
-};
+}, "/estimator");
 
 export default async function EstimatorPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;

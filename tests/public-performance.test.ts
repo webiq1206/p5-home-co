@@ -38,7 +38,7 @@ test("the Meta pixel waits for the first interaction, or at least 5 seconds afte
 test("the homepage hero is in the server HTML without an entrance fade", () => {
   const page = readFileSync("app/HomePageClient.tsx", "utf8");
   // The family HeroPhoto: no hooks, so its image and H1 are in the server HTML.
-  assert.match(page, /<HeroPhoto\b/);
+  assert.match(page, /<ProjectCover brand="home"/);
   assert.doesNotMatch(page, /hero-shade/);
   const hero = readFileSync("components/family/HeroPhoto.tsx", "utf8");
   assert.doesNotMatch(hero, /use client|useState|useEffect/);

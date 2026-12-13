@@ -1,0 +1,155 @@
+/* Shared across the five production applications. Keep the published estimator and intake geometry independent. */
+html .p5-cover, html .p5-planner, html .p5-adu-info {
+  --p5-edge: max(var(--gutter,20px), (100vw - 1280px) / 2);
+  --p5-body: var(--font-manrope, Manrope), Arial, sans-serif;
+  --p5-display: var(--font-cormorant, "Cormorant Garamond"), Georgia, serif;
+  font: 400 1.063rem/1.6 var(--p5-body);
+  text-align: left;
+  box-sizing: border-box;
+  position: relative;
+}
+html section.p5-cover {
+  display: flex;
+  align-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(72px, 10vh, 112px) var(--p5-edge) 108px;
+  min-height: calc(100dvh - var(--header-height,76px) - env(safe-area-inset-top,0px) - var(--p5-bar,0px));
+  color: #fff;
+  background: #383837;
+  touch-action: pan-y pinch-zoom;
+}
+.p5-cover .p5-slides, .p5-cover .p5-slides:after, .p5-cover .p5-slides img {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:0;
+}
+.p5-cover .p5-slides { z-index:-1 }
+.p5-cover .p5-slides img { opacity:0; transition:opacity .85s ease; }
+.p5-cover .p5-slides img[data-active="true"] { opacity:1 }
+.p5-cover .p5-slides:after { content:""; background:rgba(0,0,0,.64); }
+.p5-cover .p5-cover-text { max-width:100%; }
+html .p5-cover .p5-cover-text h1, html .p5-planner .p5-plan-panel h2, html .p5-adu-info h2 {
+  font:400 clamp(3.35rem,5.55vw,6rem)/1.02 var(--p5-display) !important;
+  letter-spacing:-.035em !important; text-wrap:balance; color:inherit !important;
+  max-width:none; margin:0; text-transform:none; overflow-wrap:normal;
+}
+html .p5-cover .p5-cover-text h1 em { font:inherit; font-style:italic; display:block; color:#fff !important; }
+html :is(.p5-cover,.p5-planner) p.p5-kicker {
+  display:flex; gap:12px; align-items:center;
+  color:inherit !important; text-transform:uppercase; font:700 .78rem/1.5 var(--p5-body);
+  letter-spacing:.13em; margin:0 0 20px;
+}
+.p5-kicker:before { content:""; height:2px; width:32px; background:var(--p5-accent); flex-shrink:0; }
+html .p5-cover p.p5-intro { max-width:34rem; margin:20px 0 0; color:white !important; font:450 clamp(1.0625rem,1.4vw,1.25rem)/1.52 var(--p5-body); text-wrap:pretty; }
+html .p5-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px 28px; margin:30px 0 0; }
+html :is(.p5-cover,.p5-planner) .p5-actions a, html .p5-planner .p5-answer a {
+  display:inline-flex; align-items:center; justify-content:center; min-height:48px;
+  color:inherit !important; text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:6px;
+  font:600 1rem/1.4 var(--p5-body); letter-spacing:0; text-align:center; padding:6px 0; border:0;
+}
+html .p5-cover .p5-actions a:first-child, html .p5-planner .p5-actions a:first-child {
+  color:#20231f !important; background:#fbfaf6; padding:14px 22px; text-decoration:none;
+}
+html .p5-cover .p5-actions a:first-child:hover { background:#eee8dc; }
+html :is(.p5-cover,.p5-planner) :is(a,button):focus-visible { outline:3px solid currentColor; outline-offset:4px; box-shadow:0 0 0 4px #827358; }
+.p5-cover .p5-rotation { display:flex; position:absolute; bottom:32px; right:var(--p5-edge); gap:4px; }
+.p5-rotation [role=status] { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
+html .p5-cover .p5-rotation button { background:#171b18a6; border:1px solid #ffffff73; color:white; cursor:pointer; width:44px; height:44px; border-radius:50%; display:grid; place-items:center; padding:0; }
+.p5-cover .p5-rotation button:hover {background:#20231f}
+.p5-rotation svg {width:18px;height:18px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+html section.p5-planner {display:grid; grid-template-columns:1fr 1fr; gap:clamp(34px,6vw,100px); padding:clamp(56px,7vw,112px) var(--p5-edge); background:#f4f0e8; color:#20231f; scroll-margin-top:var(--header-height,76px)}
+.p5-plan-image {position:relative; min-height:26rem}
+html .p5-plan-image img {position:absolute; inset:0; height:100%; width:100%; object-fit:cover; border-radius:0}
+.p5-plan-panel {align-self:center; min-width:0}
+html .p5-planner .p5-plan-panel h2, html .p5-adu-info h2 {font-size:clamp(2.4rem,4.2vw,4rem) !important;}
+html .p5-choices {display:flex; gap:8px; margin:24px 0; flex-wrap:wrap}
+html .p5-planner .p5-choices button {min-height:46px; padding:9px 14px; color:#20231f; background:transparent; font:600 1rem/1.35 var(--p5-body); border:1px solid #88887d; cursor:pointer; border-radius:0}
+html .p5-planner .p5-choices button[aria-pressed=true],html .p5-planner .p5-actions a:first-child {background:#30332d; color:#fff !important; border-color:#30332d;}
+html .p5-planner .p5-actions a:first-child:hover,html .p5-planner .p5-choices button:hover {background:var(--p5-accent); color:white !important}
+html .p5-planner .p5-answer h3 {font:600 1.45rem/1.25 var(--p5-display); margin:0; color:inherit}
+html .p5-planner .p5-answer p,html .p5-adu-info p {font:400 1.063rem/1.6 var(--p5-body); color:inherit; margin:10px 0 0; max-width:62ch}
+html .p5-planner .p5-answer a {justify-content:start; gap:8px; text-align:left;}
+.p5-planner .p5-actions { margin-top:16px }
+html .p5-adu-info {padding:clamp(52px,7vw,112px) var(--p5-edge); color:#20231f; background:#fbfaf6}
+.p5-adu-info article {border-top:1px solid #bcb8ad; padding:24px 0; display:grid; grid-template-columns:1fr 1.7fr; gap:24px;}
+.p5-adu-info h2 {margin-bottom:32px !important}
+.p5-adu-info h3 {font:500 2rem/1.14 var(--p5-display)}
+.p5-adu-info a {display:inline-block; padding:12px 0; text-decoration:underline; text-underline-offset:5px; font-weight:600;}
+@media(max-width:850px) {
+  html section.p5-planner,.p5-adu-info article {grid-template-columns:minmax(0,1fr);gap:24px}
+  .p5-plan-image {min-height:0;aspect-ratio:1.9}
+  .p5-cover .p5-slides:after {background:rgba(0,0,0,.64);}
+  html .p5-cover .p5-cover-text h1 {font-size:clamp(2.25rem,8vw,4rem) !important}
+}
+@media(max-width:640px) {
+  html section.p5-cover {align-items:flex-end; padding-block:72px 82px}
+  html .p5-cover .p5-cover-text h1 {font-size:clamp(2.15rem,10.65vw,3.3rem) !important;line-height:1 !important;max-width:10.5em}
+  html .p5-cover p.p5-intro {font-size:1.063rem;line-height:1.45;margin-top:16px}
+  html :is(.p5-cover,.p5-planner) p.p5-kicker {font-size:.72rem;letter-spacing:.09em;margin-bottom:14px}
+  .p5-cover .p5-rotation {bottom:26px;right:auto;left:var(--p5-edge)}
+  html .p5-actions {margin-top:20px; gap:4px 18px}
+  html .p5-cover .p5-actions a:first-child {padding:12px 16px}
+  .p5-cover .p5-kicker:before {width:20px}
+  html .p5-planner .p5-actions a {width:100%}
+  .p5-plan-image {aspect-ratio:1.55}
+}
+@media(max-height:675px) and (max-width:640px) {
+  html section.p5-cover {padding-block:64px 76px}
+  html .p5-cover p.p5-intro {font-size:1.063rem; margin-top:12px}
+  html .p5-cover .p5-actions {margin-top:14px}
+}
+@media(prefers-reduced-motion:reduce) { .p5-cover .p5-slides img {transition:none} }
+@media(forced-colors:active) {html .p5-cover .p5-rotation button,html .p5-actions a {border:1px solid ButtonText} }
+@media print {html section.p5-cover {min-height:0;color:black;background:white;padding:16pt} .p5-rotation,.p5-slides{display:none!important}}
+.p5-size>div {display:flex; flex-wrap:wrap; gap:16px}
+.p5-size label {display:grid;gap:8px;min-width:0; max-width:100%}
+.p5-size input {width:10rem; max-width:100%; background:white; color:#222; font:inherit; padding:10px; border:1px solid #74766d}
+.p5-size output {display:block; margin-top:16px; font-size:1.25rem; font-weight:600}
+@media (max-width:720px) {
+  .approved-shell :is(.interior-document-main,article) :is(p,li,figcaption,a) {overflow-wrap:anywhere}
+  .approved-shell :is(.interior-document-main,article) pre {max-width:100%;overflow:auto}
+  .approved-shell :is(.interior-document-main,article) img:not([width]) {max-width:100%;height:auto}
+}
+@media (prefers-reduced-motion:reduce) {html:has(.p5-cover) {scroll-behavior:auto}}
+html .p5-size a {min-height:44px;display:inline-flex;align-items:center}
+html aside.p5-step {display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:24px; background:#f4f0e8; color:#222620; padding:clamp(40px,5vw,76px) max(5vw,(100vw - 1280px)/2); text-align:left;}
+html .p5-step div:first-child {max-width:60ch;flex:1 1 28rem}
+html .p5-step h2 {margin:0 0 12px; font:500 clamp(1.9rem,3vw,2.65rem)/1.12 var(--font-cormorant,Georgia),serif; letter-spacing:-.02em; color:inherit;}
+html .p5-step p {margin:0; color:inherit; font:400 1.0625rem/1.6 var(--font-manrope,Arial),sans-serif;}
+html .p5-step a {display:flex;min-height:48px;align-items:center;color:#20231f;text-decoration:underline;text-underline-offset:5px;font:600 1rem/1.5 var(--font-manrope,Arial),sans-serif;}
+
+.p5-rotation[hidden] { display:none !important }
+.p5-plan-panel .p5-choices[data-count="4"] { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
+.p5-plan-panel .p5-choices button {overflow-wrap:anywhere}
+.p5-plan-panel {container-type:inline-size}
+@container (min-width:580px) { .p5-plan-panel .p5-choices[data-count="4"] {grid-template-columns:repeat(4,minmax(0,1fr))} }
+@media (max-width:480px) {
+  html .p5-planner .p5-choices button {padding:6px;min-height:44px}
+  .p5-planner .p5-choices {margin:12px 0;gap:6px}
+  html .p5-planner .p5-answer p {margin-top:6px;line-height:1.4}
+  html .p5-planner .p5-plan-panel h2 {font-size:2.05rem !important}
+  html .p5-planner .p5-actions {margin-top:4px}
+  .p5-planner .p5-kicker {margin-bottom:8px !important}
+  html .p5-planner .p5-answer a {min-height:44px}
+}
+@media(max-height:675px) and (max-width:640px) {
+  html .p5-cover .p5-cover-text h1 {font-size:clamp(2rem,9.6vw,2.45rem) !important}
+  html .p5-cover .p5-actions {gap:0 14px}
+  html .p5-cover p.p5-intro {line-height:1.35}
+  html .p5-cover p.p5-kicker {margin-bottom:10px}
+}
+
+.p5-planner .p5-plan-panel {scroll-margin-top:8px}
+.p5-plan-panel .p5-choices[data-count="5"] {display:grid;grid-template-columns:repeat(6,minmax(0,1fr))}
+.p5-choices[data-count="5"] button {grid-column:span 2}
+.p5-choices[data-count="5"] button:nth-child(n+4) {grid-column:span 3}
+@container (min-width:540px) {
+  .p5-plan-panel .p5-choices[data-count="5"] {display:flex;flex-wrap:nowrap}
+}
+@media(max-width:375px) {
+  html .p5-planner .p5-choices[data-count="5"] button {font-size:1rem;padding-inline:3px}
+}
+@media (max-width:380px) and (max-height:675px) {
+  html section.p5-cover {padding-block:64px 66px}
+  html .p5-cover .p5-actions {margin-top:12px}
+  .p5-cover .p5-rotation {bottom:12px}
+}

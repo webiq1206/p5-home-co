@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { localAlt } from "./localAlt";
+import ProjectCover, { ProjectPlanner } from "@/components/ProjectCover";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { GOOGLE_REVIEWS, GOOGLE_REVIEWS_URL } from "./reviews";
@@ -22,8 +23,6 @@ import { homePageSchema, serializeJsonLd } from "./structuredData";
 import Arrow from "@/components/Arrow";
 import SiteChrome from "@/components/SiteChrome";
 import { FamilyButton } from "@/components/family/Button";
-import { HeroPhoto } from "@/components/family/HeroPhoto";
-import HeroWalkthrough from "@/components/HeroWalkthrough";
 import { PhotoView } from "@/components/PhotoView";
 import CompanyFinder from "@/components/CompanyFinder";
 import {
@@ -33,34 +32,13 @@ import {
   DRIVE_KITCHEN,
   DRIVE_PRIMARY_BATH,
   REMODEL_KITCHEN_LIVING,
-  BACKYARD_ADU,
   TREASURE_VALLEY_FOOTHILLS,
   CRAFT_TRIM_DETAIL,
 } from "./imageVariants.ts";
 import {
-  ADU_D3_LINE,
   ADU_REQUEST_PATH,
   PUBLIC_REGISTRATION,
 } from "./publicIdentity";
-
-/** The approved walkthrough poster is also the immediate, no-JS fallback. */
-const HERO_IMAGE = {
-  src: "/videos/p5-home-co-poster.jpg",
-  width: 1920,
-  height: 1080,
-  unoptimized: true,
-};
-
-/**
- * The same poster at 1080px for phones and tablets (audit P5-S4): the 1920px
- * JPEG was the phone LCP. Below 1024px HeroPhoto serves this file instead.
- */
-const HERO_IMAGE_PHONE = {
-  src: "/videos/p5-home-co-poster-1080.webp",
-  width: 1080,
-  height: 608,
-  unoptimized: true,
-};
 
 const roomPhotos = [
   { ...DRIVE_DINING_ROOM, label: "Dining room" },
@@ -117,7 +95,7 @@ const companyDetails: Record<
   },
   adu: {
     name: "Boise ADU Co",
-    reason: ADU_D3_LINE,
+    reason: "P5 routes detached units to Construction and conversions to Remodeling.",
     // No Boise ADU Co site yet: the match ends in the P5 ADU request.
     url: ADU_REQUEST_PATH,
     cta: "Request an ADU quote",
@@ -174,18 +152,7 @@ export default function Home() {
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(homePageSchema) }}
       />
       <SiteChrome main>
-        <HeroWalkthrough>
-          <HeroPhoto
-            fit="viewport"
-            image={{ ...HERO_IMAGE, alt: localAlt("Modern home overlooking foothills at sunset", { subject: "custom home building" }), position: "50% 20%" }}
-            phoneImage={{ ...HERO_IMAGE_PHONE, position: "60% 50%" }}
-            eyebrow="The Home Company"
-            title="Boise’s"
-            titleAccent="home specialists"
-            support="New homes, remodeling, cabinets, repairs and ADUs."
-            primary={{ label: "Get an instant estimate", href: "/estimator" }}
-          />
-        </HeroWalkthrough>
+        <ProjectCover brand="home" />
 
         {/*
           Stat row (C14). Every figure is already published on this site and is the
@@ -262,7 +229,7 @@ export default function Home() {
                   for your project.
                 </h2>
               </div>
-              <p>Specialist teams, each focused on its own kind of work. Choose the project you have in mind.</p>
+              <p>Choose a team for your project. Planning a second home on your property? <a href="/adu" style={{textDecoration:"underline"}}>Compare ADU options</a>.</p>
             </div>
             <nav className="company-index" aria-label="Choose the company for your project">
               <Link href="/#construction">
@@ -288,7 +255,7 @@ export default function Home() {
               <Link href="/#adu">
                 <span>05</span>
                 <strong>Accessory dwelling units</strong>
-                <small>Boise ADU Co · Through Construction</small>
+                <small>Boise ADU Co · New builds and conversions</small>
               </Link>
             </nav>
           </Reveal>
@@ -424,8 +391,8 @@ export default function Home() {
           number="05"
           category="Accessory dwelling units"
           logo="/brands/boise-adu-co-dark.svg"
-          image={BACKYARD_ADU.src}
-          alt={BACKYARD_ADU.alt}
+          image="/p5-collection/cedar-garden-adu.webp"
+          alt="A cedar cottage with a shaded entry and stone garden wall"
           headline={
             <>
               More home.{" "}
@@ -434,13 +401,14 @@ export default function Home() {
             </>
           }
           className="brand-adu"
-          description={ADU_D3_LINE}
+          description="Compare a backyard cottage, a connected suite or a conversion."
           services={["Detached ADU", "Garage conversion", "Basement or interior unit", "Feasibility and permits"]}
-          proof="Projects run through Boise Construction Co"
+          proof="Detached builds through Construction, conversions through Remodeling"
           url={ADU_REQUEST_PATH}
           linkLabel="Request an ADU quote"
         />
 
+        <ProjectPlanner brand="home" />
         <section
           id="request-form"
           className="request-entry estimate-band"

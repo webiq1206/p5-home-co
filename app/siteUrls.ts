@@ -26,6 +26,7 @@ export interface SiteUrlEntry {
 }
 
 export const ownPages: SiteUrlEntry[] = [
+  { href: "/adu", label: "ADU layouts and conversions", changeFrequency: "monthly", priority: 0.8 },
   { href: "/", label: "Home", changeFrequency: "monthly", priority: 1 },
   { href: "/about", label: "About P5 Home Co", changeFrequency: "monthly", priority: 0.9 },
   { href: "/contact", label: "Contact P5 Home Co", changeFrequency: "monthly", priority: 0.8 },
