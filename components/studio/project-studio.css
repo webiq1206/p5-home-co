@@ -1351,3 +1351,23 @@ html:has(.p5-study dialog[open]){overflow:hidden}
  .p5-study :is(#studio,#companies,#guide,[id^="team-"],#planning,#rental),
  .p5-study[data-brand="0"] #studio {scroll-margin-top:calc(108px + env(safe-area-inset-top))}
 }
+
+/* Explicit surface colors prevent global heading rules overriding dark panels. */
+.p5-study { --on-dark-accent:#ebd2b6; }
+.p5-study[data-brand="1"] { --on-dark-accent:#f0ce97; }
+.p5-study[data-brand="2"] { --on-dark-accent:#c2dabe; }
+.p5-study[data-brand="3"] { --on-dark-accent:#acdfdc; }
+.p5-study[data-brand="4"] { --on-dark-accent:#ffc4a9; }
+.p5-study[data-brand="5"] { --on-dark-accent:#efc0d5; }
+.p5-study :is(#founder,#reviews) :is(h2,h3,blockquote) { color:#fffdf5; }
+.p5-study :is(#founder,#reviews) :is(h2,h3) em { color:var(--on-dark-accent); }
+.p5-study #idea-title em { color:var(--accent-ink); }
+.p5-study #reviews .quote-controls button { border-color:#b9c2b7; }
+.p5-study #reviews .quote-controls button:not(:hover) { color:#fffdf5; }
+.p5-study :is(#reviews,#founder) :focus-visible { outline-color:#fffdf5; }
+.p5-study :is(.field input,.field select,#room-select,.search-guides input,#idea-note):not(:focus,[aria-invalid="true"]) { border-color:#71756e; }
+.p5-study :is(.search-guides input,#idea-note)::placeholder { color:#565d54; opacity:1; }
+.p5-study :is(.switches,.options,.color-choices) button:not([aria-pressed="true"],:hover),
+.p5-study :is(.circle,.paging):not(:hover) { border-color:#73776e; }
+main .quote-form-field :is(input,textarea):not(:focus,[aria-invalid="true"]) { border-color:#71756e; }
+main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity:1; }
