@@ -21,7 +21,7 @@ import { citiesServed, companies, faqs, siteUrl } from "./site.ts";
 // the four brand homepages, so this one names P5 and its role.
 export const siteTitle = "P5 Home Co | Five Treasure Valley home companies";
 export const siteDescription =
-  "Parent company of Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co in Idaho's Treasure Valley.";
+  "Plan a new home, remodel, ADU, cabinet installation or repair in Boise and the Treasure Valley. Get an instant estimate or request a quote from P5 Home Co.";
 
 /** Entities that describe the publisher and website on every public page. */
 export const siteSchema = {
@@ -91,13 +91,12 @@ export const siteSchema = {
           name,
         })),
       ],
-      // One node per company. Boise ADU Co has no site yet, so its url is the
-      // P5 ADU request. That url is its own @id.
+      // Use the public planning page for ADU discovery. The quote form stays a separate intake route.
       subOrganization: companies.map((company) => {
-        const url = company.url.startsWith("http") ? company.url : `${siteUrl}${company.url}`;
+        const url = company.url === "/quote/adu" ? `${siteUrl}/adu` : company.url.startsWith("http") ? company.url : `${siteUrl}${company.url}`;
         return {
           "@type": "Organization",
-          "@id": `${url}/#organization`,
+          "@id": `${url}${company.url === "/quote/adu" ? "" : "/"}#organization`,
           name: company.name,
           url,
           description: company.description,
@@ -135,7 +134,7 @@ export const homePageSchema = {
   description: siteDescription,
   isPartOf: { "@id": `${siteUrl}/#website` },
   about: { "@id": `${siteUrl}/#organization` },
-  primaryImageOfPage: `${siteUrl}/images/p5-og.jpg`,
+  primaryImageOfPage: { "@type": "ImageObject", url: `${siteUrl}/p5-collection/great-room.webp`, width: 1200, height: 628 },
   inLanguage: "en-US",
   mainEntity: faqs.map((item) => ({
     "@type": "Question",

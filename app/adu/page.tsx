@@ -16,13 +16,15 @@ const schema = {
   "@graph":[
     {"@type":"WebPage","@id":url+"#webpage",url,name:title,description,
       isPartOf:{"@id":"https://p5homeco.com/#website"},mainEntity:{"@id":url+"#service"},
+      inLanguage:"en-US",about:{"@id":url+"#organization"},
+      publisher:{"@id":"https://p5homeco.com/#organization"},
       breadcrumb:{"@id":url+"#breadcrumbs"}},
     {"@type":"BreadcrumbList","@id":url+"#breadcrumbs",itemListElement:[
       {"@type":"ListItem",position:1,name:"P5 Home Co",item:"https://p5homeco.com/"},
       {"@type":"ListItem",position:2,name:"Boise ADU Co",item:url}
     ]},
     {"@type":"Service","@id":url+"#service",name:"ADU planning and construction",url,
-      provider:{"@id":"https://p5homeco.com/#organization"},areaServed:["Boise, Idaho","Treasure Valley, Idaho"],
+      mainEntityOfPage:{"@id":url+"#webpage"},provider:{"@id":"https://p5homeco.com/#organization"},areaServed:["Boise, Idaho","Treasure Valley, Idaho"],
       serviceType:["Detached ADU","Attached suite","Garage conversion"]}
   ]
 };
@@ -34,6 +36,10 @@ export default function Adu() {
     <ProjectPlanner brand="adu" />
     <section className="p5-adu-info">
       <h2>Planning a second home on your property</h2>
+      <article><h3>Which ADU layout fits your property?</h3><div>
+        <p>A detached cottage gives the two homes more separation. An attached suite makes sense when you want a separate entrance close to the main house. A conversion starts with space you already have, but you give up its current use.</p>
+        <p>Compare the entrance, access to utilities and space left for parking or storage. Confirm what the property allows before settling on a layout.</p>
+      </div></article>
       <article><h3>How much room do you have?</h3><Footprint /></article>
       <article><h3>Which team should I talk to?</h3><div>
         <p>Boise ADU Co is part of P5 Home Co. For a separate backyard home, start with Boise Construction Co. For a conversion inside a garage or basement, start with Boise Remodeling Co. P5 can route your request if you’re still comparing options.</p>
