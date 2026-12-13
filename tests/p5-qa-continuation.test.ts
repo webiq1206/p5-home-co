@@ -160,6 +160,16 @@ test('normal deterministic pricing saves a synthetic estimate and PDF without an
     await pool.query("INSERT INTO p5ds_qa_projects VALUES('p5homeco.com',$1,'p5-acceptance-20261004',false)",['qa-paid-'+ID]);
     const fixture=JSON.parse(await readFile(new URL('./fixtures/p5-main12-saved-failure.json',import.meta.url),'utf8')).find((row:Row)=>row.source==='work').evidence.find((row:Row)=>row.payload.input?.kind==='pricing').payload.input;
     const reviewed=structuredClone(fixture.draft.reviewed);
+    // This isolated PDF case models an in-date catalog. Reproduce its age at
+    // review, even after the historical September catalog passes 92 days.
+    // Keep the actual expiry check covered and never change the archived file.
+    const {supportedServiceBundle}=await import('../lib/p5/serviceBundles.ts');
+    const catalog=fixture.configuration.planningCatalog;
+    const imported=Date.parse(catalog.importedAt);
+    const age=Date.parse(reviewed.reviewedAt)-imported;
+    assert.ok(age>=0&&age<92*86400000);
+    assert.equal(supportedServiceBundle(reviewed,fixture.configuration,new Date(imported+93*86400000)),null);
+    catalog.importedAt=new Date(Date.now()-age).toISOString();
     const payload={text:reviewed.text,answers:reviewed.answers,extraction:reviewed.extraction,reviewed,analyzedFingerprint:scopeFingerprint(reviewed.text),contact:{name:'[QA] Saved PDF fixture',email:'',phone:''},wizard:{skipped:[],resolutions:{}}};
     await pool.query("INSERT INTO p5_estimator_drafts(id,key_hash,brand,revision,status,payload) VALUES($1,$2,'p5',1,'draft',$3)",[ID,createHash('sha256').update(KEY).digest('hex'),payload]);
     await pool.query("INSERT INTO p5_estimator_work(draft_id,work_key,payload) VALUES($1,'qa-bounded-provider-v1','{\"brokerRequired\":true}')",[ID]);

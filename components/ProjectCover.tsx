@@ -111,7 +111,7 @@ export function ProjectPlanner({ brand }: {brand: Brand}) {
       <div className="p5-plan-image">
         <img src={image.src} alt={image.alt} loading="lazy" width={image.width} height={image.height}/>
       </div>
-      <div id="project-planner" className="p5-plan-panel">
+      <div id="project-planner" className="p5-plan-panel" data-family-bar-yield="">
         <p className="p5-kicker">{brief.tool}</p>
         <h2 id="planner-heading">{brief.question}</h2>
         <div className="p5-choices" data-count={brief.ideas.length} role="group" aria-labelledby="planner-heading">

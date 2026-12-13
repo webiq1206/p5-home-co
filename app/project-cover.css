@@ -149,6 +149,7 @@ html .p5-step a {display:flex;min-height:48px;align-items:center;color:#20231f;t
   html .p5-planner .p5-choices[data-count="5"] button {font-size:1rem;padding-inline:3px}
 }
 @media (max-width:380px) and (max-height:675px) {
-  html section.p5-cover {padding-top:52px}
+  html section.p5-cover {padding-block:64px 66px}
+  html .p5-cover .p5-actions {margin-top:12px}
   .p5-cover .p5-rotation {bottom:12px}
 }
