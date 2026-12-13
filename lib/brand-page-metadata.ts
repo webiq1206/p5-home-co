@@ -32,7 +32,7 @@ const COPY:Record<string,Record<string,Copy>>={
   '/contact':{title:'Contact Our Boise Cabinet Team',description:'Discuss cabinet layouts, finishes, supply or installation with Boise Cabinet Co. Call our team or request help with your Treasure Valley cabinet project.'},
   '/resources':{title:'Cabinet Planning Worksheets & Guides',description:'Plan your cabinetry with budget worksheets, kitchen and bath checklists, and local permit guidance from Boise Cabinet Co in Idaho’s Treasure Valley.'}},
  p5:{
-  '/':{title:'P5 Home Co | Five Treasure Valley home companies',absolute:true,description:'Plan a new home, remodel, ADU, cabinet installation or repair in Boise and the Treasure Valley. Get an instant estimate or request a quote from P5 Home Co.'},
+  '/':{title:'P5 Home Co | Five Treasure Valley home companies',absolute:true,description:'Plan a new home, remodel, ADU, cabinet installation or repair in Boise and the Treasure Valley. Get an instant estimate from P5 Home Co or request a quote.'},
   '/about':{title:'About Nick Perkins and the P5 Companies',description:'Meet Nick Perkins, founder of P5 Home Co, and learn how the Treasure Valley teams coordinate construction, remodeling, cabinetry, repairs and ADUs.'},
   '/quote':{title:'Request a Home Project Quote in Boise',description:'Request a quote in Boise or the Treasure Valley for a new home, remodel, ADU, cabinets or repairs. Include your project details, plans or photos.'},
   '/sitemap':{title:'Site Map',description:'Find P5 Home Co services, ADU planning, instant estimates, project quotes, warranty help and contact information for our Treasure Valley teams.'}}

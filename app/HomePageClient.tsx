@@ -658,7 +658,7 @@ export default function Home() {
                 you commit.
               </h2>
               <p className="faq-intro">
-                If your question is not here, choose a team <Link href="#companies" style={{textDecoration:"underline"}}>by project type</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>send a request</Link> and we will help you decide.
+                If your question is not here, choose a team <Link href="/#companies" style={{textDecoration:"underline"}}>by project type</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>send a request</Link> and we will help you decide.
               </p>
             </div>
             <div className="faq-list">

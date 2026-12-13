@@ -16,7 +16,7 @@ const schema = {
   "@graph":[
     {"@type":"WebPage","@id":url+"#webpage",url,name:title,description,
       isPartOf:{"@id":"https://p5homeco.com/#website"},mainEntity:{"@id":url+"#service"},
-      inLanguage:"en-US",about:{"@id":url+"#organization"},
+      inLanguage:"en-US",about:{"@id":"https://p5homeco.com/quote/adu/#organization"},
       publisher:{"@id":"https://p5homeco.com/#organization"},
       breadcrumb:{"@id":url+"#breadcrumbs"}},
     {"@type":"BreadcrumbList","@id":url+"#breadcrumbs",itemListElement:[
