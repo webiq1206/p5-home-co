@@ -18,6 +18,7 @@ import "./globals.css";
 import "@/styles/family-chrome.css";
 import "./family-adoption.css";
 import "./project-cover.css";
+import "@/components/studio/project-studio.css";
 import { gaMeasurementId, googleAdsCallClickLabel, googleAdsDestinationId, googleAdsPhoneConversionLabel, googleAdsTextClickLabel, siteUrl } from "./site";
 import { serializeJsonLd, siteDescription, siteSchema, siteTitle } from "./structuredData";
 

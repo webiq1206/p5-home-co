@@ -1341,3 +1341,13 @@ html:has(.p5-study dialog[open]){overflow:hidden}
 .p5-extra[open]>summary:after{content:"−"}
 .p5-extra [id]{scroll-margin-top:100px}
 @media print{body:has(.study-reader[open]) .p5-study .study-reader[open]{position:static;max-height:none;height:auto;display:block;overflow:visible}.p5-study .reader-bar,.p5-study [data-print]{display:none!important}}
+/* Let the fixed family header clear every in-page destination. */
+.p5-study :is(#studio,#companies,#guide,[id^="team-"],#planning,#rental),
+.p5-study[data-brand="0"] #studio {scroll-margin-top:calc(96px + env(safe-area-inset-top))}
+.p5-study :is(.intro,.workbench,.learn,.selection) h2 em {color:var(--accent-ink)}
+.p5-study :is(button,summary,select,input,textarea,a) {scroll-margin-block:108px 86px}
+@media (max-width:359px) {
+ .p5-study .directory {padding-top:32px}
+ .p5-study :is(#studio,#companies,#guide,[id^="team-"],#planning,#rental),
+ .p5-study[data-brand="0"] #studio {scroll-margin-top:calc(108px + env(safe-area-inset-top))}
+}

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
-import "./project-studio.css";
 
 // Pre-rendered, source-controlled editorial content only. Customer data and
 // planning notes never enter this markup or the HTML parsing path.

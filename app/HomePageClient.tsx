@@ -160,7 +160,7 @@ export default function Home() {
         <details className="p5-extra">
           <summary>Company details, credentials and project examples</summary>
           <aside className="content-shell" style={{paddingBlock:"24px"}} aria-label="P5 Home Co credentials">
-            <p>{PUBLIC_REGISTRATION} · Insured, certificate on request</p>
+            <p>{PUBLIC_REGISTRATION} · <strong>Insured</strong>, certificate on request</p>
             <p>We serve Ada and Canyon counties. We confirm your scope in writing before final pricing.</p>
           </aside>
 

@@ -160,7 +160,7 @@ function custom(){
  still('style-picture',pic,alt);
  field('style-picture').hidden=!!plan.View;field('new-plan').hidden=!plan.View;
  field('new-plan').innerHTML=floorplan(w,d,value('layout')==='closed',false).svg;
- field('plan-note').textContent=plan.View?'Concept zoning study · '+w+' × '+d+' ft. Room proportions are illustrative. Garage shown in budget only.':'Exterior inspiration. Switch to the floor plan to compare room arrangements.';
+ field('plan-note').textContent=plan.View?'Concept zoning study · '+w+' × '+d+' ft. Room proportions are illustrative. Add garage space in the estimator.':'Exterior inspiration. Switch to the floor plan to compare room arrangements.';
  summary.push('Architectural direction · '+['Stone','Ranch','Hillside'][style],'Concept · '+choice('layout'));
  summary.push(choice('sqft'))
 }
