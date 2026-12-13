@@ -1,0 +1,569 @@
+// Shared client behavior for the six approved P5 planning layouts.
+// Mount only on the owning page. No prices, leads or customer uploads are processed here.
+(() => {
+ // Shared conceptual room layouts, drawn in feet.
+function floorplan(width,depth,separate,isCottage){
+ const studio=width===20, two=width===40&&isCottage, k=width/30,h=depth/20;
+ const div=studio?12:two?width-11:width*.62;
+ const things=[],labels=[];
+ const add=(x,y,w,d,z,H,color)=>things.push({x,y,w,d,z,H,color});
+ const wall=(x,y,w,d)=>add(x,y,w,d,0,8.6,'#f6f1e9');
+ const wood='#b9916c',white='#fffcf4',oak='#cfb897',sage='#869284',dark='#4f584f';
+ const bed=(x,y,w,d)=>{
+  add(x,y,w,d,0,1.1,wood);add(x,y,w,d,1.1,.75,white);add(x,y+d*.3,w,d*.7,1.85,.16,'#9aaba7');
+  for(let j=0;j<2;j++)add(x+.1+j*w*.5,y+.18,w*.5-.22,d*.21,1.85,.25,'#e4dbcb');
+  add(x,y-.2,w,.24,0,2.9,wood);
+ };
+ const seat=(x,y,w,d)=>{
+  add(x,y,w,d,0,1.25,sage);add(x,y+d-.45,w,.45,1.25,1.6,sage);
+  for(let j=0;j<3;j++)add(x+.06+j*w/3,y+.01,w/3-.1,d-.5,1.25,.36,'#abb2a1');
+  for(let l of [0,w-.35])add(x+l,y,.35,d,1.3,1,sage)
+ };
+ const bathX=studio?12:div,bathWidth=width-bathX,bathY=studio?0:depth*.6,bathH=depth*.4;
+ wall(0,0,width,.32);wall(0,0,.32,depth);wall(width-.32,0,.32,depth);
+ wall(0,depth-.32,3,.32);wall(6.4,depth-.32,width-6.4,.32);
+ wall(div,0,.32,studio?5:depth*.36);
+ if(!studio){wall(div,depth*.6,.32,depth*.4-3.4);wall(div,depth*.6,width-div,.32)}
+ else wall(div,bathH,width-div,.32);
+ add(width-3.6,bathY+.42,3.1,3.2,0,.4,'#c6d2ce');add(width-3.6,bathY+.43,.12,3.2,.4,5.7,'#a7bcc0');
+ add(bathX+.7,bathY+.4,3,1.65,0,2.8,wood);add(bathX+.63,bathY+.4,3.15,1.7,2.8,.19,white);
+ add(bathX+1.4,bathY+.65,1.6,1,.0,3.01,'#d4cdc2');
+ add(width-2.7,bathY+bathH-2.5,2.1,1.45,.0,1.42,white);
+ labels.push([bathX+bathWidth*.47,bathY+bathH*.6,'Bath']);
+ const run=Math.min(div-1,11);
+ for(let j=0;j<5;j++){add(.5+j*run/5,.4,run/5-.05,2,0,2.85,wood);add(.5+j*run/5,.4,run/5-.05,1.25,4.5,2.8,oak)}
+ add(.4,.4,run+.18,2.15,2.85,.18,white);add(1,.9,2.25,1.3,3.04,.05,dark);add(run-3,1,1.8,1.15,3.04,.04,'#95a6ac');
+ if(!studio){add(4*k,5.65*h,6,2.6,0,2.95,sage);add(4*k-.17,5.65*h-.12,6.34,2.9,2.95,.14,white)}
+ if(separate){wall(0,9*h,5*k,.32);wall(5*k+3.75,9*h,div-5*k-3.75,.32)}
+ labels.push([studio?5.8:7*k,4.1*h,'Kitchen']);
+ if(studio)bed(12.5,11,5.6,7.3);
+ else bed(div+2.25,1.2,Math.min(width-div-3.5,6.6),7.25);
+ labels.push(studio?[15.6,9.65,'Sleep']:[div+(width-div)*.5,depth*.49,'Bedroom']);
+ if(two){wall(18,0,.32,9);wall(18,9,7,.32);bed(19,1,5.6,6.8);labels.push([26.8,4.65,'Bed 2'])}
+ const base=studio?3:5*k;
+ add(base-1,depth-8.55,8.45,7,.01,.06,'#dfd8ca');seat(base,depth-4.7,6.4,2.55);
+ add(base+1,depth-7.35,4,1.9,0,1.35,wood);
+ labels.push([base+3.1,depth-9.75,'Living']);
+ if(!studio){
+ const dx=div-5.6,dy=depth-7;
+ add(dx,dy,3.5,3,.0,2.5,oak);
+ for(let j of [0,1])for(let l of [-1.3,3.3])add(dx+.2+j*1.82,dy+l,1.36,1,0,1.6,dark);
+ }
+ const rect=(x,y,w,d,f,st,sw=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${d}" fill="${f}" stroke="${st}" stroke-width="${sw}"/>`;
+ const F=Math.min(640/width,374/depth), W=width*F,D=depth*F;
+ let svg=`<svg viewBox="0 0 760 486" role="img" aria-label="${width} by ${depth} foot concept floor plan"><g transform="translate(${(760-W)/2} ${(486-D)/2})">${rect(0,0,W,D,'#fffdf9','#675e4f')}`;
+ for(let n=0;n<width;n+=.8)svg+=rect(n*F,1,.4,D-2,'#ece5d8','none');
+ for(let t of things.filter(m=>m.z<4.5))svg+=rect(t.x*F,t.y*F,t.w*F,t.d*F,t.H>8?'#433e34':t.color,'#4a43394d');
+ for(let [x,y,w] of [[1.4,0,5.2],[width-7.5,0,4.8],[7.8,depth-.32,3]]){
+  svg+=rect(x*F,y*F,w*F,.32*F,'white','#433e34');svg+=rect(x*F,(y+.15)*F,w*F,.03*F,'#433e34','none');
+ }
+ for(let [x,y,t] of labels)svg+=`<text x="${x*F}" y="${y*F+7}" style="font:650 ${width>35?18:21}px Manrope,sans-serif;paint-order:stroke;stroke:#fffdf8;stroke-width:5" text-anchor="middle">${t}</text>`;
+ svg+=`<path d="M0 -10v-18m0 9H${W}m0 -9v18M-10 0h-18m9 0V${D}m-9 0h18M${3*F} ${D}v-${3.4*F}a${3.4*F} ${3.4*F} 0 0 1 ${3.4*F} ${3.4*F}" fill="none" stroke="#837864" stroke-width="1.6"/><text x="${W/2}" y="-30" text-anchor="middle">${width} ft</text><text transform="translate(-28 ${D/2}) rotate(-90)" text-anchor="middle">${depth} ft</text></g></svg>`;
+ return {svg,things,width,depth,div,studio}
+}
+
+ const host=document.currentScript?.parentElement;
+ if(!host||!host.isConnected||host.dataset.active)return;
+ const one=(s,scope=host)=>scope.querySelector(s), all=(s,scope=host)=>Array.from(scope.querySelectorAll(s));
+ const {slides,images,picks,teams,company,email,brand,estimator,quote,guides}=JSON.parse(one('[data-study-model]').textContent);
+ const view=one('#viewer'),reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const disposals=[];
+ const bind=(obj,name,fn)=>{obj.addEventListener(name,fn);disposals.push(()=>obj.removeEventListener(name,fn))};
+ function watch(observer){disposals.push(()=>observer.disconnect());return observer}
+ host.addEventListener('p5:detach',()=>{for(const fn of disposals)fn();delete host.dataset.active},{once:true});
+ const storageKey='p5-project-comparison:'+brand;
+function storeValue(value){try{sessionStorage.setItem(storageKey,JSON.stringify(value))}catch{}}
+function recover(){try{return JSON.parse(sessionStorage.getItem(storageKey))}catch{return null}}
+const initial=recover();
+function openPanel(id){
+ const box=one('#'+id);box.showModal();box.scrollTop=0;
+}
+for(const box of all('dialog')){
+ box.addEventListener('click',e=>{
+  if(e.target===box){const r=box.getBoundingClientRect();if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)box.close()}
+ });
+ for(const a of all('a[href^="#"]',box))a.onclick=()=>box.close();
+}
+
+ for(const el of all('[data-close]'))el.onclick=()=>el.closest('dialog').close();
+ function showPhoto(n){
+  viewPage=(n+images.length)%images.length;
+  const [name,title,alt,note]=images[viewPage];
+  one('h3',view).textContent=title;one('p',view).textContent=note;
+  const img=one('img',view);img.src='/p5-studio/assets/'+name+'.webp';img.alt=alt;
+  const index=(viewPage+images.length-slides.length)%images.length;
+  one('[data-no]',view).textContent=String(index+1).padStart(2,'0');
+  one('.meter i',view).style.transform='translateX('+100*index+'%)';
+  bookmark();if(!view.open)openPanel('viewer');
+ }
+ let viewPage=0;
+ all('[data-photo]').forEach(el=>el.onclick=()=>showPhoto(+el.dataset.photo));
+ all('[data-move]',view).forEach(btn=>btn.onclick=()=>showPhoto(viewPage+(+btn.dataset.move)));
+ view.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();showPhoto(viewPage+(e.key==='ArrowLeft'?-1:1))}};
+ const zone=one('.view-img'),move=d=>showPhoto(viewPage+d);
+ let start;
+ zone.addEventListener('touchstart',e=>{start=e.touches.length===1?e.touches[0]:null},{passive:true});
+ zone.addEventListener('touchcancel',()=>{start=null},{passive:true});
+ zone.addEventListener('touchend',e=>{if(!start)return;const t=e.changedTouches[0],dx=start.clientX-t.clientX,dy=start.clientY-t.clientY;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)move(Math.sign(dx));start=null},{passive:true});if(picks.length&&one('.sample')){
+ function choose(j){
+  const option=picks[j];if(!option)return;
+  for(const b of all('[data-pick]'))b.setAttribute('aria-pressed',String(+b.dataset.pick===j));
+  const pic=one('.sample img');pic.src='/p5-studio/assets/'+option.at(-2)+'.webp';pic.alt=option.at(-1);
+  one('.selection h3').textContent=brand?option[1]:teams[j][0];
+  one('.selection p').textContent=option[brand?2:1];
+  if(!brand){one('.choice').href=teams[j][1];one('.choice').textContent='Explore '+teams[j][2]}
+  storeValue(j);
+ }
+ for(const b of all('[data-pick]'))b.onclick=()=>choose(+b.dataset.pick);
+ if(Number.isInteger(initial))choose(initial);
+}
+if(brand===2){
+ const slider=one('.compare input');
+ if(Number.isFinite(initial))slider.value=initial;
+ function update(){
+  one('.compare').style.setProperty('--fraction',slider.value+'%');
+  slider.setAttribute('aria-valuetext',slider.dataset.own==='1'?slider.value+'% before, '+(100-slider.value)+'% after':slider.value+'% oak cabinetry, '+(100-slider.value)+'% white shaker');
+  one('.stamp:not(.end)').hidden=slider.value<(slider.clientWidth<450?43:23);
+  one('.stamp.end').hidden=slider.value>(slider.clientWidth<450?57:77);
+  storeValue(+slider.value);
+ }
+ slider.oninput=update;update();
+}
+
+const key='p5-local-plan-v1:'+brand;
+let plan={Size:1,Compare:1,fav:[]},summary=[],model;
+try{Object.assign(plan,JSON.parse(sessionStorage.getItem(key))||{})}catch{}
+if(!Array.isArray(plan.fav))plan.fav=[];
+if(brand===2&&new URLSearchParams(location.search).get('room')==='bathroom')plan.space=1;
+plan.fav=plan.fav.filter(i=>Number.isInteger(i)&&images[i]);
+const save=()=>{try{sessionStorage.setItem(key,JSON.stringify(plan))}catch{}};
+const money=n=>n.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
+const field=id=>one('#'+id), value=id=>field(id)?.value, choice=id=>field(id).selectedOptions[0].textContent;
+function bookmark(){
+ const b=one('#bookmark');if(!b)return;
+ b.textContent=plan.fav.includes(viewPage)?'Saved to plan ✓':'Save to plan';
+ b.setAttribute('aria-pressed',String(plan.fav.includes(viewPage)));
+}
+one('#bookmark').onclick=()=>{
+ plan.fav=plan.fav.includes(viewPage)?plan.fav.filter(j=>j!==viewPage):[...plan.fav,viewPage];bookmark();renderPlan();
+};
+function set(name,j){plan[name]=j;for(let b of all('[data-set="'+name+'"]'))b.setAttribute('aria-pressed',String(+b.dataset.n===j))}
+function still(id,pic,alt){
+ const node=field(id).querySelector('img'),src='/p5-studio/assets/'+pic+'.webp';
+ if(node.getAttribute('src')!==src){node.src=src;node.alt=alt;if(!reduced.matches)node.animate([{opacity:.45,transform:'scale(1.025)'},{opacity:1,transform:'scale(1)'}],{duration:360})}
+}
+function custom(){
+ const dims={1600:[40,40],2000:[50,40],2400:[60,40],3000:[60,50],3600:[60,60]};
+ const [w,d]=dims[value('sqft')];
+ const style=plan.Style||0;
+ const [pic,alt]=[['stone','Stone exterior with a timber entry'],['ranch','Low gables and an inviting front porch'],['rise','Hillside house tucked against the slope']][style];
+ still('style-picture',pic,alt);
+ field('style-picture').hidden=!!plan.View;field('new-plan').hidden=!plan.View;
+ field('new-plan').innerHTML=floorplan(w,d,value('layout')==='closed',false).svg;
+ field('plan-note').textContent=plan.View?'Concept zoning study · '+w+' × '+d+' ft. Room proportions are illustrative. Add garage space in the estimator.':'Exterior inspiration. Switch to the floor plan to compare room arrangements.';
+ summary.push('Architectural direction · '+['Stone','Ranch','Hillside'][style],'Concept · '+choice('layout'));
+ summary.push(choice('sqft'))
+}
+function renovation(){
+ const kind=plan.space||0;
+ const idx=[1,3,5,6][kind];
+ const titles=['kitchen','bathroom','whole home','addition'];
+ const action=field('room-estimate');action.dataset.start=['kitchen-remodel','bathroom-remodel','whole-home','addition'][kind];
+ action.textContent='Estimate '+['this kitchen','this bathroom','a whole-home remodel','this addition'][kind];
+ const tip=['Measure the paths around the island, then compare keeping the layout with moving appliances.','Note the tub and door swing, then compare a refresh with a full remodel.','Start with the living area and choose a finish level for the entire home.','Select the type of addition, its size and the plans you already have.'][kind];
+ const details=[
+  ['vanity','Wall-mounted mirrors over a paired vanity','List what belongs in each drawer before choosing a vanity. Mark where the door swings in relation to the bath.'],
+  ['soaking','Soaking tub beside a window','Consider where to hang a towel within reach of the tub and how two people would share the vanity.'],
+  ['great-room','An open living room with tall windows and a fireplace','Walk the route from the entry to the living spaces. Mark the walls that block daylight or interrupt the path.'],
+  ['addition','Room addition with glazed garden doors','Compare how an addition changes the light, views and outdoor access for rooms that share the new wall.']
+ ];
+ const own=one('.compare input').dataset.own==='1';
+ one('.comparison-options').hidden=!!kind&&!own;
+ one('.room-concept').hidden=!kind||own;
+ if(kind){const [pic,alt,hint]=details[idx-3];still('renovation-image',pic,alt);field('room-note').textContent=hint}
+ for(const btn of all('[data-space]'))btn.setAttribute('aria-pressed',String(+btn.dataset.space===kind));
+ field('reno-tip').textContent=tip;summary.push('Design study · '+titles[kind]);
+}
+function material(){
+ const f=plan.Finish||0;
+ const [title,col,blend,opacity]=[['Natural oak','#d4bfa7','multiply',0],['Garden sage','#889685','multiply',.95],['Dark walnut','#986747','multiply',.96],['Midnight ink','#35414f','multiply',.97],['Warm linen','#fff9ed','screen',.69]][f];
+ const metal=['#201e1d','#b5924f','#bbbdbd'][+value('metal')],thick=[0,3,6][+value('door')];
+ const root=one('.workbench .viz');root.style.setProperty('--tone',f===0?col:['','#74816d','#795039','#30383b','#eee7db'][f]);root.style.setProperty('--metal',metal);root.style.setProperty('--bevel',thick*1.6+'px');
+ const stain=one('.stain');Object.assign(stain.style,{fill:col,mixBlendMode:blend,opacity});
+ let markup='';
+ [187,341.5,495.5].forEach((x,c)=>[299,329.5,366.8].forEach((y,r)=>{
+  const w=c===2?160:154,h=[30,37,48.5][r],cx=[261,417,577][c],cy=[315,350,390][r];
+  if(thick)markup+=`<rect x="${x+thick}" y="${y+thick}" width="${w-2*thick}" height="${h-2*thick}" fill="#4736260c" stroke="#2b1b1380" stroke-width=".8"/><path fill="none" stroke="#ffffff66" d="M${x+thick} ${y+h-thick+1}h${w-2*thick+1}v-${h-2*thick}"/>`;
+  for(let paint of [metal,'url(#metal-gradient)'])markup+=`<rect x="${cx-21}" y="${cy-1.45}" width="42" height="2.9" rx=".65" fill="${paint}"/>`;
+ }));
+ field('panels').innerHTML=markup;field('palette').textContent=title;
+ const desc=choice('door')+' · '+choice('metal')+' pulls';
+ field('profile').textContent=desc;summary.push('Design study · '+title+' · '+desc);
+}
+function cottage(){
+ const n=plan.Size;
+ model=floorplan([20,30,40][n],20,false,true);
+ field('cottage-plan').innerHTML=model.svg;
+ const note=['Studio · 20 × 20 ft','One bedroom · 30 × 20 ft','Two bedrooms · 40 × 20 ft'][n];
+ field('plan-note').textContent=note;summary.push('Space study · '+note);
+ field('size-explain').textContent=n===1?'The detached cottage estimate covers about 600 sq ft. Compare an attached suite or a garage conversion, too.':'This footprint needs a custom estimate. The standard detached cottage budget covers 600 sq ft.';
+ field('size-estimate').textContent=n===1?'Estimate this cottage':'Request a custom '+[400,600,800][n]+' sq ft quote';
+
+}
+function calculate(){
+ const ids=['capital','rent','expenses','occupied'],[cost,rent,exp,months]=ids.map(k=>+value(k));
+ let result='Enter your cost, rent, expenses and occupancy to compare scenarios.';
+ if(ids.every(k=>value(k)!==''&&field(k).validity.valid)&&cost>0){
+  const net=rent*months-exp*12;
+  result=money(net)+' per year before financing and taxes. '+(net>0?(cost/net).toFixed(1)+' years to recover the project cost at this rate.':'No positive payback at these inputs.');
+  summary.push('Rental scenario · '+money(cost)+' cost · '+money(rent)+' rent · '+money(exp)+' expenses per month · '+months+' months occupied',result);
+ }
+ field('yield').textContent=result;
+}
+function recommend(n){
+ const action=['Plan my build','Plan my remodel','Design my kitchen','Build my repair list','Explore an ADU'][n];
+ const [name,path]=teams[n];
+ const why=['Start with your lot, a wish list and the floor area you have in mind.','For a full bathroom update, compare a hall bath with a primary suite.','If your layout works, begin with door finishes, hardware and the length of your cabinets.','Group a sticking door, loose gate and other small repairs into one visit.','Compare footprints and access for a private living space close to home.'][n];
+ one('#why').textContent=why;one('#match').textContent=name;one('#go').textContent=action;
+ if(field('room-select'))field('room-select').value=n;for(const b of all('[data-room],[data-pin]'))b.setAttribute('aria-pressed',String(+(b.dataset.room??b.dataset.pin)===n));
+ one('#go').href=path+(n===1?'?room=bathroom':'')+'#studio';
+ if(plan.room!=null||(!plan.idea&&!plan.fav.length))summary.push(name,why)
+}
+function renderPlan(){
+ summary=[];
+ for(const b of all('[data-field]'))plan[b.id]=b.value;
+ if(!brand)recommend(plan.room||0);
+ if(brand===1)custom();
+ if(brand===2)renovation();
+ if(brand===3)material();
+ if(brand===4&&value('visit')&&field('visit').validity.valid)summary.push('Preferred visit · '+value('visit')+' · '+choice('window')+' (unconfirmed)');
+ if(brand===5){
+   cottage();calculate();
+
+ }
+ if(plan.idea)summary.unshift('My project · '+plan.idea);
+ if(plan.fav.length)summary.push('Saved inspiration · '+plan.fav.map(i=>images[i][1]).join(', '));
+ const data=one('.plan-data');data.replaceChildren();
+ summary.forEach(t=>{const p=document.createElement('p');p.textContent=t;data.append(p)});
+ if(plan.fav.length){const tray=document.createElement('div');tray.className='tray';for(let n of plan.fav){const pic=document.createElement('img');pic.src='/p5-studio/assets/'+images[n][0]+'.webp';pic.alt=images[n][1];tray.append(pic)}data.append(tray)}
+ save();
+}
+function download(file,content,mime){
+ const href=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement('a');a.href=href;a.download=file;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000)
+}
+for(let b of all('[data-brief]'))b.onclick=()=>{if(b.closest('dialog'))b.closest('dialog').close();openPanel('brief')};
+one('[data-download]').onclick=()=>download(company.replaceAll(' ','-')+'-plan.txt',[company,'Project plan','',...summary,'','Preliminary estimate only. Confirm scope and availability with P5 Home Co. No appointment has been booked.','(208) 477-1169'].join('\n'),'text/plain');
+function chooseProject(index){
+ plan.room=index;
+ renderPlan();
+ const action=field('go'),bar=80;
+ if(action.getBoundingClientRect().bottom>window.innerHeight-bar-10)
+  action.scrollIntoView({block:'nearest',behavior:reduced.matches?'instant':'smooth'});
+}
+if(!brand)field('room-select').onchange=()=>chooseProject(+value('room-select'));
+for(let b of all('[data-room],[data-pin]'))b.onclick=()=>chooseProject(+(b.dataset.room??b.dataset.pin));
+for(let el of all('[data-field]')){
+ if(plan[el.id]!=null)el.value=plan[el.id];
+ el.oninput=()=>{if(el.id==='layout'||el.id==='sqft')set('View',1);renderPlan()};
+}
+for(let b of all('[data-set]')){
+ let name=b.dataset.set,j=+b.dataset.n;
+ set(name,plan[name]??0);
+ b.onclick=()=>{set(name,j);if(name==='Style')set('View',0);if(name==='Compare'){const slider=one('.compare input');slider.value=[100,50,0][j];slider.oninput()}renderPlan()};
+}
+if(brand===2){
+ const slider=one('.compare input');
+ const syncCompare=()=>set('Compare',+slider.value===0?2:+slider.value===100?0:1);
+ slider.addEventListener('input',()=>{syncCompare();save()});syncCompare();watch(new ResizeObserver(()=>slider.oninput())).observe(slider);
+}
+if(brand===4){
+ const date=field('visit'),today=new Date();
+ date.min=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Boise'}).format(today);
+ if(!date.validity.valid)date.value='';
+
+ const msg=field('date-msg');
+ field('calendar').onclick=()=>{
+  if(!date.value||!date.validity.valid){msg.textContent='Choose today or a future date for your reminder.';date.focus();return}
+  const when=date.value.replaceAll('-','')+'T'+value('window'),stamp=new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z';
+  download('P5-repairs.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//P5 Home Co//Project planner//EN','BEGIN:VEVENT','UID:'+Date.now()+'@p5homeco.com','DTSTAMP:'+stamp,'DTSTART:'+when+'0000','DTEND:'+when+'3000','STATUS:TENTATIVE','SUMMARY:Follow up with Boise Handyman Co (unconfirmed)','DESCRIPTION:Personal reminder only. Call (208) 477-1169 to confirm.','END:VEVENT','END:VCALENDAR',''].join('\r\n'),'text/calendar');
+  msg.textContent='Personal reminder prepared. No appointment was booked.'
+ };
+ const input=field('uploads'),tray=field('previews');
+ input.onchange=()=>{
+  let skipped=0;
+  for(const file of input.files){
+   if(tray.children.length>=6||!file.type.startsWith('image/')||file.size>20000000){skipped++;continue}
+   const url=URL.createObjectURL(file),img=new Image(),button=document.createElement('button');
+   disposals.push(()=>URL.revokeObjectURL(url));
+   button.setAttribute('aria-label','Remove '+file.name);button.onclick=()=>{URL.revokeObjectURL(url);button.remove()};
+   img.alt=file.name;img.onerror=()=>{button.click();field('upload-msg').textContent='Couldn’t preview that photo. Try a JPEG or PNG.'};img.src=url;button.append(img);tray.append(button);
+  }
+  field('upload-msg').textContent=skipped?'Up to six photos, each under 20 MB. Some files were skipped.':'Tap a photo to remove it. Photos clear when you leave.';
+  input.value=''
+ }
+}
+
+if(brand===5){
+ const tour=field('tour'),viewport=field('viewport');
+ let stop,token=0;disposals.push(()=>{token++;stop?.()});
+ tour.onclose=()=>{token++;stop?.();stop=null;viewport.textContent='Preparing the model…'};
+ field('walk').onclick=async()=>{
+  openPanel('tour');let t=++token;
+  try{let {start}=await import('/p5-studio/walk.js');if(t===token&&tour.open)stop=start(viewport,model)}
+  catch(e){viewport.textContent='The 3D view couldn’t open. You can explore the floor plan below.';console.error(e)}
+ }
+}
+renderPlan();
+
+if(brand===2){
+ for(const btn of all('[data-space]'))btn.onclick=()=>{
+  if(btn.getAttribute('aria-pressed')==='true')return;
+  plan.space=+btn.dataset.space;renderPlan();
+ };
+ const viz=one('.workbench .viz'),chooser=document.createElement('details');
+ chooser.className='my-photos';
+ chooser.innerHTML='<summary>Compare my own photos</summary><p>Choose two views of the same room from the same angle. Photos stay in this tab and clear on reload.</p><div class="twin"><label class="upload">Before<input type="file" id="earlier" accept="image/*"></label><label class="upload">After<input type="file" id="later" accept="image/*"></label></div><small role="status"></small><button class="text-link" hidden>Restore design comparison</button>';
+ viz.append(chooser);
+ const fields=[field('earlier'),field('later')],restore=one('button',chooser),notice=one('small',chooser),slider=one('.compare input'),stamps=all('.compare .stamp'),original=all('.compare img').reverse().map(img=>[img.getAttribute('src'),img.alt]),applied=[null,null],images=all('.compare img').reverse(),buttons=all('[data-set="Compare"]');
+ const explanation=one('.comparison-options small',viz),caption=explanation.textContent;
+ function applyPhotos(real){
+  const tags=real?['Before','After']:['Oak cabinetry','White shaker'];
+  buttons[0].textContent=real?'Before':'Peninsula';buttons[2].textContent=real?'After':'Island';
+  images.forEach((im,j)=>{im.src=real?applied[j]:original[j][0];im.alt=real?tags[j]+' photo of your room':original[j][1];stamps[j].textContent=tags[j]});
+  slider.dataset.own=real?'1':'0';
+  slider.setAttribute('aria-label',real?'Compare your before and after photos':'Compare oak cabinetry with white shaker cabinets');
+  explanation.textContent=real?'Your photos · Slide the divider across the room.':caption;
+  slider.value=50;slider.oninput();set('Compare',1);renderPlan();
+ }
+ fields.forEach((el,j)=>el.onchange=()=>{
+  const file=el.files[0];if(!file)return;
+  if(file.size>20000000||!file.type.startsWith('image/')){notice.textContent='Choose a photo under 20 MB.';el.value='';return}
+  const url=URL.createObjectURL(file),pic=new Image();
+  disposals.push(()=>URL.revokeObjectURL(url));
+  pic.onload=()=>{if(el.files[0]!==file){URL.revokeObjectURL(url);return}if(applied[j])URL.revokeObjectURL(applied[j]);applied[j]=url;
+   restore.hidden=false;notice.textContent=applied.every(Boolean)?'Both images are ready.':j?'Add a before photo.':'Add an after photo.';
+   if(applied.every(Boolean))applyPhotos(true)
+  };
+  pic.onerror=()=>{URL.revokeObjectURL(url);notice.textContent='Couldn’t display that photo. Try a JPEG or PNG.'};pic.src=url;
+ });
+ restore.onclick=()=>{applyPhotos(false);fields.forEach((el,j)=>{el.value='';if(applied[j])URL.revokeObjectURL(applied[j]);applied[j]=null});restore.hidden=true;notice.textContent='Design comparison restored.'}
+}
+
+// Project descriptions remain independent of the estimates and require no room selection.
+(()=>{
+ const dialog=field('idea'),edit=field('idea-edit'),saved=field('idea-saved');
+ const note=field('idea-note'),submit=field('save-idea'),clear=field('clear-idea');
+ const launch=one('.idea-links [data-idea]');
+ function fitNote(){
+  if(!window.visualViewport)return;
+  const vv=window.visualViewport;
+  dialog.style.setProperty('--note-view',vv.height+'px');
+  dialog.style.setProperty('--note-shift',vv.offsetTop+'px');
+  dialog.classList.toggle('compact-note',!edit.hidden&&vv.height<474);
+ }
+ if(window.visualViewport){
+  bind(visualViewport,'resize',fitNote);
+  bind(visualViewport,'scroll',fitNote);
+ }
+ const label=()=>{launch.textContent=plan.idea?'View my idea':'Describe my project'};
+ function screen(review){
+  edit.hidden=review;saved.hidden=!review;fitNote();
+  dialog.setAttribute('aria-labelledby',review?'saved-heading':'idea-heading');
+  dialog.scrollTop=0;
+  if(!review){
+   note.value=plan.idea||'';submit.disabled=!note.value.trim();clear.hidden=!plan.idea;
+   if(dialog.open)note.focus();
+   return;
+  }
+  field('idea-summary').textContent=plan.idea;
+  const tray=field('idea-picks');tray.replaceChildren();tray.hidden=!plan.fav.length;
+  for(const n of plan.fav){
+   const pic=new Image();pic.src='/p5-studio/assets/'+images[n][0]+'.webp';pic.alt=images[n][1];tray.append(pic);
+  }
+  const picks=plan.fav.length?'\n\nPhoto references: '+plan.fav.map(n=>images[n][1]).join(', '):'';
+
+  field('idea-mail').href=email+'?subject='+encodeURIComponent('My project idea for '+company)+'&body='+encodeURIComponent(plan.idea+picks);
+  if(dialog.open)field('saved-heading').focus();
+ }
+ all('[data-idea]').forEach(b=>b.onclick=()=>{
+  b.closest('dialog')?.close();
+  screen(!!plan.idea);openPanel('idea');
+ });
+ note.oninput=()=>{submit.disabled=!note.value.trim()};
+ submit.onclick=()=>{
+  if(!note.value.trim())return;
+  plan.idea=note.value.trim();renderPlan();label();screen(true);
+ };
+ field('edit-idea').onclick=()=>screen(false);
+ clear.onclick=()=>{delete plan.idea;renderPlan();label();screen(false)};
+ dialog.addEventListener('close',()=>{field('idea-mail').removeAttribute('href')});
+ label();
+})();
+
+ for(const b of all('[data-start],[data-estimate],[data-contact]')){
+  b.onclick=()=>{
+   const custom=brand===5&&b.id==='size-estimate'&&plan.Size!==1;
+   const project=b.dataset.start;
+   const destination=new URL((custom||b.hasAttribute('data-contact'))?quote:estimator,location.origin);
+   if(project&&!custom)destination.searchParams.set('project',project);
+   location.assign(destination.href);
+  };
+ }
+ const followHash=()=>{
+  const id=location.hash.slice(1);if(!id)return;
+  const target=document.getElementById(id);
+  const parent=target?.closest('details.p5-extra');
+  if(parent&&!parent.open){parent.open=true;requestAnimationFrame(()=>target.scrollIntoView({block:'start'}))}
+ };
+ bind(window,'hashchange',followHash);followHash();
+ {
+ const $=one,list=all;
+ // Keep a separate clock per visible carousel. Never advance behind a dialog.
+ function loop(region,ms,advance){
+  const btn=$('[data-rotate]',region);
+  let paused=reduced.matches,visible=false,hover=false,focused=false,timer;
+  const update=()=>{
+   clearTimeout(timer);
+   btn.classList.toggle('paused',paused);
+   const label=(paused?'Play ':'Pause ')+btn.dataset.what;
+   btn.setAttribute('aria-label',label);btn.title=label;
+   if(!visible||paused||hover||focused||document.hidden||$('dialog[open]'))return;
+   timer=setTimeout(()=>{advance();update()},ms);
+  };
+  btn.onclick=()=>{paused=!paused;hover=focused=false;update()};
+  region.addEventListener('advance',update);
+  region.addEventListener('focusin',e=>{focused=e.target.matches(':focus-visible');update()});
+  region.addEventListener('focusout',()=>{focused=false;update()});
+  const hoverArea=$('.quotes',region);
+  hoverArea?.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){hover=true;update()}});
+  hoverArea?.addEventListener('pointerleave',()=>{hover=false;update()});
+  for(const ev of ['touchstart','touchend','touchcancel'])region.addEventListener(ev,()=>{hover=ev==='touchstart';update()},{passive:true});
+  bind(document,'visibilitychange',update);
+  const lock=watch(new MutationObserver(update));disposals.push(()=>clearTimeout(timer));
+  list('dialog').forEach(el=>lock.observe(el,{attributes:true,attributeFilter:['open']}));
+  bind(reduced,'change',()=>{paused=reduced.matches;update()});
+  if('IntersectionObserver'in window)watch(new IntersectionObserver(([e])=>{visible=e.isIntersecting&&e.intersectionRatio>=.18;update()},{threshold:[0,.18]})).observe(region);
+  else visible=true;
+  update();
+ }
+ const reviews=$('#reviews'),figures=list('figure',reviews);
+ let current=0,touch;
+ function showQuote(d,manual=false){
+  current=(current+d+figures.length)%figures.length;
+  reviews.classList.toggle('backwards',d<0);
+  figures.forEach((figure,k)=>{
+   figure.classList.toggle('active',k===current);
+   figure.setAttribute('aria-hidden',String(k!==current));
+  });
+  $('.quote-count span',reviews).textContent=String(current+1).padStart(2,'0');
+  if(manual){reviews.dispatchEvent(new Event('advance'));announce(reviews,figures[current].innerText)}
+ }
+ function announce(target,text){
+  const info=$('.spoken',target)||document.createElement('span');
+  if(!info.isConnected){info.className='spoken';info.setAttribute('role','status');target.append(info)}
+  requestAnimationFrame(()=>info.textContent=text);
+ }
+ list('[data-quote]').forEach(b=>b.onclick=()=>showQuote(+b.dataset.quote,true));
+ reviews.addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();showQuote(e.key==='ArrowLeft'?-1:1,true)}
+ });
+ reviews.addEventListener('touchstart',e=>touch=e.touches.length===1?e.touches[0]:null,{passive:true});
+ reviews.addEventListener('touchend',e=>{
+  if(!touch)return;
+  const end=e.changedTouches[0],dx=touch.clientX-end.clientX,dy=touch.clientY-end.clientY;
+  if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy)*1.4)showQuote(Math.sign(dx),true);
+  touch=null;
+ },{passive:true});
+ loop(reviews,16000,()=>showQuote(1));
+
+ const search=$('.search-guides input'),stories=list('.story'),filters=list('[data-topic]'),more=$('#more-guides');
+ const key='p5-guide-state:'+location.pathname;
+ let category=-1,expanded=false;
+ const norm=str=>str.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const aliases={
+  'bathroom-layout':'bath bathroom shower tub vanity vanities',
+  'adu-floor-plans':'floor plan size small cottage studio bedrooms',
+  'cabinet-finishes':'paint wood door hardware pull stain',
+  'mudroom-storage':'bench shelving built in coat locker',
+  'repair-visit-checklist':'door hinge drywall patch hardware',
+  'compare-contractor-estimates':'price cost quote bids budget',
+  'custom-home-budget':'price per square foot land costs',
+  'kitchen-remodel-planning':'countertops timeline appliances kitchen cabinets',
+  'living-through-a-remodel':'schedule pets access',
+  'compare-building-lots':'lot slope hillside site utilities land',
+  'inspection-repairs':'re10 inspection report',
+  'remodel-or-add':'addition office bedroom',
+  'cabinet-measurements':'island built ins measuring cabinets'
+ };
+ const words=stories.map(el=>norm(el.innerText+' '+(aliases[el.dataset.guide]||'')+' '+el.dataset.terms+' '+['planning contractor estimates','new homes construction builder','remodels remodeling renovation','cabinetry cabinets built ins','repairs handyman','adu accessory dwelling units'][el.dataset.category]));
+ const topics=$('.topic-picker select');
+ topics.onchange=()=>reset(Number(topics.value));
+ function refresh(){
+  topics.value=String(category);
+  const query=norm(search.value), matches=[];
+  for(const button of filters)button.setAttribute('aria-pressed',String(+button.dataset.topic===category));
+  stories.forEach((el,j)=>{
+   const hit=(category<0||+el.dataset.category===category)&&query.split(' ').every(term=>words[j].includes(term));
+   if(hit)matches.push(el);
+   el.hidden=!hit||(!query&&!expanded&&matches.length>6);
+  });
+  const count=matches.length;
+  $('#results').textContent=(!query&&!expanded&&count>6?'6 of ':'')+count+(count===1?' guide':' guides');
+  $('.nothing').hidden=count!==0;
+  more.hidden=!!query||count<=6;
+  more.textContent=expanded?'Show fewer guides':'View all '+count+' guides';
+  try{sessionStorage.setItem(key,JSON.stringify({category,expanded,q:search.value}))}catch{}
+ }
+ function reset(n=-1){category=n;expanded=false;search.value='';refresh()}
+ for(const btn of filters)btn.onclick=()=>reset(+btn.dataset.topic);
+ search.oninput=()=>{expanded=false;category=-1;refresh()};
+ $('[data-reset]').onclick=()=>{reset();search.focus()};
+ more.onclick=()=>{
+  expanded=!expanded;refresh();
+  if(expanded){const entry=list('.story:not([hidden])')[6];entry.focus({preventScroll:true});entry.scrollIntoView({block:'center'})}
+  else{$('#guide-title').scrollIntoView({block:'start'});(topics.offsetWidth?topics:filters[0]).focus({preventScroll:true})}
+ };
+ try{
+  const state=JSON.parse(sessionStorage.getItem(key));
+  if(state&&performance.getEntriesByType('navigation')[0]?.type==='back_forward'){
+   category=state.category;expanded=state.expanded;search.value=state.q;
+  }
+ }catch{}
+ $('.search-guides').hidden=$('.guide-tools').hidden=false;refresh();
+
+ const reader=$('#study-reader'),reading=$('.reading',reader);
+ for(const link of stories){
+  link.onclick=event=>{
+   if(event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+   event.preventDefault();readGuide(link.dataset.guide);
+  }
+ }
+ function readGuide(id){
+  const guide=guides[id];if(!guide)return;
+  const make=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el};
+  const title=make('h2',guide.title);title.id='reading-title';
+  const picture=new Image();picture.src=guide.image;picture.alt=guide.alt;
+  reading.replaceChildren(title,picture,make('p',guide.intro));
+  for(const [tag,text] of guide.content)reading.append(make(tag,text));
+  reading.append(make('h3','Your checklist'));
+  const status=make('p','');status.setAttribute('role','status');
+  const checkKey='p5-guide:'+id;
+  let saved=[];try{saved=JSON.parse(localStorage.getItem(checkKey))||[]}catch{}
+  const boxes=guide.checks.map((text,i)=>{
+   const label=make('label',''),box=make('input','');box.type='checkbox';box.checked=!!saved[i];
+   label.append(box,make('span',text));reading.append(label);return box;
+  });
+  const count=()=>{status.textContent=boxes.filter(b=>b.checked).length+' of '+boxes.length+' complete'};
+  for(const box of boxes)box.onchange=()=>{count();try{localStorage.setItem(checkKey,JSON.stringify(boxes.map(b=>b.checked)))}catch{}};
+  count();reading.append(status);
+  const go=make('a','Get an instant estimate');go.className='btn dark';go.href=estimator;reading.append(go);
+  openPanel('study-reader');
+ }
+ function guideFromHash(){
+  const id=location.hash.slice(7);
+  if(location.hash.startsWith('#guide-')&&Object.hasOwn(guides,id))readGuide(id);
+ }
+ bind(window,'hashchange',guideFromHash);guideFromHash();
+ }
+ host.dataset.active='true';
+})();

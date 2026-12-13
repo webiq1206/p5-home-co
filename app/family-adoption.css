@@ -117,3 +117,11 @@
      The inline measured header value replaces this when JavaScript is active. */
   .p5-home-hero { --p5-hero-header-size: calc(89px + env(safe-area-inset-top, 0px)); }
 }
+
+/* Keep the complete contact group on the navigation row on tablets. */
+@media (min-width:1024px) and (max-width:1199px) {
+  .fam-header[data-family-header][data-desktop-from="1024"] .fam-header-inner {padding-inline:20px;gap:8px}
+  .fam-header[data-family-header][data-desktop-from="1024"] .fam-header-logo {flex:0 1 140px}
+  .fam-header[data-family-header][data-desktop-from="1024"] .fam-header-link {padding-inline:7px}
+  .fam-header[data-family-header][data-desktop-from="1024"] .fam-header-cta {margin-left:0}
+}
