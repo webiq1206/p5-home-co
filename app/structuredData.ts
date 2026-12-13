@@ -21,7 +21,7 @@ import { citiesServed, companies, faqs, siteUrl } from "./site.ts";
 // the four brand homepages, so this one names P5 and its role.
 export const siteTitle = "P5 Home Co | Five Treasure Valley home companies";
 export const siteDescription =
-  "Parent company of Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co in Idaho's Treasure Valley.";
+  "Plan a new home, remodel, ADU, cabinet installation or repair in Boise and the Treasure Valley. Get an instant estimate from P5 Home Co or request a quote.";
 
 /** Entities that describe the publisher and website on every public page. */
 export const siteSchema = {
@@ -135,7 +135,7 @@ export const homePageSchema = {
   description: siteDescription,
   isPartOf: { "@id": `${siteUrl}/#website` },
   about: { "@id": `${siteUrl}/#organization` },
-  primaryImageOfPage: `${siteUrl}/images/p5-og.jpg`,
+  primaryImageOfPage: { "@type": "ImageObject", url: `${siteUrl}/p5-collection/great-room.webp`, width: 1200, height: 628 },
   inLanguage: "en-US",
   mainEntity: faqs.map((item) => ({
     "@type": "Question",

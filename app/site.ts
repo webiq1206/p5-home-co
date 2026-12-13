@@ -95,8 +95,12 @@ export const faqs = [
     a: "P5 Home Co was founded in Colorado in 2020 and moved the family and the company to the Treasure Valley in 2025. We live and work from Meridian, Idaho.",
   },
   {
+    q: "Should I use the instant estimator or request a quote?",
+    a: "Use the instant estimator to compare a preliminary budget with the work you have in mind. Request a quote when you have plans, photos or measurements to share, or when your project combines several trades. An estimate is a planning range. A written quote depends on the scope the team confirms with you.",
+  },
+  {
     q: "How do I start an ADU project?",
-    a: `${ADU_D3_LINE} Send a short ADU request on this site and we will route it to the right team.`,
+    a: `${ADU_D3_LINE} Start there for a detached cottage. For an attached suite or a garage or basement conversion, start with Boise Remodeling Co. If you’re unsure, send P5 the property location, approximate dimensions and any drawings so we can direct your request.`,
   },
   {
     q: "Which areas do the P5 companies serve?",

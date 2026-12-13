@@ -658,8 +658,7 @@ export default function Home() {
                 you commit.
               </h2>
               <p className="faq-intro">
-                If your question is not here, use the company cards below or send a short request and we will point you
-                to the right team.
+                If your question is not here, choose a team <Link href="/#companies" style={{textDecoration:"underline"}}>by project type</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>send a request</Link> and we will help you decide.
               </p>
             </div>
             <div className="faq-list">
@@ -667,6 +666,8 @@ export default function Home() {
                 <details className="faq-item" key={item.q}>
                   <summary>{item.q}</summary>
                   <p>{item.a}</p>
+                  {item.q === "How do I start an ADU project?" && <p><Link href="/adu" style={{textDecoration:"underline"}}>Compare ADU layouts and calculate a footprint</Link></p>}
+                  {item.q === "Should I use the instant estimator or request a quote?" && <p><Link href="/estimator" style={{textDecoration:"underline"}}>Estimate a project</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>request a written quote</Link>.</p>}
                 </details>
               ))}
             </div>

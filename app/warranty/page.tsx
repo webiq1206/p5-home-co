@@ -138,7 +138,7 @@ export default function WarrantyPage() {
           </section>
 
           <section id="get-help" className="about-section content-shell" aria-labelledby="get-help-heading">
-            <h2 id="get-help-heading">Get help with a completed project</h2>
+            <h2 id="get-help-heading">Get help with a completed Treasure Valley project</h2>
             <ul>
               <li>
                 Email or call us and tell us your name, the project address, the affected item and where it is, when it
