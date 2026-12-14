@@ -30,6 +30,8 @@ import {
   type Tier,
 } from "@/app/lib/estimator/types";
 import { captureAttribution } from "@/lib/p5/browserAttribution";
+import { PlanningReview, Measure } from "./PlanningReview";
+import { safeSelection, display, usePrices } from "./planning";
 import EstimateView from "./EstimateView";
 import styles from "./GuidedEstimator.module.css";
 
@@ -39,6 +41,7 @@ type Step =
   | { kind: "address" }
   | { kind: "question"; question: Question }
   | { kind: "finish" }
+  | { kind: "review" }
   | { kind: "contact" };
 
 type Suggestion = { placeId: string; street: string; rest: string };
@@ -335,13 +338,63 @@ export default function GuidedEstimator({
     list.push({ kind: "address" });
     for (const question of flow.questions) if (isVisible(question, resolved)) list.push({ kind: "question", question });
     if (flow.usesFinish) list.push({ kind: "finish" });
-    list.push({ kind: "contact" });
+    list.push({ kind: "review" }, { kind: "contact" });
     return list;
   }, [flow, flows, preset, resolved, trade, trades.length]);
 
   const step = steps[Math.min(index, steps.length - 1)];
   const stepName = step.kind === "question" ? step.question.id : step.kind;
 
+  const [measuring,measure]=useState(false);
+  const [restored,ready]=useState(false);
+  const [editing,setEditing]=useState(false);
+  const draftKey=["p5-progress-v2",brand.id,initialProject||"",initialTrade||""].join(":");
+  const job=flow?.id==="handyman" && stepName==="tasks" && Object.keys(resolved.tasks||{}).length>0;
+  const live=usePrices(brand.id,job?[{project:"handyman",tier,answers:resolved}]:[],property);
+  useEffect(()=>{
+    try {
+      const hash=new URLSearchParams(location.hash.slice(1));
+      const design=hash.get("design");
+      if(design && preset && !embedded){
+        const a=safeSelection(JSON.parse(design));
+        if(a?.project===preset.id){
+          setAnswers(a.answers);setTier(a.tier);
+          setIndex(1+preset.questions.filter(q=>isVisible(q,a.answers)).length+Number(preset.usesFinish));
+          history.replaceState(history.state,"",location.pathname+location.search);
+          return;
+        }
+      }
+      if(hash.has("newPlan") && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type!=="reload")return;
+      const d=JSON.parse(sessionStorage.getItem(draftKey)||"null");
+      const f=flows.find(x=>x.id===d?.project);
+      if(!f || (preset && f.id!==preset.id) || !Number.isFinite(d.time) || Date.now()-d.time>86400000 || !TIERS.includes(d.tier))return;
+      const values=resolveAnswers(f,d.answers||{});
+      const offset=preset?0:Number(trades.length>1)+Number(flows.filter(x=>x.group===f.group).length>1);
+      const names=["address",...f.questions.filter(q=>isVisible(q,values)).map(q=>q.id),...(f.usesFinish?["finish"]:[]),"review","contact"];
+      let dest=names.indexOf(d.step);
+      if(dest<0)return;
+      if(f.id==="handyman"&&!Object.keys(values.tasks||{}).length)dest=Math.min(1,dest);
+      setTrade(f.group);setFlow(f);setTier(d.tier);
+      setAnswers(Object.fromEntries(Object.entries(values).filter(([key])=>Object.hasOwn(d.answers,key))));
+      setIndex(offset+dest);
+      if(typeof d.key==="string"&&/^[a-f0-9]{32}$/.test(d.key))clientKey.current=d.key;
+    }catch{ /* Storage may be disabled in a frame. */ }
+    finally{ready(true)}
+  },[draftKey,embedded,flows,preset,trades.length]);
+  useEffect(()=>{
+    if(!restored)return;
+    try{
+      if(estimate || !flow){sessionStorage.removeItem(draftKey);return}
+      sessionStorage.setItem(draftKey,JSON.stringify({time:Date.now(),project:flow.id,tier,answers,step:stepName,key:clientKey.current}));
+    }catch{ /* The estimator also runs without storage. */ }
+  },[draftKey,flow,answers,stepName,tier,estimate,restored]);
+  const reset=()=>{
+    setFlow(preset);setTrade(preset?.group??startTrade??(trades.length===1?trades[0].id:null));
+    setAnswers({});setAddress("");setProperty(null);setRecap("");setTier("mid");setTaskGroup(null);setActiveJob("");
+    setContact({firstName:"",lastName:"",phone:"",email:"",company_website:"",marketingConsent:false});
+    setErrors({});setFailure("");setEditing(false);measure(false);clientKey.current=randomKey();setIndex(startTrade?1:0);
+    plannerApplied.current=true;
+  };
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     // A phone scrolls the page when the keyboard opens. Each new step starts back at the top,
@@ -364,8 +417,17 @@ export default function GuidedEstimator({
     setDirection(next > index ? "forward" : "back");
     setIndex(Math.max(0, next));
   };
-  const forward = () => go(index + 1);
+  const forward = () => {
+    measure(false);
+    if(editing){
+      setEditing(false);
+      // A changed scope can expose new dependent questions.
+      go(steps.length-2);
+    }else go(index + 1);
+  };
   const back = () => {
+    if(measuring){measure(false);return}
+    if(editing){setEditing(false);go(steps.length-2);return}
     if (index === 0) return;
     const previous = steps[index - 1].kind;
     if (previous === "project" || previous === "trade") {
@@ -397,7 +459,16 @@ export default function GuidedEstimator({
   const answer = (id: string, value: Answers[string], advance: boolean) => {
     touch();
     if (recap && ["size", "scope", "tasks", "sqft"].includes(id)) setRecap("");
-    setAnswers((current) => ({ ...current, [id]: value }));
+    const next={...answers,[id]:value};
+    setAnswers(next);
+    if(editing && advance && flow){
+      const visible=flow.questions.filter(q=>isVisible(q,resolveAnswers(flow,next)));
+      const extra=visible.findIndex(q=>!steps.some(st=>st.kind==="question"&&st.question.id===q.id));
+      if(extra>=0){
+        setEditing(false);go(steps.findIndex(st=>st.kind==="address")+1+extra);return
+      }
+      setEditing(false);go(steps.findIndex(st=>st.kind==="address")+1+visible.length+Number(flow.usesFinish));return
+    }
     if (advance) forward();
   };
 
@@ -705,7 +776,13 @@ export default function GuidedEstimator({
           </div>
         </div>
       );
-      primary = (
+      if(q.unit==="sq ft"){
+        if(measuring){
+          title="Measure your space"; help="This estimate accepts "+q.min+" to "+q.max+" sq ft.";
+          body=<Measure apply={(area)=>{if(area<q.min||area>q.max)return;set(Math.round(area/q.step)*q.step);measure(false)}} min={q.min} max={q.max}/>;
+        }else body=<>{body}<button className={styles.measure} type="button" onClick={()=>measure(true)}>Help me measure</button></>;
+      }
+      primary = measuring ? <button type="button" className={styles.secondary} onClick={()=>measure(false)}>Cancel</button> : (
         <button key="continue" type="button" className={styles.primary} onClick={forward}>
           Continue
         </button>
@@ -784,7 +861,7 @@ export default function GuidedEstimator({
       );
       primary = (
         <button key="continue-count" type="button" className={styles.primary} onClick={forward} disabled={total === 0}>
-          {total === 0 ? "Choose at least one" : `Continue with ${total} ${total === 1 ? "item" : "items"}`}
+          {total === 0 ? "Choose at least one" : live.prices?.ranges[0]? display(live.prices.ranges[0])+" · Review" : `Continue with ${total} ${total === 1 ? "item" : "items"}`}
         </button>
       );
     }
@@ -804,9 +881,16 @@ export default function GuidedEstimator({
         images={imageSet}
       />
     );
+  } else if(step.kind==="review" && flow){
+    title="Your preliminary range";
+    body=<PlanningReview brand={brand.id} flow={flow} property={property} address={address}
+      item={{project:flow.id,answers:resolved,tier}} choose={a=>{setAnswers(a.answers);setTier(a.tier);setRecap("");
+        go(steps.findIndex(st=>st.kind==="address")+1+flow.questions.filter(q=>isVisible(q,a.answers)).length+Number(flow.usesFinish))}}
+      edit={id=>{setEditing(true);go(steps.findIndex(st=>st.kind==="question"?st.question.id===id:st.kind===id))}}/>;
+    primary=<button type="button" key="send" className={styles.primary} onClick={forward}>Get my detailed estimate</button>;
   } else {
-    title = "Your estimate is ready";
-    help = "Tell us where to send your official copy and you will see it right away.";
+    title = "Where should we send it?";
+    help = "Get the scope and next steps by email.";
     const field = (id: "firstName" | "lastName" | "email" | "phone", label: string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
       <div className={styles.field}>
         <label htmlFor={`ge-${id}`} className={styles.label}>
@@ -863,22 +947,23 @@ export default function GuidedEstimator({
     );
     primary = (
       <button key="submit" type="submit" form="ge-contact" className={styles.primary} disabled={sending}>
-        {sending ? "Preparing your estimate..." : "Show my estimate"}
+        {sending ? "Preparing your estimate..." : "Send my estimate"}
       </button>
     );
   }
 
   return (
-    <div ref={shell} className={styles.shell} style={style} data-embedded={embedded || undefined} data-fit="true">
-      <div className={styles.top}>
-        <button type="button" className={styles.back} onClick={back} disabled={index === 0} aria-label="Back to the previous question">
+    <div ref={shell} className={styles.shell} style={style} data-embedded={embedded || undefined} data-fit="true" data-review={step.kind==="review"||undefined}>
+      <div className={styles.top} style={flow&&index>0?{gridTemplateColumns:"auto auto 1fr auto",gap:6}:undefined}>
+        <button type="button" className={styles.back} onClick={back} disabled={(index === 0 && !editing)||sending} aria-label="Back to the previous question">
           <span aria-hidden="true">&larr;</span> Back
         </button>
+        {flow && index>0 && <button type="button" className={styles.back} onClick={reset} disabled={sending}>Restart</button>}
         <div className={styles.progress} role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
           <span style={{ width: `${progress}%` }} />
         </div>
         <span className={styles.count} aria-hidden="true">
-          {flow ? `Step ${index + 1}` : ""}
+          {flow ? `Step ${index + 1} of ${steps.length}` : ""}
         </span>
       </div>
       <div key={`${flow?.id ?? "start"}-${stepName}-${property ? "p" : ""}`} className={styles.screen} data-direction={direction}>

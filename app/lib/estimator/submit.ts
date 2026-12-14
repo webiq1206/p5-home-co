@@ -176,3 +176,37 @@ export async function handleSubmit(request: Request, deps: SubmitDeps = {}): Pro
     return Response.json({ ok: false, error: `We could not prepare your estimate just now. Please call ${brand.phoneDisplay}.` }, { status: 500 });
   }
 }
+
+// Planning is read-only. No draft, lead, token, delivery or analytics conversion.
+// The submit path always calculates again, never trusting a displayed amount.
+export async function handlePreview(request: Request, deps: Pick<SubmitDeps,"allow"|"loadContext"|"pricingRelease"> = {}) {
+  const fail = (status:number) => Response.json({ok:false},{status});
+  if (!request.headers.get("content-type")?.startsWith("application/json")) return fail(415);
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) return fail(413);
+  let data;
+  try {
+    const s = await request.text();
+    if (s.length > MAX_BODY_BYTES) return fail(413);
+    data = JSON.parse(s);
+  } catch { return fail(400); }
+  if (!Array.isArray(data?.items) || !data.items.length || data.items.length > 8) return fail(400);
+  const brand = brandConfig(text(data.brand,32));
+  if (!brand?.live) return fail(400);
+  const inputs: Parameters<typeof priceEstimate>[0][] = [];
+  for (const item of data.items) {
+    const flow = flowById(text(item?.project,40));
+    if (!flow || !brand.projects.includes(flow.id) || !TIERS.includes(item.tier) ||
+        !item.answers || typeof item.answers !== "object" || Array.isArray(item.answers)) return fail(422);
+    inputs.push({ brand:brand.id,project:flow.id,answers:item.answers as Answers,tier:item.tier as Tier,address:null,property:readProperty(data.property) });
+  }
+  try {
+    if (deps.allow && !await deps.allow(request)) return fail(429);
+    const [context,release] = await Promise.all([(deps.loadContext ?? defaultContext)(),(deps.pricingRelease ?? activeRelease)()]);
+    const ranges = await runWithPricing(release, async () => inputs.map(input => {
+      const priced = priceEstimate(input,context);
+      if (!priced.doc.tasks.length || priceWithheld(priced)) return null;
+      return {low:priced.range.low,high:priced.range.high};
+    }));
+    return Response.json({version:release.version,ranges},{headers:{"Cache-Control":"private, no-store"}});
+  } catch { return fail(503); }
+}
