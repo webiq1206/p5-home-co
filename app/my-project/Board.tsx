@@ -47,7 +47,12 @@ export default function Board(){
     const data=JSON.parse(localStorage.getItem(key)||"null");
     if(data&&Date.now()-data.at<30*86400000){
       set(data.cards.slice(0,8).flatMap((c:Card)=>{const item=safeSelection(c.item);return item?[{item,include:c.include===true,discuss:c.discuss===true}]:[]}));
-      saveCabinet(readCabinets(data.cabinet).map(x=>x.code).join("|"));
+      const storedLooks=readCabinets(data.cabinet);
+      saveCabinet(storedLooks.map(x=>x.code).join("|"));
+      if (Number.isInteger(data.topic) && topics[data.topic]) pick(data.topic);
+      else if (storedLooks.length) pick(3);
+      if (FLOWS.some(f=>f.id===data.project)) select(data.project);
+      else if (storedLooks.length) select("kitchen-cabinets");
       repair(data.repairs===true);write(String(data.note||"").slice(0,1600));limit(String(data.budget||""));remember(data.ideas.filter(validImage).slice(0,10));
     }
    }catch{warn(true)}
@@ -56,7 +61,7 @@ export default function Board(){
     const incoming=readCabinets(h.get("cabinet"));
     if(incoming.length) saveCabinet(incoming.map(x=>x.code).join("|"));
     const t=Number(h.get("team") || (incoming.length ? 3 : 0));
-    if(Number.isInteger(t)&&topics[t]){pick(t);if(t)select(paths[t-1])}
+    if((h.has("team")||incoming.length)&&Number.isInteger(t)&&topics[t]){pick(t);if(t)select(paths[t-1])}
     if(h.get("repairs")==="yes"){repair(true);select("handyman")}
     grouped(h.get("together")==="yes");
     const entries=JSON.parse(h.get("compare")||"[]");
@@ -69,8 +74,8 @@ export default function Board(){
    start(true);
  },[]);
  useEffect(()=>{
-   if(ready)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),cards,budget,note,ideas,repairs,cabinet}))}catch{warn(true)}
- },[ready,cards,budget,note,ideas,repairs,cabinet]);
+   if(ready)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),cards,budget,note,ideas,repairs,cabinet,topic,project}))}catch{warn(true)}
+ },[ready,cards,budget,note,ideas,repairs,cabinet,topic,project]);
  const {prices,error}=usePrices("p5",cards.map(c=>c.item));
  const included=cards.flatMap((c,i)=>c.include?[i]:[]);
  const duplicate=cards.some((c,i)=>c.include&&cards.slice(0,i).some(x=>x.include&&overlaps(c.item.project,x.item.project)));
@@ -109,7 +114,7 @@ export default function Board(){
  function request(){
    if(inbound.length){say("Add or dismiss the incoming options before continuing.");return}
    const selected=cards.filter(c=>c.include).map(c=>c.item);
-   const first=selected[0]?.project||(repairs?"handyman":project);
+   const first=selected[0]?.project||(repairs?"handyman":project)||(looks.length?"kitchen-cabinets":"");
    const routes:Record<string,[string,string]>={
     "custom-home":["custom-home","New custom home"],"bathroom-remodel":["bathroom-remodel","Bathroom remodel"],
     "kitchen-cabinets":["custom-cabinets","Custom cabinets or built-ins"],"cabinet-refresh":["custom-cabinets","Custom cabinets or built-ins"],
@@ -127,7 +132,7 @@ export default function Board(){
    }catch{say("Storage is unavailable. Copy your notes and use the direct quote link.")}
  }
  return <div className={s.board}>
-  <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={cards.length||note||ideas.length?s.main:undefined} onClick={request}>Review quote request →</button>}</header>
+  <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={cards.length||note||ideas.length||looks.length?s.main:undefined} onClick={request}>Review quote request →</button>}</header>
   <div role="status" aria-live="polite">{message}</div>
   {!!looks.length&&<section aria-label="Saved cabinet designs">
     <h2>Your cabinet designs</h2>
@@ -155,7 +160,7 @@ export default function Board(){
     <button onClick={()=>{set(cards.filter((_,j)=>i!==j));url("")}}>Remove</button>
   </article>)}</div>
   <label>Project type<select value={project} onChange={e=>select(e.target.value)}><option value="">Choose a project</option>{FLOWS.map(f=><option value={f.id} key={f.id}>{f.title}</option>)}</select></label>
-  <div className={s.row}><a className={s.main} href={project?"/estimator?project="+project:"/estimator"}>Start an estimate</a>{project&&project!=="handyman"&&<button onClick={()=>add([build(project)])}>Add typical scope</button>}</div>
+  <div className={s.row}><a className={s.main} href={project?"/estimator?project="+project+(cabinetProject(project)?cabinetFragment(cabinet):""):"/estimator"+cabinetFragment(cabinet)}>Start an estimate</a>{project&&project!=="handyman"&&<button onClick={()=>add([build(project)])}>Add typical scope</button>}</div>
   <p>Typical scopes use starting assumptions. Adjust each option for your home. These ranges exclude property-specific findings.</p>
   </section>
   <section><h2>Explore your options</h2>

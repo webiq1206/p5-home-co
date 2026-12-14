@@ -582,6 +582,22 @@ test("submit returns only the customer's view, and a retry is the same estimate"
   assert.equal(row.phone, "(208) 555-0100");
 });
 
+test("cabinet preferences reach the stored and customer views without changing the calculated range", async () => {
+  const example = { ...VALID, brand: "cabinet", project: "kitchen-cabinets", answers: {}, address: "" };
+  const memory = memoryStore();
+  const control = await handleSubmit(submitRequest(example), deps({ store: memoryStore().store }));
+  const design = "matte-beige-arizona~slab~Black~Quartz|matte-bianco-alaska~thin-shaker~Brass~Granite|other~slab~text~";
+  const result = await handleSubmit(submitRequest({ ...example, cabinet: design }), deps({ store: memory.store }));
+  assert.equal(result.status, 201);
+  type Output = { estimate: { range: unknown; summary: string[] } };
+  const view = ((await result.json()) as Output).estimate;
+  assert.deepEqual(view.range, ((await control.json()) as Output).estimate.range);
+  assert.equal(view.summary.filter(s => s.startsWith("Cabinet preference: ")).length, 2);
+  assert.match(view.summary.join(" "), /Black pulls · Quartz counter/);
+  assert.match(view.summary.join(" "), /Thin Shaker · Brass pulls · Granite counter/);
+  assert.deepEqual([...memory.rows.values()][0].customer_view.summary, view.summary);
+});
+
 test("submit ignores any price, quantity or line the browser sends", async () => {
   const memory = memoryStore();
   type Ranged = { estimate: { range: { low: number; high: number } } };
