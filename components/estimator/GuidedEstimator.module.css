@@ -1085,3 +1085,16 @@
  .shell:has(.number) .dock{padding-top:4px}
  .shell:has(.number) .primary{min-height:48px}
 }
+
+/* Keep the optional choice within the address field group, including in frames. */
+.optional { color: var(--ge-ink-soft); font-weight: 500; }
+.shell[data-address] .field .primary { margin-top: 6px; }
+@media (max-height: 660px) {
+  .shell[data-address] .kicker { display: none; }
+  .shell[data-address] .title { margin-top: 0; }
+  .shell[data-address] .help { margin: 4px 0 12px; }
+  .shell[data-address] .field .primary { min-height: 48px; }
+}
+@media (max-height: 450px) {
+  .shell[data-address] .help { display: none; }
+}

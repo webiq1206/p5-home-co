@@ -1,7 +1,7 @@
 /**
  * Lead confirmation copy and the Schedule now button.
  *
- * One booking page serves every brand. The URL cannot preselect a length, so
+ * Each appointment has a dedicated page. The calendar cannot preselect a length, so
  * the sentence above the button tells the lead which option to choose:
  * 1 hour for a home walkthrough, 15 minutes for a phone consult.
  *
@@ -21,9 +21,9 @@ import type { Message } from "../notifications/render.ts";
 import { ADJUST_NOTE, BIGGER_PLAN_QUESTION, familyNote } from "../estimator/family.ts";
 import { ESTIMATOR_BRAND } from "../../../lib/p5/brand.ts";
 
-import { SCHEDULE_URL } from "./scheduleLink.ts";
+import { HUBSPOT_CALENDAR, PHONE_URL, SCHEDULE_URL } from "./scheduleLink.ts";
 
-/** HubSpot meetings page, kept in scheduleLink.ts so the estimate page can use it too. */
+/** Walkthrough page, kept in scheduleLink.ts so the estimate page can use it too. */
 export { SCHEDULE_URL };
 
 export const LEAD_PHONE_DISPLAY = "(208) 477-1169";
@@ -224,6 +224,7 @@ export function requestConfirmation(input: RequestConfirmationInput): Message {
   const phone = contactLine(input.phone);
   const subject = `We have your request, ${first}`;
   const thanks = `Thanks for reaching out to ${brandName}. We have your request, and someone from the team will follow up shortly.`;
+  const appointment = input.intent === "consult" ? PHONE_URL : SCHEDULE_URL;
   const next = `If you would like to get on the calendar now, use the button below and choose ${durationChoice(input.intent)}.`;
   const signoff = `The ${brandName} team`;
   const text = [
@@ -233,7 +234,7 @@ export function requestConfirmation(input: RequestConfirmationInput): Message {
     "",
     next,
     "",
-    `Schedule now: ${SCHEDULE_URL}`,
+    `Schedule now: ${appointment}`,
     "",
     SHARED_DISCLAIMER,
     "",
@@ -246,7 +247,7 @@ export function requestConfirmation(input: RequestConfirmationInput): Message {
       paragraph(`Hi ${first},`),
       paragraph(thanks),
       paragraph(next),
-      bulletproofButton({ href: SCHEDULE_URL, label: "Schedule now", variant: "primary", accent: input.accent }),
+      bulletproofButton({ href: appointment, label: "Schedule now", variant: "primary", accent: input.accent }),
       `<div style="height:16px;line-height:16px;font-size:0;">&nbsp;</div>`,
       paragraph(SHARED_DISCLAIMER),
       paragraph(phone),
@@ -356,7 +357,7 @@ function decorateEstimateText(source: string): string {
 export function decoratePreliminaryEstimateEmail<T extends { subject: string; text: string; html?: string }>(input: T): T {
   try {
     if (typeof input.subject !== "string" || !input.subject.startsWith(PRELIMINARY_ESTIMATE_SUBJECT)) return input;
-    if (input.text.includes(SCHEDULE_URL) || (input.html ?? "").includes(SCHEDULE_URL)) return input;
+    if ([SCHEDULE_URL, PHONE_URL, HUBSPOT_CALENDAR].some(url => input.text.includes(url) || (input.html ?? "").includes(url))) return input;
     const html = input.html ? decorateEstimateHtml(input.html) : input.html;
     return { ...input, text: decorateEstimateText(input.text), html };
   } catch (error) {

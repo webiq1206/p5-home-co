@@ -1,13 +1,15 @@
+import { cabinetFragment, readCabinets } from "@/app/lib/estimator/cabinetChoices";
 import { useState } from "react";
 import { TIER_LABELS, isVisible, resolveAnswers, type ProjectFlow, type PropertyFacts, type Tier } from "@/app/lib/estimator/types";
 import { display, projectLink, usePrices, type Selection } from "./planning";
 import s from "./GuidedEstimator.module.css";
 
 const labels:Record<string,string>={sqft:"Area",size:"Size",floor:"Flooring",scope:"Layout",type:"Type",counter:"Counter",bar:"Bar",uppers:"Uppers",extras:"Storage",method:"Method",width:"Width",existing:"Existing floor"};
-export function PlanningReview({item,flow,brand,property,edit,choose,address}:{item:Selection;flow:ProjectFlow;brand:string;property:PropertyFacts|null;edit:(id:string)=>void;choose:(a:Selection)=>void;address:string}){
+export function PlanningReview({item,flow,brand,property,edit,choose,address,cabinet=""}:{cabinet?:string;item:Selection;flow:ProjectFlow;brand:string;property:PropertyFacts|null;edit:(id:string)=>void;choose:(a:Selection)=>void;address:string}){
   const [tab,setTab]=useState("main");
   const [page,setPage]=useState(0);
   const rows=[{id:"address",name:"Address",value:address||"Skipped"}];
+  for (const look of readCabinets(cabinet)) rows.push({id:"address",name:"Cabinet preference",value:look.label});
   const options:{label:string;item:Selection}[]=[];
   for(const q of flow.questions){
     if(!isVisible(q,item.answers)) continue;
@@ -35,7 +37,7 @@ export function PlanningReview({item,flow,brand,property,edit,choose,address}:{i
       <button type="button" onClick={()=>switchTab("edit")}>Review and edit choices <span>›</span></button>
       {flow.usesFinish&&<button type="button" onClick={()=>switchTab("compare")}>Compare finish levels <span>›</span></button>}
       {(options.length>0||flow.usesFinish)&&range&&<button type="button" onClick={()=>switchTab("reduce")}>Explore lower costs <span>›</span></button>}
-      <a target="_blank" rel="noopener noreferrer" href={projectLink(item)}>Save to My Project at P5</a>
+      <a target="_blank" rel="noopener noreferrer" href={projectLink(item)+cabinetFragment(cabinet,true)}>Save to My Project at P5</a>
     </>:<>
       <button type="button" onClick={()=>switchTab("main")}>‹ Return to summary</button>
       {tab==="edit"?parts.slice(start,start+2).map(r=><button type="button" key={r.id+r.value} onClick={()=>edit(r.id)}>{r.name} · {r.value}<span>Edit</span></button>):<>

@@ -38,11 +38,16 @@ export async function confirmationWithPdf(row: Recipient, viewUrl: string): Prom
   sheet.para("For planning only. We confirm the scope, measurements and selections before preparing a written proposal.",
     left, width, { size: 10, gap: 6 });
   sheet.need(32);
-  const label = "Schedule a consultation";
+  const label = "Schedule a one-hour walkthrough";
   sheet.text(label, left, { size: 11, color: sheet.ink, bold: true });
   sheet.link(left, sheet.y - 3, sheet.bold.widthOfTextAtSize(label, 11), 16, SCHEDULE_URL);
   sheet.y -= 18;
   sheet.rule();
+  const preferences = (view.summary ?? []).filter(item => item.startsWith("Cabinet preference: "));
+  if (preferences.length) {
+    sheet.heading("Cabinet preferences");
+    sheet.list(preferences.map(s => s.slice("Cabinet preference: ".length)));
+  }
   sheet.heading("Scope of work");
   for (const division of view.divisions) {
     if (!division.items.length) continue;

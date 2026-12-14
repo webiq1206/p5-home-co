@@ -11,7 +11,7 @@
  */
 
 import { ADJUST_NOTE, BIGGER_PLAN_QUESTION, familyNote } from "@/app/lib/estimator/family";
-import { SCHEDULE_URL } from "@/app/lib/leads/scheduleLink";
+import { PHONE_URL, SCHEDULE_URL } from "@/app/lib/leads/scheduleLink";
 import type { CustomerEstimate } from "@/app/lib/estimator/types";
 import EstimateUploads from "./EstimateUploads";
 import styles from "./GuidedEstimator.module.css";
@@ -257,6 +257,9 @@ export default function EstimateView({
         {/* A new tab: on a brand site this page sits in a frame, and the calendar must not load inside it. */}
         <a className={styles.primary} href={SCHEDULE_URL} target="_blank" rel="noopener noreferrer" onClick={onCall}>
           Schedule now
+        </a>
+        <a className={styles.secondary} href={PHONE_URL} target="_blank" rel="noopener noreferrer" onClick={onCall} style={{ marginTop: 10 }}>
+          Book a 15-minute call
         </a>
         <a className={styles.secondary} href={phoneTel} onClick={onCall} style={{ marginTop: 10 }}>
           Call {phoneDisplay}

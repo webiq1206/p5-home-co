@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 
+import { PHONE_URL } from "../app/lib/leads/scheduleLink.ts";
 import { customerConfirmation } from "../app/lib/estimator/emails.ts";
 import { BRAND_CONFIGS } from "../app/lib/estimator/brands.ts";
 import { ADJUST_NOTE, BIGGER_PLAN_QUESTION, FAMILY_BRANDS, familyNote } from "../app/lib/estimator/family.ts";
@@ -85,7 +86,10 @@ test("a short request names the 1 hour walkthrough, and a callback names the 15 
   assert.equal(scheduleIntentFor({ form: "Site Chat" }), "consult");
   for (const message of [project, callback]) {
     assert.doesNotMatch(`${message.subject}\n${message.text}\n${visible(message.html)}`, BANNED);
-    assert.ok(message.text.includes(SCHEDULE_URL));
+    const href = message === callback ? PHONE_URL : SCHEDULE_URL;
+    assert.ok(message.text.includes(href));
+    assert.ok(message.html.includes(`href="${href}"`));
+    assert.ok(!message.html.includes(message === callback ? SCHEDULE_URL : PHONE_URL));
     assert.match(message.html, /role="presentation"/);
   }
 });
@@ -156,7 +160,7 @@ test("every estimate carries the booking link: the page, the saved link and the 
   assert.match(view, /href=\{SCHEDULE_URL\} target="_blank" rel="noopener noreferrer"/);
   assert.match(view, />\s*Schedule now\s*</);
   // One calendar everywhere.
-  assert.equal(SCHEDULE_URL, "https://meetings-na2.hubspot.com/client3");
+  assert.equal(SCHEDULE_URL, "https://p5homeco.com/schedule/walkthrough");
   const qbo = readFileSync(new URL("../app/lib/scopes/estimate.ts", import.meta.url), "utf8");
   assert.match(qbo, /const memo: string\[\] = \[SCHEDULE_MEMO\];/);
 });

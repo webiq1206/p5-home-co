@@ -49,3 +49,8 @@
  .board details input:not([type=checkbox]),.board details select{min-height:44px;margin-top:3px}
  .board .main{padding:10px 12px}
 }
+
+.look {display:flex;gap:12px;justify-content:space-between;align-items:center;border-top:1px solid #d2cdc4}
+.look a {min-width:0;overflow-wrap:anywhere}
+.look button {flex-shrink:0}
+@media(max-width:480px){.look{align-items:flex-start;flex-direction:column;gap:0}}

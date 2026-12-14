@@ -30,6 +30,7 @@ import {
   type Tier,
 } from "@/app/lib/estimator/types";
 import { captureAttribution } from "@/lib/p5/browserAttribution";
+import { readCabinets, cabinetProject } from "@/app/lib/estimator/cabinetChoices";
 import { PlanningReview, Measure } from "./PlanningReview";
 import { safeSelection, display, usePrices } from "./planning";
 import EstimateView from "./EstimateView";
@@ -209,6 +210,8 @@ export default function GuidedEstimator({
   const [property, setProperty] = useState<PropertyFacts | null>(null);
   // A visitor who chose a trade on the page before starts on the second screen; Back still reaches the first.
   const [index, setIndex] = useState(startTrade ? 1 : 0);
+  const [cabinet,setCabinet]=useState("");
+  const looks=flow && cabinetProject(flow.id) ? readCabinets(cabinet) : [];
   const [recap, setRecap] = useState("");
   const plannerApplied = useRef(false);
   useEffect(() => {
@@ -356,6 +359,19 @@ export default function GuidedEstimator({
   useEffect(()=>{
     try {
       const hash=new URLSearchParams(location.hash.slice(1));
+      const reload=(performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type==="reload";
+      const incoming=readCabinets(hash.get("cabinet"));
+      if(incoming.length)setCabinet(incoming.map(x=>x.code).join("|"));
+      // Direct repair links skip the optional address. Back still opens it.
+      if(preset?.id==="handyman" && hash.has("repair-list") && !reload) {
+        setIndex(1);
+        const saved=JSON.parse(sessionStorage.getItem(draftKey)||"null");
+        if(saved?.project==="handyman" && Date.now()-saved.time<86400000) {
+          const prior=resolveAnswers(preset,saved.answers||{});
+          if(prior.tasks)setAnswers({tasks:prior.tasks});
+        }
+        return;
+      }
       const design=hash.get("design");
       if(design && preset && !embedded){
         const a=safeSelection(JSON.parse(design));
@@ -366,10 +382,11 @@ export default function GuidedEstimator({
           return;
         }
       }
-      if(hash.has("newPlan") && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type!=="reload")return;
+      if(hash.has("newPlan") && !reload)return;
       const d=JSON.parse(sessionStorage.getItem(draftKey)||"null");
       const f=flows.find(x=>x.id===d?.project);
       if(!f || (preset && f.id!==preset.id) || !Number.isFinite(d.time) || Date.now()-d.time>86400000 || !TIERS.includes(d.tier))return;
+      if((reload && typeof d.cabinet==="string") || (!incoming.length && !hash.has("cabinet")))setCabinet(readCabinets(d.cabinet).map(x=>x.code).join("|"));
       const values=resolveAnswers(f,d.answers||{});
       const offset=preset?0:Number(trades.length>1)+Number(flows.filter(x=>x.group===f.group).length>1);
       const names=["address",...f.questions.filter(q=>isVisible(q,values)).map(q=>q.id),...(f.usesFinish?["finish"]:[]),"review","contact"];
@@ -387,11 +404,11 @@ export default function GuidedEstimator({
     if(!restored)return;
     try{
       if(estimate || !flow){sessionStorage.removeItem(draftKey);return}
-      sessionStorage.setItem(draftKey,JSON.stringify({time:Date.now(),project:flow.id,tier,answers,step:stepName,key:clientKey.current}));
+      sessionStorage.setItem(draftKey,JSON.stringify({time:Date.now(),project:flow.id,tier,answers,cabinet,step:stepName,key:clientKey.current}));
     }catch{ /* The estimator also runs without storage. */ }
-  },[draftKey,flow,answers,stepName,tier,estimate,restored]);
+  },[draftKey,flow,answers,stepName,tier,estimate,restored,cabinet]);
   const reset=()=>{
-    names(false);setFlow(preset);setTrade(preset?.group??startTrade??(trades.length===1?trades[0].id:null));
+    setCabinet("");names(false);setFlow(preset);setTrade(preset?.group??startTrade??(trades.length===1?trades[0].id:null));
     setAnswers({});setAddress("");setProperty(null);setRecap("");setTier("mid");setTaskGroup(null);setActiveJob("");
     setContact({firstName:"",lastName:"",phone:"",email:"",company_website:"",marketingConsent:false});
     setErrors({});setFailure("");setEditing(false);measure(false);clientKey.current=randomKey();setIndex(startTrade?1:0);
@@ -589,6 +606,7 @@ export default function GuidedEstimator({
           project: flow.id,
           tier,
           answers: resolved,
+          ...(looks.length ? { cabinet } : {}),
           address: address.trim() || null,
           property,
           contact: { firstName: contact.firstName, lastName: contact.lastName, email: contact.email, phone: contact.phone, marketingConsent: contact.marketingConsent },
@@ -686,10 +704,14 @@ export default function GuidedEstimator({
         </div>
       );
     } else {
-      title = "What is the property address?";
-      help = recap ? "From your plan · " + recap : "Start typing and choose your address from the list.";
+      title = "Where is the project?";
+      help = looks.length ? (looks.length===1 ? "Design preference · "+looks[0].label : looks.length+" cabinet designs saved for review.") : recap ? "From your plan · " + recap : "An address helps us check property details. You can also estimate without one.";
       body = (
         <div className={styles.field}>
+          {!!looks.length && <button type="button" className={styles.clearPlan} onClick={()=>{
+            setCabinet("");
+            history.replaceState(history.state,"",location.pathname+location.search);
+          }}>Remove cabinet preferences</button>}
           {recap && <button type="button" className={styles.clearPlan} onClick={() => {
             setRecap("");
             setAnswers({});
@@ -700,7 +722,7 @@ export default function GuidedEstimator({
             window.parent.postMessage({ type: "p5-plan-cleared" }, document.referrer.startsWith(www + "/") ? www : site);
           }}>Clear plan choices</button>}
           <label htmlFor="ge-address" className={styles.label}>
-            Property address
+            Property address <span className={styles.optional}>(optional)</span>
           </label>
           <input
             id="ge-address"
@@ -737,12 +759,10 @@ export default function GuidedEstimator({
               Looking up your home...
             </p>
           ) : null}
+          <button type="button" className={styles.primary} disabled={lookingUp} onClick={continueWithTypedAddress}>
+            {address.trim() ? "Continue" : "Skip for now"}
+          </button>
         </div>
-      );
-      primary = (
-        <button type="button" className={styles.primary} onClick={continueWithTypedAddress}>
-          {address.trim() ? "Continue" : "Skip for now"}
-        </button>
       );
     }
   } else if (step.kind === "question") {
@@ -900,7 +920,7 @@ export default function GuidedEstimator({
     );
   } else if(step.kind==="review" && flow){
     title="Your preliminary range";
-    body=<PlanningReview brand={brand.id} flow={flow} property={property} address={address}
+    body=<PlanningReview cabinet={looks.length ? cabinet : ""} brand={brand.id} flow={flow} property={property} address={address}
       item={{project:flow.id,answers:resolved,tier}} choose={a=>{setAnswers(a.answers);setTier(a.tier);setRecap("");
         go(steps.findIndex(st=>st.kind==="address")+1+flow.questions.filter(q=>isVisible(q,a.answers)).length+Number(flow.usesFinish))}}
       edit={id=>{setEditing(true);go(steps.findIndex(st=>st.kind==="question"?st.question.id===id:st.kind===id))}}/>;
@@ -970,7 +990,7 @@ export default function GuidedEstimator({
   }
 
   return (
-    <div ref={shell} className={styles.shell} style={style} data-embedded={embedded || undefined} data-fit="true" data-contact={step.kind==="contact"||undefined} data-review={step.kind==="review"||undefined}>
+    <div ref={shell} className={styles.shell} style={style} data-embedded={embedded || undefined} data-fit="true" data-address={step.kind==="address"||undefined} data-contact={step.kind==="contact"||undefined} data-review={step.kind==="review"||undefined}>
       <div className={styles.top} style={flow&&index>0?{gridTemplateColumns:"auto auto 1fr auto",gap:6}:undefined}>
         <button type="button" className={styles.back} onClick={back} disabled={(index === 0 && !editing)||sending} aria-label="Back to the previous question">
           <span aria-hidden="true">&larr;</span> Back

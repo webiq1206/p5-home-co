@@ -59,3 +59,14 @@ test("a PDF preparation failure does not send a broken confirmation", async () =
   assert.equal(sends, 0);
   assert.equal(result.ok, false);
 });
+
+test("the cabinet PDF includes preferences without changing project totals", async () => {
+  const row = checkRow(cases.find(c => c[0] === "cabinet")!);
+  row.customer_view.summary.push("Cabinet preference: Beige Arizona · Slab · Black pulls · Quartz counter");
+  const message = await confirmationWithPdf(row, link);
+  const file = message.attachments![0].content;
+  const content = (await pdfTextLayers(file)).join(" ").replace(/\s+/g, " ");
+  assert.match(content, /CABINET PREFERENCES/);
+  assert.match(content, /Beige Arizona.*Black pulls.*Quartz counter/);
+  assert.match(content, /Schedule a one-hour walkthrough/);
+});
