@@ -79,7 +79,7 @@ function Timeline({topic,kitchen,save}:Save&{topic:number;kitchen:boolean}){
 }
 
 function Yard({save}:Save){
- const [stage,step]=useState(0),[finance,second]=useState(false);
+ const [stage,step]=useState(0),[finance,second]=useState(0);
  const [town,U]=useState(""),[width,W]=useState(60),[depth,D]=useState(45),[x,X]=useState(5),[y,Y]=useState(5),[w,A]=useState(30);
  const [cost,C]=useState(0),[down,P]=useState(0),[rate,R]=useState(0),[years,T]=useState(30),[rent,L]=useState(0),[expenses,E]=useState(0),[months,M]=useState(12);
  const loan=Math.max(0,cost-down),n=Math.round(years)*12,r=rate/1200;
@@ -89,20 +89,22 @@ function Yard({save}:Save){
  const line=w*20+" sq ft · "+w+" × 20 ft · "+x+" ft from left, "+y+" ft from back. "+(fits?"Inside sketch only.":"Outside available rectangle.");
  return <>
  <details><summary>Sketch a backyard location</summary>
- <p>Use the clear rectangle behind your house. This drawing checks geometry only. It cannot confirm setbacks or permission.</p>
+ {stage===0&&<p>Measure clear space. This sketch cannot confirm site approval.</p>}
  {stage===0&&<><label>Planning jurisdiction<select value={town} onChange={e=>U(e.target.value)}><option value="">Not sure</option><option>Boise</option><option>Meridian</option><option>Unincorporated Ada County</option><option>Other</option></select></label>
- {town==="Boise"?<a href="https://www.cityofboise.org/media/17923/202411-adu-checklist.pdf" target="_blank" rel="noreferrer">Review Boise’s ADU application checklist ↗</a>:<p>{town==="Meridian"?"Ask Meridian Planning":town==="Unincorporated Ada County"?"Ask Ada County Development Services":"Confirm the governing city or county"} about zoning, easements, utilities and setbacks before using this sketch.</p>}
+ <details><summary>Local planning checks</summary>{town==="Boise"?<a href="https://www.cityofboise.org/media/17923/202411-adu-checklist.pdf" target="_blank" rel="noreferrer">Review Boise’s ADU application checklist ↗</a>:<p>{town==="Meridian"?"Ask Meridian Planning":town==="Unincorporated Ada County"?"Ask Ada County Development Services":"Confirm the governing city or county"} about zoning, easements, utilities and setbacks before using this sketch.</p>}</details>
  <div className={s.cards}><Amount name="Yard width (ft)" n={width} set={W} max={500}/><Amount name="Depth (ft)" n={depth} set={D} max={500}/></div>
  <label>Footprint<select value={w} onChange={e=>A(+e.target.value)}>{[20,30,40].map(k=><option key={k} value={k}>{k*20} sq ft</option>)}</select></label>
  </>}{stage===1&&<svg role="img" aria-label={line} viewBox={'-1 -1 '+(Math.max(width,x+w)+2)+' '+(Math.max(depth,y+20)+2)} width="100%" height="124"><rect width={width} height={depth} fill="#d0ddcc" stroke="#383837"/><rect x={x} y={y} width={w} height={20} fill={fits?"#37504a":"#843324"}/><text x={x+w/2} y={y+11} fill="white" textAnchor="middle" fontSize="3">{w*20} ft²</text></svg>}
  {stage===1&&<><label>From left · {x} ft<input type="range" min="0" max={width} value={x} onChange={e=>X(+e.target.value)}/></label><label>From back · {y} ft<input type="range" min="0" max={depth} value={y} onChange={e=>Y(+e.target.value)}/></label>
- </>}<button onClick={()=>step(1-stage)}>{stage?"‹ Edit dimensions":"Position footprint ›"}</button><p role="status">{line}</p><button onClick={()=>save("ADU · "+town+" · "+width+" × "+depth+" ft available · "+line)}>Save sketch dimensions</button>
+ </>}<button onClick={()=>step(1-stage)}>{stage?"‹ Edit dimensions":"Position footprint ›"}</button>{stage===1&&<><p role="status">{line}</p><button onClick={()=>save("ADU · "+town+" · "+width+" × "+depth+" ft available · "+line)}>Save sketch dimensions</button></>}
  <a href="/adu">Compare layouts and explore in 3D</a></details>
- <details><summary>Rental cash flow with financing</summary><p>Use your own loan terms. Include property taxes, insurance and upkeep in expenses. Excludes income taxes, appreciation and loan fees.</p>
- {!finance?<div className={s.cards}><Amount name="Full project cost ($)" n={cost} set={C}/><Amount name="Cash contribution ($)" n={down} set={P}/><Amount name="Annual interest (%)" n={rate} max={100} set={R}/><Amount name="Loan term (years)" n={years} max={50} set={T}/>
- </div>:<div className={s.cards}><Amount name="Monthly rent ($)" n={rent} set={L}/><Amount name="Monthly expenses ($)" n={expenses} set={E}/><Amount name="Occupied months per year" max={12} n={months} set={M}/>
- </div>}<button onClick={()=>second(!finance)}>{finance?"‹ Edit loan":"Add rental income ›"}</button>
- {finance&&cost>0&&years>0&&n>0&&down<=cost?<><p>Monthly principal and interest · {cash(payment)}</p><strong>Annual cash flow · {cash(income)}</strong><button onClick={()=>save("ADU cash flow scenario · "+cash(cost)+" cost, "+cash(down)+" cash, "+rate+"% over "+n+" months. "+cash(rent)+" rent for "+months+" months, "+cash(expenses)+" monthly expenses. "+cash(income)+" annual balance.")}>Save scenario</button></>:finance&&<p>Enter a project cost and term. Cash cannot exceed cost.</p>}</details></>
+ <details><summary>Rental cash flow</summary><details><summary>What to include</summary><p>Use your own loan terms. Include property taxes, insurance and upkeep in expenses. Excludes income taxes, appreciation and loan fees.</p></details>
+ {finance===0?<div className={s.cards}><Amount name="Cost ($)" n={cost} set={C}/><Amount name="Cash ($)" n={down} set={P}/><Amount name="Annual interest (%)" n={rate} max={100} set={R}/><Amount name="Loan term (years)" n={years} max={50} set={T}/>
+ </div>:finance===1?<div className={s.cards}><Amount name="Monthly rent ($)" n={rent} set={L}/><Amount name="Monthly expenses ($)" n={expenses} set={E}/><Amount name="Occupied months per year" max={12} n={months} set={M}/>
+ </div>:null}
+ <div className={s.row}>{finance>0&&<button onClick={()=>second(finance-1)}>‹ Back</button>}{finance<2&&<button disabled={!cost||n<1||down>cost} onClick={()=>second(finance+1)}>{finance?"See results ›":"Add rent ›"}</button>}</div>
+ {finance===0&&(!cost||n<1||down>cost)&&<p>Enter a positive cost and term. Cash cannot exceed cost.</p>}
+ {finance===2&&cost>0&&years>0&&n>0&&down<=cost?<><p>Monthly principal and interest · {cash(payment)}</p><strong>Annual cash flow · {cash(income)}</strong><button onClick={()=>save("ADU cash flow scenario · "+cash(cost)+" cost, "+cash(down)+" cash, "+rate+"% over "+n+" months. "+cash(rent)+" rent for "+months+" months, "+cash(expenses)+" monthly expenses. "+cash(income)+" annual balance.")}>Save scenario</button></>:null}</details></>
 }
 
 function Cabinets({save}:Save){

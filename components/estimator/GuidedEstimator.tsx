@@ -749,13 +749,19 @@ export default function GuidedEstimator({
     const q = step.question;
     title = q.prompt;
     // Nobody should have to guess a measurement: a best estimate is enough, and it is confirmed later.
-    help = q.kind === "number" ? [q.help, "Not sure? Your best estimate is fine. We measure before final pricing."].filter(Boolean).join(" ") : q.help;
+    help = q.kind === "number" ? [q.help, "Approximate is fine."].filter(Boolean).join(" ") : q.help;
     if (q.kind === "choice") {
-      body = <Cards options={q.options} selected={answers[q.id] as string | undefined} onPick={(id) => answer(q.id, id, true)} label={q.prompt} images={imageSet} />;
+      if(q.id==="plans"){
+        title="Do you have plans?";
+        help="We include any design and engineering still needed.";
+      }
+      body = <Cards options={q.id==="plans"?q.options.map((o,i)=>({...o,label:["Permit-ready plans","Design only","No plans yet"][i],hint:["Designed and engineered","Engineering still needed","Include design and engineering"][i]})):q.options} selected={answers[q.id] as string | undefined} onPick={(id) => answer(q.id, id, true)} label={q.prompt} images={imageSet} />;
     } else if (q.kind === "number") {
+      if(q.unit==="sq ft"&&flow)title=({"addition":"Addition area","whole-home":"Area to renovate","basement-finish":"Area to finish","garage-shop":"Garage or shop area","flooring":"Floor area"} as Record<string,string>)[flow.id]||title;
+      if(q.id==="rooms")title="Rooms to paint";
       if (flow?.id === "custom-home" && q.id === "sqft") {
         title = "Heated living area";
-        help = "Leave out the garage. We’ll confirm your square footage before final pricing.";
+        help = "Exclude the garage. We verify area.";
       }
       const value = Number(resolved[q.id] ?? q.default);
       const set = (n: number) => answer(q.id, Math.min(q.max, Math.max(q.min, n)), false);
@@ -940,7 +946,7 @@ export default function GuidedEstimator({
         </div>
         <label className={styles.consent}>
           <input type="checkbox" checked={contact.marketingConsent} onChange={(e) => setContact((c) => ({ ...c, marketingConsent: e.target.checked }))} />
-          <span>Optional: send me occasional tips and offers from {brand.name}. You can unsubscribe any time.</span>
+          <span>Optional: email me tips and offers from {brand.name}. Unsubscribe anytime.</span>
         </label>
         {failure ? (
           <p className={styles.error} role="alert">
@@ -948,7 +954,7 @@ export default function GuidedEstimator({
           </p>
         ) : null}
         <p className={styles.fine}>
-          We use your details to prepare and send your estimate and to follow up about this project. See our{" "}
+          We’ll email your estimate and follow up. See our{" "}
           <a href="https://p5homeco.com/legal/privacy" target="_blank" rel="noopener">
             privacy policy
           </a>

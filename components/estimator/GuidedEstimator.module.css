@@ -1077,3 +1077,11 @@
  .shell[data-contact] .primary{min-height:48px}
  .shell[data-contact] .dock{padding-top:4px}
 }
+@media(max-height:660px){
+ .screen:has(.number) .kicker{display:none}
+ .number .chips{margin-bottom:12px;display:grid;grid-template-columns:repeat(3,1fr)}
+ .number .chip{padding:0 8px;min-width:0}
+ .screen:has(.number) .title{margin-top:0}
+ .shell:has(.number) .dock{padding-top:4px}
+ .shell:has(.number) .primary{min-height:48px}
+}
