@@ -58,6 +58,11 @@ export function smtpTransport(): Transport | null {
           subject: message.subject,
           text: message.text,
           html: message.html,
+          ...(message.attachments?.length ? {
+            attachments: message.attachments.map(({ filename, contentType, content }) => ({ filename, contentType, content })),
+            disableFileAccess: true,
+            disableUrlAccess: true,
+          } : {}),
         });
         assertSmtpAccepted(result);
         return { ok: true };

@@ -9,7 +9,10 @@
 
 import type { Bundle, Notifiable } from "./routing.ts";
 
-export type Message = { subject: string; text: string; html: string };
+export type Message = {
+  subject: string; text: string; html: string;
+  attachments?: { filename: string; contentType: "application/pdf"; content: Buffer }[];
+};
 
 function escapeHtml(value: string): string {
   return value

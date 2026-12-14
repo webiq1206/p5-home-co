@@ -2,6 +2,7 @@
  * Storage for guided estimates. Server only.
  */
 
+import { customerDue } from "./customerDue.ts";
 import { randomBytes } from "node:crypto";
 
 import { query, queryOne } from "../db.ts";
@@ -148,7 +149,8 @@ export async function unfinishedDeliveries(limit = 20): Promise<GuidedRow[]> {
       WHERE created_at > now() - interval '3 days'
         AND created_at < now() - interval '2 minutes'
         AND (NOT (delivery ? 'scope') OR NOT (delivery ? 'lead') OR NOT (delivery ? 'teamEmail')
-             OR delivery->'scope'->>'ok' = 'false' OR delivery->'lead'->>'ok' = 'false' OR delivery->'teamEmail'->>'ok' = 'false')
+             OR delivery->'scope'->>'ok' = 'false' OR delivery->'lead'->>'ok' = 'false' OR delivery->'teamEmail'->>'ok' = 'false'
+             OR (${customerDue}))
       ORDER BY created_at ASC LIMIT $1`,
     [limit],
   );

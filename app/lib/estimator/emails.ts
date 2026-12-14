@@ -16,9 +16,8 @@
  *  customerConfirmation to the customer, only when the official QuickBooks
  *                       estimate is not being sent right away. It is built
  *                       from the customer view alone and carries no figure
- *                       at all: the official number reaches a customer from
- *                       QuickBooks, never from a second document that could
- *                       disagree with it.
+ *                       in the body. The customer PDF uses the same saved
+ *                       public scope and project range as the results page.
  *
  * The team report's subject must not start with "New lead": the inbox sync
  * mirrors "New lead" mail into HubSpot (inbox-policy.ts), and internal costs
@@ -336,7 +335,7 @@ ${attribution.length ? section("Source and attribution", facts(attribution.map((
  * from QuickBooks right away. No figures: it links back to the estimate they
  * already saw.
  */
-export function customerConfirmation(row: GuidedRow, viewUrl: string): Message {
+export function customerConfirmation(row: Pick<GuidedRow, "brand" | "customer_view" | "first_name">, viewUrl: string): Message {
   const brand = brandConfig(row.brand as BrandId);
   const view = row.customer_view;
   return estimatorConfirmation({

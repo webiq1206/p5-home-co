@@ -166,7 +166,7 @@ export function estimatorConfirmation(input: EstimatorConfirmationInput): Messag
   const phone = contactLine(input.phone);
   const viewUrl = safeHref(input.viewUrl);
   const subject = `Your ${project} estimate from ${brandName}`;
-  const thanks = `Thanks for giving us the chance to look at your ${project}. Your estimate is saved, and you can pull it up any time.`;
+  const thanks = `Thanks for giving us the chance to look at your ${project}. Your estimate is saved, and you can pull it up any time. A PDF copy is attached.`;
   const postscript = `P.S. ${BIGGER_PLAN_QUESTION} ${familyNote(brandName)}`;
   const next = ESTIMATE_NEXT;
   const signoff = `The ${brandName} team`;

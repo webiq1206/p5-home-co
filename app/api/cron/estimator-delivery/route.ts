@@ -25,12 +25,14 @@ export async function POST(request: Request): Promise<Response> {
   const results: { id: number; ok: boolean }[] = [];
   for (const row of await unfinishedDeliveries()) {
     try {
-      await deliverEstimate({ id: row.id, origin, service: flowById(row.project)?.service });
-      results.push({ id: row.id, ok: true });
+      const delivery = await deliverEstimate({ id: row.id, origin, service: flowById(row.project)?.service });
+      const ok = Boolean(delivery.scope?.ok && delivery.lead?.ok && delivery.teamEmail?.ok &&
+        (delivery.customerEmail?.ok || delivery.qboSend?.ok));
+      results.push({ id: row.id, ok });
     } catch (error) {
       console.error("[estimator] retry failed:", (error as Error).message);
       results.push({ id: row.id, ok: false });
     }
   }
-  return Response.json({ ok: true, results });
+  return Response.json({ ok: results.every(r => r.ok), results });
 }
