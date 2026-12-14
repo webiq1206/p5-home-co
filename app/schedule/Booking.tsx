@@ -15,13 +15,15 @@ export default function Booking({ phone = false }: { phone?: boolean }) {
       </header>
       <section aria-label="Appointment type" className={styles.choice}>
         <h1>{title}</h1>
-        <p>Choose a date, select <strong>{duration}</strong>, then pick a time.</p>
+        <p>{phone ? "Pick a date and keep" : "Pick a date, then change 15 mins to"} <strong>{duration}</strong>.</p>
+      </section>
+      <iframe title={title + " calendar"} src={HUBSPOT_CALENDAR + "?embed=true"} referrerPolicy="no-referrer" />
+      <footer>
         <a href={phone ? "/schedule/walkthrough" : "/schedule/phone"}>
           {phone ? "Switch to a 1-hour home walkthrough" : "Switch to a 15-minute phone call"}
         </a>
-      </section>
-      <iframe title={title + " calendar"} src={HUBSPOT_CALENDAR + "?embed=true"} referrerPolicy="no-referrer" />
-      <footer><a href={HUBSPOT_CALENDAR} target="_blank" rel="noopener noreferrer">Open calendar in a new tab ↗</a></footer>
+        <a href={HUBSPOT_CALENDAR} target="_blank" rel="noopener noreferrer">Open calendar in a new tab ↗</a>
+      </footer>
     </main>
   );
 }
