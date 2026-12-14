@@ -21,7 +21,12 @@ export function describe(a:Selection){
     return q.options.flatMap(o=>typeof v==="object"&&v[o.id]?[v[o.id]+" × "+o.label]:[]).join(", ");
   }).concat(f.usesFinish?TIER_LABELS[a.tier].label:"").filter(Boolean).join(" · ");
 }
-type Card={item:Selection;include:boolean};
+type Card={item:Selection;include:boolean;discuss?:boolean};
+function overlaps(a:string,b:string){
+ const buckets=[["kitchen-remodel","kitchen-cabinets","cabinet-refresh"],["bathroom-remodel","bathroom-vanity"]];
+ return a===b||buckets.some(ids=>ids.includes(a)&&ids.includes(b))||
+   ([a,b].some(v=>["whole-home","custom-home","adu"].includes(v))&&[a,b].some(v=>["kitchen-remodel","bathroom-remodel","kitchen-cabinets","bathroom-vanity","flooring","cabinet-refresh","interior-paint","built-ins"].includes(v)));
+}
 const same=(a:Selection,b:Selection)=>JSON.stringify(a)===JSON.stringify(b);
 const topics=["All projects","Build","Remodel","Cabinets","Repairs","ADU"];
 const paths=["custom-home","kitchen-remodel","kitchen-cabinets","handyman","adu"];
@@ -30,6 +35,7 @@ export default function Board(){
  const [cards,set]=useState<Card[]>([]),[topic,pick]=useState(0),[budget,limit]=useState(""),[note,write]=useState("");
  const [message,say]=useState(""),[ready,start]=useState(false),[link,url]=useState("");
  const [ideas,remember]=useState<string[]>([]),[temporary,warn]=useState(false);
+ const [repairs,repair]=useState(false);
  const [group,grouped]=useState(false);
  const [inbound,offer]=useState<Selection[]>([]);
  const [project,select]=useState("");
@@ -37,14 +43,15 @@ export default function Board(){
    try{
     const data=JSON.parse(localStorage.getItem(key)||"null");
     if(data&&Date.now()-data.at<30*86400000){
-      set(data.cards.slice(0,8).flatMap((c:Card)=>{const item=safeSelection(c.item);return item?[{item,include:c.include===true}]:[]}));
-      write(String(data.note||"").slice(0,1600));limit(String(data.budget||""));remember(data.ideas.filter(validImage).slice(0,10));
+      set(data.cards.slice(0,8).flatMap((c:Card)=>{const item=safeSelection(c.item);return item?[{item,include:c.include===true,discuss:c.discuss===true}]:[]}));
+      repair(data.repairs===true);write(String(data.note||"").slice(0,1600));limit(String(data.budget||""));remember(data.ideas.filter(validImage).slice(0,10));
     }
    }catch{warn(true)}
    try{
     const h=new URLSearchParams(location.hash.slice(1));
     const t=Number(h.get("team"));
     if(Number.isInteger(t)&&topics[t]){pick(t);if(t)select(paths[t-1])}
+    if(h.get("repairs")==="yes"){repair(true);select("handyman")}
     grouped(h.get("together")==="yes");
     const entries=JSON.parse(h.get("compare")||"[]");
     if(h.has("option"))entries.push(JSON.parse(h.get("option")!));
@@ -56,22 +63,28 @@ export default function Board(){
    start(true);
  },[]);
  useEffect(()=>{
-   if(ready)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),cards,budget,note,ideas}))}catch{warn(true)}
- },[ready,cards,budget,note,ideas]);
+   if(ready)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),cards,budget,note,ideas,repairs}))}catch{warn(true)}
+ },[ready,cards,budget,note,ideas,repairs]);
  const {prices,error}=usePrices("p5",cards.map(c=>c.item));
  const included=cards.flatMap((c,i)=>c.include?[i]:[]);
+ const duplicate=cards.some((c,i)=>c.include&&cards.slice(0,i).some(x=>x.include&&overlaps(c.item.project,x.item.project)));
  const total=prices&&included.length&&included.every(i=>prices.ranges[i])?included.reduce((v,i)=>({low:v.low+prices.ranges[i]!.low,high:v.high+prices.ranges[i]!.high}),{low:0,high:0}):null;
  function add(values:Selection[],alternatives=false){
-   const updated=[...cards];
+   const updated=cards.map(c=>({...c}));
    let full=false;
    for(const item of values){
      if(!item||updated.some(c=>same(c.item,item)))continue;
      if(updated.length===8){full=true;break}
-     updated.push({item,include:!updated.some(c=>item.project===c.item.project)&&(!alternatives||updated.length===0)});
+     updated.push({item,include:!updated.some(c=>c.include&&overlaps(item.project,c.item.project))&&(!alternatives||updated.length===0)});
    }
    if(group&&values===inbound){
-     for(const c of updated)c.include=values.some(x=>same(c.item,x));
-     updated.sort((a,b)=>values.findIndex(x=>same(x,a.item))-values.findIndex(x=>same(x,b.item)));
+     const order=(c:Card)=>{const i=values.findIndex(x=>same(c.item,x));return i<0?99:i};
+     updated.sort((a,b)=>order(a)-order(b));
+     updated.forEach((c,i)=>{
+       const wanted=order(c)!==99;
+       c.discuss=wanted&&updated.slice(0,i).some(other=>other.include&&overlaps(other.item.project,c.item.project));
+       c.include=wanted&&!c.discuss;
+     });
      grouped(false);
    }
    set(updated);url("");document.querySelector("main [role=status]")?.scrollIntoView({block:"center"});say(full?"Your board holds eight options. Remove one to make room.":"Saved. Check only the work you want in your budget.");
@@ -88,7 +101,7 @@ export default function Board(){
  function request(){
    if(inbound.length){say("Add or dismiss the incoming options before continuing.");return}
    const selected=cards.filter(c=>c.include).map(c=>c.item);
-   const first=selected[0]?.project||project;
+   const first=selected[0]?.project||(repairs?"handyman":project);
    const routes:Record<string,[string,string]>={
     "custom-home":["custom-home","New custom home"],"bathroom-remodel":["bathroom-remodel","Bathroom remodel"],
     "kitchen-cabinets":["custom-cabinets","Custom cabinets or built-ins"],"cabinet-refresh":["custom-cabinets","Custom cabinets or built-ins"],
@@ -98,7 +111,7 @@ export default function Board(){
    };
    const [slug,label]=routes[first]||["","Something else, or I am not sure"];
    const path=slug?"/quote/"+slug:"/quote";
-   const summary=[...selected.map(a=>title(a)+" · "+describe(a)),!selected.length&&FLOWS.find(f=>f.id===first)?.title,note,...ideas].filter(Boolean).join("\n");
+   const summary=[...selected.map(a=>title(a)+" · "+describe(a)),!selected.length&&FLOWS.find(f=>f.id===first)?.title,...cards.filter(c=>!c.include&&c.discuss).map(c=>"Discuss possible overlap · "+title(c.item)),repairs&&first!=="handyman"&&"Also discuss home repairs",note,...ideas].filter(Boolean).join("\n");
    if(summary.length>4000){say("Shorten the notes or uncheck an option before sending.");return}
    try{
      if(summary)sessionStorage.setItem("p5:quote-plan",JSON.stringify({at:Date.now(),path,project:label,summary}));
@@ -106,16 +119,19 @@ export default function Board(){
    }catch{say("Storage is unavailable. Copy your notes and use the direct quote link.")}
  }
  return <div className={s.board}>
-  <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={s.main} onClick={request}>Review quote request →</button>}</header>
+  <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={cards.length||note||ideas.length?s.main:undefined} onClick={request}>Review quote request →</button>}</header>
   <div role="status" aria-live="polite">{message}</div>
   {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,!group)}>Add to my board</button> <button onClick={()=>{offer([]);grouped(false)}}>Dismiss</button></section>}
   <div className={s.grid}><div>
   <section><h2>{cards.length?"Your options":"What are you planning?"}</h2>
+  {repairs&&<div><b>Home repairs</b><p>Included for discussion. Add specific jobs for pricing.</p><a href="/estimator?project=handyman">Choose repair tasks</a><button onClick={()=>repair(false)}>Remove repairs</button></div>}
   <div className={s.cards}>{cards.map(({item:a,include},i)=><article key={i}>
     <small>OPTION {i+1}</small><h3>{title(a)}</h3>
     <strong>{error?"Range unavailable":prices?display(prices.ranges[i]):"Calculating…"}</strong>
     <p>{describe(a)}</p>
-    <label><input type="checkbox" checked={include} onChange={()=>set(cards.map((c,j)=>i===j?{...c,include:!c.include}:c))}/> Include in plan</label>
+    <label><input type="checkbox" checked={include} onChange={()=>set(cards.map((c,j)=>i===j?{...c,include:!c.include,discuss:false}:c))}/> Include in plan</label>
+    {!include&&cards.some(c=>c.include&&overlaps(c.item.project,a.project))&&<p>May already be included. Check only for separate work.</p>}
+    {!include&&<label><input type="checkbox" checked={!!cards[i].discuss} onChange={()=>set(cards.map((c,j)=>i===j?{...c,discuss:!c.discuss}:c))}/> Discuss without adding cost</label>}
     <a href={"/estimator?project="+a.project+"#design="+encodeURIComponent(JSON.stringify(a))}>Adjust & estimate</a>
     <button onClick={()=>{set(cards.filter((_,j)=>i!==j));url("")}}>Remove</button>
   </article>)}</div>
@@ -129,7 +145,8 @@ export default function Board(){
   </section>
   </div><aside>
    <section><h2>Project budget</h2><label>Target ($)<input type="number" inputMode="numeric" min="0" value={budget} onChange={e=>limit(e.target.value)}/></label>
-   <strong aria-live="polite">{total?display(total):included.length?"Waiting for all ranges":"Check options to total them"}</strong>
+   <strong aria-live="polite">{total?display(total):included.length?error||prices?"Ask us to review the total":"Waiting for all ranges":"Check options to total them"}</strong>
+   {duplicate&&<p role="alert">Check for duplicate work. This total treats both choices as separate projects.</p>}
    {total&&+budget>0&&<p>{total.high<=+budget?cash(+budget-total.high)+" left at the high end.":total.low>+budget?cash(total.low-Number(budget))+" over at the low end.":"Your target falls inside this range."}</p>}
    <p>Sum of separate estimates. Leave alternatives and overlapping work unchecked. Our team confirms shared costs.</p>
    <button className={s.main} onClick={request}>Discuss my plan</button>

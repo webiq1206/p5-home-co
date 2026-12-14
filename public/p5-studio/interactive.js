@@ -354,6 +354,7 @@ planSave.onclick=()=>{
  const add=(project,answers={})=>params.append('option',JSON.stringify({project,answers,tier:'mid'}));
  if(!brand){
    const selected=trades();params.set("together","yes");
+   if(selected.ids.includes(3))params.set("repairs","yes");
    const entries=[selected.lead,...selected.ids.filter(id=>id!==selected.lead)].map(i=>['custom-home','bathroom-remodel','kitchen-cabinets',null,'adu','kitchen-remodel'][i]).filter(Boolean);
    if(entries.length)params.set('compare',JSON.stringify(entries.map(project=>({project,tier:'mid',answers:{}}))));
  }

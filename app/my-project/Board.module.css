@@ -33,3 +33,19 @@
 .board .cards label{margin:4px 0}
 .board summary{scroll-margin-top:92px}
 @media(max-width:600px){.board label,.board p{margin-block:6px}.board .cards label{font-size:16px}.board details[open] summary{padding-block:8px}}
+.board .cards:has(label) {align-items:end}
+.board .cards:has(article){align-items:start}
+.tabs{display:flex;justify-content:space-between;gap:6px}
+.board .tabs button{margin:0;font-size:16px}
+.board .tabs button[aria-pressed=true]{text-decoration:none;border-bottom:3px solid #705a45;color:#383837}
+@media(max-width:380px),(max-height:650px){
+ .board{width:calc(100% - 24px);line-height:1.32}
+ .board section{padding:12px}
+ .board details[open] summary{padding-block:6px}
+ .board details label,.board details p{margin-block:4px}
+ .board .cards{gap:4px 8px}
+ .board .cards label{margin-block:2px}
+ .board details .diagram,.board details .sketch{height:96px}
+ .board details input:not([type=checkbox]),.board details select{min-height:44px;margin-top:3px}
+ .board .main{padding:10px 12px}
+}
