@@ -8,12 +8,13 @@ const option=(project:string,answers:Answers={},tier:Tier="mid")=>safeSelection(
 function Amount({name,n,set,min=0,max=99999999}:{name:string;n:number;set:(n:number)=>void;min?:number;max?:number}){
  return <label>{name}<input type="number" inputMode="decimal" value={n||""} min={min} max={max} onChange={e=>set(Math.min(max,Math.max(0,+e.target.value)))}/></label>
 }
-export function PlanTools({topic,budget,add,save}:Save&{topic:number;budget:number;add:(a:Selection[])=>void}){
+export function PlanTools({topic,budget,add,save,chooseRoom}:Save&{chooseRoom:(id:string)=>void;topic:number;budget:number;add:(a:Selection[])=>void}){
  const [finish,level]=useState<Tier>("mid"),[land,L]=useState(0),[site,S]=useState(0),[extra,E]=useState(0);
  const [room,R]=useState("kitchen-remodel"),[target,T]=useState(budget),[garage,G]=useState("two");
  const [checked,C]=useState<string[]>([]),[sizes,A]=useState([2000,300,2400]);
  const [moves,M]=useState(["Keep","Replace","Keep","Keep"]);
  const [show,view]=useState(false);
+ const [extras,expand]=useState(false);
 
  const home=[800,1200,1600,2000,2400,3000,3600,4500].map(sqft=>option("custom-home",{sqft,garage},finish));
  const kitchen=room==="kitchen-remodel";
@@ -31,20 +32,20 @@ export function PlanTools({topic,budget,add,save}:Save&{topic:number;budget:numb
  const names=["Renovate, add or build","Build within budget","Plan a remodel","Design cabinetry","Organize repairs","Compare ADU types"];
  return <>
  {choices.length>0&&<details open={topic!==5}><summary>{names[topic]}</summary>
- {topic!==2&&<label>Finish level<select value={finish} onChange={e=>level(e.target.value as Tier)}>{(Object.keys(TIER_LABELS) as Tier[]).map(t=><option value={t} key={t}>{TIER_LABELS[t].label}</option>)}</select></label>}
+ {topic!==2&&!extras&&<label>Finish level<select value={finish} onChange={e=>level(e.target.value as Tier)}>{(Object.keys(TIER_LABELS) as Tier[]).map(t=><option value={t} key={t}>{TIER_LABELS[t].label}</option>)}</select></label>}
  {topic===0&&<><p>Area of work (sq ft)</p>
  <div className={s.cards}>{["Renovate","Add","Build"].map((t,i)=><Amount key={i} name={t} n={sizes[i]} max={[8000,2000,8000][i]} set={v=>A(sizes.map((n,j)=>i===j?v:n))}/>)}</div>{show&&<p>Areas are rounded to supported sizes.</p>}</>}
- {topic===1&&<><Amount name="Total target ($)" n={target} set={T}/><label>Garage<select value={garage} onChange={e=>G(e.target.value)}><option value="none">None</option><option value="two">Two cars</option><option value="three">Three cars</option></select></label>
- <details><summary>Other investment costs</summary><p>Enter only costs outside the build scope. Leave included items at zero. Assumes no basement and plans still needed.</p>
- <Amount name="Land ($)" n={land} set={L}/><Amount name="Extra site work ($)" n={site} set={S}/><Amount name="Other excluded costs ($)" n={extra} set={E}/></details>
- {show&&<p>Eight sizes from 800 to 4,500 sq ft. No basement, plans needed.</p>}</>}
- {topic===2&&<><label>Room<select value={room} onChange={e=>{R(e.target.value);M(["Keep","Replace","Keep","Keep"])}}><option value="kitchen-remodel">Kitchen</option><option value="bathroom-remodel">Bathroom</option></select></label>
+ {topic===1&&<>{!extras&&<><Amount name="Total target ($)" n={target} set={T}/><label>Garage<select value={garage} onChange={e=>G(e.target.value)}><option value="none">None</option><option value="two">Two cars</option><option value="three">Three cars</option></select></label></>}
+ <details open={extras} onToggle={e=>expand(e.currentTarget.open)}><summary>Other investment costs{costs>0?" · "+cash(costs):""}</summary><p>Only add costs outside the build scope.</p><div className={s.cards}>
+ <Amount name="Land ($)" n={land} set={L}/><Amount name="Extra site work ($)" n={site} set={S}/><Amount name="Other costs ($)" n={extra} set={E}/></div><button onClick={()=>expand(false)}>Return to budget</button></details>
+ {show&&!extras&&<p>Eight sizes from 800 to 4,500 sq ft. No basement, plans needed.</p>}</>}
+ {topic===2&&<><label>Room<select value={room} onChange={e=>{R(e.target.value);chooseRoom(e.target.value);M(["Keep","Replace","Keep","Keep"])}}><option value="kitchen-remodel">Kitchen</option><option value="bathroom-remodel">Bathroom</option></select></label>
 
  <div className={s.cards}>{fields.map((f,i)=><label key={f}>{f}<select value={moves[i]} onChange={e=>M(moves.map((m,j)=>i===j?e.target.value:m))}>{["Keep","Replace","Relocate"].map(k=><option key={k}>{k}</option>)}</select></label>)}
  </div><button onClick={()=>save(room+" · "+fields.map((f,i)=>f+" "+moves[i].toLowerCase()).join(", "))}>Save room preferences</button>
  {show&&<p>{scope==="refresh"?(kitchen?"Refresh assumes painted cabinets and new counters.":"Refresh includes new vanity, toilet and fixtures."):moves.includes("Relocate")?"Compare new layouts.":"Compare full replacements in place."} Open each saved option to check every assumption.</p>}</>}
  {topic===5&&<p>Compare the standard detached cottage (about 600 sq ft), an attached unit and a garage conversion. Custom footprints require review.</p>}
- {!show?<button className={s.main} onClick={()=>view(true)}>Compare ranges</button>:error?<p>Pricing is unavailable. Ask the team to review your plan.</p>:!prices?<p role="status">Checking the current price book…</p>:<>
+ {extras?null:!show?<button className={s.main} onClick={()=>view(true)}>Compare ranges</button>:error?<p>Pricing is unavailable. Ask the team to review your plan.</p>:!prices?<p role="status">Checking the current price book…</p>:<>
  {topic===1&&<p role="status">{!target?"Set a target to find a fit.":within===undefined?"No tested size fits at the high end.":String(home[within].answers.sqft)+" sq ft is the largest tested size within your target at the high end."}</p>}
  {choices.map((a,i)=>{
    const range=prices.ranges[i];
@@ -57,8 +58,8 @@ export function PlanTools({topic,budget,add,save}:Save&{topic:number;budget:numb
  {(topic===1||topic===2)&&<details><summary>{topic===1?"Lot readiness":"Set priorities"}</summary>
  <p>{topic===1?"Check what you have verified.":"Check must-haves. Leave flexible items unchecked."}</p>
  {list.map(l=><label key={l}><input type="checkbox" checked={checked.includes(l)} onChange={()=>C(checked.includes(l)?checked.filter(x=>x!==l):[...checked,l])}/>{l}</label>)}
- <p>{topic===1?"For site review":"Flexible"} · {list.filter(x=>!checked.includes(x)).join(", ")||"None listed"}</p>
- <button onClick={()=>save((topic===1?"Verified by owner":"Must have")+" · "+(checked.join(", ")||"None")+"\n"+(topic===1?"To verify":"Flexible")+" · "+list.filter(x=>!checked.includes(x)).join(", "))}>Save checklist</button></details>}
+ <button onClick={()=>save((topic===1?"Verified by owner":"Must have")+" · "+(checked.join(", ")||"None")+"\n"+(topic===1?"To verify":"Flexible")+" · "+list.filter(x=>!checked.includes(x)).join(", "))}>Save checklist</button>
+ <p>{topic===1?"For site review":"Flexible"} · {list.filter(x=>!checked.includes(x)).join(", ")||"None listed"}</p></details>}
  {topic===3&&<><a href="https://boisecabinet.co/catalog/door-visualizer">Compare doors and request samples ↗</a><Cabinets save={save}/></>}
  {topic===4&&<a href="https://boisehandyman.co/#repair-workspace">Build a room list or review an inspection ↗</a>}
  {topic===5&&<Yard save={save}/>}
@@ -74,7 +75,7 @@ function Timeline({topic,kitchen,save}:Save&{topic:number;kitchen:boolean}){
  return <><p>Try your own dates and durations. A working plan only, subject to permits and crew availability.</p>{!later&&<label>Desired start<input type="date" value={date} onChange={e=>D(e.target.value)}/></label>}
  {phases.map((p,i)=>(i>=2)===later&&<Amount key={p} name={p+" (weeks)"} n={weeks[i]} max={156} set={v=>W(weeks.map((w,j)=>i===j?Math.round(v):w))}/>)}
  <button onClick={()=>change(!later)}>{later?"‹ Edit start and preparation":"Work & completion ›"}</button>
- {date&&weeks.every(Boolean)&&<><ol>{rows.map(r=><li key={r}>{r}</li>)}</ol><button onClick={()=>save(rows.join("\n"))}>Save timeline</button></>}
+ {date&&weeks.every(Boolean)&&<><button onClick={()=>save(rows.join("\n"))}>Save timeline</button><ol>{rows.map(r=><li key={r}>{r}</li>)}</ol></>}
  {topic===2&&<p>{kitchen?"Set up temporary cooking and cold storage before demolition.":"Confirm a working bathroom before demolition."} Plan for noise, dust barriers and pet access during rough work. Confirm when utilities and surfaces will be usable again.</p>}</>
 }
 
@@ -127,11 +128,11 @@ function Cabinets({save}:Save){
  {features.map((f,j)=>f.wall===i?<rect key={j} x={f.start} y={-2} height={6} width={f.size} fill={f.kind==="Door"?"#87542c":f.kind==="Window"?"#305774":"#3d6454"}/>:null)}</g>)}</svg>}
  {step===1&&<><div className={s.cards}><label>Wall<select value={side} onChange={e=>choose(+e.target.value)}>{edges.map((l,i)=><option key={i} value={i}>{l}</option>)}</select></label><label>Opening<select value={kind} onChange={e=>K(e.target.value)}>{["Window","Door","Appliance"].map(k=><option key={k}>{k}</option>)}</select></label>
  <Amount name="Offset (in)" n={offset} set={O}/><Amount name="Width (in)" n={size} set={S}/></div>
- <button disabled={!ok} onClick={()=>F([...features,{wall:side,kind,start:offset,size}])}>Add to layout</button>
- {!ok&&<p>Check the width, position and overlap with other openings.</p>}
- {features.map((f,i)=><button key={i} onClick={()=>F(features.filter((_,j)=>i!==j))}>{edges[f.wall]} · {f.kind} {f.size}″ at {f.start}″ · Remove</button>)}
+ <button disabled={!ok} onClick={()=>{F([...features,{wall:side,kind,start:offset,size}]);O(offset+size)}}>Add to layout</button>
+ {!ok&&<p>Check width or overlap.</p>}
  </>}{step===2&&<><p>Wish list, subject to fit.</p><div className={s.cards}>{names.map((l,i)=><Amount key={l} name={l} max={50} n={counts[i]} set={v=>N(counts.map((n,j)=>i===j?Math.round(v):n))}/>)}</div>
  </>}<button disabled={!a||!b||features.some(f=>f.start+f.size>walls[f.wall])} onClick={()=>save(["Kitchen "+a+" × "+b+" inches",...features.map(f=>edges[f.wall]+" · "+f.kind+" "+f.size+" inches at "+f.start),...names.map((l,i)=>l+" × "+counts[i])].join("\n"))}>Save measurements & storage</button>
+ {step===1&&features.length>0&&<details><summary>Review openings ({features.length})</summary> {features.map((f,i)=><button key={i} onClick={()=>F(features.filter((_,j)=>i!==j))}>{edges[f.wall]} · {f.kind} {f.size}″ at {f.start}″ · Remove</button>)}</details>}
  </details>
 }
 export function Documents(){

@@ -77,6 +77,7 @@ export default function Board(){
      if(updated.length===8){full=true;break}
      updated.push({item,include:!updated.some(c=>c.include&&overlaps(item.project,c.item.project))&&(!alternatives||updated.length===0)});
    }
+   if(values.some(v=>v.project==="handyman"))repair(false);
    if(group&&values===inbound){
      const order=(c:Card)=>{const i=values.findIndex(x=>same(c.item,x));return i<0?99:i};
      updated.sort((a,b)=>order(a)-order(b));
@@ -121,7 +122,7 @@ export default function Board(){
  return <div className={s.board}>
   <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={cards.length||note||ideas.length?s.main:undefined} onClick={request}>Review quote request →</button>}</header>
   <div role="status" aria-live="polite">{message}</div>
-  {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,!group)}>Add to my board</button> <button onClick={()=>{offer([]);grouped(false)}}>Dismiss</button></section>}
+  {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,!group)}>Add to my board</button> <button onClick={()=>{offer([]);grouped(false);if(group)repair(false)}}>Dismiss</button></section>}
   <div className={s.grid}><div>
   <section><h2>{cards.length?"Your options":"What are you planning?"}</h2>
   {repairs&&<div><b>Home repairs</b><p>Included for discussion. Add specific jobs for pricing.</p><a href="/estimator?project=handyman">Choose repair tasks</a><button onClick={()=>repair(false)}>Remove repairs</button></div>}
@@ -141,7 +142,7 @@ export default function Board(){
   </section>
   <section><h2>Explore your options</h2>
   <label>Planning tools<select value={topic} onChange={e=>{pick(+e.target.value);select(paths[+e.target.value-1]||"")}}>{topics.map((t,i)=><option key={i} value={i}>{t}</option>)}</select></label>
-  <PlanTools key={topic} topic={topic} budget={+budget} add={arr=>add(arr,true)} save={text=>{document.querySelector("main [role=status]")?.scrollIntoView({block:"center"});if(note.length+text.length>=1600){say("Make room in your notes first.");return}write([note,text].filter(Boolean).join("\n"));say("Added to project notes.")}}/>
+  <PlanTools chooseRoom={select} key={topic} topic={topic} budget={+budget} add={arr=>add(arr,true)} save={text=>{document.querySelector("main [role=status]")?.scrollIntoView({block:"center"});if(note.length+text.length>=1600){say("Make room in your notes first.");return}write([note,text].filter(Boolean).join("\n"));say("Added to project notes.")}}/>
   </section>
   </div><aside>
    <section><h2>Project budget</h2><label>Target ($)<input type="number" inputMode="numeric" min="0" value={budget} onChange={e=>limit(e.target.value)}/></label>
