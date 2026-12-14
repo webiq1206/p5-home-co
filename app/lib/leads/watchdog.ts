@@ -359,6 +359,17 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogSumma
       console.error("[watchdog] abandonment sweep failed", error instanceof Error ? error.message : error);
     }
 
+    // Completed estimates only. Independent of the abandonment settings.
+    if (Date.now() + 65_000 < lockRequestedAt + LOCK_TTL_MS) {
+      try {
+        const { recoverCustomerMail } = await import("../estimator/mailRecovery.ts");
+        const mail = await recoverCustomerMail();
+        if (mail.sent || mail.failed) console.info("[watchdog] guided confirmations", mail);
+      } catch {
+        console.error("[watchdog] guided confirmation recovery failed");
+      }
+    }
+
     // Leave two minutes of the existing lease for the 90-second optional pass
     // and bounded cleanup. A slow core pass defers inbox work to the next tick.
     // Its separate health/receipts expose failures without changing counters.

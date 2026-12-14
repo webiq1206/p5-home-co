@@ -53,7 +53,8 @@ import { buildPayloadFor, createOrReviseEstimate, isSandbox, linkOrCreateCustome
 import { getProject, latestEstimate, loadScopeSettings, logEvent, saveVersion, syncProjectTitle } from "../scopes/store.ts";
 import type { PricingResult, ScopeDoc } from "../scopes/types.ts";
 import { brandConfig } from "./brands.ts";
-import { TEAM_INBOX, customerConfirmation, teamReport, type TeamReportLead, type TeamReportQboCustomer } from "./emails.ts";
+import { deliverCustomerOnce } from "./mailRecovery.ts";
+import { TEAM_INBOX, teamReport, type TeamReportLead, type TeamReportQboCustomer } from "./emails.ts";
 import { guidedById, recordDelivery, setGuidedLinks, type Delivery, type GuidedRow } from "./store.ts";
 import { CLASS_LABELS, type BrandId, type EstimateClass } from "./types.ts";
 
@@ -290,7 +291,6 @@ export async function qboCustomerForReport(row: GuidedRow): Promise<TeamReportQb
 export async function deliverEstimate(input: DeliverInput): Promise<Delivery> {
   let row = await guidedById(input.id);
   if (!row) throw new Error("Estimate not found.");
-  const brand = brandConfig(row.brand as BrandId);
   const viewUrl = `${input.origin}/estimator/e/${row.token}`;
 
   // 1. Scope platform project.
@@ -356,12 +356,11 @@ export async function deliverEstimate(input: DeliverInput): Promise<Delivery> {
     await recordDelivery(row.id, { teamEmail: step(sent.ok, sent.ok ? TEAM_INBOX : sent.error) });
   }
 
-  // 5. One short confirmation with the link to the scope and total range.
+  // 5. A single customer confirmation with the saved link and a scope PDF.
   //    Estimates sent from QuickBooks before 16 November 2026 already told
   //    the customer, so they are not confirmed a second time.
   if (!done(row.delivery, "qboSend") && !done(row.delivery, "customerEmail")) {
-    const sent = await transport.send(row.email, customerConfirmation(row, viewUrl));
-    await recordDelivery(row.id, { customerEmail: step(sent.ok, sent.ok ? brand?.name ?? null : sent.error) });
+    await deliverCustomerOnce(row.id, transport);
   }
 
   return (await guidedById(input.id))!.delivery;
