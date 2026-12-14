@@ -30,6 +30,7 @@ export default function Board(){
  const [cards,set]=useState<Card[]>([]),[topic,pick]=useState(0),[budget,limit]=useState(""),[note,write]=useState("");
  const [message,say]=useState(""),[ready,start]=useState(false),[link,url]=useState("");
  const [ideas,remember]=useState<string[]>([]),[temporary,warn]=useState(false);
+ const [group,grouped]=useState(false);
  const [inbound,offer]=useState<Selection[]>([]);
  const [project,select]=useState("");
  useEffect(()=>{
@@ -44,6 +45,7 @@ export default function Board(){
     const h=new URLSearchParams(location.hash.slice(1));
     const t=Number(h.get("team"));
     if(Number.isInteger(t)&&topics[t]){pick(t);if(t)select(paths[t-1])}
+    grouped(h.get("together")==="yes");
     const entries=JSON.parse(h.get("compare")||"[]");
     if(h.has("option"))entries.push(JSON.parse(h.get("option")!));
     if(Array.isArray(entries))offer(entries.slice(0,8).map(safeSelection).filter(Boolean) as Selection[]);
@@ -67,6 +69,11 @@ export default function Board(){
      if(updated.length===8){full=true;break}
      updated.push({item,include:!updated.some(c=>item.project===c.item.project)&&(!alternatives||updated.length===0)});
    }
+   if(group&&values===inbound){
+     for(const c of updated)c.include=values.some(x=>same(c.item,x));
+     updated.sort((a,b)=>values.findIndex(x=>same(x,a.item))-values.findIndex(x=>same(x,b.item)));
+     grouped(false);
+   }
    set(updated);url("");document.querySelector("main [role=status]")?.scrollIntoView({block:"center"});say(full?"Your board holds eight options. Remove one to make room.":"Saved. Check only the work you want in your budget.");
    if(!full)offer([]);
  }
@@ -79,6 +86,7 @@ export default function Board(){
   else if(navigator.clipboard)void navigator.clipboard.writeText(href).then(()=>say("Link copied.")).catch(()=>{});
  }
  function request(){
+   if(inbound.length){say("Add or dismiss the incoming options before continuing.");return}
    const selected=cards.filter(c=>c.include).map(c=>c.item);
    const first=selected[0]?.project||project;
    const routes:Record<string,[string,string]>={
@@ -98,9 +106,9 @@ export default function Board(){
    }catch{say("Storage is unavailable. Copy your notes and use the direct quote link.")}
  }
  return <div className={s.board}>
-  <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div><button className={s.main} onClick={request}>Review quote request →</button></header>
+  <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={s.main} onClick={request}>Review quote request →</button>}</header>
   <div role="status" aria-live="polite">{message}</div>
-  {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,true)}>Add to my board</button> <button onClick={()=>offer([])}>Dismiss</button></section>}
+  {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,!group)}>Add to my board</button> <button onClick={()=>{offer([]);grouped(false)}}>Dismiss</button></section>}
   <div className={s.grid}><div>
   <section><h2>{cards.length?"Your options":"What are you planning?"}</h2>
   <div className={s.cards}>{cards.map(({item:a,include},i)=><article key={i}>
@@ -117,7 +125,7 @@ export default function Board(){
   </section>
   <section><h2>Explore your options</h2>
   <label>Planning tools<select value={topic} onChange={e=>{pick(+e.target.value);select(paths[+e.target.value-1]||"")}}>{topics.map((t,i)=><option key={i} value={i}>{t}</option>)}</select></label>
-  <PlanTools key={topic} topic={topic} budget={+budget} add={arr=>add(arr,true)} save={text=>{if(note.length+text.length>=1600){say("Make room in your notes first.");return}write([note,text].filter(Boolean).join("\n"));say("Added to project notes.")}}/>
+  <PlanTools key={topic} topic={topic} budget={+budget} add={arr=>add(arr,true)} save={text=>{document.querySelector("main [role=status]")?.scrollIntoView({block:"center"});if(note.length+text.length>=1600){say("Make room in your notes first.");return}write([note,text].filter(Boolean).join("\n"));say("Added to project notes.")}}/>
   </section>
   </div><aside>
    <section><h2>Project budget</h2><label>Target ($)<input type="number" inputMode="numeric" min="0" value={budget} onChange={e=>limit(e.target.value)}/></label>

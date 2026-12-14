@@ -347,13 +347,14 @@ hub.href='https://p5homeco.com/my-project#team='+brand;
 hub.style.cssText='display:flex;align-items:center;min-height:48px;margin:12px 0;color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px;font-weight:600';
 optionsPanel.after(hub);
 const planSave=document.createElement('a');
-planSave.className='btn dark';planSave.textContent='Open My Project at P5';
+planSave.className='text-link';planSave.textContent='My Project at P5 ↗';
 planSave.href=hub.href;
 planSave.onclick=()=>{
  const params=new URLSearchParams({team:String(brand)});
  const add=(project,answers={})=>params.append('option',JSON.stringify({project,answers,tier:'mid'}));
  if(!brand){
-   const entries=trades().ids.map(i=>['custom-home','bathroom-remodel','kitchen-cabinets',null,'adu','kitchen-remodel'][i]).filter(Boolean);
+   const selected=trades();params.set("together","yes");
+   const entries=[selected.lead,...selected.ids.filter(id=>id!==selected.lead)].map(i=>['custom-home','bathroom-remodel','kitchen-cabinets',null,'adu','kitchen-remodel'][i]).filter(Boolean);
    if(entries.length)params.set('compare',JSON.stringify(entries.map(project=>({project,tier:'mid',answers:{}}))));
  }
  if(brand===1)add('custom-home',{sqft:Number(value('sqft'))});
@@ -368,8 +369,8 @@ planSave.onclick=()=>{
  planSave.href='https://p5homeco.com/my-project#'+params;
 };
 one('[data-download]').parentElement.append(planSave);
-const caption=document.createElement('p');
-caption.textContent='My Project carries supported options and inspiration. Keep a copy of your notes here.';
+const caption=document.createElement('small');
+caption.textContent='Only options and inspiration transfer.';
 one('[data-download]').parentElement.after(caption);
 function alignOptions(){
  if(!optionsPanel.open)return;

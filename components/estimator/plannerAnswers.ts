@@ -13,6 +13,9 @@ export function plannerAnswers(brand: string, project: string, data: unknown): S
     const lot = ["", " · Lot selected", " · Looking for land"][d];
     return { recap: a.toLocaleString("en-US") + " sq ft · " + style + (c ? " · Separate kitchen" : " · Open kitchen") + lot, answers: { sqft: a } };
   }
+  if (brand === "remodeling" && project === "bathroom-remodel" && data.length === 1 && a >= 1 && a <= 3) {
+    return {recap:["Bath refresh","Replace fixtures in place","New bathroom layout"][a-1],answers:{scope:["refresh","full","relocate"][a-1]}};
+  }
   if (brand === "remodeling" && project === "kitchen-remodel" && data.length === 1 && a >= 1 && a <= 3) {
     return { recap: ["Kitchen refresh", "New kitchen, same layout", "New kitchen layout"][a - 1],
       answers: { scope: ["refresh", "replace", "redesign"][a - 1] } };

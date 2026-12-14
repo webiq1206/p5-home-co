@@ -27,3 +27,9 @@
 .board [role=status]:not(:empty){margin:12px 0;background:#efeae1;padding:12px;border-radius:10px}
 @media(max-width:850px){.grid{display:block}.board{margin-top:20px}}
 @media(max-width:560px){.cards:has(article){display:block}.board .main{width:100%}.board section{padding:16px}.board .cards{gap:8px}}
+.board {font-size:clamp(17px,1.3vw,18px)}
+.board small {font-size:13px}
+.board section,.board article,.board .main,.board select,.board input,.board textarea,.board [role=status]:not(:empty){border-radius:4px}
+.board .cards label{margin:4px 0}
+.board summary{scroll-margin-top:92px}
+@media(max-width:600px){.board label,.board p{margin-block:6px}.board .cards label{font-size:16px}.board details[open] summary{padding-block:8px}}

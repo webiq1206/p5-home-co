@@ -1006,11 +1006,11 @@
 }
 /* A very short screen (a phone on its side) scrolls instead of crushing the cards. */
 @media (max-height: 520px) {
-  .shell[data-fit] {
+  .shell[data-fit]:not([data-embedded]) {
     height: auto;
     overflow: visible;
   }
-  .cards {
+  .shell:not([data-embedded]) .cards {
     grid-template-rows: none;
     grid-auto-rows: 88px;
     max-height: none;
