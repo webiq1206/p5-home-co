@@ -14,7 +14,7 @@ export function PlanTools({topic,budget,add,save}:Save&{topic:number;budget:numb
  const [checked,C]=useState<string[]>([]),[sizes,A]=useState([2000,300,2400]);
  const [moves,M]=useState(["Keep","Replace","Keep","Keep"]);
  const [show,view]=useState(false);
- const [custom,customize]=useState(false);
+
  const home=[800,1200,1600,2000,2400,3000,3600,4500].map(sqft=>option("custom-home",{sqft,garage},finish));
  const kitchen=room==="kitchen-remodel";
  const costs=land+site+extra;
@@ -62,21 +62,24 @@ export function PlanTools({topic,budget,add,save}:Save&{topic:number;budget:numb
  {topic===3&&<><a href="https://boisecabinet.co/catalog/door-visualizer">Compare doors and request samples ↗</a><Cabinets save={save}/></>}
  {topic===4&&<a href="https://boisehandyman.co/#repair-workspace">Build a room list or review an inspection ↗</a>}
  {topic===5&&<Yard save={save}/>}
- <details onToggle={e=>customize(e.currentTarget.open)}><summary>{topic===2?"Timeline & living through work":"Build a project timeline"}</summary>{custom&&<Timeline topic={topic} kitchen={kitchen} save={save}/>}</details>
+ <details><summary>{topic===2?"Timeline & living through work":"Build a project timeline"}</summary><Timeline topic={topic} kitchen={kitchen} save={save}/></details>
  </>;
 }
 function Timeline({topic,kitchen,save}:Save&{topic:number;kitchen:boolean}){
+ const [later,change]=useState(false);
  const [date,D]=useState(""),[weeks,W]=useState([0,0,0,0]);
  const phases=topic===4?["Review repairs","Order materials","Repair visit","Final checks"]:topic===3?["Measure","Approve design","Order cabinets","Installation"]:topic===2?["Selections & approvals","Site preparation","Rough work","Finishes & walkthrough"]:["Design & engineering","Permit review","Site work & construction","Finishes & walkthrough"];
  const days=new Date(date+"T12:00:00");
  const rows=phases.map((text,i)=>{const start=days.toLocaleDateString("en-US");days.setDate(days.getDate()+weeks[i]*7);return text+" · "+start+" to "+days.toLocaleDateString("en-US")});
- return <><p>Try your own dates and durations. A working plan only, subject to permits and crew availability.</p><label>Desired start<input type="date" value={date} onChange={e=>D(e.target.value)}/></label>
- {phases.map((p,i)=><Amount key={p} name={p+" (weeks)"} n={weeks[i]} max={156} set={v=>W(weeks.map((w,j)=>i===j?Math.round(v):w))}/>)}
+ return <><p>Try your own dates and durations. A working plan only, subject to permits and crew availability.</p>{!later&&<label>Desired start<input type="date" value={date} onChange={e=>D(e.target.value)}/></label>}
+ {phases.map((p,i)=>(i>=2)===later&&<Amount key={p} name={p+" (weeks)"} n={weeks[i]} max={156} set={v=>W(weeks.map((w,j)=>i===j?Math.round(v):w))}/>)}
+ <button onClick={()=>change(!later)}>{later?"‹ Edit start and preparation":"Work & completion ›"}</button>
  {date&&weeks.every(Boolean)&&<><ol>{rows.map(r=><li key={r}>{r}</li>)}</ol><button onClick={()=>save(rows.join("\n"))}>Save timeline</button></>}
  {topic===2&&<p>{kitchen?"Set up temporary cooking and cold storage before demolition.":"Confirm a working bathroom before demolition."} Plan for noise, dust barriers and pet access during rough work. Confirm when utilities and surfaces will be usable again.</p>}</>
 }
 
 function Yard({save}:Save){
+ const [stage,step]=useState(0),[finance,second]=useState(false);
  const [town,U]=useState(""),[width,W]=useState(60),[depth,D]=useState(45),[x,X]=useState(5),[y,Y]=useState(5),[w,A]=useState(30);
  const [cost,C]=useState(0),[down,P]=useState(0),[rate,R]=useState(0),[years,T]=useState(30),[rent,L]=useState(0),[expenses,E]=useState(0),[months,M]=useState(12);
  const loan=Math.max(0,cost-down),n=Math.round(years)*12,r=rate/1200;
@@ -87,21 +90,23 @@ function Yard({save}:Save){
  return <>
  <details><summary>Sketch a backyard location</summary>
  <p>Use the clear rectangle behind your house. This drawing checks geometry only. It cannot confirm setbacks or permission.</p>
- <label>Planning jurisdiction<select value={town} onChange={e=>U(e.target.value)}><option value="">Not sure</option><option>Boise</option><option>Meridian</option><option>Unincorporated Ada County</option><option>Other</option></select></label>
+ {stage===0&&<><label>Planning jurisdiction<select value={town} onChange={e=>U(e.target.value)}><option value="">Not sure</option><option>Boise</option><option>Meridian</option><option>Unincorporated Ada County</option><option>Other</option></select></label>
  {town==="Boise"?<a href="https://www.cityofboise.org/media/17923/202411-adu-checklist.pdf" target="_blank" rel="noreferrer">Review Boise’s ADU application checklist ↗</a>:<p>{town==="Meridian"?"Ask Meridian Planning":town==="Unincorporated Ada County"?"Ask Ada County Development Services":"Confirm the governing city or county"} about zoning, easements, utilities and setbacks before using this sketch.</p>}
  <div className={s.cards}><Amount name="Yard width (ft)" n={width} set={W} max={500}/><Amount name="Depth (ft)" n={depth} set={D} max={500}/></div>
  <label>Footprint<select value={w} onChange={e=>A(+e.target.value)}>{[20,30,40].map(k=><option key={k} value={k}>{k*20} sq ft</option>)}</select></label>
- <svg role="img" aria-label={line} viewBox={'-1 -1 '+(Math.max(width,x+w)+2)+' '+(Math.max(depth,y+20)+2)} width="100%" height="170"><rect width={width} height={depth} fill="#d0ddcc" stroke="#383837"/><rect x={x} y={y} width={w} height={20} fill={fits?"#37504a":"#843324"}/><text x={x+w/2} y={y+11} fill="white" textAnchor="middle" fontSize="3">{w*20} ft²</text></svg>
- <label>From left · {x} ft<input type="range" min="0" max={width} value={x} onChange={e=>X(+e.target.value)}/></label><label>From back · {y} ft<input type="range" min="0" max={depth} value={y} onChange={e=>Y(+e.target.value)}/></label>
- <p role="status">{line}</p><button onClick={()=>save("ADU · "+town+" · "+width+" × "+depth+" ft available · "+line)}>Save sketch dimensions</button>
+ </>}<svg role="img" aria-label={line} viewBox={'-1 -1 '+(Math.max(width,x+w)+2)+' '+(Math.max(depth,y+20)+2)} width="100%" height="170"><rect width={width} height={depth} fill="#d0ddcc" stroke="#383837"/><rect x={x} y={y} width={w} height={20} fill={fits?"#37504a":"#843324"}/><text x={x+w/2} y={y+11} fill="white" textAnchor="middle" fontSize="3">{w*20} ft²</text></svg>
+ {stage===1&&<><label>From left · {x} ft<input type="range" min="0" max={width} value={x} onChange={e=>X(+e.target.value)}/></label><label>From back · {y} ft<input type="range" min="0" max={depth} value={y} onChange={e=>Y(+e.target.value)}/></label>
+ </>}<button onClick={()=>step(1-stage)}>{stage?"‹ Edit dimensions":"Position footprint ›"}</button><p role="status">{line}</p><button onClick={()=>save("ADU · "+town+" · "+width+" × "+depth+" ft available · "+line)}>Save sketch dimensions</button>
  <a href="/adu">Compare layouts and explore in 3D</a></details>
  <details><summary>Rental cash flow with financing</summary><p>Use your own loan terms. Include property taxes, insurance and upkeep in expenses. Excludes income taxes, appreciation and loan fees.</p>
- <Amount name="Full project cost ($)" n={cost} set={C}/><Amount name="Cash contribution ($)" n={down} set={P}/><Amount name="Annual interest (%)" n={rate} max={100} set={R}/><Amount name="Loan term (years)" n={years} max={50} set={T}/>
- <Amount name="Monthly rent ($)" n={rent} set={L}/><Amount name="Monthly expenses ($)" n={expenses} set={E}/><Amount name="Occupied months per year" max={12} n={months} set={M}/>
- {cost>0&&years>0&&n>0&&down<=cost?<><p>Monthly principal and interest · {cash(payment)}</p><strong>Annual cash flow · {cash(income)}</strong><button onClick={()=>save("ADU cash flow scenario · "+cash(cost)+" cost, "+cash(down)+" cash, "+rate+"% over "+n+" months. "+cash(rent)+" rent for "+months+" months, "+cash(expenses)+" monthly expenses. "+cash(income)+" annual balance.")}>Save scenario</button></>:<p>Enter a project cost and term. Cash cannot exceed cost.</p>}</details></>
+ {!finance?<><Amount name="Full project cost ($)" n={cost} set={C}/><Amount name="Cash contribution ($)" n={down} set={P}/><Amount name="Annual interest (%)" n={rate} max={100} set={R}/><Amount name="Loan term (years)" n={years} max={50} set={T}/>
+ </>:<><Amount name="Monthly rent ($)" n={rent} set={L}/><Amount name="Monthly expenses ($)" n={expenses} set={E}/><Amount name="Occupied months per year" max={12} n={months} set={M}/>
+ </>}<button onClick={()=>second(!finance)}>{finance?"‹ Edit loan":"Add rental income ›"}</button>
+ {finance&&cost>0&&years>0&&n>0&&down<=cost?<><p>Monthly principal and interest · {cash(payment)}</p><strong>Annual cash flow · {cash(income)}</strong><button onClick={()=>save("ADU cash flow scenario · "+cash(cost)+" cost, "+cash(down)+" cash, "+rate+"% over "+n+" months. "+cash(rent)+" rent for "+months+" months, "+cash(expenses)+" monthly expenses. "+cash(income)+" annual balance.")}>Save scenario</button></>:finance&&<p>Enter a project cost and term. Cash cannot exceed cost.</p>}</details></>
 }
 
 function Cabinets({save}:Save){
+ const [step,go]=useState(0);
  const [walls,set]=useState([120,96,120,96]),[side,choose]=useState(0);
  const [features,F]=useState<{wall:number;kind:string;start:number;size:number}[]>([]);
  const [kind,K]=useState("Window"),[offset,O]=useState(0),[size,S]=useState(30);
@@ -112,18 +117,19 @@ function Cabinets({save}:Save){
  const [a,b]=walls;
  return <details><summary>Measure & configure a kitchen</summary>
  <p>Face the back wall. Work clockwise from its left corner. Use inches, including trim. Check a rectangular room by measuring both opposite walls.</p>
- <div className={s.cards}>{["Back wall (A)","Right wall (B)"].map((l,i)=><Amount key={l} name={l} max={960} n={walls[i]} set={v=>set(walls.map((n,j)=>j%2===i?v:n))}/>)}</div>
- <svg viewBox={[-18,-18,a+36,b+36].join(" ")} width="100%" height="180" role="img" aria-label="Room with walls A through D clockwise from top">
+ <div className={s.row}>{["Walls","Openings","Storage"].map((label,i)=><button key={i} aria-pressed={step===i} onClick={()=>go(i)}>{step===i?"✓ ":""}{label}</button>)}</div>
+ {step===0&&<div className={s.cards}>{["Back wall (A)","Right wall (B)"].map((l,i)=><Amount key={l} name={l} max={960} n={walls[i]} set={v=>set(walls.map((n,j)=>j%2===i?v:n))}/>)}</div>
+ }<svg viewBox={[-18,-18,a+36,b+36].join(" ")} width="100%" height="180" role="img" aria-label="Room with walls A through D clockwise from top">
  <rect width={a} height={b} fill="#f2ede3" stroke="#383837" strokeWidth="2"/>
  {edges.map((l,i)=><g key={l} transform={["","translate("+a+" 0) rotate(90)","translate("+a+" "+b+") rotate(180)","translate(0 "+b+") rotate(270)"][i]}><text x={walls[i]/2} y={-5} fontSize={10}>{l}</text>
  {features.map((f,j)=>f.wall===i?<rect key={j} x={f.start} y={-2} height={6} width={f.size} fill={f.kind==="Door"?"#87542c":f.kind==="Window"?"#305774":"#3d6454"}/>:null)}</g>)}</svg>
- <div className={s.cards}><label>Wall<select value={side} onChange={e=>choose(+e.target.value)}>{edges.map((l,i)=><option key={i} value={i}>{l}</option>)}</select></label><label>Opening<select value={kind} onChange={e=>K(e.target.value)}>{["Window","Door","Appliance"].map(k=><option key={k}>{k}</option>)}</select></label>
+ {step===1&&<><div className={s.cards}><label>Wall<select value={side} onChange={e=>choose(+e.target.value)}>{edges.map((l,i)=><option key={i} value={i}>{l}</option>)}</select></label><label>Opening<select value={kind} onChange={e=>K(e.target.value)}>{["Window","Door","Appliance"].map(k=><option key={k}>{k}</option>)}</select></label>
  <Amount name="Offset (in)" n={offset} set={O}/><Amount name="Width (in)" n={size} set={S}/></div>
  <button disabled={!ok} onClick={()=>F([...features,{wall:side,kind,start:offset,size}])}>Add to layout</button>
  {!ok&&<p>Check the width, position and overlap with other openings.</p>}
  {features.map((f,i)=><button key={i} onClick={()=>F(features.filter((_,j)=>i!==j))}>{edges[f.wall]} · {f.kind} {f.size}″ at {f.start}″ · Remove</button>)}
- <p>Storage wish list. Our designer checks fit and pricing.</p><div className={s.cards}>{names.map((l,i)=><Amount key={l} name={l} max={50} n={counts[i]} set={v=>N(counts.map((n,j)=>i===j?Math.round(v):n))}/>)}</div>
- <button disabled={!a||!b||features.some(f=>f.start+f.size>walls[f.wall])} onClick={()=>save(["Kitchen "+a+" × "+b+" inches",...features.map(f=>edges[f.wall]+" · "+f.kind+" "+f.size+" inches at "+f.start),...names.map((l,i)=>l+" × "+counts[i])].join("\n"))}>Save measurements & storage</button>
+ </>}{step===2&&<><p>Storage wish list. Our designer checks fit and pricing.</p><div className={s.cards}>{names.map((l,i)=><Amount key={l} name={l} max={50} n={counts[i]} set={v=>N(counts.map((n,j)=>i===j?Math.round(v):n))}/>)}</div>
+ </>}<button disabled={!a||!b||features.some(f=>f.start+f.size>walls[f.wall])} onClick={()=>save(["Kitchen "+a+" × "+b+" inches",...features.map(f=>edges[f.wall]+" · "+f.kind+" "+f.size+" inches at "+f.start),...names.map((l,i)=>l+" × "+counts[i])].join("\n"))}>Save measurements & storage</button>
  </details>
 }
 export function Documents(){

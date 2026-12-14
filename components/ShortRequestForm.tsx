@@ -268,6 +268,10 @@ export function ShortRequestForm({
       try {
         const key = "p5:quote-plan";
         const plan = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        if(plan && location.pathname==="/quote" && plan.path===location.pathname && !defaultProject && !restored.project &&
+           Number.isFinite(plan.at) && Math.abs(Date.now()-plan.at)<=900000 && typeof plan.summary==="string" && plan.summary.length<=4000){
+          restored.project=knownProject(plan.project);
+        }
         if (plan && plan.path === location.pathname && restored.project && plan.project === restored.project &&
             Number.isFinite(plan.at) && Math.abs(Date.now() - plan.at) <= 900000 &&
             typeof plan.summary === "string" && plan.summary.length <= 4000) {

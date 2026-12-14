@@ -1066,3 +1066,14 @@
 .review button:disabled {cursor:default;color:var(--ge-ink-soft)}
 .review button:hover:not(:disabled),.review button:focus-visible {background:var(--ge-bone)}
 @media(max-height:720px){.review{gap:4px;font-size:15px}.review p{margin:0}.review button,.review a{min-height:44px;padding:4px 8px}.shell[data-review] .kicker{display:none}.shell[data-review] .title{margin:0 0 8px}.shell[data-review] .primary{min-height:48px}.shell[data-review] .dock{padding-top:4px}}
+@media(max-height:800px),(max-width:389px) {
+ .shell[data-contact] .form{gap:8px}
+ .shell[data-contact] .kicker{display:none}
+ .shell[data-contact] .input{min-height:48px}
+ .shell[data-contact] .field{gap:3px;min-width:0}
+ .shell[data-contact] .two{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .shell[data-contact] .title{margin:0 0 6px}
+ .shell[data-contact] .fine,.shell[data-contact] .error{margin:0}
+ .shell[data-contact] .primary{min-height:48px}
+ .shell[data-contact] .dock{padding-top:4px}
+}

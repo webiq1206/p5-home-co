@@ -31,7 +31,7 @@ export default function Board(){
  const [message,say]=useState(""),[ready,start]=useState(false),[link,url]=useState("");
  const [ideas,remember]=useState<string[]>([]),[temporary,warn]=useState(false);
  const [inbound,offer]=useState<Selection[]>([]);
- const [project,select]=useState("kitchen-remodel");
+ const [project,select]=useState("");
  useEffect(()=>{
    try{
     const data=JSON.parse(localStorage.getItem(key)||"null");
@@ -67,7 +67,7 @@ export default function Board(){
      if(updated.length===8){full=true;break}
      updated.push({item,include:!updated.some(c=>item.project===c.item.project)&&(!alternatives||updated.length===0)});
    }
-   set(updated);url("");say(full?"Your board holds eight options. Remove one to make room.":"Saved. Check only the work you want in your budget.");
+   set(updated);url("");document.querySelector("main [role=status]")?.scrollIntoView({block:"center"});say(full?"Your board holds eight options. Remove one to make room.":"Saved. Check only the work you want in your budget.");
    if(!full)offer([]);
  }
  function share(){
@@ -80,19 +80,26 @@ export default function Board(){
  }
  function request(){
    const selected=cards.filter(c=>c.include).map(c=>c.item);
-   const first=selected[0]?.project||paths[topic-1]||"kitchen-remodel";
-   const k=first==="addition"?6:first==="adu"?4:first==="handyman"?3:flow({project:first,answers:{},tier:"mid"}).group==="construction"?0:first==="bathroom-remodel"?1:flow({project:first,answers:{},tier:"mid"}).group==="cabinetry"?2:5;
-   const path="/quote/"+["custom-home","bathroom-remodel","custom-cabinets","handyman","adu","kitchen-remodel","home-addition"][k];
-   const summary=[...selected.map(a=>title(a)+" · "+describe(a)),note,...ideas].filter(Boolean).join("\n");
+   const first=selected[0]?.project||project;
+   const routes:Record<string,[string,string]>={
+    "custom-home":["custom-home","New custom home"],"bathroom-remodel":["bathroom-remodel","Bathroom remodel"],
+    "kitchen-cabinets":["custom-cabinets","Custom cabinets or built-ins"],"cabinet-refresh":["custom-cabinets","Custom cabinets or built-ins"],
+    "built-ins":["custom-cabinets","Custom cabinets or built-ins"],handyman:["handyman","Home repairs or handyman work"],
+    adu:["adu","Accessory dwelling unit (ADU)"],"kitchen-remodel":["kitchen-remodel","Kitchen remodel"],addition:["home-addition","Home addition"],
+    "bathroom-vanity":["","Bathroom vanity"],"basement-finish":["","Basement finishing"],"whole-home":["","Whole-home remodel"]
+   };
+   const [slug,label]=routes[first]||["","Something else, or I am not sure"];
+   const path=slug?"/quote/"+slug:"/quote";
+   const summary=[...selected.map(a=>title(a)+" · "+describe(a)),!selected.length&&FLOWS.find(f=>f.id===first)?.title,note,...ideas].filter(Boolean).join("\n");
    if(summary.length>4000){say("Shorten the notes or uncheck an option before sending.");return}
    try{
-     if(summary)sessionStorage.setItem("p5:quote-plan",JSON.stringify({at:Date.now(),path,project:["New custom home","Bathroom remodel","Custom cabinets or built-ins","Home repairs or handyman work","Accessory dwelling unit (ADU)","Kitchen remodel","Home addition"][k],summary}));
+     if(summary)sessionStorage.setItem("p5:quote-plan",JSON.stringify({at:Date.now(),path,project:label,summary}));
      location.assign(path+(summary?"#review-plan":""));
    }catch{say("Storage is unavailable. Copy your notes and use the direct quote link.")}
  }
  return <div className={s.board}>
   <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div><button className={s.main} onClick={request}>Review quote request →</button></header>
-  <div role="status">{message}</div>
+  <div role="status" aria-live="polite">{message}</div>
   {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,true)}>Add to my board</button> <button onClick={()=>offer([])}>Dismiss</button></section>}
   <div className={s.grid}><div>
   <section><h2>{cards.length?"Your options":"What are you planning?"}</h2>
@@ -104,12 +111,12 @@ export default function Board(){
     <a href={"/estimator?project="+a.project+"#design="+encodeURIComponent(JSON.stringify(a))}>Adjust & estimate</a>
     <button onClick={()=>{set(cards.filter((_,j)=>i!==j));url("")}}>Remove</button>
   </article>)}</div>
-  <label>Project type<select value={project} onChange={e=>select(e.target.value)}>{FLOWS.map(f=><option value={f.id} key={f.id}>{f.title}</option>)}</select></label>
-  <div className={s.row}><a className={s.main} href={"/estimator?project="+project}>Start an estimate</a>{project!=="handyman"&&<button onClick={()=>add([build(project)])}>Add typical scope</button>}</div>
+  <label>Project type<select value={project} onChange={e=>select(e.target.value)}><option value="">Choose a project</option>{FLOWS.map(f=><option value={f.id} key={f.id}>{f.title}</option>)}</select></label>
+  <div className={s.row}><a className={s.main} href={project?"/estimator?project="+project:"/estimator"}>Start an estimate</a>{project&&project!=="handyman"&&<button onClick={()=>add([build(project)])}>Add typical scope</button>}</div>
   <p>Typical scopes use starting assumptions. Adjust each option for your home. These ranges exclude property-specific findings.</p>
   </section>
   <section><h2>Explore your options</h2>
-  <label>Planning tools<select value={topic} onChange={e=>pick(+e.target.value)}>{topics.map((t,i)=><option key={i} value={i}>{t}</option>)}</select></label>
+  <label>Planning tools<select value={topic} onChange={e=>{pick(+e.target.value);select(paths[+e.target.value-1]||"")}}>{topics.map((t,i)=><option key={i} value={i}>{t}</option>)}</select></label>
   <PlanTools key={topic} topic={topic} budget={+budget} add={arr=>add(arr,true)} save={text=>{if(note.length+text.length>=1600){say("Make room in your notes first.");return}write([note,text].filter(Boolean).join("\n"));say("Added to project notes.")}}/>
   </section>
   </div><aside>

@@ -200,6 +200,7 @@ export default function GuidedEstimator({
   const [trade, setTrade] = useState<string | null>(preset ? preset.group : startTrade ?? (trades.length === 1 ? trades[0].id : null));
   const [flow, setFlow] = useState<ProjectFlow | null>(preset);
   const [taskGroup, setTaskGroup] = useState<string | null>(null);
+  const [namesDone,names]=useState(false);
   const [shortList, setShortList] = useState(false);
   const [activeJob, setActiveJob] = useState("");
   const [answers, setAnswers] = useState<Answers>({});
@@ -349,6 +350,7 @@ export default function GuidedEstimator({
   const [restored,ready]=useState(false);
   const [editing,setEditing]=useState(false);
   const draftKey=["p5-progress-v2",brand.id,initialProject||"",initialTrade||""].join(":");
+  const nameStep=shortList && step.kind==="contact" && !namesDone;
   const job=flow?.id==="handyman" && stepName==="tasks" && Object.keys(resolved.tasks||{}).length>0;
   const live=usePrices(brand.id,job?[{project:"handyman",tier,answers:resolved}]:[],property);
   useEffect(()=>{
@@ -389,7 +391,7 @@ export default function GuidedEstimator({
     }catch{ /* The estimator also runs without storage. */ }
   },[draftKey,flow,answers,stepName,tier,estimate,restored]);
   const reset=()=>{
-    setFlow(preset);setTrade(preset?.group??startTrade??(trades.length===1?trades[0].id:null));
+    names(false);setFlow(preset);setTrade(preset?.group??startTrade??(trades.length===1?trades[0].id:null));
     setAnswers({});setAddress("");setProperty(null);setRecap("");setTier("mid");setTaskGroup(null);setActiveJob("");
     setContact({firstName:"",lastName:"",phone:"",email:"",company_website:"",marketingConsent:false});
     setErrors({});setFailure("");setEditing(false);measure(false);clientKey.current=randomKey();setIndex(startTrade?1:0);
@@ -407,10 +409,10 @@ export default function GuidedEstimator({
         // Not framed.
       }
     }
-    if (flow) report("step_viewed", { step: stepName });
+    if (flow && !estimate && restored) report("step_viewed", { step: stepName });
     // Report each screen once, when it appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, flow?.id, Boolean(estimate)]);
+  }, [index, flow?.id, Boolean(estimate), restored]);
 
   const touch = () => markStart(startedAt);
   const go = (next: number) => {
@@ -426,6 +428,8 @@ export default function GuidedEstimator({
     }else go(index + 1);
   };
   const back = () => {
+    if(step.kind==="contact"&&shortList&&namesDone){names(false);return}
+    names(false);
     if(measuring){measure(false);return}
     if(editing){setEditing(false);go(steps.length-2);return}
     if (index === 0) return;
@@ -559,6 +563,13 @@ export default function GuidedEstimator({
     const found: Record<string, string> = {};
     if (!contact.firstName.trim()) found.firstName = "Enter your first name.";
     if (!contact.lastName.trim()) found.lastName = "Enter your last name.";
+    if(nameStep){
+      setErrors(found);
+      if(Object.keys(found).length)document.getElementById("ge-"+Object.keys(found)[0])?.focus();
+      else {names(true);heading.current?.focus({preventScroll:true})}
+      return;
+    }
+    if(shortList&&(found.firstName||found.lastName)){names(false);setErrors(found);return}
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(contact.email.trim())) found.email = "Enter a valid email address.";
     if (contact.phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "").length !== 10) found.phone = "Enter a 10-digit phone number.";
     setErrors(found);
@@ -889,8 +900,8 @@ export default function GuidedEstimator({
       edit={id=>{setEditing(true);go(steps.findIndex(st=>st.kind==="question"?st.question.id===id:st.kind===id))}}/>;
     primary=<button type="button" key="send" className={styles.primary} onClick={forward}>Get my detailed estimate</button>;
   } else {
-    title = "Where should we send it?";
-    help = "Get the scope and next steps by email.";
+    title = nameStep?"Who is this for?":shortList?"Contact details":"Where should we send it?";
+    help = shortList&&!nameStep?undefined:"Get the scope and next steps by email.";
     const field = (id: "firstName" | "lastName" | "email" | "phone", label: string, props: React.InputHTMLAttributes<HTMLInputElement>) => (
       <div className={styles.field}>
         <label htmlFor={`ge-${id}`} className={styles.label}>
@@ -914,12 +925,12 @@ export default function GuidedEstimator({
       </div>
     );
     body = (
-      <form id="ge-contact" className={styles.form} onSubmit={submit} noValidate>
-        <div className={styles.two}>
+      <form id="ge-contact" key={nameStep?"name":"contact"} className={styles.form} onSubmit={submit} noValidate>
+        {(!shortList||nameStep)&&<div className={styles.two}>
           {field("firstName", "First name", { autoComplete: "given-name", autoCapitalize: "words", enterKeyHint: "next" })}
           {field("lastName", "Last name", { autoComplete: "family-name", autoCapitalize: "words", enterKeyHint: "next" })}
-        </div>
-        {field("email", "Email", { type: "email", autoComplete: "email", inputMode: "email", autoCapitalize: "none", enterKeyHint: "next" })}
+        </div>}
+        {!nameStep&&<>{field("email", "Email", { type: "email", autoComplete: "email", inputMode: "email", autoCapitalize: "none", enterKeyHint: "next" })}
         {field("phone", "Mobile phone", { type: "tel", autoComplete: "tel", inputMode: "tel", enterKeyHint: "done" })}
         <div className={styles.hp} aria-hidden="true">
           <label>
@@ -942,18 +953,18 @@ export default function GuidedEstimator({
             privacy policy
           </a>
           .
-        </p>
+        </p></>}
       </form>
     );
     primary = (
       <button key="submit" type="submit" form="ge-contact" className={styles.primary} disabled={sending}>
-        {sending ? "Preparing your estimate..." : "Send my estimate"}
+        {nameStep?"Continue":sending ? "Preparing your estimate..." : "Send my estimate"}
       </button>
     );
   }
 
   return (
-    <div ref={shell} className={styles.shell} style={style} data-embedded={embedded || undefined} data-fit="true" data-review={step.kind==="review"||undefined}>
+    <div ref={shell} className={styles.shell} style={style} data-embedded={embedded || undefined} data-fit="true" data-contact={step.kind==="contact"||undefined} data-review={step.kind==="review"||undefined}>
       <div className={styles.top} style={flow&&index>0?{gridTemplateColumns:"auto auto 1fr auto",gap:6}:undefined}>
         <button type="button" className={styles.back} onClick={back} disabled={(index === 0 && !editing)||sending} aria-label="Back to the previous question">
           <span aria-hidden="true">&larr;</span> Back
@@ -963,7 +974,7 @@ export default function GuidedEstimator({
           <span style={{ width: `${progress}%` }} />
         </div>
         <span className={styles.count} aria-hidden="true">
-          {flow ? `Step ${index + 1} of ${steps.length}` : ""}
+          {flow ? `Step ${index + 1+Number(step.kind==="contact"&&shortList&&namesDone)} of ${steps.length+Number(shortList)}` : ""}
         </span>
       </div>
       <div key={`${flow?.id ?? "start"}-${stepName}-${property ? "p" : ""}`} className={styles.screen} data-direction={direction}>
