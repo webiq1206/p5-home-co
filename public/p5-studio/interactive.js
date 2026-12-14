@@ -339,6 +339,40 @@ function useQuote(){
 }
 
 const optionsPanel=field('scope-options');
+// Planning is opt-in. Only predefined selections and public inspiration images travel.
+const hub=document.createElement('a');
+const tools=['Compare project budgets','Plan a build within budget','Compare remodeling choices','Measure and plan cabinets','Plan a repair visit','Check ADU fit and financing'];
+hub.textContent=tools[brand]+' ↗';
+hub.href='https://p5homeco.com/my-project#team='+brand;
+hub.style.cssText='display:flex;align-items:center;min-height:48px;margin:12px 0;color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px;font-weight:600';
+optionsPanel.after(hub);
+const planSave=document.createElement('a');
+planSave.className='text-link';planSave.textContent='My Project at P5 ↗';
+planSave.href=hub.href;
+planSave.onclick=()=>{
+ const params=new URLSearchParams({team:String(brand)});
+ const add=(project,answers={})=>params.append('option',JSON.stringify({project,answers,tier:'mid'}));
+ if(!brand){
+   const selected=trades();params.set("together","yes");
+   if(selected.ids.includes(3))params.set("repairs","yes");
+   const entries=[selected.lead,...selected.ids.filter(id=>id!==selected.lead)].map(i=>['custom-home','bathroom-remodel','kitchen-cabinets',null,'adu','kitchen-remodel'][i]).filter(Boolean);
+   if(entries.length)params.set('compare',JSON.stringify(entries.map(project=>({project,tier:'mid',answers:{}}))));
+ }
+ if(brand===1)add('custom-home',{sqft:Number(value('sqft'))});
+ if(brand===2)add(['kitchen-remodel','bathroom-remodel','whole-home','addition'][plan.space||0],plan.space?{}:{scope:[null,'refresh','replace','redesign'][optionIndex('kitchen-scope')]});
+ if(brand===3)add('kitchen-cabinets',{size:[null,'small','medium','large'][optionIndex('run-size')]});
+ if(brand===4){
+   const counts=transferOptions('handyman');
+   if(counts)add('handyman',{tasks:Object.fromEntries(['door-adjust','shelf','faucet','patch-small'].map((id,i)=>[id,counts[i]]))});
+ }
+ if(brand===5&&plan.Size===1)add('adu',{type:'detached'});
+ for(const i of plan.fav.slice(0,10))params.append('image',location.origin+'/p5-studio/assets/'+images[i][0]+'.webp');
+ planSave.href='https://p5homeco.com/my-project#'+params;
+};
+one('[data-download]').parentElement.append(planSave);
+const caption=document.createElement('small');
+caption.textContent='Only options and inspiration transfer.';
+one('[data-download]').parentElement.after(caption);
 function alignOptions(){
  if(!optionsPanel.open)return;
  const box=optionsPanel.getBoundingClientRect();

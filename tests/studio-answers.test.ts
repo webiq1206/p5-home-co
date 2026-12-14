@@ -25,5 +25,6 @@ test("unmapped visual preferences never select a price tier or personal details"
   for(const data of [null,{},[1,-1,0,2],[1,2,7,2],[0,1,"2",3],[0,0,0,0],[NaN,0,0,1],[1.5,0,0,0]])
     assert.equal(plannerAnswers("handyman","handyman",data),null);
   assert.equal(plannerAnswers("construction","custom-home",[2200,0,0,1]),null);
-  assert.equal(plannerAnswers("remodeling","bathroom-remodel",[1]),null);
+  assert.deepEqual(plannerAnswers("remodeling","bathroom-remodel",[1])?.answers,{scope:"refresh"});
+  assert.equal(plannerAnswers("remodeling","bathroom-remodel",[4]),null);
 });

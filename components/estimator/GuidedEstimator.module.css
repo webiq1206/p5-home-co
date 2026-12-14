@@ -1006,11 +1006,11 @@
 }
 /* A very short screen (a phone on its side) scrolls instead of crushing the cards. */
 @media (max-height: 520px) {
-  .shell[data-fit] {
+  .shell[data-fit]:not([data-embedded]) {
     height: auto;
     overflow: visible;
   }
-  .cards {
+  .shell:not([data-embedded]) .cards {
     grid-template-rows: none;
     grid-auto-rows: 88px;
     max-height: none;
@@ -1054,4 +1054,34 @@
   font-size: 15px;
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.review { display:grid;gap:8px;line-height:1.35;font-size:16px;overflow-wrap:anywhere }
+.review strong { font-size:clamp(20px,4vw,30px);color:var(--ge-accent-ink);font-variant-numeric:tabular-nums; }
+.review p {margin:0 0 8px}
+.review button,.review a,.measure {text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;color:var(--ge-ink);background:transparent;font:inherit;font-weight:600;padding:6px 10px;border:1px solid var(--ge-line);border-radius:10px;cursor:pointer}
+.review a,.measure {border:none;text-decoration:underline;color:var(--ge-accent-ink);justify-content:center}
+.review span {color:var(--ge-accent-ink);text-align:right}
+.review div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.review input{display:block;width:100%;min-height:48px;padding:8px;font-size:16px;border:1px solid var(--ge-ink-soft);border-radius:8px}
+.review button:disabled {cursor:default;color:var(--ge-ink-soft)}
+.review button:hover:not(:disabled),.review button:focus-visible {background:var(--ge-bone)}
+@media(max-height:720px){.review{gap:4px;font-size:15px}.review p{margin:0}.review button,.review a{min-height:44px;padding:4px 8px}.shell[data-review] .kicker{display:none}.shell[data-review] .title{margin:0 0 8px}.shell[data-review] .primary{min-height:48px}.shell[data-review] .dock{padding-top:4px}}
+@media(max-height:800px),(max-width:389px) {
+ .shell[data-contact] .form{gap:8px}
+ .shell[data-contact] .kicker{display:none}
+ .shell[data-contact] .input{min-height:48px}
+ .shell[data-contact] .field{gap:3px;min-width:0}
+ .shell[data-contact] .two{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .shell[data-contact] .title{margin:0 0 6px}
+ .shell[data-contact] .fine,.shell[data-contact] .error{margin:0}
+ .shell[data-contact] .primary{min-height:48px}
+ .shell[data-contact] .dock{padding-top:4px}
+}
+@media(max-height:660px){
+ .screen:has(.number) .kicker{display:none}
+ .number .chips{margin-bottom:12px;display:grid;grid-template-columns:repeat(3,1fr)}
+ .number .chip{padding:0 8px;min-width:0}
+ .screen:has(.number) .title{margin-top:0}
+ .shell:has(.number) .dock{padding-top:4px}
+ .shell:has(.number) .primary{min-height:48px}
 }
