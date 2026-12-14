@@ -205,7 +205,7 @@ function cottage(){
  model=floorplan([20,30,40][n],20,false,true);
  field('cottage-plan').innerHTML=model.svg;
  const note=['Studio · 20 × 20 ft','One bedroom · 30 × 20 ft','Two bedrooms · 40 × 20 ft'][n];
- field('plan-note').textContent=note;summary.push('Space study · '+note);
+ field('plan-note').textContent=note;summary.push([400,600,800][n]+' sq ft ADU · '+note);
  field('size-explain').textContent=n===1?'The detached cottage estimate covers about 600 sq ft. Compare an attached suite or a garage conversion, too.':'This footprint needs a custom estimate. The standard detached cottage budget covers 600 sq ft.';
  field('size-estimate').textContent=n===1?'Estimate this cottage':'Request a custom '+[400,600,800][n]+' sq ft quote';
 
@@ -263,7 +263,7 @@ function addDetails(){
    field('combined-scope').textContent=explanation;
    summary.length=0;
    summary.push(work,explanation);
-  }else field('combined-scope').textContent='Choose the other work to see which team can lead.';
+  }else field('combined-scope').textContent=ids[0]===2?'Choose Cabinet for cabinetry alone. Add a kitchen remodel if you need plumbing or layout changes.':'Choose the other work to see which team can lead.';
  }else if(brand===1&&optionIndex('lot-status'))summary.push(choice('lot-status'));
  else if(brand===2&&!(plan.space||0)&&optionIndex('kitchen-scope'))summary.push(choice('kitchen-scope'));
  else if(brand===3&&optionIndex('run-size'))summary.push('Base cabinets · '+choice('run-size'));
@@ -275,7 +275,8 @@ function addDetails(){
 }
 function refreshPhotos(){
  if(brand!==4)return;
- const preview=field('plan-photos'),files=all('#previews button');
+ const preview=field('plan-photos')||document.createElement('div'),files=all('#previews button');
+ preview.id='plan-photos';one('.plan-data').append(preview);
  preview.replaceChildren();
  if(!files.length)return;
  const tip=document.createElement('p');
@@ -317,6 +318,15 @@ function useQuote(){
  const disclosure=textarea.closest('details');if(disclosure)disclosure.open=true;
  textarea.focus({preventScroll:true});textarea.scrollIntoView({block:'center',behavior:'instant'});
 }
+
+const optionsPanel=field('scope-options');
+function alignOptions(){
+ if(!optionsPanel.open)return;
+ const box=optionsPanel.getBoundingClientRect();
+ if(box.top<88||box.bottom>innerHeight-84)optionsPanel.scrollIntoView({block:'start',behavior:'instant'});
+}
+optionsPanel.addEventListener('toggle',alignOptions);
+optionsPanel.addEventListener('change',()=>requestAnimationFrame(alignOptions));
 
 function renderPlan(){
  summary=[];

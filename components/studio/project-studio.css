@@ -1384,3 +1384,27 @@ main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity
 .p5-study #plan-photos button{min-height:48px;min-width:48px;padding:0}
 .p5-study .scope-inner .repair-grid{display:grid;gap:16px;grid-template-columns:1fr 1fr;align-items:end}
 @media(max-width:540px){.p5-study .scope-inner .repair-grid{grid-template-columns:1fr}.p5-study .scope-inner .btn{width:100%}}
+.p5-study .scope-options>summary{display:flex;align-items:center;justify-content:space-between;gap:16px;list-style:none}
+.p5-study .scope-options>summary::-webkit-details-marker{display:none}
+.p5-study .scope-options>summary::after{content:"+";font:400 24px/1 var(--sans);flex-shrink:0}
+.p5-study .scope-options[open]>summary::after{content:"−"}
+.p5-study .scope-options .field select{appearance:auto;background-image:none;padding-inline:10px}
+.p5-study .scope-options{scroll-margin-top:96px}
+.p5-study .scope-options .scope-inner p{margin:0}
+@media(max-width:540px){
+ .p5-study .scope-inner .repair-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .p5-study .scope-inner .repair-grid .field{font-size:15px;line-height:1.25}
+ .p5-study .scope-inner{gap:12px;padding-bottom:16px}
+ .p5-study .scope-options .scope-inner p{font-size:16px;line-height:1.4}
+}
+.p5-study #brief[open]{display:flex;flex-direction:column;gap:0;overflow:auto;max-height:94dvh}
+.p5-study #brief .plan-data{min-height:72px;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.p5-study #brief>:not(.plan-data){flex-shrink:0}
+@media(max-height:700px){
+ .p5-study #brief{padding:16px}
+ .p5-study #brief .menu-top{margin-bottom:8px}
+ .p5-study #brief h2{font-size:26px}
+ .p5-study #brief small,.p5-study #brief .brief-actions{margin-top:12px}
+ .p5-study #brief .brief-actions{gap:4px 16px}
+ .p5-study #brief .plan-data p{margin-top:8px;padding-bottom:8px}
+}

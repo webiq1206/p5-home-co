@@ -270,11 +270,16 @@ export function ShortRequestForm({
         if (plan && plan.path === location.pathname && restored.project && plan.project === restored.project &&
             Number.isFinite(plan.at) && Math.abs(Date.now() - plan.at) <= 900000 &&
             typeof plan.summary === "string" && plan.summary.length <= 1000) {
-          const note = restored.note.includes(plan.summary) ? restored.note : [restored.note, plan.summary].filter(Boolean).join("\n\n");
+          const previousKey = key + ":" + restored.project;
+          const previous = sessionStorage.getItem(previousKey);
+          const manual = previous && restored.note.endsWith(previous)
+            ? restored.note.slice(0, -previous.length).trimEnd() : restored.note;
+          const note = manual.includes(plan.summary) ? manual : [manual, plan.summary].filter(Boolean).join("\n\n");
           if (note.length <= 4000) {
             restored.note = note;
             restored.mode = "request";
             saveQuoteDraft(sessionStorage, restored);
+            sessionStorage.setItem(previousKey, plan.summary);
             sessionStorage.removeItem(key);
           }
         }
@@ -497,6 +502,7 @@ export function ShortRequestForm({
       saveQuoteReceipt({ project, team, files: 0, filesAttached: false });
       try {
         clearQuoteDraft(sessionStorage, draft.project);
+        sessionStorage.removeItem("p5:quote-plan:" + draft.project);
       } catch {
         /* ignore */
       }
