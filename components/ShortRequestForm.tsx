@@ -270,7 +270,7 @@ export function ShortRequestForm({
         const plan = JSON.parse(sessionStorage.getItem(key) ?? "null");
         if (plan && plan.path === location.pathname && restored.project && plan.project === restored.project &&
             Number.isFinite(plan.at) && Math.abs(Date.now() - plan.at) <= 900000 &&
-            typeof plan.summary === "string" && plan.summary.length <= 1000) {
+            typeof plan.summary === "string" && plan.summary.length <= 4000) {
           const previousKey = key + ":" + restored.project;
           const previous = sessionStorage.getItem(previousKey);
           const manual = previous && restored.note.endsWith(previous)
@@ -283,6 +283,9 @@ export function ShortRequestForm({
             saveQuoteDraft(sessionStorage, restored);
             sessionStorage.setItem(previousKey, plan.summary);
             sessionStorage.removeItem(key);
+          } else {
+            restored.mode = "request";
+            setStatus("Your existing draft and plan exceed 4,000 characters. Shorten the draft and reload this page to add the plan. Your full plan is still in the planner.");
           }
         }
       } catch { /* Continue with the existing draft when storage is unavailable. */ }

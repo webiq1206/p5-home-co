@@ -292,7 +292,7 @@ function refreshPhotos(){
 }
 function useQuote(){
  const parts=brand===0?['Project · '+trades().ids.map(id=>scopes[id]).join(' + '),plan.idea].filter(Boolean):summary;
- const details=parts.join('\n').slice(0,1000);
+ const details=parts.join('\n');
  if(brand===0||brand===5){
   const slug=brand===5?'adu':['custom-home','bathroom-remodel','custom-cabinets','handyman','adu','kitchen-remodel'][trades().lead];
   const url=new URL('/quote/'+slug,location.origin);
@@ -309,10 +309,29 @@ function useQuote(){
  const manual=last&&previous.endsWith(last)?previous.slice(0,-last.length).trim():previous;
  const next=[manual,details].filter(Boolean).join('\n\n');
  const limit=textarea.maxLength>0?textarea.maxLength:1000;
- if(details&&!manual.includes(details)&&next.length<=limit){
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,next);
-  textarea.dispatchEvent(new Event('input',{bubbles:true}));
-  textarea.dataset.plannerNote=details;
+ const existing=document.getElementById('planner-length-note');
+ if(existing)existing.remove();
+ if(details&&!manual.includes(details)){
+  let insert=details;
+  if(next.length>limit){
+   // Keep the original in the planner and any text typed directly in the form.
+   // Put the selected work before the free text if only part of the plan fits.
+   const room=limit-manual.length-(manual?2:0);
+   const ordered=plan.idea?[...parts.slice(1),parts[0]].join('\n'):details;
+   insert=room>=Math.min(ordered.length,180)?ordered.slice(0,room-1).replace(/[\uD800-\uDBFF]$/,'').trimEnd()+'…':'';
+   const warning=document.createElement('p');
+   warning.id='planner-length-note';
+   warning.setAttribute('role','alert');
+   warning.textContent=(insert?'Only part of the plan fits. Review the shortened text before sending.':'Your draft is full. Make space to add your plan.')+' The full plan is still in the planner.';
+   textarea.insertAdjacentElement('afterend',warning);
+  }
+  if(insert){
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,[manual,insert].filter(Boolean).join('\n\n'));
+   textarea.dispatchEvent(new Event('input',{bubbles:true}));
+   textarea.dataset.plannerNote=insert;
+  }
+  const alertNote=document.getElementById('planner-length-note');
+  if(alertNote)textarea.addEventListener('input',()=>alertNote.remove(),{once:true});
  }
  field('brief').close();
  const disclosure=textarea.closest('details');if(disclosure)disclosure.open=true;

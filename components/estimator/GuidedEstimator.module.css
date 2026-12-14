@@ -405,6 +405,7 @@
   padding: 0 12px;
 }
 .stepInput {
+  min-height: 44px;
   font: inherit;
   font-size: 26px;
   font-weight: 700;
@@ -449,7 +450,7 @@
   font: inherit;
   font-size: 14px;
   font-weight: 600;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--ge-line);
