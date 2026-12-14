@@ -263,6 +263,23 @@ export function ShortRequestForm({
   // reading it during render would make the server and client HTML differ.
   useEffect(() => {
     const restored = readDraft(defaultProject);
+    if (location.hash === "#review-plan" && id === "request-form") {
+      try {
+        const key = "p5:quote-plan";
+        const plan = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        if (plan && plan.path === location.pathname && restored.project && plan.project === restored.project &&
+            Number.isFinite(plan.at) && Math.abs(Date.now() - plan.at) <= 900000 &&
+            typeof plan.summary === "string" && plan.summary.length <= 1000) {
+          const note = restored.note.includes(plan.summary) ? restored.note : [restored.note, plan.summary].filter(Boolean).join("\n\n");
+          if (note.length <= 4000) {
+            restored.note = note;
+            restored.mode = "request";
+            saveQuoteDraft(sessionStorage, restored);
+            sessionStorage.removeItem(key);
+          }
+        }
+      } catch { /* Continue with the existing draft when storage is unavailable. */ }
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from sessionStorage after hydration
     setDraft(restored);
     // New sessions remember the active view. Older drafts only have the fields.

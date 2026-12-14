@@ -1013,3 +1013,18 @@
 .uploadRetry { display: inline-flex; align-items: center; min-height: 44px; margin-left: 10px; padding: 0 16px; border: 1px solid var(--ge-ink); border-radius: 999px; background: transparent; color: var(--ge-ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .uploadNote { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: #e7f1ea; color: #1f4a33; font-size: 14px; font-weight: 600; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .uploadBar span { transition: none; } }
+
+.clearPlan {
+  display: block;
+  border: 0;
+  padding: 0 4px;
+  margin: 0 auto 8px;
+  cursor: pointer;
+  min-height: 44px;
+  color: var(--ge-ink);
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

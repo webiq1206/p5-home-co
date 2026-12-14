@@ -1371,3 +1371,16 @@ html:has(.p5-study dialog[open]){overflow:hidden}
 .p5-study :is(.circle,.paging):not(:hover) { border-color:#73776e; }
 main .quote-form-field :is(input,textarea):not(:focus,[aria-invalid="true"]) { border-color:#71756e; }
 main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity:1; }
+
+.p5-study .scope-options{border-block:1px solid var(--color-border);margin-top:24px;padding:0;color:var(--color-text)}
+.p5-study .scope-options summary{font:600 var(--body)/1.45 var(--sans);padding:16px 0;cursor:pointer;min-height:48px}
+.p5-study .scope-inner{max-width:700px;padding:0 0 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.p5-study .scope-inner p{margin:0;font:400 var(--body)/1.55 var(--sans)}
+.p5-study .scope-inner .field{min-width:0;font:600 16px/1.5 var(--sans);display:grid;gap:8px}
+.p5-study .scope-inner select{margin:0;min-height:48px;background:var(--color-bg);color:var(--color-text);border:1px solid var(--accent-ink);font-size:16px}
+.p5-study .scope-inner a{text-decoration:underline;text-underline-offset:4px;color:var(--accent-ink)}
+.p5-study .scope-inner .btn{justify-self:start}
+.p5-study .scope-options[hidden]{display:none!important}
+.p5-study #plan-photos button{min-height:48px;min-width:48px;padding:0}
+.p5-study .scope-inner .repair-grid{display:grid;gap:16px;grid-template-columns:1fr 1fr;align-items:end}
+@media(max-width:540px){.p5-study .scope-inner .repair-grid{grid-template-columns:1fr}.p5-study .scope-inner .btn{width:100%}}

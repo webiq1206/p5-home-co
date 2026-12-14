@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { trackAcceptedInquiry } from "@/app/analytics";
-import { familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
+import { plannerAnswers } from "./plannerAnswers";
+import { BRAND_CONFIGS, familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
 import { FLOWS, tradeCards } from "@/app/lib/estimator/flows";
 import {
   TIER_LABELS,
@@ -202,6 +203,33 @@ export default function GuidedEstimator({
   const [property, setProperty] = useState<PropertyFacts | null>(null);
   // A visitor who chose a trade on the page before starts on the second screen; Back still reaches the first.
   const [index, setIndex] = useState(startTrade ? 1 : 0);
+  const [recap, setRecap] = useState("");
+  const plannerApplied = useRef(false);
+  useEffect(() => {
+    if (!embedded || !initialProject || plannerApplied.current || index !== 0) return;
+    const site = BRAND_CONFIGS[brand.id]?.site;
+    if (!site || brand.id === "p5") return;
+    const www = site.replace("https://", "https://www.");
+    const parentOrigin = document.referrer.startsWith(www + "/") ? www : site;
+    const receive = (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== parentOrigin) return;
+      if (plannerApplied.current || event.data?.type !== "p5-plan" || event.data.project !== initialProject) return;
+      const plan = plannerAnswers(brand.id, initialProject, event.data.values);
+      if (!plan) return;
+      plannerApplied.current = true;
+      setAnswers(plan.answers);
+      setRecap(plan.recap);
+      if (plan.answers.tasks) {
+        const selected = plan.answers.tasks as Record<string, number>;
+        const tasks = preset?.questions.find((q) => q.kind === "tasks");
+        if (tasks?.kind === "tasks") setTaskGroup(tasks.options.find((o) => selected[o.id])?.group ?? null);
+      }
+    };
+    window.addEventListener("message", receive);
+    window.parent.postMessage({ type: "p5-plan-ready", project: initialProject }, parentOrigin);
+    return () => window.removeEventListener("message", receive);
+  }, [brand.id, embedded, initialProject, index, preset]);
+
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [estimate, setEstimate] = useState<CustomerEstimate | null>(null);
   const [contact, setContact] = useState({ firstName: "", lastName: "", email: "", phone: "", marketingConsent: false, company_website: "" });
@@ -363,6 +391,7 @@ export default function GuidedEstimator({
 
   const answer = (id: string, value: Answers[string], advance: boolean) => {
     touch();
+    if (recap && ["size", "scope", "tasks", "sqft"].includes(id)) setRecap("");
     setAnswers((current) => ({ ...current, [id]: value }));
     if (advance) forward();
   };
@@ -571,9 +600,17 @@ export default function GuidedEstimator({
       );
     } else {
       title = "What is the property address?";
-      help = "Start typing and choose your address from the list.";
+      help = recap ? "From your plan · " + recap : "Start typing and choose your address from the list.";
       body = (
         <div className={styles.field}>
+          {recap && <button type="button" className={styles.clearPlan} onClick={() => {
+            setRecap("");
+            setAnswers({});
+            setTaskGroup(null);
+            const site = BRAND_CONFIGS[brand.id].site;
+            const www = site.replace("https://", "https://www.");
+            window.parent.postMessage({ type: "p5-plan-cleared" }, document.referrer.startsWith(www + "/") ? www : site);
+          }}>Clear plan choices</button>}
           <label htmlFor="ge-address" className={styles.label}>
             Property address
           </label>
