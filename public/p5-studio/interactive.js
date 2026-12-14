@@ -373,6 +373,174 @@ one('[data-download]').parentElement.append(planSave);
 const caption=document.createElement('small');
 caption.textContent='Only options and inspiration transfer.';
 one('[data-download]').parentElement.after(caption);
+if(brand===0){
+// Only add owner-approved pairs of the same room, same angle, with all
+// identifying data removed. Keep the release record private. No user input.
+const verifiedPairs=[];
+const designIdeas=[
+ {title:'Island kitchen',project:'kitchen-remodel',image:'kitchen',beforeAlt:'Oak cabinets and a tiled floor beside a kitchen peninsula.',afterAlt:'A waterfall stone island with fluted wood panels, brass pendants and a sculpted range hood.',description:'A freestanding island replaces the peninsula. Walnut cabinetry wraps around the refrigerator, and the veined stone continues up the backsplash.'},
+ {title:'Spa wet room',project:'bathroom-remodel',image:'bath',beforeAlt:'A beige tub surround beside an oak vanity.',afterAlt:'A marble wet room with a ceiling rain shower, stone bench and floating wood vanity.',description:'The tub gives way to a full-width rain shower with a built-in bench. Concealed lighting highlights the marble and the floating vanity.'},
+ {title:'Vaulted living room',project:'living',image:'living',beforeAlt:'Red brick fireplace, dark wall paneling and beige carpet.',afterAlt:'A vaulted ceiling with exposed oak beams above a linear fireplace and illuminated built-ins.',description:'Vaulting the ceiling opens up the room above the original picture window. A linear fireplace and walnut built-ins replace the brick wall.'},
+ {title:'Basement lounge',project:'basement-finish',image:'lower',beforeAlt:'Pine paneling and carpet below two high basement windows.',afterAlt:'Navy media cabinets opposite an open oak stair rail, with a walnut beverage bar under the windows.',description:'Opening up the stair rail lets daylight reach the steps. The bar fits beneath the existing windows, leaving the long wall for a TV and built-in storage.'},
+ {title:'Laundry & mudroom',project:'laundry',image:'laundry',beforeAlt:'A wire shelf above mismatched laundry machines and shoes beside the back door.',afterAlt:'Green cabinets frame a folding counter beside oak cubbies and a bench on a herringbone brick floor.',description:'Front-loading machines make room for a folding counter. An oak bench gives everyone a place to sit and take off muddy boots by the back door.'},
+ {title:'Bedroom built-ins',project:'bedroom',image:'suite',beforeAlt:'A bulky oak headboard, pink carpet and vertical blinds overlooking the foothills.',afterAlt:'Walnut wardrobes flank a softly lit plaster arch and two floating nightstands.',description:'Full-height wardrobes add storage on both sides of the bed. Reading lights tuck into the arch, keeping the nightstands clear.'},
+ {"title": "Open ranch layout", "project": "whole-home", "image": "ranch", "beforeAlt": "Dark partitions and mixed flooring divide the kitchen and living room.", "afterAlt": "A long island connects the kitchen to the dining area, with oak flooring running through all three spaces.", "description": "A long island connects the kitchen to the dining area, with oak flooring running through all three spaces."},
+ {"title": "Walk-in closet", "project": "closet", "image": "closet", "beforeAlt": "Wire shelves carry clothes on both sides of a narrow closet.", "afterAlt": "Drawers fit beneath the window, with lit hanging space and adjustable shoe shelves along the sides.", "description": "Drawers fit beneath the window, with lit hanging space and adjustable shoe shelves along the sides."},
+ {"title": "Stone fireplace", "project": "fireplace", "image": "hearth", "beforeAlt": "A brass fire screen sits against a red brick wall.", "afterAlt": "Pale limestone frames the firebox between the two windows. A thick wood mantel adds a display shelf.", "description": "Pale limestone frames the firebox between the two windows. A thick wood mantel adds a display shelf."},
+ {"title": "North End bungalow", "project": "whole-home", "image": "bungalow", "beforeAlt": "Pink walls and carpet surround the original dining room opening.", "afterAlt": "Restored wood trim and matching floors carry the eye from the front room through to the kitchen.", "description": "Restored wood trim and matching floors carry the eye from the front room through to the kitchen."},
+ {"title": "Galley kitchen", "project": "kitchen-remodel", "image": "galley", "beforeAlt": "White laminate cabinets line a narrow kitchen.", "afterAlt": "Deep teal cabinets and a brick floor frame a clear path to the garden door.", "description": "Deep teal cabinets and a brick floor frame a clear path to the garden door."},
+ {"title": "Terrazzo bath", "project": "bathroom-remodel", "image": "shower", "beforeAlt": "Peach tile and a wide vanity fill the guest bath.", "afterAlt": "Green tile wraps the tub, and a floating vanity leaves more floor visible.", "description": "Green tile wraps the tub, and a floating vanity leaves more floor visible."},
+ {"title": "Coffee pantry", "project": "pantry", "image": "pantry", "beforeAlt": "Open shelves line a pantry off the kitchen.", "afterAlt": "A coffee counter and deep drawers make space for appliances and dry goods.", "description": "A coffee counter and deep drawers make space for appliances and dry goods."},
+ {"title": "Library office", "project": "office", "image": "office", "beforeAlt": "A freestanding desk and filing cabinet sit beside a large window.", "afterAlt": "Walnut shelves rise above a built-in desk, with drawers and a second work surface under the window.", "description": "Walnut shelves rise above a built-in desk, with drawers and a second work surface under the window."},
+ {"title": "Dormer retreat", "project": "attic", "image": "attic", "beforeAlt": "Unfinished roof slopes cut into the attic storage space.", "afterAlt": "Low cabinets fit under the eaves and a window seat anchors the reading area.", "description": "Low cabinets fit under the eaves and a window seat anchors the reading area."},
+ {"title": "Brick ranch exterior", "project": "whole-home", "image": "exterior", "beforeAlt": "A low porch shades a brick ranch beside a single garage.", "afterAlt": "A timber entry, metal roof and wood garage door give the original brick a new setting.", "description": "A timber entry, metal roof and wood garage door give the original brick a new setting."},
+ {"title": "Breakfast nook", "project": "dining room", "image": "dining", "beforeAlt": "A glass table sits between three bay windows.", "afterAlt": "Bench storage follows the bay and leaves room to pull up extra chairs.", "description": "Bench storage follows the bay and leaves room to pull up extra chairs."},
+ {"title": "Garage workshop", "project": "garage", "image": "garage", "beforeAlt": "Clutter crowds a bare garage with a stained floor.", "afterAlt": "A workbench and tall cabinets keep the floor clear for parking.", "description": "A workbench and tall cabinets keep the floor clear for parking."},
+ {"title": "Oak staircase", "project": "entryway", "image": "entry", "beforeAlt": "A half wall encloses a carpeted split-level staircase.", "afterAlt": "Oak treads and open black railings let light from the landing reach the lower stairs.", "description": "Oak treads and open black railings let light from the landing reach the lower stairs."},
+ {"title": "Soaking tub bath", "project": "bathroom-remodel", "image": "primary", "beforeAlt": "A tiled tub deck fills the space under an arched window.", "afterAlt": "A freestanding tub opens up the floor between the window and the double vanity.", "description": "A freestanding tub opens up the floor between the window and the double vanity."}
+];
+function mountRoomComparison(records,preview=false){
+ const kinds=['kitchen-remodel','bathroom-remodel','whole-home','addition'];
+ const safe=src=>typeof src==='string'&&/^\/images\/completed\/[a-z0-9-]+\.webp$/.test(src);
+ const projects=preview?records:records.filter(p=>p?.approvedForPublicUse===true&&p.sameRoomVerified===true&&
+   p.alignmentReviewed===true&&kinds.includes(p.project)&&safe(p.before)&&safe(p.after)&&p.before!==p.after&&
+   [p.title,p.description,p.beforeAlt,p.afterAlt].every(t=>typeof t==='string'&&t.trim().length));
+ const gallery=one('#gallery');
+ if(!gallery||!projects.length)return;
+ const panel=document.createElement('details');
+ panel.className='scope-options wrap room-compare '+(preview?'idea-panel':'completed-rooms');
+ panel.innerHTML='<summary>Completed remodels · Before and after</summary><div class="room-proof"><label>Choose a project<select></select></label><div class="room-stage" hidden><img alt=""><img alt=""></div><p role="status"></p><label>Compare photos<input type="range" min="0" max="100" value="50"></label><div class="room-actions"><button type="button">Before</button><button type="button">Split view</button><button type="button">After</button></div><p></p><a class="btn dark">Estimate a similar project</a></div>';
+ if(preview){
+   panel.id='design-comparisons';
+   one('summary',panel).textContent=brand===3?'Compare cabinetry designs':'Compare before and after designs';
+   one('label',panel).firstChild.textContent='Boise design ideas · AI previews';
+   one('.room-stage',panel).classList.add('idea-stage');
+   one('.room-actions',panel).insertAdjacentHTML('afterend','<details class="build-steps"><summary>During construction</summary><div class="build-grid"></div></details>');
+ }
+ const [name,slider,stage,notice,actions,caption,estimate]=['select','input','.room-stage','[role=status]','.room-actions','p:last-of-type','a'].map(s=>one(s,panel));
+ const [before,after]=all('img',stage);
+ for(const [i,p] of projects.entries())name.add(new Option(p.title,String(i)));
+ const reveal=n=>{
+   slider.value=String(n);
+   stage.style.setProperty('--reveal',n+'%');
+   before.style.clipPath='inset(0 '+(100-n)+'% 0 0)';
+   slider.setAttribute('aria-valuetext',n===0?'After':n===100?'Before':n+'% before');
+   all('button',actions).forEach((b,i)=>b.setAttribute('aria-pressed',String(n===100-i*50)));
+ };
+ slider.oninput=()=>reveal(+slider.value);
+ all('button',actions).forEach((b,i)=>b.onclick=()=>reveal(100-i*50));
+ const steps=one('.build-steps',panel);
+ const asset=(p,n)=>'/p5-studio/concepts/'+p.image+'-'+n+'.webp';
+ if(steps)steps.ontoggle=()=>{
+    const grid=one('.build-grid',steps);
+    if(!steps.open||grid.children.length)return;
+    const p=projects[name.selectedIndex];
+    for(const n of [1,2]){
+      const figure=document.createElement('figure'),label=document.createElement('figcaption'),img=new Image();
+      label.textContent=n===1?'1. Removal and prep':'2. Installation';
+      img.alt=p.title+', '+label.textContent.slice(3).toLowerCase()+' (AI preview)';
+      img.onerror=()=>img.replaceWith('Preview unavailable');
+      img.src=asset(p,n);
+      figure.append(img,label);grid.append(figure);
+    }
+ };
+ let seq=0;
+ async function loadProject(){
+   const p=projects[name.selectedIndex],ticket=++seq;
+   panel.setAttribute('aria-busy','true');
+   stage.hidden=actions.hidden=slider.parentElement.hidden=!preview;
+   caption.textContent=p.description;
+   if(steps){steps.open=false;one('.build-grid',steps).replaceChildren()}
+   const label={'kitchen-remodel':'kitchen','bathroom-remodel':'bathroom','basement-finish':'basement','whole-home':'home remodel',addition:'addition'}[p.project];
+   if(brand===3){
+     const type=p.project==='kitchen-remodel'?'kitchen-cabinets':p.project==='bathroom-remodel'?'bathroom-vanity':'built-ins';
+     estimate.href='/instant-estimate?project='+type;
+     estimate.textContent=type==='built-ins'?'Estimate my built-ins':type==='bathroom-vanity'?'Estimate my vanity':'Estimate my cabinets';
+   }else if(label&&p.image!=='exterior'){
+     estimate.href=estimator+'?project='+p.project;
+     estimate.textContent='Estimate my '+label;
+   }else{
+     estimate.href=brand===0?'/quote':'/#request';
+     estimate.textContent='Request a quote';
+   }
+   notice.textContent='Loading both views…';
+   before.alt=p.beforeAlt;after.alt=p.afterAlt;if(preview){before.src=asset(p,0);after.src=asset(p,3)}
+   else{before.src=p.before;after.src=p.after}
+   try{
+     await Promise.all([before.decode(),after.decode()]);
+     if(seq!==ticket)return;
+     if(Math.abs(before.naturalWidth/before.naturalHeight-after.naturalWidth/after.naturalHeight)>.01)throw Error();
+     panel.removeAttribute('aria-busy');
+     stage.hidden=false;actions.hidden=false;slider.parentElement.hidden=false;
+     notice.textContent='';reveal(50);
+   }catch{
+     if(seq!==ticket)return;
+     panel.removeAttribute('aria-busy');
+     stage.hidden=actions.hidden=slider.parentElement.hidden=true;
+     notice.textContent='These views are unavailable. You can still ask about your project.';
+   }
+ }
+ if(preview){
+   const anchor=p=>'#design-comparisons/'+p.image;
+   const chosen=projects.findIndex(p=>anchor(p)===location.hash);
+   if(chosen>=0)name.selectedIndex=chosen;
+   const share=document.createElement('button');
+   share.type='button';share.className='share-design';share.textContent='Copy design link';
+   const feedback=document.createElement('span');
+   feedback.setAttribute('role','status');
+   const manual=document.createElement('input');
+   manual.type='text';manual.readOnly=true;manual.hidden=true;
+   manual.setAttribute('aria-label','Design link');
+   estimate.after(share,feedback,manual);
+   share.onclick=async()=>{
+     const project=projects[name.selectedIndex];
+     const url=location.origin+'/'+anchor(project);
+     manual.hidden=true;
+     try{
+       await navigator.clipboard.writeText(url);
+       if(project===projects[name.selectedIndex])feedback.textContent='Link copied';
+     }catch{
+       if(project!==projects[name.selectedIndex])return;
+       manual.value=url;manual.hidden=false;manual.focus();manual.select();
+       feedback.textContent='Select and copy this link';
+     }
+   };
+   name.onchange=()=>{
+     manual.hidden=true;feedback.textContent='';
+     try{history.replaceState(history.state,'',location.pathname+location.search+anchor(projects[name.selectedIndex]))}catch{}
+     loadProject();
+   };
+ }else name.onchange=loadProject;
+ panel.ontoggle=()=>{
+   if(!panel.open)return;
+   if(!before.hasAttribute('src'))loadProject();
+   const controls=one('.room-proof',panel);
+   if(panel.getBoundingClientRect().top<78||controls.getBoundingClientRect().top>145)
+     (innerHeight<680?controls:panel).scrollIntoView({block:'start',behavior:'instant'});
+ };
+ gallery.append(panel);
+ if(preview){
+   const fromLink=()=>{
+     const index=projects.findIndex(p=>location.hash==='#design-comparisons/'+p.image);
+     if(index<0&&location.hash!=='#design-comparisons')return;
+     if(index>=0&&name.selectedIndex!==index){
+       name.selectedIndex=index;
+       name.dispatchEvent(new Event('change'));
+     }
+     panel.open=true;
+     (innerHeight<680?one('.room-proof',panel):panel).scrollIntoView({block:'start',behavior:'instant'});
+   };
+   bind(window,'hashchange',fromLink);
+   fromLink();
+ }
+ disposals.push(()=>{seq++;panel.remove()});
+}
+const roomOrder='kitchen galley bath shower primary ranch bungalow exterior closet hearth living lower laundry suite pantry office attic dining garage entry'.split(' ');
+const featured=roomOrder.map(key=>designIdeas.find(p=>p.image===key));
+mountRoomComparison(brand===3?featured.filter(p=>'kitchen galley bath shower laundry suite closet pantry office dining garage'.split(' ').includes(p.image)):featured,true);
+mountRoomComparison(verifiedPairs);
+
+}
 function alignOptions(){
  if(!optionsPanel.open)return;
  const box=optionsPanel.getBoundingClientRect();
