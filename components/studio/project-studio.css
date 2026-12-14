@@ -1412,3 +1412,48 @@ main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity
 .p5-study .company-copy h3{min-width:0;overflow-wrap:anywhere;hyphens:auto}
 .p5-adu-info .p5-size label{grid-template-columns:minmax(0,1fr)}
 .p5-adu-info .p5-size input{min-width:0;box-sizing:border-box}
+
+.p5-study .room-compare .room-proof{width:min(760px,100%);margin:16px auto 24px;color:#383837}
+.p5-study .room-proof [hidden]{display:none!important}
+.p5-study .room-proof label{font:600 17px/1.4 var(--sans);display:block}
+.p5-study .room-proof select,.p5-study .room-proof input{display:block;width:100%;min-height:48px;accent-color:var(--accent-ink);margin:6px 0 12px;font:inherit}
+.p5-study .room-proof select{padding:8px;color:#383837;background:white;border:1px solid #706859;border-radius:4px}
+.p5-study .room-stage{position:relative;overflow:hidden}
+.p5-study .room-stage img{display:block;width:100%;height:auto}
+.p5-study .room-stage img+img{position:absolute;inset:0;height:100%;object-fit:contain}
+.p5-study .room-actions{display:flex;gap:4px;justify-content:space-between;flex-wrap:wrap}
+.p5-study .room-actions button{font:600 16px/1.4 var(--sans);min-height:48px;padding:0 4px;color:var(--accent-ink);text-decoration:underline}
+.p5-study .room-actions button[aria-pressed=true]{color:#383837;text-decoration:none;border-bottom:3px solid var(--accent-ink)}
+.p5-study .room-proof p{margin-block:12px}
+
+.p5-study .room-compare,.p5-study .room-proof{scroll-margin-top:4px}
+.p5-study .room-proof p[role=status]:empty{display:none}
+.p5-study .room-stage img:first-child{position:relative;z-index:1}
+.p5-study .room-stage::after{z-index:2;position:absolute;content:"";top:0;bottom:0;left:var(--reveal,50%);width:2px;background:white;box-shadow:0 0 4px #38383788;pointer-events:none}
+.p5-study .idea-stage{aspect-ratio:3/2}
+.p5-study .room-stage.idea-stage img{width:100%;height:100%;object-fit:cover;object-position:center top}
+.p5-study .room-stage.idea-stage img+img{object-position:center bottom}
+.p5-study .room-proof .room-stage+*+label{display:block;margin-top:6px}
+.p5-study .room-proof label:has(input[type=range]){font-size:0}
+.p5-study .room-proof input[type=range]{margin-block:0;cursor:ew-resize}
+.p5-study .room-proof .room-actions button:focus-visible,.p5-study .room-proof input:focus-visible{outline:3px solid var(--accent-ink);outline-offset:2px}
+@media(max-width:540px){.p5-study .room-proof .btn{width:100%;margin:0}.p5-study .room-compare .room-proof{margin-top:2px}.p5-study .room-proof p{font-size:16px;line-height:1.45}}
+
+@media(max-height:680px){.p5-study .room-compare>summary{padding-block:10px}.p5-study .room-proof select{margin:0 0 4px;min-height:48px;padding-block:4px}.p5-study .room-proof input[type=range]{min-height:48px}.p5-study .room-proof label:has(input[type=range]){margin-top:0}.p5-study .room-proof .room-actions button{min-height:44px}}
+.p5-study .room-proof select{min-width:0;max-width:100%;text-overflow:ellipsis}
+.p5-study .build-steps{border-block:1px solid #38383744;margin-block:12px}
+.p5-study .room-compare .build-steps>summary{display:flex;align-items:center;justify-content:space-between;list-style:none;font:600 17px/1.4 var(--sans);color:#383837;cursor:pointer;padding:12px 0}
+.p5-study .build-steps>summary::-webkit-details-marker{display:none}
+.p5-study .room-compare .build-steps>summary::after{content:"+";font-size:21px}
+.p5-study .room-compare .build-steps[open]>summary::after{content:"−"}
+.p5-study .build-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:16px;padding-bottom:16px}
+.p5-study .build-grid figure{margin:0;min-width:0}
+.p5-study .build-grid img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+.p5-study .build-grid figcaption{font:500 16px/1.5 var(--sans);padding-top:6px;color:#383837}
+
+.p5-study .room-proof .share-design{min-height:48px;color:var(--accent-ink);font:600 16px/1.4 var(--sans);text-decoration:underline;text-underline-offset:4px;margin-inline:16px;vertical-align:middle}
+.p5-study .room-proof .share-design:focus-visible,.p5-study .room-compare summary:focus-visible{outline:3px solid var(--accent-ink);outline-offset:2px}
+.p5-study .room-proof [readonly]{padding:8px;border:1px solid #706859;background:#fff;color:#383837}
+.p5-study .room-proof .share-design+span{font:500 16px/1.5 var(--sans)}
+.p5-study .room-proof .build-steps summary,.p5-study .room-proof .build-grid figure{scroll-margin-block:96px}
+@media(max-width:540px){.p5-study .room-proof .share-design{display:block;margin:4px auto}.p5-study .room-proof .share-design+span{display:block;text-align:center}}
