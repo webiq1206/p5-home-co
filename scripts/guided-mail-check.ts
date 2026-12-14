@@ -30,10 +30,18 @@ export function checkRow([brand, project, answers]: typeof cases[number]) {
   };
 }
 
+function allowedInbox(to: string) {
+  return /^hello\+estimate-check-(?:p5|remodeling|construction|cabinet|handyman)@p5homeco\.com$/.test(to);
+}
+
 async function run() {
   const [action, batch, only] = process.argv.slice(2);
   if (action !== "verify-p5-inbox" || !/^[A-Za-z0-9]{6,24}$/.test(batch || "")) throw Error("Explicit verification and batch identifier required.");
   if (only && !cases.some(([brand]) => brand === only)) throw Error("Unknown site");
+  const addresses = cases.map(([brand]) => "hello+estimate-check-" + brand + "@p5homeco.com");
+  if (new Set(addresses).size !== 5 || addresses.length !== 5 || !addresses.every(allowedInbox)) {
+    throw Error("Invalid P5 test inbox configuration");
+  }
   const smtp = smtpTransport();
   if (!smtp) throw Error("Workspace SMTP unavailable.");
   for (const entry of cases) {
@@ -44,7 +52,7 @@ async function run() {
     const result = await sendCustomerEstimate(row, url, {
       name: "P5 controlled delivery check",
       async send(to, message) {
-        if (to !== row.email || !/^hello\+estimate-check-[a-z]+@p5homeco\.com$/.test(to)) throw Error("Test mailbox only");
+        if (to !== row.email || !allowedInbox(to)) throw Error("Test mailbox only");
         if (message.attachments?.length !== 1) throw Error("Missing attachment");
         return smtp.send(to, { ...message, subject: "[QA " + batch + "] " + message.subject });
       },
