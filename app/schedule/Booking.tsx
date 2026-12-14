@@ -19,6 +19,7 @@ export default function Booking({ phone = false }: { phone?: boolean }) {
       </section>
       <iframe title={title + " calendar"} src={HUBSPOT_CALENDAR + "?embed=true"} referrerPolicy="no-referrer" />
       <footer>
+        <a href="tel:+12084771169">Call P5 at (208) 477-1169</a>
         <a href={phone ? "/schedule/walkthrough" : "/schedule/phone"}>
           {phone ? "Switch to a 1-hour home walkthrough" : "Switch to a 15-minute phone call"}
         </a>
