@@ -447,7 +447,8 @@ function mountRoomComparison(records,preview=false){
  let seq=0;
  async function loadProject(){
    const p=projects[name.selectedIndex],ticket=++seq;
-   stage.hidden=true;actions.hidden=true;slider.parentElement.hidden=true;
+   panel.setAttribute('aria-busy','true');
+   stage.hidden=actions.hidden=slider.parentElement.hidden=!preview;
    caption.textContent=p.description;
    if(steps){steps.open=false;one('.build-grid',steps).replaceChildren()}
    const label={'kitchen-remodel':'kitchen','bathroom-remodel':'bathroom','basement-finish':'basement','whole-home':'home remodel',addition:'addition'}[p.project];
@@ -469,9 +470,15 @@ function mountRoomComparison(records,preview=false){
      await Promise.all([before.decode(),after.decode()]);
      if(seq!==ticket)return;
      if(Math.abs(before.naturalWidth/before.naturalHeight-after.naturalWidth/after.naturalHeight)>.01)throw Error();
+     panel.removeAttribute('aria-busy');
      stage.hidden=false;actions.hidden=false;slider.parentElement.hidden=false;
      notice.textContent='';reveal(50);
-   }catch{if(seq===ticket)notice.textContent='These views are unavailable. You can still ask about your project.'}
+   }catch{
+     if(seq!==ticket)return;
+     panel.removeAttribute('aria-busy');
+     stage.hidden=actions.hidden=slider.parentElement.hidden=true;
+     notice.textContent='These views are unavailable. You can still ask about your project.';
+   }
  }
  if(preview){
    const anchor=p=>'#design-comparisons/'+p.image;
@@ -512,9 +519,19 @@ function mountRoomComparison(records,preview=false){
      (innerHeight<680?controls:panel).scrollIntoView({block:'start',behavior:'instant'});
  };
  gallery.append(panel);
- if(preview&&(location.hash==='#design-comparisons'||projects.some(p=>location.hash==='#design-comparisons/'+p.image))){
-   panel.open=true;
-   panel.scrollIntoView({block:'start',behavior:'instant'});
+ if(preview){
+   const fromLink=()=>{
+     const index=projects.findIndex(p=>location.hash==='#design-comparisons/'+p.image);
+     if(index<0&&location.hash!=='#design-comparisons')return;
+     if(index>=0&&name.selectedIndex!==index){
+       name.selectedIndex=index;
+       name.dispatchEvent(new Event('change'));
+     }
+     panel.open=true;
+     (innerHeight<680?one('.room-proof',panel):panel).scrollIntoView({block:'start',behavior:'instant'});
+   };
+   bind(window,'hashchange',fromLink);
+   fromLink();
  }
  disposals.push(()=>{seq++;panel.remove()});
 }
