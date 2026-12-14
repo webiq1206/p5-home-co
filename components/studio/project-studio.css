@@ -1408,3 +1408,7 @@ main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity
  .p5-study #brief .brief-actions{gap:4px 16px}
  .p5-study #brief .plan-data p{margin-top:8px;padding-bottom:8px}
 }
+
+.p5-study .company-copy h3{min-width:0;overflow-wrap:anywhere;hyphens:auto}
+.p5-adu-info .p5-size label{grid-template-columns:minmax(0,1fr)}
+.p5-adu-info .p5-size input{min-width:0;box-sizing:border-box}
