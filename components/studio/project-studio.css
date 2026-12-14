@@ -1457,3 +1457,18 @@ main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity
 .p5-study .room-proof .share-design+span{font:500 16px/1.5 var(--sans)}
 .p5-study .room-proof .build-steps summary,.p5-study .room-proof .build-grid figure{scroll-margin-block:96px}
 @media(max-width:540px){.p5-study .room-proof .share-design{display:block;margin:4px auto}.p5-study .room-proof .share-design+span{display:block;text-align:center}}
+
+/* Size the image to leave the selector, divider and buttons together. */
+.p5-study .room-compare .room-proof>label{margin:0;padding:0;border:0;background:none}
+.p5-study .room-compare .room-proof>label:has(input[type=range]){margin:0;padding:0;border:0}
+.p5-study .room-compare .room-proof>.room-actions{margin:0}
+.p5-study .room-compare .room-proof input[type=range]{padding:0;border:0}
+@media(min-width:640px){
+  .p5-study .room-compare .room-proof{width:min(100%,clamp(396px,calc(150svh - 528px),760px));margin-block:8px 24px}
+  .p5-study .room-proof>label:first-child{display:flex;align-items:center;gap:16px}
+  .p5-study .room-compare .room-proof select{flex:1;width:auto;margin-block:0}
+  .p5-study .room-compare .room-stage{margin-top:12px}
+}
+@media(min-width:640px) and (max-height:800px){
+  .p5-study .room-compare>summary{padding-block:12px}
+}
