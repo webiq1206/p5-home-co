@@ -15,7 +15,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { trackAcceptedInquiry } from "@/app/analytics";
-import { familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
+import { plannerAnswers } from "./plannerAnswers";
+import { BRAND_CONFIGS, familyOrigins, type BrandConfig } from "@/app/lib/estimator/brands";
 import { FLOWS, tradeCards } from "@/app/lib/estimator/flows";
 import {
   TIER_LABELS,
@@ -196,12 +197,41 @@ export default function GuidedEstimator({
   const [trade, setTrade] = useState<string | null>(preset ? preset.group : startTrade ?? (trades.length === 1 ? trades[0].id : null));
   const [flow, setFlow] = useState<ProjectFlow | null>(preset);
   const [taskGroup, setTaskGroup] = useState<string | null>(null);
+  const [shortList, setShortList] = useState(false);
+  const [activeJob, setActiveJob] = useState("");
   const [answers, setAnswers] = useState<Answers>({});
   const [tier, setTier] = useState<Tier>("mid");
   const [address, setAddress] = useState("");
   const [property, setProperty] = useState<PropertyFacts | null>(null);
   // A visitor who chose a trade on the page before starts on the second screen; Back still reaches the first.
   const [index, setIndex] = useState(startTrade ? 1 : 0);
+  const [recap, setRecap] = useState("");
+  const plannerApplied = useRef(false);
+  useEffect(() => {
+    if (!embedded || !initialProject || plannerApplied.current || index !== 0) return;
+    const site = BRAND_CONFIGS[brand.id]?.site;
+    if (!site || brand.id === "p5") return;
+    const www = site.replace("https://", "https://www.");
+    const parentOrigin = document.referrer.startsWith(www + "/") ? www : site;
+    const receive = (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== parentOrigin) return;
+      if (plannerApplied.current || event.data?.type !== "p5-plan" || event.data.project !== initialProject) return;
+      const plan = plannerAnswers(brand.id, initialProject, event.data.values);
+      if (!plan) return;
+      plannerApplied.current = true;
+      setAnswers(plan.answers);
+      setRecap(plan.recap);
+      if (plan.answers.tasks) {
+        const selected = plan.answers.tasks as Record<string, number>;
+        const tasks = preset?.questions.find((q) => q.kind === "tasks");
+        if (tasks?.kind === "tasks") setTaskGroup(tasks.options.find((o) => selected[o.id])?.group ?? null);
+      }
+    };
+    window.addEventListener("message", receive);
+    window.parent.postMessage({ type: "p5-plan-ready", project: initialProject }, parentOrigin);
+    return () => window.removeEventListener("message", receive);
+  }, [brand.id, embedded, initialProject, index, preset]);
+
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [estimate, setEstimate] = useState<CustomerEstimate | null>(null);
   const [contact, setContact] = useState({ firstName: "", lastName: "", email: "", phone: "", marketingConsent: false, company_website: "" });
@@ -229,6 +259,9 @@ export default function GuidedEstimator({
     const fit = () => {
       const node = shell.current;
       if (!node) return;
+      const available = embedded ? room.current ?? 640 : window.innerHeight - Math.max(0, node.getBoundingClientRect().top + window.scrollY);
+      // Use the space the parent actually gives this frame, even before the frame resizes.
+      setShortList(node.clientWidth < 720 && (node.clientWidth < 390 || available < 720));
       if (embedded) {
         node.style.setProperty("--ge-height", `${room.current ?? 640}px`);
         return;
@@ -363,6 +396,7 @@ export default function GuidedEstimator({
 
   const answer = (id: string, value: Answers[string], advance: boolean) => {
     touch();
+    if (recap && ["size", "scope", "tasks", "sqft"].includes(id)) setRecap("");
     setAnswers((current) => ({ ...current, [id]: value }));
     if (advance) forward();
   };
@@ -571,9 +605,18 @@ export default function GuidedEstimator({
       );
     } else {
       title = "What is the property address?";
-      help = "Start typing and choose your address from the list.";
+      help = recap ? "From your plan · " + recap : "Start typing and choose your address from the list.";
       body = (
         <div className={styles.field}>
+          {recap && <button type="button" className={styles.clearPlan} onClick={() => {
+            setRecap("");
+            setAnswers({});
+            setTaskGroup(null);
+            setActiveJob("");
+            const site = BRAND_CONFIGS[brand.id].site;
+            const www = site.replace("https://", "https://www.");
+            window.parent.postMessage({ type: "p5-plan-cleared" }, document.referrer.startsWith(www + "/") ? www : site);
+          }}>Clear plan choices</button>}
           <label htmlFor="ge-address" className={styles.label}>
             Property address
           </label>
@@ -628,6 +671,10 @@ export default function GuidedEstimator({
     if (q.kind === "choice") {
       body = <Cards options={q.options} selected={answers[q.id] as string | undefined} onPick={(id) => answer(q.id, id, true)} label={q.prompt} images={imageSet} />;
     } else if (q.kind === "number") {
+      if (flow?.id === "custom-home" && q.id === "sqft") {
+        title = "Heated living area";
+        help = "Leave out the garage. We’ll confirm your square footage before final pricing.";
+      }
       const value = Number(resolved[q.id] ?? q.default);
       const set = (n: number) => answer(q.id, Math.min(q.max, Math.max(q.min, n)), false);
       body = (
@@ -674,26 +721,48 @@ export default function GuidedEstimator({
       const groups = [...new Set(q.options.map((o) => o.group))];
       const open = taskGroup && groups.includes(taskGroup) ? taskGroup : groups[0];
       const inGroup = (group: string) => q.options.filter((o) => o.group === group).reduce((sum, o) => sum + (counts[o.id] ?? 0), 0);
-      // One group of jobs on screen at a time, so the list never needs scrolling.
+      // Keep all quantities while short screens browse by job instead of compressing the cards.
+      const currentJob = q.options.find((o) => o.id === activeJob)
+        ?? q.options.find((o) => counts[o.id]) ?? q.options[0];
+      if (shortList) title = "Build your repair list";
       body = (
         <div className={styles.tasks}>
+          {shortList ? (
+            <label className={styles.jobPicker}>
+              Choose a job to add or edit
+              <select value={currentJob.id} onChange={(e) => {
+                const job = q.options.find((o) => o.id === e.target.value);
+                if (job) { setActiveJob(job.id); setTaskGroup(job.group); }
+              }}>
+                {groups.map((group) => (
+                  <optgroup label={group} key={group}>
+                    {q.options.filter((o) => o.group === group).map((o) => (
+                      <option key={o.id} value={o.id}>{counts[o.id] ? counts[o.id] + " × " : ""}{o.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          ) : (
           <div className={styles.tabs} role="tablist" aria-label="Kinds of job">
             {groups.map((group) => (
-              <button key={group} type="button" role="tab" aria-selected={group === open} className={styles.tab} data-selected={group === open || undefined} onClick={() => setTaskGroup(group)}>
+              <button key={group} type="button" role="tab" aria-selected={group === open} className={styles.tab} data-selected={group === open || undefined} onClick={() => { setTaskGroup(group); setActiveJob(q.options.find((o) => o.group === group)?.id ?? ""); }}>
                 {group}
                 {inGroup(group) ? <span className={styles.badge}>{inGroup(group)}</span> : null}
               </button>
             ))}
           </div>
-          <ul className={styles.taskList} role="tabpanel" aria-label={open}>
+          )}
+          <ul className={styles.taskList} data-single={shortList || undefined} role={shortList ? "list" : "tabpanel"} aria-label={shortList ? currentJob.group : open}>
             {q.options
-              .filter((o) => o.group === open)
+              .filter((o) => shortList ? o.id === currentJob.id : o.group === open)
               .map((o) => {
                 const n = counts[o.id] ?? 0;
                 return (
                   <li key={o.id} className={styles.task} data-selected={n > 0 || undefined}>
                     <button type="button" className={styles.taskMain} aria-pressed={n > 0} onClick={() => setCount(o.id, n > 0 ? 0 : 1, o.max)}>
                       <span className={styles.cardLabel}>{o.label}</span>
+                      {shortList && <span className={styles.cardHint}>{n ? "Remove from list" : "Add to list"}</span>}
                       {o.hint ? <span className={styles.cardHint}>{o.hint}</span> : null}
                     </button>
                     {n > 0 && o.max > 1 ? (

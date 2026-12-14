@@ -205,7 +205,7 @@ function cottage(){
  model=floorplan([20,30,40][n],20,false,true);
  field('cottage-plan').innerHTML=model.svg;
  const note=['Studio · 20 × 20 ft','One bedroom · 30 × 20 ft','Two bedrooms · 40 × 20 ft'][n];
- field('plan-note').textContent=note;summary.push('Space study · '+note);
+ field('plan-note').textContent=note;summary.push([400,600,800][n]+' sq ft ADU · '+note);
  field('size-explain').textContent=n===1?'The detached cottage estimate covers about 600 sq ft. Compare an attached suite or a garage conversion, too.':'This footprint needs a custom estimate. The standard detached cottage budget covers 600 sq ft.';
  field('size-estimate').textContent=n===1?'Estimate this cottage':'Request a custom '+[400,600,800][n]+' sq ft quote';
 
@@ -229,6 +229,124 @@ function recommend(n){
  one('#go').href=path+(n===1?'?room=bathroom':'')+'#studio';
  if(plan.room!=null||(!plan.idea&&!plan.fav.length))summary.push(name,why)
 }
+// Handoff stays in this tab. Only bounded numeric options are offered to the
+// estimator. Notes enter a quote draft only on explicit request.
+const scopes = ['New custom home','Bathroom remodel','Custom cabinets or built-ins','Home repairs or handyman work','Accessory dwelling unit (ADU)','Kitchen remodel'];
+const repairs = ['Sticking door','Shelf installation','Faucet replacement','Small drywall patch'];
+function trades(){
+ const main=plan.room||0, other=Number(value('second-trade'));
+ const ids=other>=0&&other!==main?[main,other]:[main];
+ const lead=[0,4,5,1,2,3].find(id=>ids.includes(id));
+ return {ids,lead,project:scopes[lead]};
+}
+function optionIndex(id){return Number(value(id))||0}
+function transferOptions(project){
+ if(brand===1&&project==='custom-home')return [Number(value('sqft')),plan.Style||0,Number(value('layout')==='closed'),optionIndex('lot-status')];
+ if(brand===2&&project==='kitchen-remodel'&&optionIndex('kitchen-scope'))return [optionIndex('kitchen-scope')];
+ if(brand===3&&project==='kitchen-cabinets')return [plan.Finish||0,optionIndex('door'),optionIndex('metal'),optionIndex('run-size')];
+ if(brand===4&&project==='handyman'){
+  const values=repairs.map((_,i)=>optionIndex('job-'+i));
+  if(values.some(Boolean))return values;
+ }
+ return null;
+}
+function addDetails(){
+ if(brand===0){
+  const {ids,lead}=trades();
+  const other=field('second-trade');
+  if(other.value===String(ids[0])){other.value='-1';plan['second-trade']='-1'}
+  for(const opt of other.options)opt.disabled=opt.value===String(ids[0]);
+  if(ids.length===2){
+   const work=ids.map(id=>scopes[id]).join(' + ');
+   const reason=lead===0?'The house plans set the scope for the other work.':lead===4?'Start with how the new living space fits on the property.':(lead===1||lead===5)?'Plan the room layout before ordering cabinets or scheduling repairs.':'Confirm the cabinet layout before scheduling the repairs.';
+   const explanation=teams[lead===5?1:lead][0]+' can lead. '+reason;
+   field('combined-scope').textContent=explanation;
+   summary.length=0;
+   summary.push(work,explanation);
+  }else field('combined-scope').textContent=ids[0]===2?'Choose Cabinet for cabinetry alone. Add a kitchen remodel if you need plumbing or layout changes.':'Choose the other work to see which team can lead.';
+ }else if(brand===1&&optionIndex('lot-status'))summary.push(choice('lot-status'));
+ else if(brand===2&&!(plan.space||0)&&optionIndex('kitchen-scope'))summary.push(choice('kitchen-scope'));
+ else if(brand===3&&optionIndex('run-size'))summary.push('Base cabinets · '+choice('run-size'));
+ else if(brand===4){
+  repairs.forEach((title,i)=>{const n=optionIndex('job-'+i);if(n)summary.push(title+' × '+n)});
+  if(!transferOptions('handyman'))summary.push('Choose jobs in the repair list or describe your repairs in the quote form.');
+ }
+ if(brand===2)field('scope-options').hidden=!!plan.space;
+}
+function refreshPhotos(){
+ if(brand!==4)return;
+ const preview=field('plan-photos')||document.createElement('div'),files=all('#previews button');
+ preview.id='plan-photos';one('.plan-data').append(preview);
+ preview.replaceChildren();
+ if(!files.length)return;
+ const tip=document.createElement('p');
+ tip.textContent='Preview only. Tap to remove. Attach photos separately in the request form.';
+ preview.append(tip);
+ const list=document.createElement('div');list.className='tray';preview.append(list);
+ for(const item of files){
+  const btn=document.createElement('button');btn.type='button';btn.setAttribute('aria-label',item.getAttribute('aria-label'));
+  btn.append(one('img',item).cloneNode());
+  btn.onclick=()=>{item.click();refreshPhotos();(one('button',list.parentNode||preview)||one('#brief [data-download]')).focus()};
+  list.append(btn);
+ }
+}
+function useQuote(){
+ const parts=brand===0?['Project · '+trades().ids.map(id=>scopes[id]).join(' + '),plan.idea].filter(Boolean):summary;
+ const details=parts.join('\n');
+ if(brand===0||brand===5){
+  const slug=brand===5?'adu':['custom-home','bathroom-remodel','custom-cabinets','handyman','adu','kitchen-remodel'][trades().lead];
+  const url=new URL('/quote/'+slug,location.origin);
+  if(details)try{
+   sessionStorage.setItem('p5:quote-plan',JSON.stringify({at:Date.now(),path:url.pathname,project:brand===5?scopes[4]:trades().project,summary:details}));
+   url.hash='review-plan';
+  }catch{}
+  location.assign(url.href);return;
+ }
+ const textarea=document.querySelector('form textarea[name="message"],form textarea#home-quote-project');
+ if(!textarea){location.assign(quote);return}
+ const previous=textarea.value.trim();
+ const last=textarea.dataset.plannerNote;
+ const manual=last&&previous.endsWith(last)?previous.slice(0,-last.length).trim():previous;
+ const next=[manual,details].filter(Boolean).join('\n\n');
+ const limit=textarea.maxLength>0?textarea.maxLength:1000;
+ const existing=document.getElementById('planner-length-note');
+ if(existing)existing.remove();
+ if(details&&!manual.includes(details)){
+  let insert=details;
+  if(next.length>limit){
+   // Keep the original in the planner and any text typed directly in the form.
+   // Put the selected work before the free text if only part of the plan fits.
+   const room=limit-manual.length-(manual?2:0);
+   const ordered=plan.idea?[...parts.slice(1),parts[0]].join('\n'):details;
+   insert=room>=Math.min(ordered.length,180)?ordered.slice(0,room-1).replace(/[\uD800-\uDBFF]$/,'').trimEnd()+'…':'';
+   const warning=document.createElement('p');
+   warning.id='planner-length-note';
+   warning.setAttribute('role','alert');
+   warning.textContent=(insert?'Only part of the plan fits. Review the shortened text before sending.':'Your draft is full. Make space to add your plan.')+' The full plan is still in the planner.';
+   textarea.insertAdjacentElement('afterend',warning);
+  }
+  if(insert){
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,[manual,insert].filter(Boolean).join('\n\n'));
+   textarea.dispatchEvent(new Event('input',{bubbles:true}));
+   textarea.dataset.plannerNote=insert;
+  }
+  const alertNote=document.getElementById('planner-length-note');
+  if(alertNote)textarea.addEventListener('input',()=>alertNote.remove(),{once:true});
+ }
+ field('brief').close();
+ const disclosure=textarea.closest('details');if(disclosure)disclosure.open=true;
+ textarea.focus({preventScroll:true});textarea.scrollIntoView({block:'center',behavior:'instant'});
+}
+
+const optionsPanel=field('scope-options');
+function alignOptions(){
+ if(!optionsPanel.open)return;
+ const box=optionsPanel.getBoundingClientRect();
+ if(box.top<88||box.bottom>innerHeight-84)optionsPanel.scrollIntoView({block:'start',behavior:'instant'});
+}
+optionsPanel.addEventListener('toggle',alignOptions);
+optionsPanel.addEventListener('change',()=>requestAnimationFrame(alignOptions));
+
 function renderPlan(){
  summary=[];
  for(const b of all('[data-field]'))plan[b.id]=b.value;
@@ -241,6 +359,7 @@ function renderPlan(){
    cottage();calculate();
 
  }
+ addDetails();
  if(plan.idea)summary.unshift('My project · '+plan.idea);
  if(plan.fav.length)summary.push('Saved inspiration · '+plan.fav.map(i=>images[i][1]).join(', '));
  const data=one('.plan-data');data.replaceChildren();
@@ -251,7 +370,7 @@ function renderPlan(){
 function download(file,content,mime){
  const href=URL.createObjectURL(new Blob([content],{type:mime}));const a=document.createElement('a');a.href=href;a.download=file;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000)
 }
-for(let b of all('[data-brief]'))b.onclick=()=>{if(b.closest('dialog'))b.closest('dialog').close();openPanel('brief')};
+for(let b of all('[data-brief]'))b.onclick=()=>{if(b.closest('dialog'))b.closest('dialog').close();renderPlan();refreshPhotos();openPanel('brief')};
 one('[data-download]').onclick=()=>download(company.replaceAll(' ','-')+'-plan.txt',[company,'Project plan','',...summary,'','Preliminary estimate only. Confirm scope and availability with P5 Home Co. No appointment has been booked.','(208) 477-1169'].join('\n'),'text/plain');
 function chooseProject(index){
  plan.room=index;
@@ -404,11 +523,20 @@ if(brand===2){
   b.onclick=()=>{
    const custom=brand===5&&b.id==='size-estimate'&&plan.Size!==1;
    const project=b.dataset.start;
-   const destination=new URL((custom||b.hasAttribute('data-contact'))?quote:estimator,location.origin);
+   if(custom||b.hasAttribute('data-contact')){useQuote();return}
+   const destination=new URL(estimator,location.origin);
+   const values=transferOptions(project);
+   if(values)try{
+    sessionStorage.setItem('p5:estimate-plan',JSON.stringify({at:Date.now(),project,values}));
+    destination.hash='from-studio';
+   }catch{}
    if(project&&!custom)destination.searchParams.set('project',project);
    location.assign(destination.href);
   };
  }
+ const carry=field('carry-estimate');
+ if(carry)carry.onclick=()=>one('[data-start]').click();
+ if(field('carry-quote'))field('carry-quote').onclick=useQuote;
  const followHash=()=>{
   const id=location.hash.slice(1);if(!id)return;
   const target=document.getElementById(id);

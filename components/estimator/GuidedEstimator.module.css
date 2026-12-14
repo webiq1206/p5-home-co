@@ -405,6 +405,7 @@
   padding: 0 12px;
 }
 .stepInput {
+  min-height: 44px;
   font: inherit;
   font-size: 26px;
   font-weight: 700;
@@ -449,7 +450,7 @@
   font: inherit;
   font-size: 14px;
   font-weight: 600;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid var(--ge-line);
@@ -531,6 +532,32 @@
   font-size: 22px;
   border-radius: 10px;
 }
+
+/* On short phones, keep job names and the quantity stepper on separate rows. */
+.jobPicker {
+  display: grid;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  min-width: 0;
+}
+.jobPicker select {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 12px;
+  background: white;
+  color: var(--ge-ink);
+  border: 1px solid var(--ge-ink-soft);
+  border-radius: 12px;
+  font: inherit;
+}
+.jobPicker select:focus-visible { outline: 2px solid var(--ge-accent-ink); outline-offset: 2px; }
+.taskList[data-single] { grid-auto-rows: max-content; }
+.taskList[data-single] .task { flex-direction: column; }
+.taskList[data-single] .taskMain { flex: none; min-height: 56px; padding: 8px 12px; }
+.taskList[data-single] .taskCount { justify-content: space-between; padding: 0 8px 8px; }
+.taskList[data-single] .taskMain:focus-visible { outline-offset: -4px; }
 
 /* ------------------------------------------------------------------ forms */
 .form {
@@ -1013,3 +1040,18 @@
 .uploadRetry { display: inline-flex; align-items: center; min-height: 44px; margin-left: 10px; padding: 0 16px; border: 1px solid var(--ge-ink); border-radius: 999px; background: transparent; color: var(--ge-ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .uploadNote { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: #e7f1ea; color: #1f4a33; font-size: 14px; font-weight: 600; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .uploadBar span { transition: none; } }
+
+.clearPlan {
+  display: block;
+  border: 0;
+  padding: 0 4px;
+  margin: 0 auto 8px;
+  cursor: pointer;
+  min-height: 44px;
+  color: var(--ge-ink);
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

@@ -263,12 +263,39 @@ export function ShortRequestForm({
   // reading it during render would make the server and client HTML differ.
   useEffect(() => {
     const restored = readDraft(defaultProject);
+    let planImported = false;
+    if (location.hash === "#review-plan" && id === "request-form") {
+      try {
+        const key = "p5:quote-plan";
+        const plan = JSON.parse(sessionStorage.getItem(key) ?? "null");
+        if (plan && plan.path === location.pathname && restored.project && plan.project === restored.project &&
+            Number.isFinite(plan.at) && Math.abs(Date.now() - plan.at) <= 900000 &&
+            typeof plan.summary === "string" && plan.summary.length <= 4000) {
+          const previousKey = key + ":" + restored.project;
+          const previous = sessionStorage.getItem(previousKey);
+          const manual = previous && restored.note.endsWith(previous)
+            ? restored.note.slice(0, -previous.length).trimEnd() : restored.note;
+          const note = manual.includes(plan.summary) ? manual : [manual, plan.summary].filter(Boolean).join("\n\n");
+          if (note.length <= 4000) {
+            restored.note = note;
+            restored.mode = "request";
+            planImported = true;
+            saveQuoteDraft(sessionStorage, restored);
+            sessionStorage.setItem(previousKey, plan.summary);
+            sessionStorage.removeItem(key);
+          } else {
+            restored.mode = "request";
+            setStatus("Your existing draft and plan exceed 4,000 characters. Shorten the draft and reload this page to add the plan. Your full plan is still in the planner.");
+          }
+        }
+      } catch { /* Continue with the existing draft when storage is unavailable. */ }
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from sessionStorage after hydration
     setDraft(restored);
     // New sessions remember the active view. Older drafts only have the fields.
     if (restored.optionsOpen !== undefined) setOptionsOpen(restored.optionsOpen);
     else if (restored.address.trim() || restored.email.trim() || restored.reach !== DEFAULT_REACH) setOptionsOpen(true);
-    if (restored.optionsOpen && restored.mode === "request") {
+    if (planImported || (restored.optionsOpen && restored.mode === "request")) {
       window.requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
       });
@@ -480,6 +507,7 @@ export function ShortRequestForm({
       saveQuoteReceipt({ project, team, files: 0, filesAttached: false });
       try {
         clearQuoteDraft(sessionStorage, draft.project);
+        sessionStorage.removeItem("p5:quote-plan:" + draft.project);
       } catch {
         /* ignore */
       }
