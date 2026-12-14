@@ -263,6 +263,7 @@ export function ShortRequestForm({
   // reading it during render would make the server and client HTML differ.
   useEffect(() => {
     const restored = readDraft(defaultProject);
+    let planImported = false;
     if (location.hash === "#review-plan" && id === "request-form") {
       try {
         const key = "p5:quote-plan";
@@ -278,6 +279,7 @@ export function ShortRequestForm({
           if (note.length <= 4000) {
             restored.note = note;
             restored.mode = "request";
+            planImported = true;
             saveQuoteDraft(sessionStorage, restored);
             sessionStorage.setItem(previousKey, plan.summary);
             sessionStorage.removeItem(key);
@@ -290,7 +292,7 @@ export function ShortRequestForm({
     // New sessions remember the active view. Older drafts only have the fields.
     if (restored.optionsOpen !== undefined) setOptionsOpen(restored.optionsOpen);
     else if (restored.address.trim() || restored.email.trim() || restored.reach !== DEFAULT_REACH) setOptionsOpen(true);
-    if (restored.optionsOpen && restored.mode === "request") {
+    if (planImported || (restored.optionsOpen && restored.mode === "request")) {
       window.requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
       });
