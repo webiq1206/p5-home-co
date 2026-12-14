@@ -9,6 +9,7 @@
  * carry a cost.
  */
 
+import { cabinetProject, readCabinets } from "./cabinetChoices.ts";
 import { isDatabaseConfigured } from "../db.ts";
 import { collectAttribution } from "../leads/attribution.ts";
 import { savedFinance } from "../scopes/engine.ts";
@@ -156,6 +157,9 @@ export async function handleSubmit(request: Request, deps: SubmitDeps = {}): Pro
       // to the customer (owner decision, 16 November 2026).
       const officialCopy = "after-review";
       const view = customerEstimate(estimate, { token: newToken(), address, createdAt: new Date(), officialCopy });
+      // Preferences are labels only. No client-supplied text or values enter pricing.
+      const looks=cabinetProject(estimate.project) ? readCabinets(body.cabinet) : [];
+      if (looks.length) view.summary = [...view.summary, ...looks.map(l=>"Cabinet preference: "+l.label)];
       const { row, created } = await (deps.store ?? insertGuided)({
         submission: { ...submission, tier: estimate.tier, answers: estimate.answers },
         estimate,

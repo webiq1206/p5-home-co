@@ -223,7 +223,7 @@ test("the QuickBooks estimate carries the same lines and descriptions the custom
       assert.ok(line.SalesItemLineDetail!.ItemRef.value, `${project}: a line has no QuickBooks item`);
     }
     // The document itself carries the booking link.
-    assert.ok(payload.CustomerMemo?.value.includes("https://meetings-na2.hubspot.com/client3"), `${project}: no booking link on the QuickBooks estimate`);
+    assert.ok(payload.CustomerMemo?.value.includes("https://p5homeco.com/schedule/walkthrough"), `${project}: no booking link on the QuickBooks estimate`);
     // The QuickBooks total is the base price, which sits inside the customer's range.
     const total = payload.Line.reduce((s, l) => s + (l.Amount ?? 0), 0);
     assert.ok(view.range!.low <= total + 0.01 && total - 0.01 <= view.range!.high, `${project}: QuickBooks total outside the range shown`);
@@ -801,7 +801,7 @@ test("the customer confirmation carries no figure and no internal wording", () =
       assert.doesNotMatch(part, /\$\s?\d|\bcost\b|margin|\b\d{2}-\d{2}-\d{2}\b/i);
     }
     assert.ok(message.text.includes("https://p5homeco.com/estimator/e/abc"));
-    assert.ok(message.text.includes("https://meetings-na2.hubspot.com/client3"));
+    assert.ok(message.text.includes("https://p5homeco.com/schedule/walkthrough"));
     assert.ok(message.text.includes(BRAND_CONFIGS[estimate.brand].name));
     assert.match(message.html, /Schedule now/);
     assert.ok(message.html.indexOf("Schedule now") < message.html.indexOf("View your estimate"));

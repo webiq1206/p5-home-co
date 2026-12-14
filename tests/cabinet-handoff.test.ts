@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { cabinetFragment, readCabinets } from "../app/lib/estimator/cabinetChoices.ts";
+import { finishes } from "../app/lib/estimator/cabinetFinishes.ts";
+import { SCHEDULE_URL, PHONE_URL, HUBSPOT_CALENDAR } from "../app/lib/leads/scheduleLink.ts";
+
+test("approved catalog profiles round trip, including hardware and counter", () => {
+  assert.equal(Object.keys(finishes).length, 299);
+  for (const [slug,[name,three]] of Object.entries(finishes)) {
+    for (const style of ["slab","three-piece","modern-shaker","thin-shaker","alpha-shaker","beta-shaker"]) {
+      const code = [slug,style,"Nickel","Butcher block"].join("~");
+      const result = readCabinets(code);
+      if (!three && style === "three-piece") { assert.deepEqual(result, []); continue; }
+      assert.ok(result[0].label.includes(name));
+      assert.match(result[0].label,/Nickel pulls · Butcher block counter/);
+      assert.equal(new URL(result[0].href).searchParams.get("style"),style);
+      assert.equal(new URLSearchParams(cabinetFragment(code).slice(1)).get("cabinet"),code);
+    }
+  }
+});
+test("drop unknown, invalid and excessive choices including untrusted text", () => {
+  const code="matte-beige-arizona~slab~~";
+  assert.equal(readCabinets(code+"|"+code).length,1);
+  for(const candidate of [null,123,{},Array(4).fill(code).join("|"),"x".repeat(651),code+"price",code+"~email",
+    "__proto__~slab~~","matte-beige-arizona~constructor~~","matte-beige-arizona~three-piece~~",
+    "matte-beige-arizona~slab~<img>~","matte-beige-arizona~slab~Brass~0"]) {
+    assert.deepEqual(readCabinets(candidate),[]);
+  }
+});
+test("appointment destinations keep intent separate on one hosted calendar", () => {
+  assert.equal(PHONE_URL,"https://p5homeco.com/schedule/phone");
+  assert.equal(SCHEDULE_URL,"https://p5homeco.com/schedule/walkthrough");
+  assert.equal(HUBSPOT_CALENDAR,"https://meetings-na2.hubspot.com/client3");
+});

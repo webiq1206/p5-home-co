@@ -1,8 +1,9 @@
 "use client";
+import { cabinetFragment, cabinetProject, readCabinets } from "../lib/estimator/cabinetChoices";
 import {useState,useEffect} from "react";
 import { FLOWS } from "@/app/lib/estimator/flows";
 import { TIER_LABELS, resolveAnswers, type Tier } from "@/app/lib/estimator/types";
-import { SCHEDULE_URL } from "@/app/lib/leads/scheduleLink";
+import { PHONE_URL, SCHEDULE_URL } from "@/app/lib/leads/scheduleLink";
 import {safeSelection,display,cash,usePrices,type Selection} from "@/components/estimator/planning";
 import {PlanTools,Documents} from "./PlanTools";
 import s from "./Board.module.css";
@@ -35,6 +36,8 @@ export default function Board(){
  const [cards,set]=useState<Card[]>([]),[topic,pick]=useState(0),[budget,limit]=useState(""),[note,write]=useState("");
  const [message,say]=useState(""),[ready,start]=useState(false),[link,url]=useState("");
  const [ideas,remember]=useState<string[]>([]),[temporary,warn]=useState(false);
+ const [cabinet,saveCabinet]=useState("");
+ const looks=readCabinets(cabinet);
  const [repairs,repair]=useState(false);
  const [group,grouped]=useState(false);
  const [inbound,offer]=useState<Selection[]>([]);
@@ -44,12 +47,15 @@ export default function Board(){
     const data=JSON.parse(localStorage.getItem(key)||"null");
     if(data&&Date.now()-data.at<30*86400000){
       set(data.cards.slice(0,8).flatMap((c:Card)=>{const item=safeSelection(c.item);return item?[{item,include:c.include===true,discuss:c.discuss===true}]:[]}));
+      saveCabinet(readCabinets(data.cabinet).map(x=>x.code).join("|"));
       repair(data.repairs===true);write(String(data.note||"").slice(0,1600));limit(String(data.budget||""));remember(data.ideas.filter(validImage).slice(0,10));
     }
    }catch{warn(true)}
    try{
     const h=new URLSearchParams(location.hash.slice(1));
-    const t=Number(h.get("team"));
+    const incoming=readCabinets(h.get("cabinet"));
+    if(incoming.length) saveCabinet(incoming.map(x=>x.code).join("|"));
+    const t=Number(h.get("team") || (incoming.length ? 3 : 0));
     if(Number.isInteger(t)&&topics[t]){pick(t);if(t)select(paths[t-1])}
     if(h.get("repairs")==="yes"){repair(true);select("handyman")}
     grouped(h.get("together")==="yes");
@@ -63,8 +69,8 @@ export default function Board(){
    start(true);
  },[]);
  useEffect(()=>{
-   if(ready)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),cards,budget,note,ideas,repairs}))}catch{warn(true)}
- },[ready,cards,budget,note,ideas,repairs]);
+   if(ready)try{localStorage.setItem(key,JSON.stringify({at:Date.now(),cards,budget,note,ideas,repairs,cabinet}))}catch{warn(true)}
+ },[ready,cards,budget,note,ideas,repairs,cabinet]);
  const {prices,error}=usePrices("p5",cards.map(c=>c.item));
  const included=cards.flatMap((c,i)=>c.include?[i]:[]);
  const duplicate=cards.some((c,i)=>c.include&&cards.slice(0,i).some(x=>x.include&&overlaps(c.item.project,x.item.project)));
@@ -94,6 +100,7 @@ export default function Board(){
  function share(){
   const h=new URLSearchParams({compare:JSON.stringify(cards.map(c=>c.item))});
   ideas.forEach(v=>h.append("image",v));
+  if(looks.length) h.set("cabinet",cabinet);
   const href=location.origin+location.pathname+"#"+h;
   url(href);
   if(navigator.share)void navigator.share({title:"My P5 project ideas",url:href}).catch(()=>{});
@@ -112,7 +119,7 @@ export default function Board(){
    };
    const [slug,label]=routes[first]||["","Something else, or I am not sure"];
    const path=slug?"/quote/"+slug:"/quote";
-   const summary=[...selected.map(a=>title(a)+" · "+describe(a)),!selected.length&&FLOWS.find(f=>f.id===first)?.title,...cards.filter(c=>!c.include&&c.discuss).map(c=>"Discuss possible overlap · "+title(c.item)),repairs&&first!=="handyman"&&"Also discuss home repairs",note,...ideas].filter(Boolean).join("\n");
+   const summary=[...selected.map(a=>title(a)+" · "+describe(a)),!selected.length&&FLOWS.find(f=>f.id===first)?.title,...cards.filter(c=>!c.include&&c.discuss).map(c=>"Discuss possible overlap · "+title(c.item)),repairs&&first!=="handyman"&&"Also discuss home repairs",...looks.map(x=>"Cabinet preference: "+x.label),note,...ideas].filter(Boolean).join("\n");
    if(summary.length>4000){say("Shorten the notes or uncheck an option before sending.");return}
    try{
      if(summary)sessionStorage.setItem("p5:quote-plan",JSON.stringify({at:Date.now(),path,project:label,summary}));
@@ -122,10 +129,21 @@ export default function Board(){
  return <div className={s.board}>
   <header><div><small>P5 HOME CO &nbsp; / &nbsp; PROJECT PLANNER</small><h1>My Project</h1><p>Compare ideas, then choose what to send. {temporary?"Keep this tab open. Saving is unavailable.":"Plans stay in this browser for 30 days."}</p></div>{!inbound.length&&<button className={cards.length||note||ideas.length?s.main:undefined} onClick={request}>Review quote request →</button>}</header>
   <div role="status" aria-live="polite">{message}</div>
+  {!!looks.length&&<section aria-label="Saved cabinet designs">
+    <h2>Your cabinet designs</h2>
+    <p>These preferences go with your project. Compare the options below before requesting a quote.</p>
+    {looks.map((look,i)=><div className={s.look} key={look.code}>
+      <a href={look.href} target="_blank" rel="noreferrer">{look.label} ↗</a>
+      <button type="button" aria-label={"Remove cabinet design "+(i+1)} onClick={()=>{
+        saveCabinet(looks.filter(l=>l.code!==look.code).map(l=>l.code).join("|"));url("");say("Cabinet design removed.");
+      }}>Remove</button>
+    </div>)}
+    <a className={s.main} href={"/estimator?project="+(cabinetProject(project)?project:"kitchen-cabinets")+cabinetFragment(cabinet)}>Estimate cabinetry</a>
+  </section>}
   {!!inbound.length&&<section><h2>Review incoming choices</h2>{inbound.map((a,i)=><p key={i}><b>{title(a)}</b> · {describe(a)}</p>)}<button className={s.main} onClick={()=>add(inbound,!group)}>Add to my board</button> <button onClick={()=>{offer([]);grouped(false);if(group)repair(false)}}>Dismiss</button></section>}
   <div className={s.grid}><div>
   <section><h2>{cards.length?"Your options":"What are you planning?"}</h2>
-  {repairs&&<div><b>Home repairs</b><p>Included for discussion. Add specific jobs for pricing.</p><a href="/estimator?project=handyman">Choose repair tasks</a><button onClick={()=>repair(false)}>Remove repairs</button></div>}
+  {repairs&&<div><b>Home repairs</b><p>Included for discussion. Add specific jobs for pricing.</p><a href="/estimator?project=handyman#repair-list">Choose repair tasks</a><button onClick={()=>repair(false)}>Remove repairs</button></div>}
   <div className={s.cards}>{cards.map(({item:a,include},i)=><article key={i}>
     <small>OPTION {i+1}</small><h3>{title(a)}</h3>
     <strong>{error?"Range unavailable":prices?display(prices.ranges[i]):"Calculating…"}</strong>
@@ -133,7 +151,7 @@ export default function Board(){
     <label><input type="checkbox" checked={include} onChange={()=>set(cards.map((c,j)=>i===j?{...c,include:!c.include,discuss:false}:c))}/> Include in plan</label>
     {!include&&cards.some(c=>c.include&&overlaps(c.item.project,a.project))&&<p>May already be included. Check only for separate work.</p>}
     {!include&&<label><input type="checkbox" checked={!!cards[i].discuss} onChange={()=>set(cards.map((c,j)=>i===j?{...c,discuss:!c.discuss}:c))}/> Discuss without adding cost</label>}
-    <a href={"/estimator?project="+a.project+"#design="+encodeURIComponent(JSON.stringify(a))}>Adjust & estimate</a>
+    <a href={"/estimator?project="+a.project+"#design="+encodeURIComponent(JSON.stringify(a))+(cabinetProject(a.project)?cabinetFragment(cabinet,true):"")}>Adjust & estimate</a>
     <button onClick={()=>{set(cards.filter((_,j)=>i!==j));url("")}}>Remove</button>
   </article>)}</div>
   <label>Project type<select value={project} onChange={e=>select(e.target.value)}><option value="">Choose a project</option>{FLOWS.map(f=><option value={f.id} key={f.id}>{f.title}</option>)}</select></label>
@@ -151,13 +169,14 @@ export default function Board(){
    {total&&+budget>0&&<p>{total.high<=+budget?cash(+budget-total.high)+" left at the high end.":total.low>+budget?cash(total.low-Number(budget))+" over at the low end.":"Your target falls inside this range."}</p>}
    <p>Sum of separate estimates. Leave alternatives and overlapping work unchecked. Our team confirms shared costs.</p>
    <button className={s.main} onClick={request}>Discuss my plan</button>
-   <a href={SCHEDULE_URL} target="_blank" rel="noreferrer">See consultation times ↗</a>
+   <a href={SCHEDULE_URL} target="_blank" rel="noreferrer">Book a 1-hour walkthrough ↗</a>
+   <a href={PHONE_URL} target="_blank" rel="noreferrer">Book a 15-minute call ↗</a>
    <p>Choose 15 minutes for a call or an hour for a walkthrough. Confirm on the calendar.</p></section>
    <section><h2>Notes & inspiration</h2>
    <label>Included for your review before sending<textarea maxLength={1600} rows={4} value={note} onChange={e=>write(e.target.value)}/></label>
    <div className={s.cards}>{ideas.map(src=><button key={src} onClick={()=>{remember(ideas.filter(x=>x!==src));url("")}}><img alt="Saved inspiration" src={src}/>Remove</button>)}</div>
    <Documents/>
-   {(!!cards.length||!!ideas.length)&&<><button onClick={share}>Share options</button><p>Includes selections and inspiration only. Notes, budget, documents and contact details stay private.</p>{link&&<label>Copy link<input readOnly onFocus={e=>e.target.select()} value={link}/></label>}</>}
+   {(!!cards.length||!!ideas.length||!!looks.length)&&<><button onClick={share}>Share options</button><p>Includes project choices, cabinet designs and inspiration only. Notes, budget, documents and contact details stay private.</p>{link&&<label>Copy link<input readOnly onFocus={e=>e.target.select()} value={link}/></label>}</>}
    <a href="/quote">Open a blank quote form</a>
    </section>
    </aside></div>
