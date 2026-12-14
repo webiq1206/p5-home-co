@@ -197,6 +197,8 @@ export default function GuidedEstimator({
   const [trade, setTrade] = useState<string | null>(preset ? preset.group : startTrade ?? (trades.length === 1 ? trades[0].id : null));
   const [flow, setFlow] = useState<ProjectFlow | null>(preset);
   const [taskGroup, setTaskGroup] = useState<string | null>(null);
+  const [shortList, setShortList] = useState(false);
+  const [activeJob, setActiveJob] = useState("");
   const [answers, setAnswers] = useState<Answers>({});
   const [tier, setTier] = useState<Tier>("mid");
   const [address, setAddress] = useState("");
@@ -257,6 +259,9 @@ export default function GuidedEstimator({
     const fit = () => {
       const node = shell.current;
       if (!node) return;
+      const available = embedded ? room.current ?? 640 : window.innerHeight - Math.max(0, node.getBoundingClientRect().top + window.scrollY);
+      // Use the space the parent actually gives this frame, even before the frame resizes.
+      setShortList(node.clientWidth < 720 && (node.clientWidth < 390 || available < 720));
       if (embedded) {
         node.style.setProperty("--ge-height", `${room.current ?? 640}px`);
         return;
@@ -607,6 +612,7 @@ export default function GuidedEstimator({
             setRecap("");
             setAnswers({});
             setTaskGroup(null);
+            setActiveJob("");
             const site = BRAND_CONFIGS[brand.id].site;
             const www = site.replace("https://", "https://www.");
             window.parent.postMessage({ type: "p5-plan-cleared" }, document.referrer.startsWith(www + "/") ? www : site);
@@ -665,6 +671,10 @@ export default function GuidedEstimator({
     if (q.kind === "choice") {
       body = <Cards options={q.options} selected={answers[q.id] as string | undefined} onPick={(id) => answer(q.id, id, true)} label={q.prompt} images={imageSet} />;
     } else if (q.kind === "number") {
+      if (flow?.id === "custom-home" && q.id === "sqft") {
+        title = "Heated living area";
+        help = "Leave out the garage. We’ll confirm your square footage before final pricing.";
+      }
       const value = Number(resolved[q.id] ?? q.default);
       const set = (n: number) => answer(q.id, Math.min(q.max, Math.max(q.min, n)), false);
       body = (
@@ -711,26 +721,48 @@ export default function GuidedEstimator({
       const groups = [...new Set(q.options.map((o) => o.group))];
       const open = taskGroup && groups.includes(taskGroup) ? taskGroup : groups[0];
       const inGroup = (group: string) => q.options.filter((o) => o.group === group).reduce((sum, o) => sum + (counts[o.id] ?? 0), 0);
-      // One group of jobs on screen at a time, so the list never needs scrolling.
+      // Keep all quantities while short screens browse by job instead of compressing the cards.
+      const currentJob = q.options.find((o) => o.id === activeJob)
+        ?? q.options.find((o) => counts[o.id]) ?? q.options[0];
+      if (shortList) title = "Build your repair list";
       body = (
         <div className={styles.tasks}>
+          {shortList ? (
+            <label className={styles.jobPicker}>
+              Choose a job to add or edit
+              <select value={currentJob.id} onChange={(e) => {
+                const job = q.options.find((o) => o.id === e.target.value);
+                if (job) { setActiveJob(job.id); setTaskGroup(job.group); }
+              }}>
+                {groups.map((group) => (
+                  <optgroup label={group} key={group}>
+                    {q.options.filter((o) => o.group === group).map((o) => (
+                      <option key={o.id} value={o.id}>{counts[o.id] ? counts[o.id] + " × " : ""}{o.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          ) : (
           <div className={styles.tabs} role="tablist" aria-label="Kinds of job">
             {groups.map((group) => (
-              <button key={group} type="button" role="tab" aria-selected={group === open} className={styles.tab} data-selected={group === open || undefined} onClick={() => setTaskGroup(group)}>
+              <button key={group} type="button" role="tab" aria-selected={group === open} className={styles.tab} data-selected={group === open || undefined} onClick={() => { setTaskGroup(group); setActiveJob(q.options.find((o) => o.group === group)?.id ?? ""); }}>
                 {group}
                 {inGroup(group) ? <span className={styles.badge}>{inGroup(group)}</span> : null}
               </button>
             ))}
           </div>
-          <ul className={styles.taskList} role="tabpanel" aria-label={open}>
+          )}
+          <ul className={styles.taskList} data-single={shortList || undefined} role={shortList ? "list" : "tabpanel"} aria-label={shortList ? currentJob.group : open}>
             {q.options
-              .filter((o) => o.group === open)
+              .filter((o) => shortList ? o.id === currentJob.id : o.group === open)
               .map((o) => {
                 const n = counts[o.id] ?? 0;
                 return (
                   <li key={o.id} className={styles.task} data-selected={n > 0 || undefined}>
                     <button type="button" className={styles.taskMain} aria-pressed={n > 0} onClick={() => setCount(o.id, n > 0 ? 0 : 1, o.max)}>
                       <span className={styles.cardLabel}>{o.label}</span>
+                      {shortList && <span className={styles.cardHint}>{n ? "Remove from list" : "Add to list"}</span>}
                       {o.hint ? <span className={styles.cardHint}>{o.hint}</span> : null}
                     </button>
                     {n > 0 && o.max > 1 ? (

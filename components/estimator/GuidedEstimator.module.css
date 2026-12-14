@@ -532,6 +532,32 @@
   border-radius: 10px;
 }
 
+/* On short phones, keep job names and the quantity stepper on separate rows. */
+.jobPicker {
+  display: grid;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  min-width: 0;
+}
+.jobPicker select {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 12px;
+  background: white;
+  color: var(--ge-ink);
+  border: 1px solid var(--ge-ink-soft);
+  border-radius: 12px;
+  font: inherit;
+}
+.jobPicker select:focus-visible { outline: 2px solid var(--ge-accent-ink); outline-offset: 2px; }
+.taskList[data-single] { grid-auto-rows: max-content; }
+.taskList[data-single] .task { flex-direction: column; }
+.taskList[data-single] .taskMain { flex: none; min-height: 56px; padding: 8px 12px; }
+.taskList[data-single] .taskCount { justify-content: space-between; padding: 0 8px 8px; }
+.taskList[data-single] .taskMain:focus-visible { outline-offset: -4px; }
+
 /* ------------------------------------------------------------------ forms */
 .form {
   display: grid;
