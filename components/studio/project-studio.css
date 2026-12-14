@@ -1492,3 +1492,5 @@ main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity
 
 .p5-study .idea-panel[aria-busy=true] :is(.room-stage,.room-actions,label:has(input[type=range])){visibility:hidden}
 .p5-study .idea-panel[aria-busy=true] .room-proof p[role=status]{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+
+@media(max-height:680px){.p5-study .room-compare .room-proof{scroll-margin-top:-12px}}
