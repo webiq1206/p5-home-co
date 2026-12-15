@@ -591,7 +591,18 @@ html:has(.staff-app .staff-dialog[open]) {
     top: auto;
   }
 }
+/* Keep date pickers, company names and amounts readable at phone widths. */
+.admin-body.staff-app main .fd-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.admin-body.staff-app main .fd-form :is(.app-label, .app-input) {
+  min-width: 0;
+  max-width: 100%;
+}
 @media (max-width: 479px) {
+  .admin-body.staff-app main .fd-filter {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .staff-app .staff-find span {
     display: none;
   }
