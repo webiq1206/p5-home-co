@@ -29,6 +29,7 @@ import {
   driveFolderUrl,
   driveFolders,
   driveGet,
+  namedAccess,
   driveLabelled,
   driveOAuthConfigured,
   driveProblem,
@@ -237,6 +238,7 @@ export async function ensureClientFolder(drive: Drive, p: ProjectRow, env: Env =
     const known = await clientFolder(p.id);
     if (known && usable(await driveGet(drive, known.id))) return known;
     const parent = clientsFolderId(env);
+    if (!namedAccess(await driveGet(drive, parent))) throw Error("Drive setup paused. Check client folder sharing.");
     // 1. The folder this site made before (its record here was lost, or another server made it a moment ago).
     const mine = await driveLabelled(drive, parent, PROJECT_LABEL, String(p.id));
     const own = mine.filter(usable).at(-1);
@@ -377,6 +379,8 @@ export async function syncProjectToDrive(
     let folder: ClientFolder;
     try {
       folder = await ensureClientFolder(drive, project, env);
+      const target = await driveGet(drive, folder.id);
+      if (!namedAccess(target)) throw Error("Drive upload paused. Verify named access on the project folder.");
       summary.folder = folder;
     } catch (error) {
       summary.waiting = todo.length;

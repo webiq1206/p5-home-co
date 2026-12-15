@@ -16,7 +16,9 @@ import { createLoginTokens } from "../../../lib/portal/auth.ts";
 async function requireFinanceUser(): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user || (user.role !== "administrator" && user.role !== "manager")) {
-    throw new Error("Finance access requires an administrator or manager session.");
+    throw new Error(
+      "Finance access requires an administrator or manager session.",
+    );
   }
   return user;
 }
@@ -38,7 +40,10 @@ async function portalOrigin(): Promise<string | null> {
   const h = await headers();
   const forwarded = h.get("x-forwarded-host")?.split(",")[0]?.trim();
   const proto = h.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
-  if (forwarded && !/^(0\.0\.0\.0|127\.0\.0\.1|\[::\]|\[::1\])/.test(forwarded)) {
+  if (
+    forwarded &&
+    !/^(0\.0\.0\.0|127\.0\.0\.1|\[::\]|\[::1\])/.test(forwarded)
+  ) {
     return `${proto}://${forwarded}`;
   }
   const host = h.get("host");
@@ -56,21 +61,32 @@ export async function invitePortalContact(formData: FormData): Promise<void> {
   const fullName = String(formData.get("fullName") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim();
 
-  if (!fullName || !email.includes("@")) throw new Error("Name and email are required.");
-  if (kind === "vendor" && !vendorId) throw new Error("Pick the vendor this contact belongs to.");
-  if (kind === "client" && !projectId) throw new Error("Pick the project this client belongs to.");
-  if (kind !== "vendor" && kind !== "client") throw new Error("Unknown contact kind.");
+  if (!fullName || !email.includes("@"))
+    throw new Error("Name and email are required.");
+  if (kind === "vendor" && !vendorId)
+    throw new Error("Pick the vendor this contact belongs to.");
+  if (kind === "client" && !projectId)
+    throw new Error("Pick the project this client belongs to.");
+  if (kind !== "vendor" && kind !== "client")
+    throw new Error("Unknown contact kind.");
 
+  if (kind === "client" && !formData.has("reviewed"))
+    throw Error("Verify the client and project first.");
   // Each contact has one NULL scope column. The original unique key therefore
   // cannot prevent duplicates. Serialize invitations for the same scope and
   // address, then read under a fresh snapshot after acquiring the lock.
-  const contactId = await transaction(async client => {
+  const contactId = await transaction(async (client) => {
     const scope = kind === "client" ? projectId : vendorId;
     await client.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1 || lower($2), 0))",
       [`portal:${kind}:${scope}:`, email],
     );
-    const key = [kind, kind === "vendor" ? vendorId : null, kind === "client" ? projectId : null, email];
+    const key = [
+      kind,
+      kind === "vendor" ? vendorId : null,
+      kind === "client" ? projectId : null,
+      email,
+    ];
     const existing = await client.query<{ id: string }>(
       `SELECT id FROM portal_contact
        WHERE kind = $1 AND vendor_id IS NOT DISTINCT FROM $2
@@ -93,7 +109,12 @@ export async function invitePortalContact(formData: FormData): Promise<void> {
     );
     return inserted.rows[0].id;
   });
-  await audit(user.id, "portal_invite", email, { kind, vendorId, projectId, fullName });
+  await audit(user.id, "portal_invite", email, {
+    kind,
+    vendorId,
+    projectId,
+    fullName,
+  });
 
   // Send the first sign-in link right away so the invite is one step.
   const origin = await portalOrigin();
@@ -125,12 +146,24 @@ export async function setContactActive(formData: FormData): Promise<void> {
   const active = String(formData.get("active")) === "true";
   if (!id) throw new Error("Contact id is required.");
 
-  await query(`UPDATE portal_contact SET is_active = $2 WHERE id = $1`, [id, active]);
+  await query(`UPDATE portal_contact SET is_active = $2 WHERE id = $1`, [
+    id,
+    active,
+  ]);
   // Disabling access also ends any live sessions immediately.
   if (!active) {
     await query(`DELETE FROM portal_session WHERE contact_id = $1`, [id]);
+    await query(
+      `UPDATE portal_login_token SET used_at=now() WHERE contact_id=$1 AND used_at IS NULL`,
+      [id],
+    );
   }
-  await audit(user.id, active ? "portal_enable" : "portal_disable", String(id), { active });
+  await audit(
+    user.id,
+    active ? "portal_enable" : "portal_disable",
+    String(id),
+    { active },
+  );
   revalidatePath("/admin/finance/portal");
 }
 
@@ -144,4 +177,146 @@ export async function reviewSubmission(formData: FormData): Promise<void> {
   );
   await audit(user.id, "portal_submission_reviewed", String(id), null);
   revalidatePath("/admin/finance/portal");
+}
+
+export async function manageProject(form: FormData) {
+  const user = await requireFinanceUser();
+  const project = Number(form.get("project"));
+  const action = String(form.get("action"));
+  const value = (name: string) => String(form.get(name) ?? "").trim();
+  const { redirect } = await import("next/navigation");
+  const path = "/admin/finance/portal?project=" + project;
+  const { projectInfo, cabinet } =
+    await import("../../../lib/portal/project.ts");
+  const { confirmed } = await import("../../../lib/portal/policy.ts");
+  const data = await projectInfo(project);
+  if (!data) throw Error("Project unavailable");
+  const p = data.project;
+  let note = "saved";
+  try {
+    if (action === "confirm") {
+      if (
+        !form.has("checked") ||
+        value("version") !== data.version ||
+        !data.customer ||
+        !confirmed(
+          p.contractAmount,
+          p.approvedChangeOrders,
+          p.invoicedToDate,
+          true,
+        )
+      )
+        throw Error();
+      await query(
+        `INSERT INTO portal_publication(project_id,contract_version,reviewed_by) VALUES ($1,$2,$3)
+     ON CONFLICT(project_id) DO UPDATE SET contract_version=$2,reviewed_by=$3,updated_at=now()`,
+        [project, data.version, user.id],
+      );
+    } else if (action === "drive" || action === "detach") {
+      if (action === "drive" && !form.has("checked")) throw Error();
+      await transaction(async (client) => {
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+          ["portal-files:" + project],
+        );
+        const root =
+          action === "drive"
+            ? await (
+                await import("../../../lib/portal/files.ts")
+              ).preparePortalDrive(project, p.p5Id)
+            : null;
+        await client.query(
+          `INSERT INTO portal_publication(project_id,drive_root) VALUES ($1,$2)
+          ON CONFLICT(project_id) DO UPDATE SET drive_root=$2,updated_at=now()`,
+          [project, root],
+        );
+      });
+    } else if (action === "pair" || action === "unpair") {
+      let cipher: string | null = null;
+      if (action === "pair") {
+        const { encryptSecret } =
+          await import("../../../lib/finance/crypto.ts");
+        if (!/^[\w-]{1,600}\.[\w-]{43}$/.test(value("code"))) throw Error();
+        cipher = encryptSecret(value("code"));
+        if (!(await cabinet(p.p5Id, cipher))) throw Error();
+      }
+      await query(
+        `INSERT INTO portal_publication(project_id,cabinet_cipher) VALUES ($1,$2)
+     ON CONFLICT(project_id) DO UPDATE SET cabinet_cipher=$2,updated_at=now()`,
+        [project, cipher],
+      );
+    } else if (action === "withdraw") {
+      await query(
+        `UPDATE portal_entry SET withdrawn_at=now() WHERE project_id=$1 AND id=$2
+    AND actor_id IS NOT NULL AND decision IS NULL AND kind<>'message'`,
+        [project, value("entry")],
+      );
+    } else if (action === "publish") {
+      const kind = value("kind"),
+        body = value("body");
+      if (
+        !["change", "milestone", "message", "progress"].includes(kind) ||
+        !body ||
+        body.length > 4000
+      )
+        throw Error();
+      const order =
+        kind === "change"
+          ? data.orders.find(
+              (o) => o.version === value("order") && o.status === "pending",
+            )
+          : null;
+      if (
+        (kind === "change" && !order) ||
+        (kind === "milestone" && !value("date"))
+      )
+        throw Error();
+      const posted = await query(
+        `INSERT INTO portal_entry(project_id,actor_id,kind,body,event_on,change_id,change_version,price,request_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(request_id) DO NOTHING RETURNING id`,
+        [
+          project,
+          user.id,
+          kind,
+          body,
+          kind === "milestone" ? value("date") : null,
+          order?.id ?? null,
+          order?.version ?? null,
+          order?.price ?? null,
+          value("key"),
+        ],
+      );
+      if (posted.length && form.has("notify")) {
+        const contacts = await query<{ email: string }>(
+          "SELECT DISTINCT lower(email) email FROM portal_contact WHERE is_active AND kind='client' AND project_id=$1",
+          [project],
+        );
+        const transport = activeTransport();
+        const results = await Promise.all(
+          contacts.map((c) =>
+            transport
+              .send(c.email, {
+                subject: "A new update in your P5 project",
+                text: "Sign in to your P5 portal to view the update. https://p5homeco.com/portal",
+                html: '<p><a href="https://p5homeco.com/portal">Open your P5 portal</a> to view your project update.</p>',
+              })
+              .catch(() => ({ ok: false })),
+          ),
+        );
+        if (!results.length || results.some((r) => !r.ok)) note = "notice";
+      }
+    } else throw Error();
+    await audit(user.id, "portal_" + action, p.p5Id, {
+      project,
+      action,
+      entry: value("entry") || value("key") || null,
+    });
+  } catch {
+    note = ["drive", "pair", "publish", "confirm"].includes(action)
+      ? action
+      : "retry";
+  }
+  revalidatePath("/admin/finance/portal");
+  revalidatePath("/portal/client");
+  redirect(path + "&result=" + note);
 }

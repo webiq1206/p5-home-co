@@ -8,8 +8,8 @@ import { cookies } from "next/headers";
 
 import { getSessionUser } from "../../../lib/auth.ts";
 import { isTokenKeyConfigured } from "../../../lib/finance/crypto.ts";
-import { driveAuthorizeUrl, driveOAuthConfigured } from "../../../lib/integrations/google-drive.ts";
-import { appUrl } from "../../../lib/public-url.ts";
+import { driveOAuthConfigured } from "../../../lib/integrations/google-drive.ts";
+import { beginDrive, DRIVE_COOKIE, DRIVE_CALLBACK } from "../../../lib/drive-consent.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +24,8 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (!isTokenKeyConfigured()) {
     return NextResponse.json({ ok: false, error: "QBO_TOKEN_KEY is not set, so the sign-in could not be stored safely." }, { status: 503 });
   }
-  const { url, state } = driveAuthorizeUrl(appUrl(request, "/api/drive/callback"));
+  const { url, state } = beginDrive(request);
   const store = await cookies();
-  store.set("drive_oauth_state", state, { httpOnly: true, sameSite: "lax", secure: true, maxAge: 600, path: "/api/drive" });
+  store.set(DRIVE_COOKIE, String(user.id)+"."+state, { httpOnly: true, sameSite: "lax", secure: true, maxAge: 600, path: DRIVE_CALLBACK });
   return NextResponse.redirect(url);
 }
