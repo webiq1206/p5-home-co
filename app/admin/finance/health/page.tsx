@@ -46,9 +46,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   return (
     <main className="admin-main">
       <h1 className="admin-h1">System health</h1>
-      <p className="admin-sub">
-        Check connections, recent syncs and items that need attention.
-      </p>
+
 
       <AppTabs base="/admin/finance/health" tabs={tabs} current={tab} label="Sections of system health" />
 

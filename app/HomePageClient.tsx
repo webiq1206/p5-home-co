@@ -128,6 +128,15 @@ const ESTIMATE_TILE_ALT: Record<(typeof ESTIMATE_TILES)[number]["id"], { work: s
   handyman: { work: "home repairs", shows: "Open sink cabinet with new plumbing, a tool bag and a cordless drill on the floor" },
 };
 
+const renderQuestion = (item: (typeof faqs)[number]) => (
+  <details className="faq-item" key={item.q}>
+    <summary>{item.q}</summary>
+    <p>{item.a}</p>
+    {item.q === "How do I start an ADU project?" && <p><Link href="/adu" style={{textDecoration:"underline"}}>Compare ADU layouts and calculate a footprint</Link></p>}
+    {item.q === "Should I use the instant estimator or request a quote?" && <p><Link href="/estimator" style={{textDecoration:"underline"}}>Estimate a project</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>request a written quote</Link>.</p>}
+  </details>
+);
+
 export default function Home() {
   const [matcherOpen, setMatcherOpen] = useState(false);
   const openMatcher = () => {
@@ -619,33 +628,27 @@ export default function Home() {
         <section id="faq" className="faq section-pad" aria-labelledby="faq-heading">
           <Reveal className="content-shell faq-layout">
             <div>
-              <p className="eyebrow">Common questions</p>
-              <h2 id="faq-heading">
-                Answers before{" "}
-                <br />
-                you commit.
-              </h2>
+              <h2 id="faq-heading">Working with P5</h2>
               <p className="faq-intro">
-                If your question is not here, choose a team <Link href="/#companies" style={{textDecoration:"underline"}}>by project type</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>send a request</Link> and we will help you decide.
+                Choose a team <Link href="/#companies" style={{textDecoration:"underline"}}>by project type</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>ask us</Link>.
               </p>
             </div>
             <div className="faq-list">
-              {faqs.map((item) => (
-                <details className="faq-item" key={item.q}>
-                  <summary>{item.q}</summary>
-                  <p>{item.a}</p>
-                  {item.q === "How do I start an ADU project?" && <p><Link href="/adu" style={{textDecoration:"underline"}}>Compare ADU layouts and calculate a footprint</Link></p>}
-                  {item.q === "Should I use the instant estimator or request a quote?" && <p><Link href="/estimator" style={{textDecoration:"underline"}}>Estimate a project</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>request a written quote</Link>.</p>}
+              {faqs.slice(0, 4).map(renderQuestion)}
+              {faqs.length > 4 && (
+                <details className="p5-faq-more">
+                  <summary>More questions ({faqs.length - 4})</summary>
+                  {faqs.slice(4).map(renderQuestion)}
                 </details>
-              ))}
+              )}
             </div>
           </Reveal>
         </section>
 
         <section className="final-cta">
           <Reveal className="content-shell final-cta-content">
-            <p className="eyebrow eyebrow-light">Start with the need, not the company</p>
-            <h2>Tell us what you are planning. We will point you to the right team.</h2>
+            <p className="eyebrow eyebrow-light">Your next step</p>
+            <h2>What are you planning?</h2>
             <div className="final-cta-actions">
               <FamilyButton
                 href="/estimator"

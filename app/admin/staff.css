@@ -638,3 +638,39 @@ html:has(.staff-app .staff-dialog[open]) {
     padding: 0;
   }
 }
+
+/* Keep the recovery action in view above the fixed navigation. */
+.admin-body.staff-app main :is(.admin-sub,.fin-section p,.admin-notice,.dash-section p) {
+  text-wrap: pretty;
+}
+.admin-body.staff-app main :is(.fin-section,.dash-section,.lead-panel) :is(h2,h3) {
+  text-wrap: balance;
+}
+.admin-body.staff-app main :is(a,button,summary,[id]) {
+  scroll-margin-block: 6rem calc(7.5rem + env(safe-area-inset-bottom));
+}
+.staff-app #drive[data-pending] .staff-state {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  margin: .3rem 0 .8rem;
+  font-size: .875rem;
+}
+.staff-app #drive[data-pending] .staff-state::before {
+  content: "";
+  flex: 0 0 .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: #936431;
+}
+.staff-app #drive .drive-next p { margin: .7rem 0; line-height: 1.45; }
+.staff-app #drive :is(.drive-next,.drive-retry) .lead-action {
+  width: min(100%, 25rem);
+  min-height: 46px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .55rem;
+}
+.staff-app #drive .drive-validity { font-size: .875rem; color: #55574f; margin: .7rem 0; }
+.staff-app #drive .drive-retry { margin-block: .4rem 0; }
