@@ -99,6 +99,7 @@ export const FAMILY_BRAND: FamilyBrand = {
         title: 'Start a project',
         links: [
           { label: 'My Project', href: '/my-project' },
+          { label: 'P5 client portal', href: '/portal' },
           { label: 'Get an instant estimate', href: '/estimator' },
           { label: 'Request a quote', href: '/quote' },
           { label: 'Choose a company', href: '/#companies' },
