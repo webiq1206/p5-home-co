@@ -3,6 +3,7 @@
  * same whether or not the address is registered.
  */
 
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { checkDatabase } from "../lib/db.ts";
@@ -34,14 +35,14 @@ export default async function PortalLoginPage({
     <main className="p5-access">
       <div className="p5-access-grid">
         <div className="p5-welcome">
-          <a href="/">
+          <Link href="/" prefetch={false}>
             <img
               src="/brands/p5-home-co-lockup-dark.svg"
               width="151"
               height="30"
               alt="P5 Home Co"
             />
-          </a>
+          </Link>
           <h1>Project portal</h1>
           <p>Check progress, view invoices and photos, or message your team.</p>
         </div>

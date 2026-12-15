@@ -13,6 +13,8 @@ const usd = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const results: Record<string, string> = {
   saved: "Saved.",
+  notice:
+    "Posted to the portal. Check active recipients and mail delivery. One or more notifications could not be sent.",
   drive:
     "Drive connection failed. Confirm the project folder is directly under P5 Clients, is unique and has no duplicate sharing folders.",
   pair: "Pairing failed. Verify the P5 number and create a fresh code in Cabinet.",
@@ -326,6 +328,10 @@ export default async function Workspace({
                     Visible to everyone invited. A client response requires team
                     review before updating finance.
                   </p>
+                  <label>
+                    <input type="checkbox" name="notify" /> Send an email notice
+                    to active clients on this project
+                  </label>
                   <button
                     className="lead-action lead-action-primary"
                     name="action"

@@ -287,9 +287,9 @@ export async function manageProject(form: FormData) {
         (kind === "milestone" && !value("date"))
       )
         throw Error();
-      await query(
+      const posted = await query(
         `INSERT INTO portal_entry(project_id,actor_id,kind,body,event_on,change_id,change_version,price,request_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(request_id) DO NOTHING`,
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(request_id) DO NOTHING RETURNING id`,
         [
           project,
           user.id,
@@ -302,6 +302,25 @@ export async function manageProject(form: FormData) {
           value("key"),
         ],
       );
+      if (posted.length && form.has("notify")) {
+        const contacts = await query<{ email: string }>(
+          "SELECT DISTINCT lower(email) email FROM portal_contact WHERE is_active AND kind='client' AND project_id=$1",
+          [project],
+        );
+        const transport = activeTransport();
+        const results = await Promise.all(
+          contacts.map((c) =>
+            transport
+              .send(c.email, {
+                subject: "A new update in your P5 project",
+                text: "Sign in to your P5 portal to view the update. https://p5homeco.com/portal",
+                html: '<p><a href="https://p5homeco.com/portal">Open your P5 portal</a> to view your project update.</p>',
+              })
+              .catch(() => ({ ok: false })),
+          ),
+        );
+        if (!results.length || results.some((r) => !r.ok)) note = "notice";
+      }
     } else throw Error();
     await audit(user.id, "portal_" + action, p.p5Id, {
       project,
