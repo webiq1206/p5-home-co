@@ -19,7 +19,14 @@ import AppTabs, { pickTab } from "../../AppTabs.tsx";
 
 export const dynamic = "force-dynamic";
 
-type Search = { tab?: string };
+type Search = { tab?: string; drive?:string };
+const driveFeedback:Record<string,string>={
+  connected:"Connection saved. Set up each project in Portal access.",
+  expired:"The sign-in expired or started in another browser. Start again here in the same browser.",
+  denied:"Google Drive access was not granted. Choose Connect Google Drive and allow the requested file access.",
+  "no-folder":"That account cannot access the private P5 Client Portal folder. Connect with hello@p5homeco.com and check folder sharing.",
+  failed:"P5 couldn’t verify the connection. Choose Connect Google Drive and approve file access with hello@p5homeco.com."
+};
 
 export default async function HealthPage({ searchParams }: { searchParams: Promise<Search> }) {
   const search = await searchParams;
@@ -101,15 +108,17 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       {drive?.on && (
         <section className="fin-section">
           <h2>Google Drive client folders</h2>
+          {search.drive && Object.hasOwn(driveFeedback,search.drive) && (search.drive!=="connected"||drive.mode) &&
+           <p role="status" className="admin-notice">{driveFeedback[search.drive]}</p>}
           {drive.mode ? (
             <div className="lead-ok">
-              Connected{drive.account ? ` as ${drive.account}` : ""}. Files added to a project are copied into its client folder.
+              Connected{drive.account ? ` as ${drive.account}` : ""}. Use Portal access to set up private photo and document folders. Files with public link access are excluded.
             </div>
           ) : (
             <div className="admin-notice">
               <strong>Not connected</strong>
               {drive.canConnect
-                ? "Sign in with the Google account that owns the client projects folder. Files stay on the site until then."
+                ? "Use hello@p5homeco.com to connect the private P5 Client Portal folder. Files stay on the site until then."
                 : "Google sign-in is not set up on this site yet, so Drive cannot be connected."}
             </div>
           )}
@@ -120,7 +129,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
                 {drive.mode === "account" ? "Reconnect Google Drive" : "Connect Google Drive"}
               </a>
             )}
-            <a className="lead-action" href={drive.parentUrl} target="_blank" rel="noreferrer">Open client projects folder</a>
+            <a className="lead-action" href={drive.parentUrl} target="_blank" rel="noreferrer">Open internal project archive</a>
+            <Link className="lead-action" href="/admin/finance/portal">Portal access</Link>
           </div>
         </section>
       )}

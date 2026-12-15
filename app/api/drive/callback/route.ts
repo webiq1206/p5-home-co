@@ -8,9 +8,12 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { getSessionUser } from "../../../lib/auth.ts";
-import { driveExchangeCode, driveGet, tokenFromRefresh } from "../../../lib/integrations/google-drive.ts";
+import { driveExchangeCode, driveGet, namedAccess, tokenFromRefresh } from "../../../lib/integrations/google-drive.ts";
 import { appUrl } from "../../../lib/public-url.ts";
-import { clientsFolderId, saveDriveConnection } from "../../../lib/scopes/drive.ts";
+import { saveDriveConnection } from "../../../lib/scopes/drive.ts";
+
+import { DRIVE_COOKIE, DRIVE_CALLBACK, verifyDriveReturn, driveReturnUri } from "../../../lib/drive-consent.ts";
+import { portalRoot } from "../../../lib/portal/files.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -23,22 +26,22 @@ export async function GET(request: Request): Promise<NextResponse> {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const store = await cookies();
-  const expected = store.get("drive_oauth_state")?.value;
-  store.delete("drive_oauth_state");
+  const expected = store.get(DRIVE_COOKIE)?.value;
   const back = (result: string) => NextResponse.redirect(appUrl(request, `/admin/finance/health?drive=${result}`));
 
+  if (url.pathname!==DRIVE_CALLBACK || !verifyDriveReturn(state,expected,user.id)) return back("expired");
+  store.set(DRIVE_COOKIE,"",{httpOnly:true,sameSite:"lax",secure:true,maxAge:0,path:DRIVE_CALLBACK});
   if (!code) return back("denied");
-  if (!expected || state !== expected) return NextResponse.json({ ok: false, error: "The sign-in did not start on this site. Try again." }, { status: 400 });
   try {
-    const { refreshToken, email } = await driveExchangeCode(code, appUrl(request, "/api/drive/callback"));
+    const { refreshToken, email } = await driveExchangeCode(code, driveReturnUri(request));
     // Prove it before saving it: the account must be able to add to the client projects folder.
     const { token } = await tokenFromRefresh(refreshToken);
-    const folder = await driveGet({ token, fetcher: fetch }, clientsFolderId());
-    if (!folder || folder.trashed) return back("no-folder");
+    const folder = await driveGet({ token, fetcher: fetch }, portalRoot);
+    if (!namedAccess(folder)) return back("no-folder");
     await saveDriveConnection(refreshToken, email, user.id);
     return back("connected");
-  } catch (error) {
-    console.error("[drive] connect failed:", (error as Error).message);
+  } catch {
+    console.error("[drive] connection could not be confirmed.");
     return back("failed");
   }
 }

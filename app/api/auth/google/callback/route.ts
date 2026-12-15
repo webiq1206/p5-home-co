@@ -23,6 +23,7 @@ import {
   isRejection,
   redirectUriFor,
 } from "../../../../lib/google-auth.ts";
+import { isDriveReturn } from "../../../../lib/drive-consent.ts";
 import { appUrl } from "../../../../lib/public-url.ts";
 import type { Role } from "../../../../lib/leads/types.ts";
 import { AUTH_NEXT_COOKIE, OAUTH_NONCE_COOKIE, OAUTH_STATE_COOKIE } from "../../../../lib/google-auth-cookies.ts";
@@ -55,6 +56,13 @@ export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const returnedState = url.searchParams.get("state");
+
+  // A Drive grant requires a current P5 administrator session. It never
+  // creates a login session and does not consume the Workspace sign-in cookies.
+  if (isDriveReturn(returnedState)) {
+    const drive = await import("../../../drive/callback/route.ts");
+    return drive.GET(request);
+  }
 
   // Google reports its own refusals here, such as the user cancelling.
   if (url.searchParams.get("error")) return back(request, "cancelled");
