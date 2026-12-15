@@ -1,5 +1,5 @@
 /* A single optional detail panel, beside the active preview. */
-.p5-study #project-planner,.p5-study #studio,.p5-study #scope-options,.p5-study #room-changes,.p5-study #adu-options{scroll-margin-top:96px}
+.p5-study #project-planner,.p5-study #studio,.p5-study #scope-options,.p5-study #room-changes,.p5-study #adu-options{scroll-margin-top:8px}
 .p5-study #project-planner{display:block}
 .p5-study #planning .fields #scope-options{margin:0;width:100%;min-width:0}
 .p5-study #planning .fields #scope-options .scope-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0 0 18px;min-width:0}
@@ -9,4 +9,13 @@
 .p5-study #planning .study-plan{display:flex;align-items:center;gap:6px 24px;flex-wrap:wrap;padding:10px 0;margin-top:14px;border-top:1px solid var(--color-border)}
 .p5-study #planning .study-plan .text-link{display:inline-flex;align-items:center;min-height:48px;white-space:normal;text-align:left}
 .p5-study #planning .fields #scope-options .repair-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-@media(max-width:390px){.p5-study #planning .fields #scope-options .repair-grid{grid-template-columns:1fr}}
+.p5-study #planning .fields #scope-options .repair-grid label{display:flex;flex-direction:column;justify-content:space-between;gap:4px;min-width:0}
+.p5-study #planning #lot-advice:empty{display:none}
+@media(max-width:640px){.p5-study #planning .fields #scope-options .scope-inner{gap:10px;padding-bottom:12px}.p5-study #planning .fields #scope-options p{line-height:1.4}}
+.p5-study #planning #rental{scroll-margin-top:6px}
+.p5-study #planning #rental input{width:100%;min-width:0}
+@media(max-width:670px){
+ .p5-study #planning #rental .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 10px}
+ .p5-study #planning #rental label{display:flex;flex-direction:column;justify-content:space-between;min-width:0;gap:6px}
+ .p5-study #planning #rental :is(small,output){grid-column:1/-1}
+}

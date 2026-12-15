@@ -1,7 +1,5 @@
 "use client";
 
-import "./unified.css";
-
 import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 
