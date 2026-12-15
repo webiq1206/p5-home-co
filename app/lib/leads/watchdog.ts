@@ -282,6 +282,14 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogSumma
       slaUpdates += counts.slaUpdated;
     }
 
+    // Pending Drive approvals stop working at expiry. Remove the encrypted
+    // copies here as well, including abandoned attempts by other admins.
+    try {
+      await query("DELETE FROM drive_verification WHERE expires_at <= now()");
+    } catch {
+      console.error("[watchdog] pending Drive approval cleanup failed");
+    }
+
     // Push anything pending or previously failed. Deliberately after the
     // rules pass, so a HubSpot outage can never delay alerting -- and
     // deliberately inside the try, so its failures land in job_run too.

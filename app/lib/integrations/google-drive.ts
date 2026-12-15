@@ -108,7 +108,7 @@ export async function driveExchangeCode(
   redirectUri: string,
   fetcher: Fetcher = fetch,
   env: Env = process.env,
-): Promise<{ refreshToken: string; email: string | null }> {
+): Promise<{ refreshToken: string; email: string | null; accessToken?: string }> {
   const out = await tokenCall(
     new URLSearchParams({
       grant_type: "authorization_code",
@@ -132,7 +132,7 @@ export async function driveExchangeCode(
       email = null;
     }
   }
-  return { refreshToken: out.refresh_token, email };
+  return { refreshToken: out.refresh_token, email, ...(typeof out.access_token === "string" ? { accessToken: out.access_token } : {}) };
 }
 
 export async function tokenFromRefresh(refreshToken: string, fetcher: Fetcher = fetch, env: Env = process.env): Promise<{ token: string; expiresIn: number }> {
@@ -183,10 +183,12 @@ export type DriveFile = {
   parents?: string[];
   shared?: boolean;
   permissions?: {type?:string;role?:string}[];
+  ownedByMe?: boolean;
+  capabilities?: {canAddChildren?:boolean};
   appProperties?: Record<string, string>;
 };
 
-const FIELDS = "id,name,mimeType,size,sha256Checksum,trashed,parents,appProperties,shared,permissions(type,role)";
+const FIELDS = "id,name,mimeType,size,sha256Checksum,trashed,parents,appProperties,shared,permissions(type,role),ownedByMe,capabilities(canAddChildren)";
 
 /** What every call needs: a token and the fetch to use. */
 export type Drive = { token: string; fetcher: Fetcher };
@@ -198,8 +200,8 @@ async function call(drive: Drive, url: string | URL, init: RequestInit = {}, tim
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.ok || res.status === 308) return res;
-  const body = (await res.json().catch(() => ({}))) as { error?: { errors?: { reason?: string }[]; message?: string } };
-  throw new DriveError(res.status, body.error?.errors?.[0]?.reason ?? "", `Google Drive ${res.status}: ${(body.error?.message ?? "").slice(0, 200)}`);
+  const body = (await res.json().catch(() => ({}))) as { error?: { errors?: { reason?: string }[]; details?:{reason?:string}[]; message?: string } };
+  throw new DriveError(res.status, body.error?.details?.find(d=>d.reason==="SERVICE_DISABLED")?.reason ?? body.error?.errors?.[0]?.reason ?? "", `Google Drive ${res.status}: ${(body.error?.message ?? "").slice(0, 200)}`);
 }
 
 const quote = (value: string) => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -312,4 +314,12 @@ export function sha256Hex(data: Buffer): string {
 export function namedAccess(item:DriveFile|null){
  if(!item||item.trashed)return false;
  return item.shared===false||!!(item.permissions?.length && item.permissions.every(p=>p.type==="user"));
+}
+
+/** Claim only a validated, pre-staged empty project directory. Changes no ACL. */
+export async function labelPortalFolder(drive:Drive, id:string, project:number) {
+ const res=await call(drive, API+"/files/"+encodeURIComponent(id)+"?fields="+FIELDS, {
+   method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({appProperties:{p5PortalProject:String(project)}})
+ });
+ return await res.json() as DriveFile;
 }

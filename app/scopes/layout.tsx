@@ -1,3 +1,4 @@
+import "../admin/staff.css";
 import type { Metadata } from "next";
 import "../admin/admin.css";
 
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function ScopesLayout({ children }: { children: React.ReactNode }) {
-  return <div className="admin-body sc-app">{children}</div>;
+  return <div className="admin-body staff-app sc-app">{children}</div>;
 }

@@ -11,6 +11,7 @@
  */
 
 import Link from "next/link";
+import StaffFind from "./StaffFind.tsx";
 
 import type { SessionUser } from "../lib/auth.ts";
 
@@ -50,10 +51,11 @@ export default function AdminChrome({
     <>
       <header className="admin-bar">
         <Link href="/admin" className="admin-brand">
-          <span className="admin-mark" aria-hidden="true">P5</span>
+          <span className="admin-mark" aria-hidden="true"/>
           <span className="admin-brand-text"><span className="sr-only">P5 </span><small>{subtitle ?? "Operations"}</small></span>
         </Link>
-        <span className="admin-bar-right">
+        <div className="admin-bar-right">
+          <StaffFind finance={finance} admin={user.role==="administrator"}/>
           <span className="admin-who">
             {user.fullName} · {user.role.replace(/_/g, " ")}
           </span>
@@ -62,14 +64,14 @@ export default function AdminChrome({
               Sign out
             </button>
           </form>
-        </span>
+        </div>
       </header>
 
       <nav className="admin-nav" aria-label="Admin sections">
         {items.map((item) => (
           <Link
             key={item.id}
-            href={item.href}
+            href={item.href} prefetch={false}
             className={`admin-nav-link${item.id === active ? " admin-nav-link-active" : ""}`}
             aria-current={item.id === active ? "page" : undefined}
             aria-label={item.label}

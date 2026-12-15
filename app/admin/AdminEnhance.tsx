@@ -20,7 +20,7 @@ import { useEffect } from "react";
 
 const PHONE = "(max-width: 759px)";
 /** Reading matter and controls are never clamped or folded. */
-const KEEP = ".kb-article, .kb-answer, .fin-pre, pre, form, label, button, .app-sheet, .lead-summary, .lead-why, .app-banner, [data-keep]";
+const KEEP = ".kb-article, .kb-answer, .fin-pre, pre, form, label, button, .app-sheet, .lead-summary, .lead-why, .app-banner, .admin-notice, [role=status], [role=alert], [aria-live], [data-keep], .lead-ok, .lead-error";
 const FOLD_OVER = 620;
 
 function labelTables(root: HTMLElement) {
@@ -46,7 +46,7 @@ function toggle(element: HTMLElement, attribute: "data-clamp" | "data-fold", tar
 
 function clampText(root: HTMLElement, phone: boolean) {
   for (const p of root.querySelectorAll<HTMLElement>("p")) {
-    if (p.closest(KEEP)) continue;
+    if (p.closest(KEEP) || p.querySelector("a, button, input, select")) continue;
     if (!phone) { if (p.hasAttribute("data-clamp")) { p.removeAttribute("data-clamp"); p.removeAttribute("role"); p.removeAttribute("tabindex"); p.removeAttribute("aria-expanded"); } continue; }
     if (p.hasAttribute("data-clamp") || p.offsetHeight === 0) continue;
     const line = parseFloat(getComputedStyle(p).lineHeight) || 22;
@@ -58,9 +58,9 @@ function clampText(root: HTMLElement, phone: boolean) {
 function foldSections(root: HTMLElement, phone: boolean) {
   for (const block of root.querySelectorAll<HTMLElement>("section, article")) {
     const head = block.querySelector<HTMLElement>(":scope > h2, :scope > h3, :scope > .dash-section-head, :scope > .dash-panel-head, :scope > .lead-top");
-    if (!head) continue;
+    if (!head || head.querySelector("a,button,select,input")) continue;
     if (!phone) { if (block.hasAttribute("data-fold")) { block.removeAttribute("data-fold"); head.removeAttribute("data-fold-head"); head.removeAttribute("role"); head.removeAttribute("tabindex"); head.removeAttribute("aria-expanded"); } continue; }
-    if (block.hasAttribute("data-fold") || block.closest(KEEP) || block.offsetHeight < FOLD_OVER) continue;
+    if (block.hasAttribute("data-fold") || block.querySelector('[role="status"], [data-keep], .admin-notice, form, [data-fold]') || block.closest(KEEP) || block.offsetHeight < FOLD_OVER) continue;
     // Never hide something that is asking for attention, the thing a link pointed at, or a half-filled form.
     if (block.querySelector('[role="alert"], :target, .lead-error, input:not([type="hidden"]):not(:placeholder-shown)') || block.matches(":target")) continue;
     block.setAttribute("data-fold", "closed");
@@ -87,7 +87,7 @@ function tuckForms(root: HTMLElement, phone: boolean) {
     if (!phone) { if (form.hasAttribute("data-tuck")) { form.removeAttribute("data-tuck"); submit?.removeAttribute("aria-expanded"); } continue; }
     if (form.hasAttribute("data-tuck") || !submit || form.closest("[data-keep]")) continue;
     const fields = [...form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(FIELDS)];
-    if (fields.length < 3) continue;
+    if (fields.length < 3 || form.closest("[data-keep]") || form.querySelector("[required][type=checkbox]")) continue;
     // A form showing saved values, or one a person has started, is an editor, not an "add": leave it open.
     const filled = fields.some(f => !(f instanceof HTMLSelectElement) && f.value.trim() !== "" && f.value.trim() !== "0");
     if (filled || form.querySelector('[role="alert"], .lead-error') || form.contains(document.activeElement)) continue;
@@ -115,6 +115,7 @@ export default function AdminEnhance() {
     };
     const act = (event: Event) => {
       const origin = event.target as HTMLElement | null;
+      if (origin?.closest("dialog")) return;
       // The first tap on a tucked form's button opens its fields instead of sending an empty form.
       const opener = event.type === "click" ? origin?.closest<HTMLElement>('form[data-tuck="closed"] button') : null;
       if (opener) {

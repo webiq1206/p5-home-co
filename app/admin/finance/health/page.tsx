@@ -11,7 +11,7 @@ import { checkDatabase } from "../../../lib/db.ts";
 import { isQboConfigured, isQboConnected } from "../../../lib/finance/qbo/oauth.ts";
 import { syncNow } from "../actions.ts";
 import { healthBoard } from "../queries.ts";
-import { driveStatus } from "../../../lib/scopes/drive.ts";
+import DrivePanel from "./DrivePanel.tsx";
 import HubSpotArchiveReview from "./HubSpotArchiveReview.tsx";
 import HubSpotLeadReview from "./HubSpotLeadReview.tsx";
 import InboxDiagnostics from "./InboxDiagnostics.tsx";
@@ -20,14 +20,6 @@ import AppTabs, { pickTab } from "../../AppTabs.tsx";
 export const dynamic = "force-dynamic";
 
 type Search = { tab?: string; drive?:string };
-const driveFeedback:Record<string,string>={
-  connected:"Connection saved. Set up each project in Portal access.",
-  expired:"The sign-in expired or started in another browser. Start again here in the same browser.",
-  denied:"Google Drive access was not granted. Choose Connect Google Drive and allow the requested file access.",
-  "no-folder":"That account cannot access the private P5 Client Portal folder. Connect with hello@p5homeco.com and check folder sharing.",
-  failed:"P5 couldn’t verify the connection. Choose Connect Google Drive and approve file access with hello@p5homeco.com."
-};
-
 export default async function HealthPage({ searchParams }: { searchParams: Promise<Search> }) {
   const search = await searchParams;
   const db = await checkDatabase();
@@ -46,7 +38,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
   const user = await getSessionUser();
   const [{ integrations, syncRuns, connection, writeConflicts }, configured, connected] =
     await Promise.all([healthBoard(), isQboConfigured(), isQboConnected()]);
-  const drive = await driveStatus().catch(() => null);
+
   const failing = integrations.filter((i) => i.state === "degraded" || i.state === "failed").length + writeConflicts.length;
   const tabs = [{ id: "connections", label: "Connections" }, { id: "activity", label: "Activity", count: failing }, { id: "checks", label: "Checks" }];
   const tab = pickTab(tabs, search.tab);
@@ -55,7 +47,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     <main className="admin-main">
       <h1 className="admin-h1">System health</h1>
       <p className="admin-sub">
-        Is everything connected and running? What is connected, what ran last, and the checks an administrator can make.
+        Check connections, recent syncs and items that need attention.
       </p>
 
       <AppTabs base="/admin/finance/health" tabs={tabs} current={tab} label="Sections of system health" />
@@ -68,6 +60,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       </>}
 
       {tab === "connections" && <>
+      <DrivePanel status={search.drive}/>
       <section className="fin-section">
         <h2>QuickBooks connection</h2>
         {connected ? (
@@ -105,35 +98,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
         </p>
       </section>
 
-      {drive?.on && (
-        <section className="fin-section">
-          <h2>Google Drive client folders</h2>
-          {search.drive && Object.hasOwn(driveFeedback,search.drive) && (search.drive!=="connected"||drive.mode) &&
-           <p role="status" className="admin-notice">{driveFeedback[search.drive]}</p>}
-          {drive.mode ? (
-            <div className="lead-ok">
-              Connected{drive.account ? ` as ${drive.account}` : ""}. Use Portal access to set up private photo and document folders. Files with public link access are excluded.
-            </div>
-          ) : (
-            <div className="admin-notice">
-              <strong>Not connected</strong>
-              {drive.canConnect
-                ? "Use hello@p5homeco.com to connect the private P5 Client Portal folder. Files stay on the site until then."
-                : "Google sign-in is not set up on this site yet, so Drive cannot be connected."}
-            </div>
-          )}
-          <div className="lead-actions">
-            {user?.role === "administrator" && drive.canConnect && (
-              /* Full-page navigation; the route redirects to Google's consent screen. */
-              <a className="lead-action lead-action-primary" href="/api/drive/connect">
-                {drive.mode === "account" ? "Reconnect Google Drive" : "Connect Google Drive"}
-              </a>
-            )}
-            <a className="lead-action" href={drive.parentUrl} target="_blank" rel="noreferrer">Open internal project archive</a>
-            <Link className="lead-action" href="/admin/finance/portal">Portal access</Link>
-          </div>
-        </section>
-      )}
+
 
       </>}
 

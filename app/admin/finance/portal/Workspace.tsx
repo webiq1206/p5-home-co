@@ -1,3 +1,6 @@
+import ProjectList from "./ProjectList.tsx";
+import { getSessionUser } from "../../../lib/auth.ts";
+import { finishFolders } from "../health/drive-actions.ts";
 import { randomUUID } from "node:crypto";
 import { query } from "../../../lib/db.ts";
 import {
@@ -13,6 +16,11 @@ import { manageProject, invitePortalContact } from "./actions.ts";
 const usd = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const results: Record<string, string> = {
+  linked:
+    "Empty private folders linked. Review any jobs still marked No folder.",
+  check:
+    "Some folders need review. Check the project number, access and folder contents.",
+  nothing: "No new empty project folders qualified for automatic setup.",
   saved: "Saved.",
   notice:
     "Posted to the portal. Check active recipients and mail delivery. One or more notifications could not be sent.",
@@ -34,17 +42,19 @@ export default async function Workspace({
   const jobs = await query<{
     id: string;
     name: string;
+    assigned: boolean;
     needs: boolean;
     unanswered: boolean;
     folder: boolean;
   }>(`
  SELECT p.id,p.p5_id||' · '||p.name name, (p.contract_amount<=0 OR b.contract_version IS NULL) needs, b.drive_root IS NOT NULL folder,
+ EXISTS(SELECT 1 FROM portal_contact c WHERE c.kind='client' AND c.project_id=p.id AND c.is_active) assigned,
  EXISTS(SELECT 1 FROM portal_entry e WHERE e.project_id=p.id AND (e.contact_id IS NOT NULL OR e.decision IS NOT NULL)
  AND coalesce(e.decided_at,e.created_at)>coalesce((SELECT max(r.created_at) FROM portal_entry r WHERE r.project_id=p.id AND r.kind='message' AND r.actor_id IS NOT NULL),'-infinity'::timestamptz)) unanswered
  FROM p5_project p LEFT JOIN portal_publication b ON b.project_id=p.id
  WHERE p.status NOT IN ('Closed','Cancelled') OR EXISTS(SELECT 1 FROM portal_contact c WHERE c.project_id=p.id AND c.is_active)
  ORDER BY unanswered DESC,p.p5_id DESC`);
-  const drive = await driveStatus();
+  const [drive, user] = await Promise.all([driveStatus(), getSessionUser()]);
   const chosen = jobs.find((j) => Number(j.id) === id);
   const data = chosen ? await projectInfo(id) : null;
   const source = data ? await contactSource(id) : null;
@@ -55,66 +65,87 @@ export default async function Workspace({
   const hidden = <input type="hidden" name="project" value={id} />;
   const p = data?.project;
   return (
-    <section className="fin-section portal-ops">
-      <h2>Client projects</h2>
-      <p>
-        {jobs.filter((j) => j.unanswered).length} awaiting a team reply ·{" "}
-        {jobs.filter((j) => !j.folder).length} without a shared folder ·{" "}
-        {jobs.filter((j) => j.needs).length} missing a contract or review
-      </p>
-      {!drive.mode && (
-        <p role="status">
-          Drive is disconnected.{" "}
-          <a href="/admin/finance/health">
-            Connect Google Drive in System health
-          </a>
-        </p>
+    <section className="fin-section portal-ops" data-keep="">
+      {result && Object.hasOwn(results, result) && (
+        <div className="admin-notice" role="status">
+          {results[result]}
+        </div>
       )}
-      <form className="fin-inline-form" method="get">
-        <label className="lead-field">
-          Project
-          <select name="project" defaultValue={id || ""} required>
-            <option value="">Choose a project</option>
-            {jobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.unanswered ? "Reply needed · " : ""}
-                {j.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="lead-action">Open</button>
-      </form>
-      {jobs
-        .filter((j) => j.unanswered)
-        .map((j) => (
-          <p key={j.id}>
-            <a href={destination + j.id}>Reply · {j.name}</a>
-          </p>
-        ))}
+      {chosen ? (
+        <a className="ops-return" href="/admin/finance/portal">
+          ‹ All client projects
+        </a>
+      ) : (
+        <>
+          <h2>Client setup</h2>
+          {!drive.mode ? (
+            <div className="ops-status">
+              <strong>Connect Drive for photos and documents</strong>
+              <a href="/admin/finance/health#drive">Review connection</a>
+            </div>
+          ) : (
+            user?.role === "administrator" &&
+            jobs.some((j) => !j.folder) && (
+              <details>
+                <summary>Set up empty project folders</summary>
+                <p>
+                  Match private folders by P5 number. Only active, invoiced jobs
+                  without existing access or a previous setup qualify. No
+                  invitations are sent.
+                </p>
+                <form action={finishFolders}>
+                  <button className="lead-action">Link matching folders</button>
+                </form>
+              </details>
+            )
+          )}
+          <ProjectList jobs={jobs} />
+        </>
+      )}
       {p && data && (
         <>
           <h3>{chosen?.name}</h3>
-          {result && Object.hasOwn(results, result) && (
-            <p role="status">{results[result]}</p>
+          <div className="ops-facts">
+            <span>
+              <strong>
+                {data.billingReady
+                  ? usd(p.outstandingBalance) + " open"
+                  : "Balance pending"}
+              </strong>
+              {!data.customer
+                ? "Check QuickBooks link"
+                : data.fresh
+                  ? "QuickBooks current"
+                  : "Check sync"}
+            </span>
+            <span>
+              <strong>
+                {chosen?.assigned ? "Client active" : "No active client"}
+              </strong>
+              {source?.conflict
+                ? "Check contact details"
+                : source?.crm
+                  ? "HubSpot matched"
+                  : source?.email
+                    ? "Email on file"
+                    : "Verify recipient"}
+            </span>
+            <span>
+              <strong>
+                {data.verified ? "Contract verified" : "Contract hidden"}
+              </strong>
+              {data.verified ? "Visible to clients" : "Review signed terms"}
+            </span>
+            <span>
+              <strong>{data.drive_root ? "Folder linked" : "No folder"}</strong>
+              {drive.mode ? "Drive connected" : "Drive offline"}
+            </span>
+          </div>
+          {!drive.mode && (
+            <a className="ops-return" href="/admin/finance/health#drive">
+              Review Google Drive connection ›
+            </a>
           )}
-          <p>
-            {data.customer
-              ? "QuickBooks linked"
-              : "Missing or duplicate QuickBooks link"}{" "}
-            ·{" "}
-            {data.billingReady
-              ? usd(p.outstandingBalance) + " open"
-              : "Invoice balance pending"}{" "}
-            · {data.fresh ? "Sync current" : "Check sync"}
-          </p>
-          <p>
-            {data.verified ? "Contract verified" : "Contract hidden"} ·{" "}
-            {data.drive_root ? "Drive linked" : "Files private"} ·{" "}
-            {source?.crm
-              ? "HubSpot contact matched"
-              : "No confirmed HubSpot contact"}
-          </p>
           {data.invoices.some((i) => i.openBalance > 0 && !i.online) && (
             <p>
               Some open invoices lack online payment. Check payment methods and
@@ -125,7 +156,11 @@ export default async function Workspace({
           <div className="ops-grid">
             <div>
               <details open={!data.verified}>
-                <summary>Contract review</summary>
+                <summary>Review contract</summary>
+                <p>
+                  Use the signed price. A deposit, budget or spending limit does
+                  not establish the contract total.
+                </p>
                 <p>
                   Original{" "}
                   {p.contractAmount > 0 ? usd(p.contractAmount) : "missing"} ·
@@ -289,7 +324,7 @@ export default async function Workspace({
             </div>
             <div>
               <details open>
-                <summary>Message or publish an update</summary>
+                <summary>Messages and updates</summary>
                 <form action={manageProject}>
                   {hidden}
                   <input type="hidden" name="key" value={randomUUID()} />

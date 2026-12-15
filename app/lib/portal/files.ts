@@ -2,6 +2,7 @@ import { queryOne } from "../db.ts";
 import { openDrive } from "../scopes/drive.ts";
 import {
   driveDownload,
+  labelPortalFolder,
   driveCreateFolder,
   driveLabelled,
   namedAccess,
@@ -134,6 +135,7 @@ export async function preparePortalDrive(id: number, p5Id: string) {
   if (matches.length > 1) throw Error("Duplicate project");
   const root =
     matches[0] ??
+    (await claimEmptyFolder(drive, id, p5Id)) ??
     (await driveCreateFolder(drive, portalRoot, p5Id, { [label]: String(id) }));
   if (!(await verifyRoot(drive, root.id, id)))
     throw Error("Check project folder");
@@ -146,4 +148,55 @@ export async function preparePortalDrive(id: number, p5Id: string) {
   if (!(await foldersFor(drive, root.id)).every(Boolean))
     throw Error("Missing client folders");
   return root.id;
+}
+
+export function privateDirectory(file: DriveFile, parent: string) {
+  return (
+    !file.trashed &&
+    file.ownedByMe === true &&
+    file.shared === false &&
+    file.capabilities?.canAddChildren === true &&
+    file.parents?.length === 1 &&
+    file.parents[0] === parent &&
+    file.mimeType === DRIVE_FOLDER_MIME
+  );
+}
+
+// The offline setup creates a private, empty pair of folders. Never match
+// clients by a person's name. Reject duplicate numbers and existing content.
+export async function claimEmptyFolder(
+  drive: Drive,
+  id: number,
+  p5Id: string,
+  found?: DriveFile[],
+) {
+  const matches = (found ?? (await driveFolders(drive, portalRoot))).filter(
+    (f) => f.name === p5Id,
+  );
+  if (!matches.length) return null;
+  const root = matches[0];
+  if (
+    matches.length !== 1 ||
+    !privateDirectory(root, portalRoot) ||
+    !/^P5-\d{4}-\d{4,}$/.test(p5Id) ||
+    (root.appProperties?.p5PortalProject &&
+      root.appProperties.p5PortalProject !== String(id))
+  )
+    throw Error("Check project folder");
+  const children = await driveList(drive, root.id, "", 3);
+  if (
+    children.length !== 2 ||
+    !albums.every((name) =>
+      children.some((c) => c.name === name && privateDirectory(c, root.id)),
+    )
+  )
+    throw Error("Check client folders");
+  const contents = await Promise.all(
+    children.map((c) => driveList(drive, c.id, "", 1)),
+  );
+  if (contents.some((list) => list.length))
+    throw Error("Only empty folders can be linked automatically");
+  return root.appProperties?.p5PortalProject
+    ? root
+    : labelPortalFolder(drive, root.id, id);
 }

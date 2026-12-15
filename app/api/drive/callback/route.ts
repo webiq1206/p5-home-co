@@ -8,12 +8,12 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { getSessionUser } from "../../../lib/auth.ts";
-import { driveExchangeCode, driveGet, namedAccess, tokenFromRefresh } from "../../../lib/integrations/google-drive.ts";
+import { driveExchangeCode } from "../../../lib/integrations/google-drive.ts";
 import { appUrl } from "../../../lib/public-url.ts";
-import { saveDriveConnection } from "../../../lib/scopes/drive.ts";
+
 
 import { DRIVE_COOKIE, DRIVE_CALLBACK, verifyDriveReturn, driveReturnUri } from "../../../lib/drive-consent.ts";
-import { portalRoot } from "../../../lib/portal/files.ts";
+import { failureCode,reviewGrant } from "../../../lib/portal/drive-check.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -32,16 +32,13 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (url.pathname!==DRIVE_CALLBACK || !verifyDriveReturn(state,expected,user.id)) return back("expired");
   store.set(DRIVE_COOKIE,"",{httpOnly:true,sameSite:"lax",secure:true,maxAge:0,path:DRIVE_CALLBACK});
   if (!code) return back("denied");
+  let grant;
   try {
-    const { refreshToken, email } = await driveExchangeCode(code, driveReturnUri(request));
-    // Prove it before saving it: the account must be able to add to the client projects folder.
-    const { token } = await tokenFromRefresh(refreshToken);
-    const folder = await driveGet({ token, fetcher: fetch }, portalRoot);
-    if (!namedAccess(folder)) return back("no-folder");
-    await saveDriveConnection(refreshToken, email, user.id);
-    return back("connected");
-  } catch {
-    console.error("[drive] connection could not be confirmed.");
-    return back("failed");
+    grant = await driveExchangeCode(code, driveReturnUri(request));
+  } catch(error) {
+    const result = failureCode(error,"exchange");
+    console.error("[drive] authorization", result);
+    return back(result);
   }
+  return back(await reviewGrant(user.id,grant));
 }

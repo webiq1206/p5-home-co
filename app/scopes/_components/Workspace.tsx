@@ -117,7 +117,7 @@ export default function Workspace({ initial, initialTab }: { initial: WS; initia
     return () => clearTimeout(t);
   }, [initial.estimate?.stale, initial.qbo.connected, reload]);
 
-  const process = useCallback(async () => {
+  const processScope = useCallback(async () => {
     setError(null);
     setMessage(null);
     setProcessing(true);
@@ -201,11 +201,11 @@ export default function Workspace({ initial, initialTab }: { initial: WS; initia
   type Next = { label: string; hint?: string; go: () => void; target?: Step };
   let next: Next | null;
   if (ws.proposal) next = { label: "Review changes", hint: "New information changed the scope", go: () => show("scope"), target: "scope" };
-  else if (untranscribed) next = { label: "Try transcribing again", hint: `${plural(untranscribed, "recording part")} saved, not transcribed yet`, go: () => void process() };
-  else if (fresh.length) next = { label: ws.version ? "Update scope" : "Build scope", hint: `${plural(fresh.length, "new item")} to read`, go: () => void process() };
+  else if (untranscribed) next = { label: "Try transcribing again", hint: `${plural(untranscribed, "recording part")} saved, not transcribed yet`, go: () => void processScope() };
+  else if (fresh.length) next = { label: ws.version ? "Update scope" : "Build scope", hint: `${plural(fresh.length, "new item")} to read`, go: () => void processScope() };
   else if (!ws.version) {
     next = ws.assets.length
-      ? { label: "Build scope", go: () => void process() }
+      ? { label: "Build scope", go: () => void processScope() }
       : { label: "Record walkthrough", hint: "Or add notes, photos and files", go: () => show("record"), target: "record" };
   } else if (blocking) next = { label: `Complete ${plural(blocking, "detail")}`, hint: "Needed before pricing is final", go: () => show("details"), target: "details" };
   else if (!hasEstimate) {
@@ -276,7 +276,7 @@ export default function Workspace({ initial, initialTab }: { initial: WS; initia
               {/* The recorder stays mounted while its section is closed, so closing it never stops a recording. */}
               {step === "record" ? (
                 <div className="sc-sec-panel" id="sc-panel-record" role="region" aria-labelledby="sc-head-record" hidden={!isOpen}>
-                  <Recorder projectId={id} kind="recording" onUploaded={() => void reload()} onFinished={() => void process()} onActive={setRecording} />
+                  <Recorder projectId={id} kind="recording" onUploaded={() => void reload()} onFinished={() => void processScope()} onActive={setRecording} />
                   <AddMaterial ws={ws} onAdded={() => reload()} />
                 </div>
               ) : (
