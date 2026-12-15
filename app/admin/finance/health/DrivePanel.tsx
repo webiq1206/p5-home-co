@@ -22,7 +22,7 @@ const feedback: Record<string, string> = {
     "P5 can view the folder but cannot add files. Check the account’s folder permissions.",
   account: "Use hello@p5homeco.com. P5 did not save the other account.",
   "api-disabled":
-    "Google Drive API is disabled for this Google Cloud project. Enable it, wait a few minutes and choose Check again.",
+    "Google Drive API is off. Select Enable in Google Cloud, then check again in a few minutes.",
   policy:
     "Google Workspace is blocking this app. Ask the Workspace administrator to review its Drive access.",
   scope:
@@ -71,8 +71,9 @@ export default async function DrivePanel({ status }: { status?: string }) {
   const api =
     "https://console.cloud.google.com/apis/library/drive.googleapis.com" +
     (project ? "?project=" + project : "");
+  const needsApi = admin && pending && state === "api-disabled";
   return (
-    <section id="drive" data-keep="" className="fin-section staff-connection">
+    <section id="drive" data-keep="" className="fin-section staff-connection" data-pending={pending ? "yes" : undefined}>
       <h2>Google Drive</h2>
       <p className="staff-state">
         <strong>
@@ -84,12 +85,12 @@ export default async function DrivePanel({ status }: { status?: string }) {
         </strong>
         {drive.mode && drive.account ? " · " + drive.account : ""}
       </p>
-      {msg && (
+      {msg && !needsApi && (
         <div role="status" className="admin-notice">
           {msg}
         </div>
       )}
-      {admin && ["api-disabled", "access", "folder"].includes(state || "") && (
+      {admin && !needsApi && ["api-disabled", "access", "folder"].includes(state || "") && (
         <a className="lead-action" href={api} target="_blank" rel="noreferrer">
           Open Google Drive API settings
         </a>
@@ -105,52 +106,57 @@ export default async function DrivePanel({ status }: { status?: string }) {
       )}
       {admin && pending && (
         <>
-          <p>
-            P5 can retry for one hour after Google approval. Fix the issue,
-            then check again without signing in.
-          </p>
-          <div className="lead-actions">
-            <form action={recheckDrive}>
-              <button type="submit" className="lead-action lead-action-primary">
-                Check again
-              </button>
-            </form>
-            <form action={cancelCheck}>
-              <button type="submit" className="lead-action">
-                Discard pending approval
-              </button>
-            </form>
-          </div>
+          {needsApi ? (
+            <div className="drive-next" role="status">
+              <p>Google Drive API is off. Choose <strong>Enable</strong> in Google Cloud.</p>
+              <a className="lead-action lead-action-primary" href={api} target="_blank" rel="noreferrer">
+                Open Drive API settings
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="M4 12 12 4M4 4h8v8" />
+                </svg>
+              </a>
+              <p>Wait a few minutes, then check again.</p>
+            </div>
+          ) : null}
+          <form action={recheckDrive} className="drive-retry">
+            <button type="submit" className={needsApi ? "lead-action" : "lead-action lead-action-primary"}>
+              Check again
+            </button>
+          </form>
+          <p className="drive-validity">P5 can retry for one hour after approval.</p>
         </>
       )}
-      <div className="lead-actions">
-        {admin && drive.canConnect && (
-          <a
-            className={
-              "lead-action" +
-              (!pending && !drive.mode ? " lead-action-primary" : "")
-            }
-            href="/api/drive/connect"
-          >
-            {drive.mode || pending
-              ? "Reconnect Google Drive"
-              : "Connect Google Drive"}
-          </a>
-        )}
-        <Link className="lead-action" href="/admin/finance/portal">
-          Portal access
-        </Link>
-      </div>
+      {!pending && (
+        <div className="lead-actions">
+          {admin && drive.canConnect && !drive.mode && (
+            <a className="lead-action lead-action-primary" href="/api/drive/connect">
+              Connect Google Drive
+            </a>
+          )}
+          <Link className="lead-action" href="/admin/finance/portal">
+            Portal access
+          </Link>
+        </div>
+      )}
       <details>
         <summary>Folder and connection settings</summary>
         <div className="staff-links">
+          {pending && <Link href="/admin/finance/portal">Portal access</Link>}
+          {admin && drive.canConnect && (pending || drive.mode) && (
+            <a href="/api/drive/connect">Reconnect Google Drive</a>
+          )}
+          {admin && pending && (
+            <form action={cancelCheck}>
+              <button type="submit" className="lead-action">Discard pending approval</button>
+            </form>
+          )}
           <a href={driveFolderUrl(portalRoot)} target="_blank" rel="noreferrer">
             Private portal folder
           </a>
           <a href={drive.parentUrl} target="_blank" rel="noreferrer">
             Internal project archive
           </a>
-          {admin && (
+          {admin && !needsApi && (
             <a href={api} target="_blank" rel="noreferrer">
               Google Drive API settings
             </a>
