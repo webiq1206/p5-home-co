@@ -54,9 +54,9 @@ export async function projectInfo(id: number) {
     }>(
       `SELECT p.division,p.qbo_customer_id actual, pub.contract_version,pub.drive_root,pub.cabinet_cipher,
        CASE WHEN nullif(trim(p.qbo_customer_id),'') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM p5_project t WHERE t.qbo_customer_id=p.qbo_customer_id AND t.id<>p.id) THEN p.qbo_customer_id END customer,
-       (SELECT max(finished_at)::text FROM qbo_sync_run WHERE status='succeeded') synced
+       (SELECT max(finished_at)::text FROM qbo_sync_run sync WHERE sync.status=$2) synced
        FROM p5_project p LEFT JOIN portal_publication pub ON pub.project_id=p.id WHERE p.id=$1`,
-      [id],
+      [id, "succeeded"],
     ),
     changes(id),
     query<Entry>(
