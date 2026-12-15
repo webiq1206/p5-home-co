@@ -152,10 +152,11 @@ export async function vendorPortalData(vendorId: number): Promise<VendorPortalDa
 // Client portal (S152)
 // ---------------------------------------------------------------------------
 
+export type InvoiceRecord = ClientInvoiceView & { ref:string };
 export type ClientPortalData = {
   project: ClientProjectView;
   billingReady: boolean;
-  invoices: ClientInvoiceView[];
+  invoices: InvoiceRecord[];
 };
 
 export async function clientPortalData(projectId: number): Promise<ClientPortalData | null> {
@@ -179,32 +180,32 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
 
   let invoiced = 0;
   let arOpen = 0;
-  let invoices: ClientInvoiceView[] = [];
+  let invoices: InvoiceRecord[] = [];
   let billingReady = false;
   if (project.qbo_customer_id) {
     const rows = await query<{
-      doc_number: string | null;
+      qbo_id: string; doc_number: string | null;
       txn_date: string | null;
       due_date: string | null;
       total: string | null;
       balance: string | null;
     }>(
-      `SELECT doc_number, txn_date::text, due_date::text, total, balance
+      `SELECT qbo_id, doc_number, txn_date::text, due_date::text, total, balance
        FROM qbo_txn WHERE txn_type = 'Invoice' AND customer_qbo_id = $1
        ORDER BY txn_date DESC`,
       [project.qbo_customer_id],
     );
     // A missing balance cannot be treated as a paid invoice.
     billingReady = rows.length > 0 && rows.every(row => row.total != null && row.balance != null &&
-      Number.isFinite(Number(row.total)) && Number.isFinite(Number(row.balance)));
+      Number.isFinite(Number(row.total)) && Number.isFinite(Number(row.balance)) && Number(row.balance)>=0 && Number(row.total)>=Number(row.balance));
     if (billingReady) invoices = rows.map((r) =>
-      clientInvoiceView({
+      ({ref:r.qbo_id,...clientInvoiceView({
         docNumber: r.doc_number,
         txnDate: r.txn_date,
         dueDate: r.due_date,
         total: Number(r.total ?? 0),
         openBalance: Number(r.balance ?? 0),
-      }),
+      })}),
     );
     if (billingReady) invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
     if (billingReady) arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);

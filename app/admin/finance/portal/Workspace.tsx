@@ -1,0 +1,378 @@
+import { randomUUID } from "node:crypto";
+import { query } from "../../../lib/db.ts";
+import {
+  contactSource,
+  projectInfo,
+  cabinet,
+} from "../../../lib/portal/project.ts";
+import { confirmed, displayDate } from "../../../lib/portal/policy.ts";
+import { driveStatus } from "../../../lib/scopes/drive.ts";
+import { driveFolderUrl } from "../../../lib/integrations/google-drive.ts";
+import { manageProject, invitePortalContact } from "./actions.ts";
+const usd = (n: number) =>
+  n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+const results: Record<string, string> = {
+  saved: "Saved.",
+  drive:
+    "Drive connection failed. Confirm the project folder is directly under P5 Clients, is unique and has no duplicate sharing folders.",
+  pair: "Pairing failed. Verify the P5 number and create a fresh code in Cabinet.",
+  confirm: "Check the signed terms and reload the latest project.",
+  publish:
+    "Check the fields and make sure this change hasn’t already been sent.",
+  retry: "Couldn’t complete the request. Refresh and try again.",
+};
+export default async function Workspace({
+  id,
+  result,
+}: {
+  id: number;
+  result?: string;
+}) {
+  const jobs = await query<{
+    id: string;
+    name: string;
+    needs: boolean;
+    unanswered: boolean;
+    folder: boolean;
+  }>(`
+ SELECT p.id,p.p5_id||' · '||p.name name, (p.contract_amount<=0 OR b.contract_version IS NULL) needs, b.drive_root IS NOT NULL folder,
+ EXISTS(SELECT 1 FROM portal_entry e WHERE e.project_id=p.id AND (e.contact_id IS NOT NULL OR e.decision IS NOT NULL)
+ AND coalesce(e.decided_at,e.created_at)>coalesce((SELECT max(r.created_at) FROM portal_entry r WHERE r.project_id=p.id AND r.kind='message' AND r.actor_id IS NOT NULL),'-infinity'::timestamptz)) unanswered
+ FROM p5_project p LEFT JOIN portal_publication b ON b.project_id=p.id
+ WHERE p.status NOT IN ('Closed','Cancelled') OR EXISTS(SELECT 1 FROM portal_contact c WHERE c.project_id=p.id AND c.is_active)
+ ORDER BY unanswered DESC,p.p5_id DESC`);
+  const drive = await driveStatus();
+  const chosen = jobs.find((j) => Number(j.id) === id);
+  const data = chosen ? await projectInfo(id) : null;
+  const source = data ? await contactSource(id) : null;
+  const paired = data?.cabinet_cipher
+    ? await cabinet(data.project.p5Id, data.cabinet_cipher)
+    : null;
+  const destination = "/admin/finance/portal?project=";
+  const hidden = <input type="hidden" name="project" value={id} />;
+  const p = data?.project;
+  return (
+    <section className="fin-section portal-ops">
+      <h2>Client projects</h2>
+      <p>
+        {jobs.filter((j) => j.unanswered).length} awaiting a team reply ·{" "}
+        {jobs.filter((j) => !j.folder).length} without a shared folder ·{" "}
+        {jobs.filter((j) => j.needs).length} missing a contract or review
+      </p>
+      {!drive.mode && (
+        <p role="status">
+          Drive is disconnected.{" "}
+          <a href="/admin/finance/health">
+            Connect Google Drive in System health
+          </a>
+        </p>
+      )}
+      <form className="fin-inline-form" method="get">
+        <label className="lead-field">
+          Project
+          <select name="project" defaultValue={id || ""} required>
+            <option value="">Choose a project</option>
+            {jobs.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.unanswered ? "Reply needed · " : ""}
+                {j.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="lead-action">Open</button>
+      </form>
+      {jobs
+        .filter((j) => j.unanswered)
+        .map((j) => (
+          <p key={j.id}>
+            <a href={destination + j.id}>Reply · {j.name}</a>
+          </p>
+        ))}
+      {p && data && (
+        <>
+          <h3>{chosen?.name}</h3>
+          {result && Object.hasOwn(results, result) && (
+            <p role="status">{results[result]}</p>
+          )}
+          <p>
+            {data.customer
+              ? "QuickBooks linked"
+              : "Missing or duplicate QuickBooks link"}{" "}
+            ·{" "}
+            {data.billingReady
+              ? usd(p.outstandingBalance) + " open"
+              : "Invoice balance pending"}{" "}
+            · {data.fresh ? "Sync current" : "Check sync"}
+          </p>
+          <p>
+            {data.verified ? "Contract verified" : "Contract hidden"} ·{" "}
+            {data.drive_root ? "Drive linked" : "Files private"} ·{" "}
+            {source?.crm
+              ? "HubSpot contact matched"
+              : "No confirmed HubSpot contact"}
+          </p>
+          <div className="ops-grid">
+            <div>
+              <details open={!data.verified}>
+                <summary>Contract review</summary>
+                <p>
+                  Original{" "}
+                  {p.contractAmount > 0 ? usd(p.contractAmount) : "missing"} ·
+                  Changes {usd(p.approvedChangeOrders)} · Invoiced{" "}
+                  {data.billingReady ? usd(p.invoicedToDate) : "pending"}
+                </p>
+                <a href={"/admin/finance/projects/" + id}>
+                  Check project and signed terms
+                </a>
+                {data.customer &&
+                !data.verified &&
+                confirmed(
+                  p.contractAmount,
+                  p.approvedChangeOrders,
+                  p.invoicedToDate,
+                  true,
+                ) ? (
+                  <form action={manageProject}>
+                    {hidden}
+                    <input type="hidden" name="version" value={data.version} />
+                    <label>
+                      <input type="checkbox" name="checked" required /> I
+                      verified the original agreement, signed changes and
+                      project match.
+                    </label>
+                    <button
+                      name="action"
+                      value="confirm"
+                      className="lead-action"
+                    >
+                      Confirm contract for clients
+                    </button>
+                  </form>
+                ) : !data.verified ? (
+                  <p>
+                    Resolve the source discrepancy before publishing a contract.
+                  </p>
+                ) : null}
+              </details>
+              <details>
+                <summary>Files and photos</summary>
+                <p>
+                  Choose the project folder directly inside{" "}
+                  <a href={drive.parentUrl}>P5 Clients</a>. Only files in Client
+                  Photos and Client Documents will appear. Add images or PDFs
+                  there to publish. Move files out to withdraw them.
+                </p>
+                {data.drive_root && (
+                  <>
+                    <a href={driveFolderUrl(data.drive_root)}>
+                      Open current project folder
+                    </a>
+                    <form action={manageProject}>
+                      {hidden}
+                      <button
+                        className="lead-action"
+                        name="action"
+                        value="detach"
+                      >
+                        Stop sharing files
+                      </button>
+                    </form>
+                  </>
+                )}
+                {drive.mode && (
+                  <form action={manageProject}>
+                    {hidden}
+                    <label className="lead-field">
+                      Project folder link
+                      <input
+                        name="folder"
+                        required
+                        defaultValue={
+                          source?.folder ? driveFolderUrl(source.folder) : ""
+                        }
+                      />
+                    </label>
+                    <label>
+                      <input type="checkbox" required name="checked" /> I
+                      verified this folder and approved its two client
+                      subfolders for everyone on this project.
+                    </label>
+                    <button name="action" value="drive" className="lead-action">
+                      Connect and create missing subfolders
+                    </button>
+                  </form>
+                )}
+              </details>
+              <details>
+                <summary>Cabinet selections</summary>
+                <p>
+                  In Boise Cabinet admin, open the matching project, choose
+                  Client Portal and enter {p.p5Id}. Copy the pairing code below.
+                </p>
+                {data.cabinet_cipher && (
+                  <form action={manageProject}>
+                    {hidden}
+                    <p>
+                      {paired
+                        ? "Connected · " + paired.rows.length + " selections"
+                        : "Connection unavailable. Renew the pairing code."}
+                    </p>
+                    <button
+                      className="lead-action"
+                      name="action"
+                      value="unpair"
+                    >
+                      Disconnect Cabinet
+                    </button>
+                  </form>
+                )}
+                <form action={manageProject}>
+                  {hidden}
+                  <label className="lead-field">
+                    Private pairing code
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      name="code"
+                      required
+                    />
+                  </label>
+                  <button className="lead-action" name="action" value="pair">
+                    Connect Cabinet project
+                  </button>
+                </form>
+              </details>
+              <details>
+                <summary>Invite a verified client</summary>
+                <p>
+                  Check the name, email and project. This recipient will see
+                  shared files, conversations and billing.
+                </p>
+                {source?.conflict && (
+                  <p>
+                    Contact information differs between systems. Verify it
+                    before inviting.
+                  </p>
+                )}
+                {source?.phone && <p>Contact phone · {source.phone}</p>}
+                <form action={invitePortalContact}>
+                  <input type="hidden" name="projectId" value={id} />
+                  <input type="hidden" name="kind" value="client" />
+                  <label className="lead-field">
+                    Name
+                    <input
+                      name="fullName"
+                      required
+                      defaultValue={source?.name ?? ""}
+                    />
+                  </label>
+                  <label className="lead-field">
+                    Email
+                    <input
+                      name="email"
+                      type="email"
+                      required
+                      defaultValue={source?.email ?? ""}
+                    />
+                  </label>
+                  <label>
+                    <input type="checkbox" name="reviewed" required /> I checked
+                    the recipient and all shared information.
+                  </label>
+                  <button className="lead-action lead-action-primary">
+                    Invite and send sign-in link
+                  </button>
+                </form>
+              </details>
+            </div>
+            <div>
+              <details open>
+                <summary>Message or publish an update</summary>
+                <form action={manageProject}>
+                  {hidden}
+                  <input type="hidden" name="key" value={randomUUID()} />
+                  <label className="lead-field">
+                    Post to this project
+                    <select name="kind">
+                      <option value="message">Team reply</option>
+                      <option value="progress">Progress update</option>
+                      <option value="milestone">Upcoming milestone</option>
+                      <option value="change">Change for client approval</option>
+                    </select>
+                  </label>
+                  <label className="lead-field">
+                    Client-facing message or scope
+                    <textarea name="body" required maxLength={4000} rows={3} />
+                  </label>
+                  <label className="lead-field">
+                    Scheduled milestone date only
+                    <input type="date" name="date" />
+                  </label>
+                  <label className="lead-field">
+                    For change requests only
+                    <select name="order">
+                      <option value="">Choose pending change</option>
+                      {data.orders
+                        .filter((o) => o.status === "pending")
+                        .map((o) => (
+                          <option key={o.id} value={o.version}>
+                            {o.title} · {usd(Number(o.price))}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <p>
+                    Visible to everyone invited. A client response requires team
+                    review before updating finance.
+                  </p>
+                  <button
+                    className="lead-action lead-action-primary"
+                    name="action"
+                    value="publish"
+                  >
+                    Post to portal
+                  </button>
+                </form>
+              </details>
+              {data.entries.map((e) => (
+                <article key={e.id} className="lead-card">
+                  <strong>
+                    {e.client ? "Client" : "P5"} · {e.kind} ·{" "}
+                    {displayDate(e.event_on || e.posted)}
+                  </strong>
+                  <p>{e.body}</p>
+                  {e.price && (
+                    <p>
+                      {usd(Number(e.price))} ·{" "}
+                      {e.decision
+                        ? (e.decision === "revision"
+                            ? "Revision requested"
+                            : "Client approved") +
+                          " · " +
+                          displayDate(e.decided)
+                        : "Awaiting response"}
+                    </p>
+                  )}
+                  {!e.client && !e.decision && e.kind !== "message" && (
+                    <form action={manageProject}>
+                      {hidden}
+                      <input type="hidden" name="entry" value={e.id} />
+                      <button
+                        className="lead-action"
+                        name="action"
+                        value="withdraw"
+                      >
+                        Withdraw from portal
+                      </button>
+                    </form>
+                  )}
+                </article>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

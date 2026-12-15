@@ -21,7 +21,11 @@ export default async function PortalLoginPage({
 
   if (db.ok) {
     const contact = await getPortalContact();
-    if (contact && (contact.kind === "vendor" || contact.projectId !== null) && !params.error) {
+    if (
+      contact &&
+      (contact.kind === "vendor" || contact.projectId !== null) &&
+      !params.error
+    ) {
       redirect(contact.kind === "vendor" ? "/portal/vendor" : "/portal/client");
     }
   }
@@ -30,42 +34,60 @@ export default async function PortalLoginPage({
     <main className="p5-access">
       <div className="p5-access-grid">
         <div className="p5-welcome">
-          <a href="/">P5 Home Co</a>
+          <a href="/">
+            <img
+              src="/brands/p5-home-co-lockup-dark.svg"
+              width="151"
+              height="30"
+              alt="P5 Home Co"
+            />
+          </a>
           <h1>Project portal</h1>
-          <p>See your contract, invoices and balance.</p>
-
+          <p>Check progress, view invoices and photos, or message your team.</p>
         </div>
         <section aria-labelledby="p5-signin">
-        <h2 id="p5-signin">Sign in by email</h2>
-        <p>Use your project email. Your one-time link expires in 15 minutes.</p>
-        {params.sent && (
-          <p role="status" className="lead-ok">
-            If registered, check your inbox for a link.
+          <h2 id="p5-signin">Sign in by email</h2>
+          <p>
+            Use your project email. Your one-time link expires in 15 minutes.
           </p>
-        )}
-        {params.error && (
-          <p role="alert" className="lead-error-block lead-error">
-            Request a new link or contact P5 for help.
+          {params.sent && (
+            <p role="status" className="lead-ok">
+              If registered, check your inbox for a link.
+            </p>
+          )}
+          {params.error && (
+            <p role="alert" className="lead-error-block lead-error">
+              Request a new link or contact P5 for help.
+            </p>
+          )}
+          {!db.ok ? (
+            <p role="alert" className="lead-error-block lead-error">
+              The portal is temporarily unavailable. Please try again later.
+            </p>
+          ) : (
+            <form action={requestLoginLink} className="lead-form">
+              <label className="lead-field">
+                <span>Email address</span>
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                />
+              </label>
+              <button className="lead-action lead-action-primary" type="submit">
+                Email me a sign-in link
+              </button>
+            </form>
+          )}
+          <p className="p5-access-help">
+            Need access? <a href="tel:+12084771169">Call P5</a> or{" "}
+            <a href="mailto:hello@p5homeco.com">email us</a>.
           </p>
-        )}
-        {!db.ok ? (
-          <p role="alert" className="lead-error-block lead-error">
-            The portal is temporarily unavailable. Please try again later.
-          </p>
-        ) : (
-          <form action={requestLoginLink} className="lead-form">
-            <label className="lead-field">
-              <span>Email address</span>
-              <input name="email" type="email" required autoComplete="email" />
-            </label>
-            <button className="lead-action lead-action-primary" type="submit">
-              Email me a sign-in link
-            </button>
-          </form>
-        )}
-        <p className="p5-access-help">Need access? <a href="/contact">Contact P5</a>.</p>
         </section>
-        <p className="p5-vendor-note">Vendors can use the same sign-in for their own workspace.</p>
+        <p className="p5-vendor-note">
+          Vendors can use the same sign-in for their own workspace.
+        </p>
       </div>
     </main>
   );

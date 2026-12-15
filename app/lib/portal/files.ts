@@ -1,0 +1,117 @@
+import { queryOne } from "../db.ts";
+import { clientsFolderId, openDrive } from "../scopes/drive.ts";
+import {
+  driveDownload,
+  driveFolders,
+  driveGet,
+  driveList,
+  DRIVE_FOLDER_MIME,
+  type DriveFile,
+  type Drive,
+} from "../integrations/google-drive.ts";
+import sharp from "sharp";
+import { digest } from "./policy.ts";
+export const albums = ["Client Photos", "Client Documents"] as const;
+export type PublishedFile = { name: string; key: string; photo: boolean };
+export function validFile(f: DriveFile, folder: string, photo: boolean) {
+  return (
+    !f.trashed &&
+    f.parents?.length === 1 &&
+    f.parents[0] === folder &&
+    Number(f.size) > 0 &&
+    Number(f.size) <= 32000000 &&
+    (photo
+      ? [
+          "image/jpeg",
+          "image/png",
+          "image/webp",
+          "image/avif",
+          "image/heic",
+          "image/heif",
+        ].includes(f.mimeType ?? "")
+      : f.mimeType === "application/pdf")
+  );
+}
+export async function verifyRoot(drive: Drive, id: string, project: number) {
+  const root = await driveGet(drive, id);
+  if (
+    !root ||
+    root.trashed ||
+    root.mimeType !== DRIVE_FOLDER_MIME ||
+    root.parents?.length !== 1 ||
+    root.parents[0] !== clientsFolderId()
+  )
+    return null;
+  const collision = await queryOne(
+    `SELECT 1 FROM scope_drive_folder d JOIN scope_project s ON s.id=d.project_id JOIN p5_project p ON p.id=$2 WHERE d.folder_id=$1 AND (s.qbo_project_id IS DISTINCT FROM p.qbo_customer_id OR s.qbo_project_id IS NULL) LIMIT 1`,
+    [id, project],
+  );
+  if (collision) return null;
+  return root;
+}
+export async function foldersFor(drive: Drive, id: string) {
+  const dirs = await driveFolders(drive, id);
+  return albums.map((name) => {
+    const matches = dirs.filter(
+      (d) => d.name === name && !d.trashed && d.parents?.[0] === id,
+    );
+    if (matches.length > 1) throw Error("Duplicate client folder");
+    return matches[0]?.id;
+  });
+}
+export async function sharedFiles(
+  project: number,
+  photo: boolean,
+  key?: string,
+) {
+  const row = await queryOne<{ drive_root: string | null }>(
+    "SELECT drive_root FROM portal_publication WHERE project_id=$1",
+    [project],
+  );
+  if (!row?.drive_root) return null;
+  const drive = await openDrive();
+  if (!drive || !(await verifyRoot(drive, row.drive_root, project)))
+    throw Error("Folder unavailable");
+  const folder = (await foldersFor(drive, row.drive_root))[photo ? 0 : 1];
+  if (!folder) return null;
+  const files = (await driveList(drive, folder, "", 10000)).filter((f) =>
+    validFile(f, folder, photo),
+  );
+  const fileKey = (f: DriveFile) =>
+    digest(project, folder, f.id, f.sha256Checksum);
+  if (!key)
+    return {
+      items: files.map((f) => ({ name: f.name, key: fileKey(f), photo })),
+    };
+  const file = files.find((f) => fileKey(f) === key);
+  if (!file) return null;
+  const current = await driveGet(drive, file.id);
+  if (
+    !current ||
+    !validFile(current, folder, photo) ||
+    fileKey(current) !== key
+  )
+    return null;
+  return { file: current, drive };
+}
+export async function fileBytes(file: DriveFile, drive: Drive, thumb: boolean) {
+  let bytes: Buffer = await driveDownload(drive, file.id);
+  if (bytes.length !== Number(file.size) || bytes.length > 32000000)
+    throw Error();
+  if (file.mimeType === "application/pdf") {
+    if (bytes.subarray(0, 5).toString() !== "%PDF-") throw Error();
+    return bytes;
+  }
+  if (["image/heic", "image/heif"].includes(file.mimeType ?? "")) {
+    // @ts-expect-error heic-convert does not ship type declarations.
+    const convert = (await import("heic-convert")).default;
+    bytes = Buffer.from(
+      await convert({ buffer: bytes, format: "JPEG", quality: 0.9 }),
+    );
+  }
+  return sharp(bytes, { limitInputPixels: 64000000 })
+    .rotate()
+    .resize({ width: thumb ? 640 : 2200, withoutEnlargement: true })
+    .jpeg({ quality: 84 })
+    .toBuffer();
+}

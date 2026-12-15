@@ -3,12 +3,15 @@
  * see who can sign in, review vendor submissions.
  */
 
+import Workspace from "./Workspace.tsx";
+import "./workspace.css";
 import { checkDatabase, query } from "../../../lib/db.ts";
 import { invitePortalContact, reviewSubmission, setContactActive } from "./actions.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function PortalAdminPage() {
+export default async function PortalAdminPage({searchParams}:{searchParams:Promise<{project?:string;result?:string}>}) {
+  const params=await searchParams;
   const db = await checkDatabase();
   if (!db.ok) {
     return (
@@ -37,10 +40,6 @@ export default async function PortalAdminPage() {
   const vendors = await query<{ id: string; display_name: string }>(
     `SELECT id, display_name FROM vendor_profile WHERE active ORDER BY display_name`,
   );
-  const projects = await query<{ id: string; label: string }>(
-    `SELECT id, p5_id || ' · ' || name AS label FROM p5_project
-     WHERE status NOT IN ('Closed','Cancelled') ORDER BY p5_id`,
-  );
   const submissions = await query<{
     id: string; kind: string; reference: string | null; body: string;
     created_at: Date; contact_name: string; scope: string | null;
@@ -58,10 +57,10 @@ export default async function PortalAdminPage() {
     <main className="admin-main">
       <h1 className="admin-h1">Portal access</h1>
       <p className="admin-sub">
-        Vendors see only their own compliance and payments; clients see only
-        their own project&apos;s revenue side.
+        Vendors see only their own compliance and payments; clients see the projects they are invited to.
       </p>
 
+      <Workspace id={Number(params.project)} result={params.result}/>
       {submissions.length > 0 && (
         <section className="fin-section">
           <h2>Vendor submissions to review</h2>
@@ -87,30 +86,15 @@ export default async function PortalAdminPage() {
       )}
 
       <section className="fin-section">
-        <h2>Invite a contact</h2>
+        <h2>Invite a vendor</h2>
         <form action={invitePortalContact} className="fin-inline-form">
-          <label className="lead-field">
-            <span>Kind</span>
-            <select name="kind" required>
-              <option value="vendor">Vendor</option>
-              <option value="client">Client</option>
-            </select>
-          </label>
+          <input type="hidden" name="kind" value="vendor"/>
           <label className="lead-field">
             <span>Vendor <small>(vendor invites)</small></span>
             <select name="vendorId">
               <option value="">Choose</option>
               {vendors.map((v) => (
                 <option key={v.id} value={v.id}>{v.display_name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="lead-field">
-            <span>Project <small>(client invites)</small></span>
-            <select name="projectId">
-              <option value="">Choose</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
           </label>

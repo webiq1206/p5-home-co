@@ -1,0 +1,44 @@
+.portal-ops {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.portal-ops .ops-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(370px, 100%), 1fr));
+  gap: 16px;
+}
+.portal-ops details {
+  padding: 8px 18px;
+  background: #fbfaf6;
+  border: 1px solid #ddd6c9;
+  margin: 8px 0;
+  border-radius: 12px;
+}
+.portal-ops summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 700;
+}
+.portal-ops a {
+  color: #705a45;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.portal-ops form {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.portal-ops .lead-field,
+.portal-ops :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+}
+.portal-ops :is(input:not([type="checkbox"]), select, textarea, button) {
+  min-height: 44px;
+}
+.portal-ops p {
+  margin: 12px 0;
+  white-space: pre-line;
+}

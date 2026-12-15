@@ -8,6 +8,7 @@ import type { Metadata } from "next";
 import "../admin/admin.css";
 import "../admin/finance/finance.css";
 import "./portal.css";
+import "./project.css";
 
 export const metadata: Metadata = {
   title: "P5 Home Co Portal",
