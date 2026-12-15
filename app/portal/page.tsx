@@ -32,20 +32,20 @@ export default async function PortalLoginPage({
         <div className="p5-welcome">
           <a href="/">P5 Home Co</a>
           <h1>Project portal</h1>
-          <p>Check your contract, approved changes, invoice history and outstanding balance.</p>
-          <p>Vendors can use the same sign-in for their own workspace.</p>
+          <p>See your contract, invoices and balance.</p>
+
         </div>
         <section aria-labelledby="p5-signin">
         <h2 id="p5-signin">Sign in by email</h2>
-        <p>Use the email address registered with P5. Your link works once and expires in 15 minutes.</p>
+        <p>Use your project email. Your one-time link expires in 15 minutes.</p>
         {params.sent && (
           <p role="status" className="lead-ok">
-            If that address is registered, a sign-in link is on its way.
+            If registered, check your inbox for a link.
           </p>
         )}
         {params.error && (
           <p role="alert" className="lead-error-block lead-error">
-            We couldn’t open your project. Request a new link or contact P5 for help.
+            Request a new link or contact P5 for help.
           </p>
         )}
         {!db.ok ? (
@@ -63,8 +63,9 @@ export default async function PortalLoginPage({
             </button>
           </form>
         )}
-        <p className="p5-access-help">Need access? <a href="/contact">Contact P5</a> to confirm your project email.</p>
+        <p className="p5-access-help">Need access? <a href="/contact">Contact P5</a>.</p>
         </section>
+        <p className="p5-vendor-note">Vendors can use the same sign-in for their own workspace.</p>
       </div>
     </main>
   );
