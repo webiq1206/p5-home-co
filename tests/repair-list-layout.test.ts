@@ -24,3 +24,36 @@ test("the contact subform does not add an extra progress step on small screens",
   assert.match(label,/steps\.length/);
   assert.doesNotMatch(label,/shortList|namesDone/);
 });
+
+function restoredDraft(project: string, fragment: string, step: string, valid = true) {
+  const start = ui.indexOf("const hash=new URLSearchParams(location.hash.slice(1));");
+  const end = ui.indexOf("}catch{ /* Storage may be disabled", start);
+  assert.ok(start >= 0 && end > start);
+  const body = ui.slice(start, end).replace(" as PerformanceNavigationTiming | undefined", "");
+  const preset = {id: project, group: "work", questions: [{id:"tasks"}]};
+  const answers = {tasks:{disposal:2}};
+  const saved = {time: valid ? Date.now() : 1, project, step, answers, tier:"mid", cabinet:""};
+  let index = 0, cabinet = "";
+  vm.runInNewContext("(function(){" + body + "})()", {
+    location:{hash:fragment}, URLSearchParams, embedded:true,
+    performance:{getEntriesByType:()=>[{type:"navigate"}]}, preset,
+    draftKey:"test", sessionStorage:{getItem:()=>JSON.stringify(saved)},
+    flows:[preset], TIERS:["mid"], isVisible:()=>true, resolveAnswers:()=>answers,
+    readCabinets:(code:string)=>code?[{code}]:[],
+    setIndex:(at:number)=>{index=at}, setCabinet:(code:string)=>{cabinet=code},
+    setTrade:()=>{}, setFlow:()=>{}, setTier:()=>{}, setAnswers:()=>{},
+  });
+  return {index,cabinet};
+}
+
+test("a fresh repair entry opens the list and a returning frame resumes review", () => {
+  assert.equal(restoredDraft("handyman","#repair-list","review").index,1);
+  assert.equal(restoredDraft("handyman","#repair-list&resume=1","review").index,2);
+  assert.equal(restoredDraft("handyman","#repair-list&resume=1","address").index,0);
+  assert.equal(restoredDraft("handyman","#repair-list&resume=1","review",false).index,1);
+});
+
+test("honor removed preferences on a return without ignoring new cabinet links", () => {
+  assert.equal(restoredDraft("kitchen-cabinets","#cabinet=oak&resume=1","address").cabinet,"");
+  assert.equal(restoredDraft("kitchen-cabinets","#cabinet=oak","address").cabinet,"oak");
+});

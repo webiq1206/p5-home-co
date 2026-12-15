@@ -363,18 +363,23 @@ export default function GuidedEstimator({
   useEffect(()=>{
     try {
       const hash=new URLSearchParams(location.hash.slice(1));
-      const reload=(performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type==="reload";
+      const navigation = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+      // A rebuilt iframe reports "navigate" even on a parent reload or Back.
+      const reload = navigation === "reload" || navigation === "back_forward" || (embedded && hash.get("resume") === "1");
       const incoming=readCabinets(hash.get("cabinet"));
       if(incoming.length)setCabinet(incoming.map(x=>x.code).join("|"));
       // Direct repair links skip the optional address. Back still opens it.
-      if(preset?.id==="handyman" && hash.has("repair-list") && !reload) {
+      if (preset?.id === "handyman" && hash.has("repair-list")) {
+        // Fall back to the list if a draft expired or storage is unavailable.
         setIndex(1);
-        const saved=JSON.parse(sessionStorage.getItem(draftKey)||"null");
-        if(saved?.project==="handyman" && Date.now()-saved.time<86400000) {
-          const prior=resolveAnswers(preset,saved.answers||{});
-          if(prior.tasks)setAnswers({tasks:prior.tasks});
+        if (!reload) {
+          const saved = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+          if (saved?.project === "handyman" && Date.now() - saved.time < 86400000) {
+            const prior = resolveAnswers(preset, saved.answers || {});
+            if (prior.tasks) setAnswers({tasks: prior.tasks});
+          }
+          return;
         }
-        return;
       }
       const design=hash.get("design");
       if(design && preset && !embedded){

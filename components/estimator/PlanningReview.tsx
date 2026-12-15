@@ -40,7 +40,7 @@ export function PlanningReview({item,flow,brand,property,edit,choose,address,cab
       <a target="_blank" rel="noopener noreferrer" href={projectLink(item)+cabinetFragment(cabinet,true)}>Save to My Project at P5</a>
     </>:<>
       <button type="button" onClick={()=>switchTab("main")}>‹ Return to summary</button>
-      {tab==="edit"?parts.slice(start,start+2).map(r=><button type="button" key={r.id+r.value} onClick={()=>edit(r.id)}>{r.name} · {r.value}<span>Edit</span></button>):<>
+      {tab==="edit"?parts.slice(start,start+2).map(r=><button type="button" key={r.id+r.value} onClick={()=>edit(r.id)}>{r.name} · {r.value}<span className={s.editAction}>Edit</span></button>):<>
         {prices&&!lower.length&&<p>No lower range found. You can still edit your choices.</p>}
         {lower.slice(start,start+2).map(({item:a,r,label})=><button type="button" disabled={!r} key={label} onClick={()=>{choose(a);switchTab("main")}}>{label}{tab==="compare"&&a.tier===item.tier?" ✓":""}<span>{prices?display(r):"…"}</span></button>)}
       </>}

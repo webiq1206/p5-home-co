@@ -56,6 +56,8 @@ function harness({authorized = true, saved = historical, brandId = "remodeling",
     selectReusableAnalysis: (candidates, input) => candidates.length
       ? {reusable: {analysis: {provider: "fixture", model: "fixture-model", analyzedAt: "2026-09-19T00:00:00Z"}}, input}
       : {reusable: null, reason: "No completed analysis is saved."},
+    // These read-only fixtures have no scope provenance to recover.
+    restoreSavedCustomerCopy: customer => customer,
     json: value => Response.json(value),
     failed: error => Response.json({error: error.message}, {status: error.status || 500}),
   };
