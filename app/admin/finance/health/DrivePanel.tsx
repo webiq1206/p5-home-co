@@ -57,7 +57,10 @@ export default async function DrivePanel({ status }: { status?: string }) {
     );
   const admin = user?.role === "administrator";
   const pending = admin ? await pendingDrive(user.id).catch(() => null) : null;
-  const state = status || pending?.problem;
+  const state =
+    !pending && !drive.mode && status && ["api-disabled", "folder", "access", "sharing", "readonly", "refresh", "no-folder"].includes(status)
+      ? "expired"
+      : status || pending?.problem;
   const msg =
     state &&
     Object.hasOwn(feedback, state) &&
@@ -86,6 +89,11 @@ export default async function DrivePanel({ status }: { status?: string }) {
           {msg}
         </div>
       )}
+      {admin && ["api-disabled", "access", "folder"].includes(state || "") && (
+        <a className="lead-action" href={api} target="_blank" rel="noreferrer">
+          Open Google Drive API settings
+        </a>
+      )}
       {!drive.mode && !pending && (
         <p>
           {admin && drive.canConnect
@@ -98,8 +106,8 @@ export default async function DrivePanel({ status }: { status?: string }) {
       {admin && pending && (
         <>
           <p>
-            Your approval is held securely for one hour. Check again after
-            fixing the issue. No new sign-in is needed during that time.
+            P5 can retry for one hour after Google approval. Fix the issue,
+            then check again without signing in.
           </p>
           <div className="lead-actions">
             <form action={recheckDrive}>
@@ -149,11 +157,6 @@ export default async function DrivePanel({ status }: { status?: string }) {
           )}
         </div>
       </details>
-      {admin && ["api-disabled", "access", "folder"].includes(state || "") && (
-        <a className="lead-action" href={api} target="_blank" rel="noreferrer">
-          Open Google Drive API settings
-        </a>
-      )}
     </section>
   );
 }

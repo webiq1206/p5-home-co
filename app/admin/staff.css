@@ -489,6 +489,7 @@ html:has(.staff-app .staff-dialog[open]) {
   }
   .admin-body.staff-app .admin-nav {
     justify-content: center;
+    flex-wrap: wrap;
     box-shadow: none;
   }
   .admin-body.staff-app .admin-nav-link {
@@ -506,6 +507,22 @@ html:has(.staff-app .staff-dialog[open]) {
   }
   .staff-app .admin-bar {
     padding-inline: max(24px, calc((100vw - 1180px) / 2));
+  }
+}
+@media (min-width: 760px) and (max-width: 920px) {
+  .admin-body.staff-app .admin-nav-link {
+    padding-inline: 8px;
+    gap: 5px;
+    min-height: 44px;
+  }
+  .admin-body.staff-app .admin-nav-full {
+    display: none;
+  }
+  .admin-body.staff-app .admin-nav-short {
+    display: inline;
+  }
+  .admin-body.staff-app .admin-who {
+    display: none;
   }
 }
 @media (max-width: 759px) {
