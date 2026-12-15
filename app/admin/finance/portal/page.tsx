@@ -3,6 +3,7 @@
  * see who can sign in, review vendor submissions.
  */
 
+import AppTabs, {pickTab} from "../../AppTabs.tsx";
 import Workspace from "./Workspace.tsx";
 import "./workspace.css";
 import { checkDatabase, query } from "../../../lib/db.ts";
@@ -10,7 +11,7 @@ import { invitePortalContact, reviewSubmission, setContactActive } from "./actio
 
 export const dynamic = "force-dynamic";
 
-export default async function PortalAdminPage({searchParams}:{searchParams:Promise<{project?:string;result?:string}>}) {
+export default async function PortalAdminPage({searchParams}:{searchParams:Promise<{project?:string;result?:string;tab?:string}>}) {
   const params=await searchParams;
   const db = await checkDatabase();
   if (!db.ok) {
@@ -53,14 +54,14 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
      ORDER BY s.created_at`,
   );
 
+  const tabs=[{id:"clients",label:"Clients"},{id:"contacts",label:"Access"},{id:"vendors",label:"Vendors",count:submissions.length}];
+  const tab=pickTab(tabs,params.tab);
   return (
     <main className="admin-main">
       <h1 className="admin-h1">Portal access</h1>
-      <p className="admin-sub">
-        Vendors see only their own compliance and payments; clients see the projects they are invited to.
-      </p>
-
-      <Workspace id={Number(params.project)} result={params.result}/>
+      <AppTabs base="/admin/finance/portal" tabs={tabs} current={tab} label="Portal sections"/>
+      {tab==="clients" && <Workspace key={params.project||"index"} id={Number(params.project)} result={params.result}/>}
+      {tab==="vendors" && <>
       {submissions.length > 0 && (
         <section className="fin-section">
           <h2>Vendor submissions to review</h2>
@@ -112,8 +113,10 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
         </form>
       </section>
 
-      <section className="fin-section">
+      </>}
+      {tab==="contacts" && <section className="fin-section" data-keep="">
         <h2>Contacts</h2>
+        <p>Clients see assigned projects. Vendors see only their own compliance and payment records.</p>
         <div className="fin-table-wrap">
           <table className="fin-table">
             <thead>
@@ -149,7 +152,7 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
             </tbody>
           </table>
         </div>
-      </section>
+      </section>}
     </main>
   );
 }

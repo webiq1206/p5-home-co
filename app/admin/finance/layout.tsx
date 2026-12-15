@@ -31,7 +31,7 @@ export default async function FinanceLayout({
 
   return (
     <>
-      <AdminChrome user={user} active="finance" subtitle="Financial Operating System" />
+      <AdminChrome user={user} active="finance" subtitle="Finance" />
       <FinanceNav />
       {children}
       {/* The documents Intuit requires an app to publish, reachable from the

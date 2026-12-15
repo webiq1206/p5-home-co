@@ -110,6 +110,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <p className="app-muted">{Math.round(r.percentComplete * 100)}% done, {usd(r.collected)} received</p>
             <div className="app-btns">
               <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}`}>Open</Link>
+              <Link className="app-btn app-btn-quiet" href={"/admin/finance/portal?project="+h.id}>Client setup</Link>
             </div>
           </section>
         );

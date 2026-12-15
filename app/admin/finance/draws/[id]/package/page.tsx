@@ -38,7 +38,7 @@ export default async function DrawPackagePage({
 
   const frozen = row.package !== null;
   const pkg = frozen ? row.package! : await assembleDrawPackage(drawId);
-  if (!pkg) notFound();
+  if (!pkg) return <main className="admin-main"><h1 className="admin-h1">Draw package</h1><p className="admin-notice" role="status">Add the project’s lender details before previewing this package.</p><a className="lead-action" href="/admin/finance/draws">Back to lender draws</a></main>;
   const f = pkg.financial;
 
   return (

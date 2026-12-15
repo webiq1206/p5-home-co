@@ -515,7 +515,7 @@ function Menu({ finance }: { finance: boolean }) {
   const groups = finance ? [LEAD_MENU, FINANCE_MENU, KB_MENU] : [LEAD_MENU, KB_MENU];
   return (
     <section className="dash-section">
-      <h2 className="dash-section-head">Everything in the panel</h2>
+      <h2 className="dash-section-head">All tools</h2>
       <div className="dash-menu">
         {groups.map((group) => (
           <div key={group.title} className="dash-menu-group">
@@ -595,6 +595,13 @@ export default async function AdminDashboard() {
           {today} · {restrictTo ? "your assigned leads" : "the whole company"}
           {finance ? " and company finances" : ""}
         </p>
+
+        <nav className="staff-quick" aria-label="Quick access">
+          <Link href="/admin/lead-manager">Leads <span>›</span></Link>
+          <Link href="/scopes">Scopes <span>›</span></Link>
+          {finance && <><Link href="/admin/finance/projects">Projects <span>›</span></Link>
+          <Link href="/admin/finance/portal">Client setup <span>›</span></Link></>}
+        </nav>
 
         {settings.automation.testMode && (
           <div className="admin-notice">

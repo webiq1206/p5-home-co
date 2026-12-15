@@ -10,6 +10,7 @@
  */
 
 import Link from "next/link";
+import { useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
 
 type Item = { href: string; label: string };
@@ -92,7 +93,8 @@ function activeSection(pathname: string): Section {
   let best: { section: Section; length: number } | null = null;
   for (const section of SECTIONS) {
     for (const item of section.items) {
-      const matches = pathname === item.href || pathname.startsWith(`${item.href}/`);
+      const matches =
+        pathname === item.href || pathname.startsWith(`${item.href}/`);
       if (matches && (!best || item.href.length > best.length)) {
         best = { section, length: item.href.length };
       }
@@ -105,47 +107,53 @@ export default function FinanceNav() {
   const pathname = usePathname() ?? "/admin/finance";
   const section = activeSection(pathname);
 
+  const current = section.items
+    .filter((i) => pathname === i.href || pathname.startsWith(i.href + "/"))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (menu.current) menu.current.open = false;
+  }, [pathname]);
   return (
-    <>
-      <nav className="fin-nav" aria-label="Finance sections">
+    <details
+      ref={menu}
+      className="staff-switch no-print"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && menu.current?.open) {
+          menu.current.open = false;
+          menu.current.querySelector("summary")?.focus();
+        }
+      }}
+    >
+      <summary>
+        <span>
+          Finance <span aria-hidden="true">/</span> <b>{section.label}</b>
+        </span>
+        <span>
+          All pages <span aria-hidden="true">⌄</span>
+        </span>
+      </summary>
+      <nav className="staff-list" aria-label="Finance pages">
         {SECTIONS.map((s) => (
-          <Link
-            key={s.href}
-            href={s.href}
-            className={`fin-nav-link${s.label === section.label ? " fin-nav-current" : ""}`}
-            aria-current={s.label === section.label ? "page" : undefined}
-          >
-            {s.label}
-          </Link>
-        ))}
-        <Link href="/admin/kb" className="fin-nav-link fin-nav-back">
-          Knowledge Center →
-        </Link>
-        <Link href="/admin" className="fin-nav-link">
-          Leads →
-        </Link>
-      </nav>
-
-      {/* Only shown when the section has somewhere else to go. A single-page
-          section does not need a tab strip pointing at itself. */}
-      {section.items.length > 1 && (
-        <nav className="fin-subnav" aria-label={`${section.label} pages`}>
-          {section.items.map((item) => {
-            const current =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
+          <div key={s.label}>
+            <h2>{s.label}</h2>
+            {s.items.map((i) => (
               <Link
-                key={item.href}
-                href={item.href}
-                className={`fin-subnav-link${current ? " fin-subnav-current" : ""}`}
-                aria-current={current ? "page" : undefined}
+                key={i.href}
+                href={i.href}
+                prefetch={false}
+                aria-current={i.href === current?.href ? "page" : undefined}
+                onClick={() => {
+                  if (menu.current) menu.current.open = false;
+                }}
               >
-                {item.label}
+                {i.label}
+                <span aria-hidden="true">›</span>
               </Link>
-            );
-          })}
-        </nav>
-      )}
-    </>
+            ))}
+          </div>
+        ))}
+      </nav>
+    </details>
   );
 }
