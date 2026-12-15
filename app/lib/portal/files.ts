@@ -1,7 +1,10 @@
 import { queryOne } from "../db.ts";
-import { clientsFolderId, openDrive } from "../scopes/drive.ts";
+import { openDrive } from "../scopes/drive.ts";
 import {
   driveDownload,
+  driveCreateFolder,
+  driveLabelled,
+  namedAccess,
   driveFolders,
   driveGet,
   driveList,
@@ -11,11 +14,13 @@ import {
 } from "../integrations/google-drive.ts";
 import sharp from "sharp";
 import { digest } from "./policy.ts";
+// Separate owner-only parent created for client publication. Never use the scope archive.
+export const portalRoot = "1oAzBSQWrcuyXa9rLPBF4zkKslJMNIeEG";
 export const albums = ["Client Photos", "Client Documents"] as const;
 export type PublishedFile = { name: string; key: string; photo: boolean };
 export function validFile(f: DriveFile, folder: string, photo: boolean) {
   return (
-    !f.trashed &&
+    namedAccess(f) &&
     f.parents?.length === 1 &&
     f.parents[0] === folder &&
     Number(f.size) > 0 &&
@@ -36,10 +41,12 @@ export async function verifyRoot(drive: Drive, id: string, project: number) {
   const root = await driveGet(drive, id);
   if (
     !root ||
-    root.trashed ||
+    !namedAccess(root) ||
+    !namedAccess(await driveGet(drive, portalRoot)) ||
+    root.appProperties?.p5PortalProject !== String(project) ||
     root.mimeType !== DRIVE_FOLDER_MIME ||
     root.parents?.length !== 1 ||
-    root.parents[0] !== clientsFolderId()
+    root.parents[0] !== portalRoot
   )
     return null;
   const collision = await queryOne(
@@ -55,7 +62,8 @@ export async function foldersFor(drive: Drive, id: string) {
     const matches = dirs.filter(
       (d) => d.name === name && !d.trashed && d.parents?.[0] === id,
     );
-    if (matches.length > 1) throw Error("Duplicate client folder");
+    if (matches.length > 1 || (matches.length && !namedAccess(matches[0])))
+      throw Error("Check private client folders");
     return matches[0]?.id;
   });
 }
@@ -114,4 +122,28 @@ export async function fileBytes(file: DriveFile, drive: Drive, thumb: boolean) {
     .resize({ width: thumb ? 640 : 2200, withoutEnlargement: true })
     .jpeg({ quality: 84 })
     .toBuffer();
+}
+
+/** Staff activation uses the immutable registry key. Never auto-match by title or address. */
+export async function preparePortalDrive(id: number, p5Id: string) {
+  const drive = await openDrive();
+  if (!drive || !namedAccess(await driveGet(drive, portalRoot)))
+    throw Error("Check portal parent");
+  const label = "p5PortalProject";
+  const matches = await driveLabelled(drive, portalRoot, label, String(id));
+  if (matches.length > 1) throw Error("Duplicate project");
+  const root =
+    matches[0] ??
+    (await driveCreateFolder(drive, portalRoot, p5Id, { [label]: String(id) }));
+  if (!(await verifyRoot(drive, root.id, id)))
+    throw Error("Check project folder");
+  const existing = await foldersFor(drive, root.id);
+  for (const [i, name] of albums.entries())
+    if (!existing[i])
+      await driveCreateFolder(drive, root.id, name, {
+        p5ClientPublication: p5Id,
+      });
+  if (!(await foldersFor(drive, root.id)).every(Boolean))
+    throw Error("Missing client folders");
+  return root.id;
 }

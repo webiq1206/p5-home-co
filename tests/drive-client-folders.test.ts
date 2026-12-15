@@ -30,7 +30,7 @@ function fakeDrive() {
   let n = 0;
   let corrupt = false;
   const view = (item: Item) => ({
-    id: item.id, name: item.name, mimeType: item.mimeType, parents: item.parents, appProperties: item.appProperties, trashed: item.trashed,
+    id: item.id, name: item.name, shared:false, mimeType: item.mimeType, parents: item.parents, appProperties: item.appProperties, trashed: item.trashed,
     ...(item.data ? { size: String(item.data.length), sha256Checksum: createHash("sha256").update(item.data).digest("hex") } : {}),
   });
   const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -87,6 +87,7 @@ function fakeDrive() {
     }
     const one = /^\/drive\/v3\/files\/([^/]+)$/.exec(url.pathname);
     if (one && method === "GET") {
+      if (one[1] === PARENT) return json({ id: PARENT, name: "Clients", mimeType: DRIVE_FOLDER_MIME, shared: false });
       const item = items.get(decodeURIComponent(one[1]));
       if (!item) return json({ error: { message: "File not found", errors: [{ reason: "notFound" }] } }, 404);
       if (url.searchParams.get("alt") === "media") return new Response(new Uint8Array(item.data ?? Buffer.alloc(0)));
@@ -417,4 +418,14 @@ describe("Google Drive client folders: against a database and a fake Drive", { s
     assert.match(none.note ?? "", /not connected/);
     assert.equal(drive.items.size, 0);
   });
+});
+
+test("portal storage needs named recipients and complete visibility", async () => {
+ const {namedAccess}=await import("../app/lib/integrations/google-drive.ts");
+ const f={id:"fixture",name:"Test"};
+ assert.equal(namedAccess(f),false);
+ assert.equal(namedAccess({...f,shared:true,permissions:[{type:"anyone",role:"reader"}]}),false);
+ assert.equal(namedAccess({...f,shared:true,permissions:[{type:"domain"}]}),false);
+ assert.equal(namedAccess({...f,shared:false}),true);
+ assert.equal(namedAccess({...f,shared:true,permissions:[{type:"user"},{type:"user"}]}),true);
 });

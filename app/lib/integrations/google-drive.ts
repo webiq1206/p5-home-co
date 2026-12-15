@@ -181,10 +181,12 @@ export type DriveFile = {
   sha256Checksum?: string;
   trashed?: boolean;
   parents?: string[];
+  shared?: boolean;
+  permissions?: {type?:string;role?:string}[];
   appProperties?: Record<string, string>;
 };
 
-const FIELDS = "id,name,mimeType,size,sha256Checksum,trashed,parents,appProperties";
+const FIELDS = "id,name,mimeType,size,sha256Checksum,trashed,parents,appProperties,shared,permissions(type,role)";
 
 /** What every call needs: a token and the fetch to use. */
 export type Drive = { token: string; fetcher: Fetcher };
@@ -304,4 +306,10 @@ export async function driveDownload(drive: Drive, id: string): Promise<Buffer> {
 
 export function sha256Hex(data: Buffer): string {
   return createHash("sha256").update(data).digest("hex");
+}
+
+/** Only private or explicitly named recipients. Never an open link or a domain-wide share. */
+export function namedAccess(item:DriveFile|null){
+ if(!item||item.trashed)return false;
+ return item.shared===false||!!(item.permissions?.length && item.permissions.every(p=>p.type==="user"));
 }

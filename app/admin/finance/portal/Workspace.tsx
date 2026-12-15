@@ -6,6 +6,7 @@ import {
   cabinet,
 } from "../../../lib/portal/project.ts";
 import { confirmed, displayDate } from "../../../lib/portal/policy.ts";
+import { portalRoot } from "../../../lib/portal/files.ts";
 import { driveStatus } from "../../../lib/scopes/drive.ts";
 import { driveFolderUrl } from "../../../lib/integrations/google-drive.ts";
 import { manageProject, invitePortalContact } from "./actions.ts";
@@ -16,7 +17,7 @@ const results: Record<string, string> = {
   notice:
     "Posted to the portal. Check active recipients and mail delivery. One or more notifications could not be sent.",
   drive:
-    "Drive connection failed. Confirm the project folder is directly under P5 Clients, is unique and has no duplicate sharing folders.",
+    "Drive connection failed. Check the P5 Drive account, sharing settings and duplicate folders. Use named users only.",
   pair: "Pairing failed. Verify the P5 number and create a fresh code in Cabinet.",
   confirm: "Check the signed terms and reload the latest project.",
   publish:
@@ -160,10 +161,11 @@ export default async function Workspace({
               <details>
                 <summary>Files and photos</summary>
                 <p>
-                  Choose the project folder directly inside{" "}
-                  <a href={drive.parentUrl}>P5 Clients</a>. Only files in Client
-                  Photos and Client Documents will appear. Add images or PDFs
-                  there to publish. Move files out to withdraw them.
+                  P5 creates a private folder for {p.p5Id} inside{" "}
+                  <a href={driveFolderUrl(portalRoot)}>P5 Client Portal</a>.
+                  Only files in Client Photos and Client Documents will appear.
+                  Add images or PDFs there to publish. Move files out to
+                  withdraw them.
                 </p>
                 {data.drive_root && (
                   <>
@@ -182,26 +184,16 @@ export default async function Workspace({
                     </form>
                   </>
                 )}
-                {drive.mode && (
+                {drive.mode && !data.drive_root && (
                   <form action={manageProject}>
                     {hidden}
-                    <label className="lead-field">
-                      Project folder link
-                      <input
-                        name="folder"
-                        required
-                        defaultValue={
-                          source?.folder ? driveFolderUrl(source.folder) : ""
-                        }
-                      />
-                    </label>
                     <label>
-                      <input type="checkbox" required name="checked" /> I
-                      verified this folder and approved its two client
-                      subfolders for everyone on this project.
+                      <input type="checkbox" required name="checked" /> Share
+                      only the two dedicated folders for {p.p5Id} with clients
+                      invited to this project.
                     </label>
                     <button name="action" value="drive" className="lead-action">
-                      Connect and create missing subfolders
+                      Set up private project folders
                     </button>
                   </form>
                 )}

@@ -213,40 +213,24 @@ export async function manageProject(form: FormData) {
         [project, data.version, user.id],
       );
     } else if (action === "drive" || action === "detach") {
-      let root: string | null = null;
-      if (action === "drive") {
-        const { driveFolderIdFrom, driveCreateFolder } =
-          await import("../../../lib/integrations/google-drive.ts");
-        const { openDrive } = await import("../../../lib/scopes/drive.ts");
-        const { verifyRoot, foldersFor, albums } =
-          await import("../../../lib/portal/files.ts");
-        const drive = await openDrive();
-        root = driveFolderIdFrom(value("folder"));
-        if (
-          !root ||
-          !drive ||
-          !form.has("checked") ||
-          !(await verifyRoot(drive, root, project))
-        )
-          throw Error();
-        const prior = await query(
-          "SELECT 1 FROM portal_publication WHERE drive_root=$1 AND project_id<>$2",
-          [root, project],
+      if (action === "drive" && !form.has("checked")) throw Error();
+      await transaction(async (client) => {
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
+          ["portal-files:" + project],
         );
-        if (prior.length) throw Error();
-        const existing = await foldersFor(drive, root);
-        for (const [index, name] of albums.entries())
-          if (!existing[index])
-            await driveCreateFolder(drive, root, name, {
-              p5ClientPublication: p.p5Id,
-            });
-        if (!(await foldersFor(drive, root)).every(Boolean)) throw Error();
-      }
-      await query(
-        `INSERT INTO portal_publication(project_id,drive_root) VALUES ($1,$2)
-    ON CONFLICT(project_id) DO UPDATE SET drive_root=$2,updated_at=now()`,
-        [project, root],
-      );
+        const root =
+          action === "drive"
+            ? await (
+                await import("../../../lib/portal/files.ts")
+              ).preparePortalDrive(project, p.p5Id)
+            : null;
+        await client.query(
+          `INSERT INTO portal_publication(project_id,drive_root) VALUES ($1,$2)
+          ON CONFLICT(project_id) DO UPDATE SET drive_root=$2,updated_at=now()`,
+          [project, root],
+        );
+      });
     } else if (action === "pair" || action === "unpair") {
       let cipher: string | null = null;
       if (action === "pair") {
