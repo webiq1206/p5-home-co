@@ -5,7 +5,7 @@
 import ProjectStudio from "@/components/studio/ProjectStudio";
 import planningPage from "@/components/studio/home.json";
 import { localAlt } from "./localAlt";
-import ProjectCover, { ProjectPlanner } from "@/components/ProjectCover";
+import ProjectCover from "@/components/ProjectCover";
 import Link from "next/link";
 import Reveal from "@/components/Reveal";
 import { GOOGLE_REVIEWS, GOOGLE_REVIEWS_URL } from "./reviews";
@@ -375,7 +375,6 @@ export default function Home() {
           linkLabel="Request an ADU quote"
         />
 
-        <ProjectPlanner brand="home" />
         <section
           id="request-form"
           className="request-entry estimate-band"

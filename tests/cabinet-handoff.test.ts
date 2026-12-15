@@ -32,3 +32,15 @@ test("appointment destinations keep intent separate on one hosted calendar", () 
   assert.equal(SCHEDULE_URL,"https://p5homeco.com/schedule/walkthrough");
   assert.equal(HUBSPOT_CALENDAR,"https://meetings-na2.hubspot.com/client3");
 });
+
+test("studio keeps matching and contrasting islands, pull types and interiors on return", () => {
+  const prefix = "matte-beige-arizona~slab~Nickel~Quartz~";
+  const three = ["match~bar~standard","woodgrain-canyon-oak~cup~drawer","match~knob~coffee"].map(end=>prefix+end);
+  const result=readCabinets(three.join("|"));
+  assert.equal(result.length,3);
+  assert.match(result[1].label,/Canyon Oak island .*Nickel cup pulls.*Drawer organizer/i);
+  for (const item of result) assert.equal(new URLSearchParams(new URL(item.href).hash.slice(1)).get("studio"),item.code);
+  for (const bad of ["match~bar","match~bar~","constructor~bar~coffee","match~__proto__~drawer","match~knob~private","match~bar~pantry~extra"])
+    assert.deepEqual(readCabinets(prefix+bad),[]);
+  assert.deepEqual(readCabinets("woodgrain-canyon-oak~three-piece~Nickel~Quartz~matte-beige-arizona~cup~drawer"),[]);
+});

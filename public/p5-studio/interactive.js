@@ -256,11 +256,18 @@ function addDetails(){
   const other=field('second-trade');
   if(other.value===String(ids[0])){other.value='-1';plan['second-trade']='-1'}
   for(const opt of other.options)opt.disabled=opt.value===String(ids[0]);
-  if(ids.length===2){
+  const multi=ids.length===2;
+  field('go').hidden=multi;
+  const request=one('.study-plan [data-contact]');
+  request.className=multi?'btn dark':'text-link';
+  request.textContent=multi?'Review combined request':'Use plan in quote';
+  if(multi){
    const work=ids.map(id=>scopes[id]).join(' + ');
    const reason=lead===0?'The house plans set the scope for the other work.':lead===4?'Start with how the new living space fits on the property.':(lead===1||lead===5)?'Plan the room layout before ordering cabinets or scheduling repairs.':'Confirm the cabinet layout before scheduling the repairs.';
    const explanation=teams[lead===5?1:lead][0]+' can lead. '+reason;
-   field('combined-scope').textContent=explanation;
+   field('match').textContent=teams[lead===5?1:lead][0];
+   field('why').textContent=reason;
+   field('combined-scope').textContent=work;
    summary.length=0;
    summary.push(work,explanation);
   }else field('combined-scope').textContent=ids[0]===2?'Choose Cabinet for cabinetry alone. Add a kitchen remodel if you need plumbing or layout changes.':'Choose the other work to see which team can lead.';
@@ -339,17 +346,16 @@ function useQuote(){
 }
 
 const optionsPanel=field('scope-options');
+if(!brand && Number(plan['second-trade'])>=0)optionsPanel.open=true;
 // Planning is opt-in. Only predefined selections and public inspiration images travel.
+const bar=one('.study-plan');
 const hub=document.createElement('a');
-const tools=['Compare project budgets','Plan a build within budget','Compare remodeling choices','Measure and plan cabinets','Plan a repair visit','Check ADU fit and financing'];
-hub.textContent=tools[brand]+' ↗';
-hub.href='https://p5homeco.com/my-project#team='+brand;
-hub.style.cssText='display:flex;align-items:center;min-height:48px;margin:12px 0;color:var(--accent-ink);text-decoration:underline;text-underline-offset:4px;font-weight:600';
-optionsPanel.after(hub);
+hub.className='text-link';
+hub.textContent=brand===4?'Save repair quantities ↗':brand===5?'Compare ADU budgets ↗':'Compare budgets ↗';
+if(bar)bar.append(hub);
 const planSave=document.createElement('a');
 planSave.className='text-link';planSave.textContent='My Project at P5 ↗';
-planSave.href=hub.href;
-planSave.onclick=()=>{
+function syncPlanLink(){
  const params=new URLSearchParams({team:String(brand)});
  const add=(project,answers={})=>params.append('option',JSON.stringify({project,answers,tier:'mid'}));
  if(!brand){
@@ -367,7 +373,7 @@ planSave.onclick=()=>{
  }
  if(brand===5&&plan.Size===1)add('adu',{type:'detached'});
  for(const i of plan.fav.slice(0,10))params.append('image',location.origin+'/p5-studio/assets/'+images[i][0]+'.webp');
- planSave.href='https://p5homeco.com/my-project#'+params;
+ planSave.href=hub.href='https://p5homeco.com/my-project#'+params;
 };
 one('[data-download]').parentElement.append(planSave);
 const caption=document.createElement('small');
@@ -562,6 +568,7 @@ function renderPlan(){
 
  }
  addDetails();
+ syncPlanLink();
  if(plan.idea)summary.unshift('My project · '+plan.idea);
  if(plan.fav.length)summary.push('Saved inspiration · '+plan.fav.map(i=>images[i][1]).join(', '));
  const data=one('.plan-data');data.replaceChildren();
