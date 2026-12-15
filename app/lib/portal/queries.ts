@@ -195,7 +195,7 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
       [project.qbo_customer_id],
     );
     // A missing balance cannot be treated as a paid invoice.
-    billingReady = rows.every(row => row.total != null && row.balance != null &&
+    billingReady = rows.length > 0 && rows.every(row => row.total != null && row.balance != null &&
       Number.isFinite(Number(row.total)) && Number.isFinite(Number(row.balance)));
     if (billingReady) invoices = rows.map((r) =>
       clientInvoiceView({
@@ -206,8 +206,8 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
         openBalance: Number(r.balance ?? 0),
       }),
     );
-    invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
-    arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);
+    if (billingReady) invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
+    if (billingReady) arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);
   }
 
   return {

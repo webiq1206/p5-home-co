@@ -44,7 +44,7 @@ export default async function ClientPortalPage() {
           {p.p5Id} · {p.status}
         </p>
 
-        {!data.billingReady && <p className="portal-note">Invoice totals are unavailable for this project. Please contact P5 to confirm your balance.</p>}
+        {!data.billingReady && <p className="portal-note">We don’t have confirmed invoice totals for this project yet. Please contact P5 to check your balance.</p>}
         <div className="fin-hero">
           <div className="admin-stat">
             <b>{money(p.revisedContract)}</b>
