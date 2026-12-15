@@ -96,10 +96,24 @@
     margin-bottom: .85rem;
     text-wrap: pretty;
   }
-  #main-content .approved-interior :is(.lx-article-header,.interior-article-header):has(~ .interior-article-grid .quick-answer) > p:not(.lx-meta,.lx-cat),
-  #main-content .approved-interior nav:has(~ .lx-article-header) > ol > li:last-child:not(:has(a)),
-  #main-content .approved-interior nav:has(~ .lx-article-header) > ol > li:has(+ li:last-child:not(:has(a))) > svg:last-child,
   #main-content .approved-interior [data-reading-index] { display: none; }
+  #main-content .lx-article-header:has(~ .interior-article-grid .quick-answer) > p:not(.lx-meta,.lx-cat),
+  #main-content .lx-article-header + .interior-article-image + p.mb-8 { display: none; }
+  #main-content .approved-interior .container:has(> .lx-article-header) nav[aria-label="Breadcrumb"] li:last-child:not(:has(a)),
+  #main-content .approved-interior .container:has(> .lx-article-header) nav[aria-label="Breadcrumb"] li:nth-last-child(2) > svg:last-child { display: none; }
+  #main-content .reading-controls .reading-heading {
+    margin-inline-end: auto;
+    font-weight: 600;
+  }
+  #main-content .reading-planning .reading-controls { flex-wrap: wrap; column-gap: 1rem; }
+  #main-content .approved-interior .lx-faq { padding-top: .25rem; }
+  #main-content .approved-interior .ed-lede .reading-sentence,
+  #main-content .approved-interior .quick-answer .reading-sentence {
+    display: block;
+    margin-block-start: .95rem;
+    font-size: 1rem;
+    line-height: 1.65;
+  }
   #main-content .approved-interior :is(.lx-article-header,.interior-article-header) .lx-meta {
     margin-top: .85rem;
     padding-top: .875rem;
@@ -130,7 +144,7 @@
   }
   #main-content .reading-topics .reading-controls:not(:empty) { margin-block: .5rem .25rem; }
   #main-content .reading-topics .blog-content p + p { margin-top: 1.15em; }
-  #main-content .approved-interior .lx-blog-body .lx-blog-excerpt { display: none; }
+  #main-content .approved-interior .lx-blog-body .lx-blog-excerpt:not(:has(a)) { display: none; }
   #main-content .approved-interior .lx-blog-body h3 { text-wrap: pretty; line-height: 1.24; }
   #main-content .approved-interior .interior-hero :is(h1,h2) { text-wrap: pretty; }
   #main-content .approved-interior .interior-hero :is(.interior-eyebrow,.ed-eyebrow):has(+ h1),
