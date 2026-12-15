@@ -31,12 +31,14 @@ function hashToken(token: string): string {
 }
 
 /**
- * Create a one-time login token for every active contact matching the email.
+ * Create a one-time login token for each distinct active scope for the email.
+ * An admin invitation targets just the contact saved by that action.
  * Returns the raw tokens for mailing. Deliberately silent about whether the
  * email exists - the request endpoint must not confirm addresses to strangers.
  */
 export async function createLoginTokens(
   email: string,
+  onlyContactId?: string,
 ): Promise<{ contact: PortalContact; token: string }[]> {
   const contacts = await query<{
     id: string;
@@ -46,9 +48,12 @@ export async function createLoginTokens(
     email: string;
     full_name: string;
   }>(
-    `SELECT id, kind, vendor_id, project_id, email, full_name
-     FROM portal_contact WHERE lower(email) = lower($1) AND is_active`,
-    [email],
+    `SELECT DISTINCT ON (kind, vendor_id, project_id)
+       id, kind, vendor_id, project_id, email, full_name
+     FROM portal_contact WHERE lower(email) = lower($1) AND is_active
+       AND ($2::bigint IS NULL OR id = $2)
+     ORDER BY kind, vendor_id, project_id, id`,
+    [email, onlyContactId ?? null],
   );
 
   const out: { contact: PortalContact; token: string }[] = [];

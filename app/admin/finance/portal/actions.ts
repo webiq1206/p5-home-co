@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
 import { getSessionUser, type SessionUser } from "../../../lib/auth.ts";
-import { query } from "../../../lib/db.ts";
+import { query, transaction } from "../../../lib/db.ts";
 import { activeTransport } from "../../../lib/notifications/transport.ts";
 import { createLoginTokens } from "../../../lib/portal/auth.ts";
 
@@ -61,26 +61,44 @@ export async function invitePortalContact(formData: FormData): Promise<void> {
   if (kind === "client" && !projectId) throw new Error("Pick the project this client belongs to.");
   if (kind !== "vendor" && kind !== "client") throw new Error("Unknown contact kind.");
 
-  await query(
-    `INSERT INTO portal_contact (kind, vendor_id, project_id, email, full_name, invited_by)
-     VALUES ($1,$2,$3,$4,$5,$6)
-     ON CONFLICT (kind, email, vendor_id, project_id)
-     DO UPDATE SET is_active = TRUE, full_name = EXCLUDED.full_name`,
-    [
-      kind,
-      kind === "vendor" ? vendorId : null,
-      kind === "client" ? projectId : null,
-      email,
-      fullName,
-      user.id,
-    ],
-  );
+  // Each contact has one NULL scope column. The original unique key therefore
+  // cannot prevent duplicates. Serialize invitations for the same scope and
+  // address, then read under a fresh snapshot after acquiring the lock.
+  const contactId = await transaction(async client => {
+    const scope = kind === "client" ? projectId : vendorId;
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1 || lower($2), 0))",
+      [`portal:${kind}:${scope}:`, email],
+    );
+    const key = [kind, kind === "vendor" ? vendorId : null, kind === "client" ? projectId : null, email];
+    const existing = await client.query<{ id: string }>(
+      `SELECT id FROM portal_contact
+       WHERE kind = $1 AND vendor_id IS NOT DISTINCT FROM $2
+         AND project_id IS NOT DISTINCT FROM $3 AND lower(email) = lower($4)
+       ORDER BY is_active DESC, id LIMIT 1 FOR UPDATE`,
+      key,
+    );
+    const prior = existing.rows[0];
+    if (prior) {
+      await client.query(
+        "UPDATE portal_contact SET is_active = TRUE, full_name = $2 WHERE id = $1",
+        [prior.id, fullName],
+      );
+      return prior.id;
+    }
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO portal_contact (kind, vendor_id, project_id, email, full_name, invited_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+      [...key, fullName, user.id],
+    );
+    return inserted.rows[0].id;
+  });
   await audit(user.id, "portal_invite", email, { kind, vendorId, projectId, fullName });
 
   // Send the first sign-in link right away so the invite is one step.
   const origin = await portalOrigin();
   if (origin) {
-    const tokens = await createLoginTokens(email);
+    const tokens = await createLoginTokens(email, contactId);
     const transport = activeTransport();
     for (const { contact, token } of tokens) {
       const url = `${origin}/api/portal/auth?token=${token}`;
