@@ -1,7 +1,7 @@
 import ProjectStudio from "@/components/studio/ProjectStudio";
 import planningPage from "@/components/studio/adu.json";
 import SiteChrome from "@/components/SiteChrome";
-import ProjectCover, { ProjectPlanner } from "@/components/ProjectCover";
+import ProjectCover from "@/components/ProjectCover";
 import { withBrandPageMetadata } from "@/lib/brand-page-metadata";
 import { serializeJsonLd } from "../structuredData";
 import Footprint from "./Footprint";
@@ -36,7 +36,7 @@ export default function Adu() {
     <script type="application/ld+json" dangerouslySetInnerHTML={{__html:serializeJsonLd(schema)}} />
     <ProjectCover brand="adu" />
     <ProjectStudio page={planningPage} />
-    <div id="adu-options"><ProjectPlanner brand="adu" /></div>
+
     <section className="p5-adu-info">
       <h2>Planning a second home on your property</h2>
       <article><h3>Which ADU layout fits your property?</h3><div>

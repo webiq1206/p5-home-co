@@ -1,5 +1,7 @@
 "use client";
 
+import "./unified.css";
+
 import { useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 
@@ -13,7 +15,7 @@ export default function ProjectStudio({ page }: {
     const host = root.current;
     if (!host) return;
     const script = document.createElement("script");
-    script.src = "/p5-studio/interactive.js?v=20261214e";
+    script.src = "/p5-studio/interactive.js?v=20261214unified1";
     host.append(script);
     return () => {
       host.dispatchEvent(new Event("p5:detach"));

@@ -1,0 +1,12 @@
+/* A single optional detail panel, beside the active preview. */
+.p5-study #project-planner,.p5-study #studio,.p5-study #scope-options,.p5-study #room-changes,.p5-study #adu-options{scroll-margin-top:96px}
+.p5-study #project-planner{display:block}
+.p5-study #planning .fields #scope-options{margin:0;width:100%;min-width:0}
+.p5-study #planning .fields #scope-options .scope-inner{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:0 0 18px;min-width:0}
+.p5-study #planning .fields #scope-options label[hidden],.p5-study #planning [hidden]{display:none!important}
+.p5-study #planning .fields #scope-options select{max-width:100%;width:100%;min-width:0;text-overflow:ellipsis}
+.p5-study #planning .fields #scope-options p{font-size:16px;line-height:1.5}
+.p5-study #planning .study-plan{display:flex;align-items:center;gap:6px 24px;flex-wrap:wrap;padding:10px 0;margin-top:14px;border-top:1px solid var(--color-border)}
+.p5-study #planning .study-plan .text-link{display:inline-flex;align-items:center;min-height:48px;white-space:normal;text-align:left}
+.p5-study #planning .fields #scope-options .repair-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:390px){.p5-study #planning .fields #scope-options .repair-grid{grid-template-columns:1fr}}

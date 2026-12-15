@@ -381,6 +381,13 @@ export default function GuidedEstimator({
           return;
         }
       }
+      // Only a visitor-selected run sets a size. Finishes are preferences.
+      const run=hash.get("run");
+      if(incoming.length && preset?.id==="kitchen-cabinets" && run &&
+         ["small","medium","large"].includes(run) && !reload && !hash.has("resume")) {
+        setAnswers({size:run});
+        return;
+      }
       const design=hash.get("design");
       if(design && preset && !embedded){
         const a=safeSelection(JSON.parse(design));
