@@ -203,6 +203,7 @@ export default function GuidedEstimator({
   const [taskGroup, setTaskGroup] = useState<string | null>(null);
   const [namesDone,names]=useState(false);
   const [shortList, setShortList] = useState(false);
+  const [narrowTasks, setNarrowTasks] = useState(false);
   const [activeJob, setActiveJob] = useState("");
   const [answers, setAnswers] = useState<Answers>({});
   const [tier, setTier] = useState<Tier>("mid");
@@ -268,6 +269,8 @@ export default function GuidedEstimator({
       if (!node) return;
       const available = embedded ? room.current ?? 640 : window.innerHeight - Math.max(0, node.getBoundingClientRect().top + window.scrollY);
       // Use the space the parent actually gives this frame, even before the frame resizes.
+      // A two-row tab strip and six repair cards do not fit most phone frames.
+      setNarrowTasks(node.clientWidth < 720 || available < 640);
       setShortList(node.clientWidth < 720 && (node.clientWidth < 390 || available < 720));
       if (embedded) {
         node.style.setProperty("--ge-height", `${room.current ?? 640}px`);
@@ -354,23 +357,29 @@ export default function GuidedEstimator({
   const [editing,setEditing]=useState(false);
   const draftKey=["p5-progress-v2",brand.id,initialProject||"",initialTrade||""].join(":");
   const nameStep=shortList && step.kind==="contact" && !namesDone;
+  const compactTasks = shortList || (flow?.id === "handyman" && narrowTasks);
   const job=flow?.id==="handyman" && stepName==="tasks" && Object.keys(resolved.tasks||{}).length>0;
   const live=usePrices(brand.id,job?[{project:"handyman",tier,answers:resolved}]:[],property);
   useEffect(()=>{
     try {
       const hash=new URLSearchParams(location.hash.slice(1));
-      const reload=(performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type==="reload";
+      const navigation = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+      // A rebuilt iframe reports "navigate" even on a parent reload or Back.
+      const reload = navigation === "reload" || navigation === "back_forward" || (embedded && hash.get("resume") === "1");
       const incoming=readCabinets(hash.get("cabinet"));
       if(incoming.length)setCabinet(incoming.map(x=>x.code).join("|"));
       // Direct repair links skip the optional address. Back still opens it.
-      if(preset?.id==="handyman" && hash.has("repair-list") && !reload) {
+      if (preset?.id === "handyman" && hash.has("repair-list")) {
+        // Fall back to the list if a draft expired or storage is unavailable.
         setIndex(1);
-        const saved=JSON.parse(sessionStorage.getItem(draftKey)||"null");
-        if(saved?.project==="handyman" && Date.now()-saved.time<86400000) {
-          const prior=resolveAnswers(preset,saved.answers||{});
-          if(prior.tasks)setAnswers({tasks:prior.tasks});
+        if (!reload) {
+          const saved = JSON.parse(sessionStorage.getItem(draftKey) || "null");
+          if (saved?.project === "handyman" && Date.now() - saved.time < 86400000) {
+            const prior = resolveAnswers(preset, saved.answers || {});
+            if (prior.tasks) setAnswers({tasks: prior.tasks});
+          }
+          return;
         }
-        return;
       }
       const design=hash.get("design");
       if(design && preset && !embedded){
@@ -830,20 +839,23 @@ export default function GuidedEstimator({
       const setCount = (id: string, n: number, max: number) => {
         const next = { ...counts, [id]: Math.min(max, Math.max(0, n)) };
         if (!next[id]) delete next[id];
+        setActiveJob(id);
         answer(q.id, next, false);
       };
       const groups = [...new Set(q.options.map((o) => o.group))];
-      const open = taskGroup && groups.includes(taskGroup) ? taskGroup : groups[0];
+      // On restore, reveal a selected job even if it belongs to a later tab.
+      const savedJob = q.options.find((o) => counts[o.id]);
+      const open = taskGroup && groups.includes(taskGroup) ? taskGroup : savedJob?.group ?? groups[0];
       const inGroup = (group: string) => q.options.filter((o) => o.group === group).reduce((sum, o) => sum + (counts[o.id] ?? 0), 0);
       // Keep all quantities while short screens browse by job instead of compressing the cards.
       const currentJob = q.options.find((o) => o.id === activeJob)
-        ?? q.options.find((o) => counts[o.id]) ?? q.options[0];
-      if (shortList) title = "Build your repair list";
+        ?? savedJob ?? q.options[0];
+      if (compactTasks) title = "Build your repair list";
       body = (
         <div className={styles.tasks}>
-          {shortList ? (
+          {compactTasks ? (
             <label className={styles.jobPicker}>
-              Choose a job to add or edit
+              {total ? `Your list: ${total} ${total === 1 ? "item" : "items"}. Add or edit a job` : "Choose a job to add or edit"}
               <select value={currentJob.id} onChange={(e) => {
                 const job = q.options.find((o) => o.id === e.target.value);
                 if (job) { setActiveJob(job.id); setTaskGroup(job.group); }
@@ -860,23 +872,23 @@ export default function GuidedEstimator({
           ) : (
           <div className={styles.tabs} role="tablist" aria-label="Kinds of job">
             {groups.map((group) => (
-              <button key={group} type="button" role="tab" aria-selected={group === open} className={styles.tab} data-selected={group === open || undefined} onClick={() => { setTaskGroup(group); setActiveJob(q.options.find((o) => o.group === group)?.id ?? ""); }}>
+              <button key={group} type="button" role="tab" aria-selected={group === open} className={styles.tab} data-selected={group === open || undefined} onClick={() => { setTaskGroup(group); setActiveJob(q.options.find((o) => o.group === group && counts[o.id])?.id ?? q.options.find((o) => o.group === group)?.id ?? ""); }}>
                 {group}
                 {inGroup(group) ? <span className={styles.badge}>{inGroup(group)}</span> : null}
               </button>
             ))}
           </div>
           )}
-          <ul className={styles.taskList} data-single={shortList || undefined} role={shortList ? "list" : "tabpanel"} aria-label={shortList ? currentJob.group : open}>
+          <ul className={styles.taskList} data-single={compactTasks || undefined} role={compactTasks ? "list" : "tabpanel"} aria-label={compactTasks ? currentJob.group : open}>
             {q.options
-              .filter((o) => shortList ? o.id === currentJob.id : o.group === open)
+              .filter((o) => compactTasks ? o.id === currentJob.id : o.group === open)
               .map((o) => {
                 const n = counts[o.id] ?? 0;
                 return (
                   <li key={o.id} className={styles.task} data-selected={n > 0 || undefined}>
                     <button type="button" className={styles.taskMain} aria-pressed={n > 0} onClick={() => setCount(o.id, n > 0 ? 0 : 1, o.max)}>
                       <span className={styles.cardLabel}>{o.label}</span>
-                      {shortList && <span className={styles.cardHint}>{n ? "Remove from list" : "Add to list"}</span>}
+                      {compactTasks && <span className={styles.cardHint}>{n ? "Remove from list" : "Add to list"}</span>}
                       {o.hint ? <span className={styles.cardHint}>{o.hint}</span> : null}
                     </button>
                     {n > 0 && o.max > 1 ? (
@@ -996,11 +1008,11 @@ export default function GuidedEstimator({
           <span aria-hidden="true">&larr;</span> Back
         </button>
         {flow && index>0 && <button type="button" className={styles.back} onClick={reset} disabled={sending}>Restart</button>}
-        <div className={styles.progress} role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+        <div className={styles.progress} role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={flow ? `Step ${index+1} of ${steps.length}: ${title}` : undefined}>
           <span style={{ width: `${progress}%` }} />
         </div>
         <span className={styles.count} aria-hidden="true">
-          {flow ? `Step ${index + 1+Number(step.kind==="contact"&&shortList&&namesDone)} of ${steps.length+Number(shortList)}` : ""}
+          {flow ? `Step ${index + 1} of ${steps.length}` : ""}
         </span>
       </div>
       <div key={`${flow?.id ?? "start"}-${stepName}-${property ? "p" : ""}`} className={styles.screen} data-direction={direction}>
