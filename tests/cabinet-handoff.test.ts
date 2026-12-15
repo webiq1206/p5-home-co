@@ -44,3 +44,16 @@ test("studio keeps matching and contrasting islands, pull types and interiors on
     assert.deepEqual(readCabinets(prefix+bad),[]);
   assert.deepEqual(readCabinets("woodgrain-canyon-oak~three-piece~Nickel~Quartz~matte-beige-arizona~cup~drawer"),[]);
 });
+
+test("material-specific colors and cleared preferences survive without quoting placeholders", () => {
+  const kitchen = "matte-beige-arizona~slab~Nickel~Quartz~match~bar~drawer";
+  const codes=[kitchen+"~Midnight", kitchen+"~Linen~hm", kitchen+"~~dfihmcs"];
+  const looks=readCabinets(codes.join("|"));
+  assert.deepEqual(looks.map(x=>x.code), codes);
+  assert.match(looks[0].label,/Midnight Quartz counter/);
+  assert.doesNotMatch(looks[1].label,/Nickel|pulls/);
+  assert.equal(looks[2].label,"Remaining details undecided");
+  for (const item of looks) assert.equal(new URLSearchParams(new URL(item.href).hash.slice(1)).get("studio"),item.code);
+  for(const bad of ["~","~Linen~","~Walnut","~Pearl~c","~~dd","~~name","~Linen~df~other","~__proto__"])
+    assert.deepEqual(readCabinets(kitchen+bad),[]);
+});

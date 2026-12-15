@@ -154,6 +154,7 @@ export async function vendorPortalData(vendorId: number): Promise<VendorPortalDa
 
 export type ClientPortalData = {
   project: ClientProjectView;
+  billingReady: boolean;
   invoices: ClientInvoiceView[];
 };
 
@@ -166,8 +167,12 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
     approved_change_orders: string;
     qbo_customer_id: string | null;
   }>(
-    `SELECT p5_id, name, status, contract_amount, approved_change_orders, qbo_customer_id
-     FROM p5_project WHERE id = $1`,
+    `SELECT p5_id, name, status, contract_amount, approved_change_orders,
+            CASE WHEN NULLIF(TRIM(p.qbo_customer_id),'') IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM p5_project other
+              WHERE other.qbo_customer_id = p.qbo_customer_id AND other.id <> p.id
+            ) THEN p.qbo_customer_id END AS qbo_customer_id
+       FROM p5_project p WHERE p.id = $1`,
     [projectId],
   );
   if (!project) return null;
@@ -175,6 +180,7 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
   let invoiced = 0;
   let arOpen = 0;
   let invoices: ClientInvoiceView[] = [];
+  let billingReady = false;
   if (project.qbo_customer_id) {
     const rows = await query<{
       doc_number: string | null;
@@ -188,7 +194,10 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
        ORDER BY txn_date DESC`,
       [project.qbo_customer_id],
     );
-    invoices = rows.map((r) =>
+    // A missing balance cannot be treated as a paid invoice.
+    billingReady = rows.length > 0 && rows.every(row => row.total != null && row.balance != null &&
+      Number.isFinite(Number(row.total)) && Number.isFinite(Number(row.balance)));
+    if (billingReady) invoices = rows.map((r) =>
       clientInvoiceView({
         docNumber: r.doc_number,
         txnDate: r.txn_date,
@@ -197,8 +206,8 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
         openBalance: Number(r.balance ?? 0),
       }),
     );
-    invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
-    arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);
+    if (billingReady) invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
+    if (billingReady) arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);
   }
 
   return {
@@ -211,6 +220,7 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
       invoiced,
       arOpen,
     }),
+    billingReady,
     invoices,
   };
 }
