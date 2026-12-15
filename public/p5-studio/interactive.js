@@ -835,6 +835,7 @@ if(brand===2){
  const words=stories.map(el=>norm(el.innerText+' '+(aliases[el.dataset.guide]||'')+' '+el.dataset.terms+' '+['planning contractor estimates','new homes construction builder','remodels remodeling renovation','cabinetry cabinets built ins','repairs handyman','adu accessory dwelling units'][el.dataset.category]));
  const topics=$('.topic-picker select');
  topics.onchange=()=>reset(Number(topics.value));
+ const previewCount=window.matchMedia("(max-width: 700px)").matches?3:6;
  function refresh(){
   topics.value=String(category);
   const query=norm(search.value), matches=[];
@@ -842,12 +843,12 @@ if(brand===2){
   stories.forEach((el,j)=>{
    const hit=(category<0||+el.dataset.category===category)&&query.split(' ').every(term=>words[j].includes(term));
    if(hit)matches.push(el);
-   el.hidden=!hit||(!query&&!expanded&&matches.length>6);
+   el.hidden=!hit||(!query&&!expanded&&matches.length>previewCount);
   });
   const count=matches.length;
-  $('#results').textContent=(!query&&!expanded&&count>6?'6 of ':'')+count+(count===1?' guide':' guides');
+  $('#results').textContent=(!query&&!expanded&&count>previewCount?previewCount+' of ':'')+count+(count===1?' guide':' guides');
   $('.nothing').hidden=count!==0;
-  more.hidden=!!query||count<=6;
+  more.hidden=!!query||count<=previewCount;
   more.textContent=expanded?'Show fewer guides':'View all '+count+' guides';
   try{sessionStorage.setItem(key,JSON.stringify({category,expanded,q:search.value}))}catch{}
  }
@@ -857,7 +858,7 @@ if(brand===2){
  $('[data-reset]').onclick=()=>{reset();search.focus()};
  more.onclick=()=>{
   expanded=!expanded;refresh();
-  if(expanded){const entry=list('.story:not([hidden])')[6];entry.focus({preventScroll:true});entry.scrollIntoView({block:'center'})}
+  if(expanded){const entry=list('.story:not([hidden])')[previewCount];entry.focus({preventScroll:true});entry.scrollIntoView({block:'center'})}
   else{$('#guide-title').scrollIntoView({block:'start'});(topics.offsetWidth?topics:filters[0]).focus({preventScroll:true})}
  };
  try{

@@ -1,0 +1,175 @@
+/* Editorial reading layer. Keep transactional surfaces and planning tools independent. */
+#main-content :is(.p5-study .band,.about-section,.approved-interior,.final-cta,#faq) :is(h1,h2,h3) {
+  text-wrap: balance;
+}
+#main-content :is(.p5-study .company-copy,.founder-grid,.process-copy,.learn,.about-section,.blog-content,.reading-copy,.ed-body,.lx-article-header) :is(p,li) {
+  text-wrap: pretty;
+}
+#main-content :is(.reading-points,.room-notes,.p5-faq-more,.p5-bio) > summary,
+#main-content .reading-topics .guide-section-summary {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 1.25rem;
+  align-items: center;
+  gap: 1rem;
+  min-block-size: 52px;
+  padding-block: 1.125rem;
+  cursor: pointer;
+  list-style: none;
+}
+#main-content :is(.reading-points,.room-notes,.p5-faq-more,.p5-bio) > summary::-webkit-details-marker,
+#main-content .reading-topics summary::-webkit-details-marker { display: none; }
+#main-content :is(.reading-points,.room-notes,.p5-faq-more,.p5-bio,.reading-topics .guide-section-details) > summary::after {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  justify-self: center;
+  background: linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,
+              linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat;
+  color: inherit;
+  opacity: .85;
+  margin: 0;
+  transform: none;
+  border: 0;
+}
+#main-content :is(.reading-points,.room-notes,.p5-faq-more,.p5-bio,.reading-topics .guide-section-details)[open] > summary::after {
+  background-size: 100% 1.5px, 0 0;
+}
+#main-content :is(.reading-points,.room-notes,.p5-faq-more,.p5-bio,.reading-topics) :is(summary,button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+#main-content .reading-points, #main-content .reading-topic, #main-content .p5-faq-more {
+  border-block: 1px solid color-mix(in srgb,currentColor 22%,transparent);
+  border-inline: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+#main-content .reading-topic { border-top: 0; }
+#main-content .reading-points > summary, #main-content .p5-faq-more > summary {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+#main-content .reading-points ul { padding-bottom: 1.25rem; }
+#main-content .reading-points li + li { margin-top: .8rem; }
+#main-content .reading-controls {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  font-size: .9375rem;
+}
+#main-content .reading-controls button {
+  color: inherit;
+  min-height: 48px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: .32em;
+}
+#main-content .reading-topics .guide-section-summary h2, #main-content .room-notes summary h2 {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  line-height: 1.18;
+  text-align: start;
+  text-wrap: pretty;
+  scroll-margin-block-start: 7rem;
+}
+#main-content .reading-topics .guide-section-summary > div { min-width: 0; }
+#main-content .reading-copy { padding-bottom: clamp(1.6rem,4vw,3rem); }
+#main-content .reading-copy > p:first-child { margin-top: .25rem; }
+#main-content .reading-copy :is(p,li) { max-width: 65ch; }
+#main-content .reading-planning > div + div:has(> .reading-topic[open]) { margin-top: 1rem; }
+#main-content .reading-topics .guide-section-details[open] > summary { padding-bottom: 1rem; }
+#main-content .p5-faq-more { border-top: 0; }
+#main-content .p5-faq-more > summary { padding-block: 1.35rem; }
+#main-content .p5-bio h2 { margin: 0; }
+@media screen and (max-width: 767px) {
+  /* Begin each subject with its own heading. Avoid a second title above it. */
+  #main-content .lx-article-header h1 {
+    font-size: clamp(2rem, 8.2vw, 2.625rem);
+    line-height: 1.1;
+    letter-spacing: -.018em;
+    margin-bottom: .85rem;
+    text-wrap: pretty;
+  }
+  #main-content .approved-interior :is(.lx-article-header,.interior-article-header):has(~ .interior-article-grid .quick-answer) > p:not(.lx-meta,.lx-cat),
+  #main-content .approved-interior nav:has(~ .lx-article-header) > ol > li:last-child:not(:has(a)),
+  #main-content .approved-interior nav:has(~ .lx-article-header) > ol > li:has(+ li:last-child:not(:has(a))) > svg:last-child,
+  #main-content .approved-interior [data-reading-index] { display: none; }
+  #main-content .approved-interior :is(.lx-article-header,.interior-article-header) .lx-meta {
+    margin-top: .85rem;
+    padding-top: .875rem;
+    line-height: 1.6;
+  }
+  #main-content .approved-interior .quick-answer {
+    border: 0;
+    border-inline-start: 2px solid var(--color-accent,#a58c72);
+    border-radius: 0;
+    padding: .25rem .125rem .25rem 1.125rem;
+    background: transparent;
+    margin: 1.5rem 0;
+  }
+  #main-content .approved-interior .quick-answer p:last-child,
+  #main-content .reading-points li, #main-content .reading-copy p,
+  #main-content .reading-topics .blog-content :is(p,li) {
+    font-size: 1rem;
+    line-height: 1.65;
+    text-wrap: pretty;
+  }
+  #main-content .approved-interior .quick-answer p:first-child { letter-spacing: .1em; }
+  #main-content .reading-topics { margin-top: .5rem; }
+  #main-content .reading-topics .guide-section-summary h2,
+  #main-content .room-notes summary h2 { font-size: clamp(1.36rem,5.8vw,1.625rem); }
+  #main-content .reading-topics .guide-section-summary {
+    padding-block: 1.2rem;
+    column-gap: .925rem;
+  }
+  #main-content .reading-topics .reading-controls:not(:empty) { margin-block: .5rem .25rem; }
+  #main-content .reading-topics .blog-content p + p { margin-top: 1.15em; }
+  #main-content .approved-interior .lx-blog-body .lx-blog-excerpt { display: none; }
+  #main-content .approved-interior .lx-blog-body h3 { text-wrap: pretty; line-height: 1.24; }
+  #main-content .approved-interior .interior-hero :is(h1,h2) { text-wrap: pretty; }
+  #main-content .approved-interior .interior-hero :is(.interior-eyebrow,.ed-eyebrow):has(+ h1),
+  #main-content .approved-interior .interior-detail-body .interior-eyebrow:has(+ h2),
+  #main-content .approved-interior .ed-eyebrow:has(+ .ed-h2.ed-statement):not(.ed-eyebrow-accent) { display:none; }
+  #main-content .approved-interior :is(.ed-body,.ed-lede,.interior-hero-more,.ed-small) { text-wrap: pretty; }
+  #main-content .approved-interior .ed-body { line-height: 1.65; }
+  #main-content .approved-interior .lx-faq summary h3,
+  #main-content #faq button.ed-h4, #main-content #faq .faq-item > summary {
+    line-height: 1.32;
+    font-size: 1.25rem;
+    text-wrap: pretty;
+  }
+  #main-content #faq button.ed-h4, #main-content #faq .faq-item > summary { padding-block: 1.125rem; }
+  #main-content #faq :is(.faq-layout,.ed-split) { gap: 1.5rem; }
+  #main-content .p5-study :is(.intro,.company-copy,.process-copy,.founder-grid,.learn) p {
+    font-size: 1rem;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+  #main-content .p5-study .company-copy { padding-block: 1.5rem 2.25rem; }
+  #main-content .p5-study .company-copy h3 { margin-block: 1.25rem .5rem; }
+  #main-content .p5-study .company-copy ul { margin-block: 1rem 1.5rem; row-gap: .5rem; }
+  #main-content .p5-study .team-actions { gap: .625rem; }
+  #main-content .p5-study .story { padding-block: .9rem; gap: 1rem; }
+  #main-content .p5-study .story-copy h3 { line-height: 1.18; text-wrap: pretty; }
+  #main-content .p5-study .learn { padding-block: 3.25rem; }
+  #main-content .p5-study .p-feature .p-cards { gap: 1.625rem; }
+  #main-content .p5-study .founder-grid blockquote { text-wrap: balance; }
+  #main-content .p5-study :is(.founder-grid,.process-copy,.learn) summary { min-height: 48px; line-height: 1.4; }
+  #main-content .about-section:has(> .p5-bio) { display:block; padding-block: .5rem; }
+  #main-content .about-section .p5-bio[open] { padding-bottom: 1.5rem; }
+  #main-content .about-section ul li { line-height: 1.65; }
+  #main-content .about-section ul li + li { margin-top: 1.125rem; }
+}
+@media print {
+  #main-content .reading-controls { display: none; }
+  #main-content :is(.reading-points,.p5-faq-more,.room-notes,.p5-bio,.reading-topic,.guide-section-details)::details-content {
+    display: block;
+    content-visibility: visible;
+  }
+}

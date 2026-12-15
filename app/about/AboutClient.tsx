@@ -100,50 +100,33 @@ export default function AboutClient({
         </section>
 
         <section className="about-section content-shell" aria-labelledby="background">
-          <h2 id="background">Background</h2>
-          <ul>
-            <li>Construction has been part of my life for as long as I can remember.</li>
-            <li>
-              I grew up around the industry, and what started as something familiar became a career I have spent more
-              than a decade building.
-            </li>
-            <li>
-              I earned a bachelor&apos;s degree in Construction with an emphasis in Project Management, and went on to
-              lead everything from small home renovations to multimillion-dollar custom homes and residential
-              developments.
-            </li>
-            <li>
-              I started P5 Home Co in Colorado in 2020 and moved the family and the company to the Treasure Valley in
-              2025, where we live in Meridian.
-            </li>
-          </ul>
+          <details className="p5-bio">
+            <summary><h2 id="background">How P5 began</h2></summary>
+            <ul>
+              <li>I grew up around construction and earned a bachelor’s degree in Construction with an emphasis in Project Management.</li>
+              <li>Over the past decade, I’ve led renovations, multimillion-dollar custom builds and residential developments.</li>
+              <li>I started P5 Home Co in Colorado in 2020. In 2025, my family and I moved to Meridian and brought the company to the Treasure Valley.</li>
+            </ul>
+          </details>
         </section>
 
         <section className="about-section content-shell" aria-labelledby="years-taught">
-          <h2 id="years-taught">What those years taught me</h2>
-          <ul>
-            <li>Being a good contractor is not only about knowing how to build.</li>
-            <li>
-              It is about listening, communicating honestly, following through on commitments, and taking responsibility
-              for the work you put your name on.
-            </li>
-            <li>When I started P5, I wanted a company that reflected those things.</li>
-            <li>
-              Not the biggest construction company in the valley, but the one people feel comfortable calling, trust to
-              do the right thing, and are happy to recommend to their friends and family.
-            </li>
-          </ul>
+          <details className="p5-bio">
+            <summary><h2 id="years-taught">What you can expect from me</h2></summary>
+            <ul>
+              <li>I’ll listen to what you need, explain the choices and take responsibility for the work.</li>
+              <li>I want you to feel comfortable calling me with a question and recommending us to a friend.</li>
+            </ul>
+          </details>
         </section>
 
         <section className="about-section content-shell" aria-labelledby="why-matters">
-          <h2 id="why-matters">Why it matters to me</h2>
-          <ul>
-            <li>As a father of five, I understand what a home means to a family.</li>
-            <li>
-              Whether we are fixing a door, remodeling a kitchen or building a house from the ground up, someone is
-              trusting us with a place that means a great deal to them, and I never want to lose sight of that.
-            </li>
-          </ul>
+          <details className="p5-bio">
+            <summary><h2 id="why-matters">Why the details matter</h2></summary>
+            <ul>
+              <li>As a father of five, I know how much a home means to a family. That trust matters to me whether we’re fixing a door or building your house.</li>
+            </ul>
+          </details>
         </section>
 
         <section className="about-section content-shell" aria-labelledby="who-you-meet">
@@ -151,8 +134,7 @@ export default function AboutClient({
           <ul>
             <li>You meet me at the first visit.</li>
             <li>
-              On remodels and builds, our project team runs the schedule, and the crew on repairs is ours, not day
-              labour.
+              Our project team schedules builds and remodels. Our own crew handles repairs.
             </li>
             <li>Plumbing, electrical and HVAC go to licensed trade partners we schedule and coordinate.</li>
             <li>
