@@ -25,11 +25,19 @@ export type VendorPortalData = {
   docs: { docType: string; status: string; expiresOn: string | null }[];
   actionRequired: string[];
   payments: VendorPaymentView[];
-  waivers: { id: number; type: string; status: string; project: string; amount: number | null }[];
+  waivers: {
+    id: number;
+    type: string;
+    status: string;
+    project: string;
+    amount: number | null;
+  }[];
   projects: string[];
 };
 
-export async function vendorPortalData(vendorId: number): Promise<VendorPortalData | null> {
+export async function vendorPortalData(
+  vendorId: number,
+): Promise<VendorPortalData | null> {
   const vendor = await queryOne<{
     display_name: string;
     compliance_status: string;
@@ -109,7 +117,8 @@ export async function vendorPortalData(vendorId: number): Promise<VendorPortalDa
         dueDate: b.due_date,
         total: Number(b.total ?? 0),
         openBalance: Number(b.balance ?? 0),
-        vendorOnHold: vendor.payment_hold || vendor.compliance_status === "Payment Hold",
+        vendorOnHold:
+          vendor.payment_hold || vendor.compliance_status === "Payment Hold",
       }),
     );
 
@@ -129,7 +138,8 @@ export async function vendorPortalData(vendorId: number): Promise<VendorPortalDa
     complianceStatus: vendor.compliance_status,
     // The hold banner covers BOTH manual holds and compliance-driven holds,
     // matching the per-bill statuses (found by the end-to-end sweep).
-    paymentHold: vendor.payment_hold || vendor.compliance_status === "Payment Hold",
+    paymentHold:
+      vendor.payment_hold || vendor.compliance_status === "Payment Hold",
     docs: docs.map((d) => ({
       docType: d.doc_type,
       status: d.status,
@@ -152,14 +162,19 @@ export async function vendorPortalData(vendorId: number): Promise<VendorPortalDa
 // Client portal (S152)
 // ---------------------------------------------------------------------------
 
-export type InvoiceRecord = ClientInvoiceView & { ref:string };
+export type InvoiceRecord = ClientInvoiceView & {
+  ref: string;
+  online: boolean;
+};
 export type ClientPortalData = {
   project: ClientProjectView;
   billingReady: boolean;
   invoices: InvoiceRecord[];
 };
 
-export async function clientPortalData(projectId: number): Promise<ClientPortalData | null> {
+export async function clientPortalData(
+  projectId: number,
+): Promise<ClientPortalData | null> {
   const project = await queryOne<{
     p5_id: string;
     name: string;
@@ -184,31 +199,50 @@ export async function clientPortalData(projectId: number): Promise<ClientPortalD
   let billingReady = false;
   if (project.qbo_customer_id) {
     const rows = await query<{
-      qbo_id: string; doc_number: string | null;
+      qbo_id: string;
+      online: boolean;
+      doc_number: string | null;
       txn_date: string | null;
       due_date: string | null;
       total: string | null;
       balance: string | null;
     }>(
-      `SELECT qbo_id, doc_number, txn_date::text, due_date::text, total, balance
+      `SELECT qbo_id, doc_number, txn_date::text, due_date::text, total, balance,
+        (NULLIF(trim(raw #>> '{BillEmail,Address}'),'') IS NOT NULL AND
+         ('true' IN (raw->>'AllowOnlineCreditCardPayment',raw->>'AllowOnlineACHPayment',raw->>'AllowOnlinePayment',raw->>'AllowIPNPayment')
+           OR NULLIF(raw->>'InvoiceLink','') IS NOT NULL)) IS TRUE AS online
        FROM qbo_txn WHERE txn_type = 'Invoice' AND customer_qbo_id = $1
        ORDER BY txn_date DESC`,
       [project.qbo_customer_id],
     );
     // A missing balance cannot be treated as a paid invoice.
-    billingReady = rows.length > 0 && rows.every(row => row.total != null && row.balance != null &&
-      Number.isFinite(Number(row.total)) && Number.isFinite(Number(row.balance)) && Number(row.balance)>=0 && Number(row.total)>=Number(row.balance));
-    if (billingReady) invoices = rows.map((r) =>
-      ({ref:r.qbo_id,...clientInvoiceView({
-        docNumber: r.doc_number,
-        txnDate: r.txn_date,
-        dueDate: r.due_date,
-        total: Number(r.total ?? 0),
-        openBalance: Number(r.balance ?? 0),
-      })}),
-    );
-    if (billingReady) invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
-    if (billingReady) arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);
+    billingReady =
+      rows.length > 0 &&
+      rows.every(
+        (row) =>
+          row.total != null &&
+          row.balance != null &&
+          Number.isFinite(Number(row.total)) &&
+          Number.isFinite(Number(row.balance)) &&
+          Number(row.balance) >= 0 &&
+          Number(row.total) >= Number(row.balance),
+      );
+    if (billingReady)
+      invoices = rows.map((r) => ({
+        ref: r.qbo_id,
+        online: r.online,
+        ...clientInvoiceView({
+          docNumber: r.doc_number,
+          txnDate: r.txn_date,
+          dueDate: r.due_date,
+          total: Number(r.total ?? 0),
+          openBalance: Number(r.balance ?? 0),
+        }),
+      }));
+    if (billingReady)
+      invoiced = rows.reduce((s, r) => s + Number(r.total ?? 0), 0);
+    if (billingReady)
+      arOpen = rows.reduce((s, r) => s + Number(r.balance ?? 0), 0);
   }
 
   return {

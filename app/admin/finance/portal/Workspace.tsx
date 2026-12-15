@@ -115,6 +115,13 @@ export default async function Workspace({
               ? "HubSpot contact matched"
               : "No confirmed HubSpot contact"}
           </p>
+          {data.invoices.some((i) => i.openBalance > 0 && !i.online) && (
+            <p>
+              Some open invoices lack online payment. Check payment methods and
+              the billing email in QuickBooks. Clients can still download the
+              PDF and contact accounting.
+            </p>
+          )}
           <div className="ops-grid">
             <div>
               <details open={!data.verified}>

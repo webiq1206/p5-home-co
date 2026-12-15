@@ -306,8 +306,12 @@ export default async function ClientPortalPage({
               )}
               <div className="pj-buttons">
                 {next && (
-                  <a className="pj-primary" href={invoice(next.ref)}>
-                    View &amp; pay{open.length > 1 ? " #" + next.number : ""}
+                  <a
+                    className="pj-primary"
+                    href={invoice(next.ref) + (next.online ? "" : "&pdf=1")}
+                  >
+                    {next.online ? "View & pay" : "Invoice PDF"}
+                    {open.length > 1 ? " #" + next.number : ""}
                   </a>
                 )}
                 {tab === "home" ? (
@@ -452,9 +456,24 @@ export default async function ClientPortalPage({
                       </p>
                     )}
                     <div className="pj-buttons">
-                      {i.openBalance > 0 && (
+                      {i.openBalance > 0 && i.online && (
                         <a className="pj-link" href={invoice(i.ref)}>
                           View &amp; pay
+                        </a>
+                      )}
+                      {i.openBalance > 0 && !i.online && (
+                        <a
+                          className="pj-link"
+                          href={
+                            "mailto:accounting@p5homeco.com?subject=" +
+                            encodeURIComponent(
+                              p.p5Id +
+                                " payment options for invoice " +
+                                i.number,
+                            )
+                          }
+                        >
+                          Ask about payment
                         </a>
                       )}
                       <a className="pj-link" href={invoice(i.ref) + "&pdf=1"}>
@@ -464,8 +483,9 @@ export default async function ClientPortalPage({
                   </article>
                 ))}
                 <p className="pj-small">
-                  Payments open securely in QuickBooks. If online payment is
-                  unavailable, contact billing.
+                  When available, online payments open in QuickBooks. Otherwise,
+                  use the payment instructions on your invoice or contact
+                  billing.
                 </p>
               </section>
               <section>
