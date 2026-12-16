@@ -266,10 +266,10 @@
   color: #705a45;
   justify-content: space-between;
 }
-.pj summary:after {
+.pj .pj-switch summary:after {
   content: "＋";
 }
-.pj details[open] > summary:after {
+.pj .pj-switch[open] > summary:after {
   content: "−";
 }
 .pj-switch a[aria-current] {
@@ -330,7 +330,8 @@
     left: 0;
     right: 0;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(max-content, 1fr));
+    overflow-x: auto;
     gap: 0;
     z-index: 80;
     padding: 0 0 env(safe-area-inset-bottom);
@@ -342,6 +343,7 @@
     min-height: 68px;
     gap: 3px;
     font-size: clamp(11px, 3.2vw, 14px);
+    padding-inline: 4px;
     border-bottom: none;
     border-top: 3px solid transparent;
     padding-bottom: 3px;

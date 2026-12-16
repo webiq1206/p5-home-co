@@ -222,3 +222,66 @@
     grid-template-columns: 1fr;
   }
 }
+/* Two contact cards fit before there is room for seven readable columns. */
+@media (min-width: 760px) and (max-width: 1199px) {
+  .admin-body.staff-app .fin-table-wrap:has(.ops-contacts) { box-shadow: none; }
+  .admin-body.staff-app .ops-contacts {
+    display: block;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+  .ops-contacts thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .ops-contacts tbody {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .ops-contacts tbody tr {
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    border: 1px solid #ded9cd;
+    border-radius: 12px;
+  }
+  .admin-body.staff-app .ops-contacts tbody td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    border: 0;
+    padding: 6px 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .admin-body.staff-app .ops-contacts td:first-child {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  .ops-contacts td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #655c50;
+  }
+  .admin-body.staff-app .ops-contacts td.ops-contact-actions {
+    margin-top: auto;
+    padding-top: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .ops-contacts .ops-contact-actions form { margin: 0; }
+}
+@media (min-width: 1200px) {
+  .ops-contacts :is(th, td:first-child, .fin-chip, .ops-contact-preview) {
+    white-space: nowrap;
+  }
+  .ops-contacts td[data-label="Name"] { min-width: 9em; }
+}
