@@ -82,7 +82,7 @@ export async function runApprovedOnboarding() {
         FROM p5_project p JOIN qbo_customer q ON q.qbo_id=p.qbo_customer_id
         JOIN qbo_customer a ON a.qbo_id=q.parent_qbo_id
         WHERE p.status='Active' AND q.active AND a.active
-          AND EXISTS(SELECT 1 FROM qbo_sync_run WHERE status='succeeded' AND finished_at>now()-interval '36 hours')
+          AND EXISTS(SELECT 1 FROM qbo_sync_run sync WHERE sync.status=$1 AND sync.finished_at>now()-interval '36 hours')
           AND NOT EXISTS(SELECT 1 FROM p5_project z WHERE z.id<>p.id AND z.qbo_customer_id=q.qbo_id)
       )
       SELECT r.*, inv.invoices,
@@ -103,7 +103,7 @@ export async function runApprovedOnboarding() {
         FROM (SELECT doc_number,qbo_id,nullif(lower(trim(raw#>>'{BillEmail,Address}')),'') AS bill
           FROM qbo_txn WHERE customer_qbo_id=r.customer AND txn_type='Invoice') invoices
       ) inv
-      WHERE inv.invoices IS NOT NULL ORDER BY r.project`);
+      WHERE inv.invoices IS NOT NULL ORDER BY r.project`, ["succeeded"]);
     if (rosterDigest(rows) !== approved) {
       await c.query(
         `INSERT INTO job_run(job_name,status,finished_at,records_skipped,error)
