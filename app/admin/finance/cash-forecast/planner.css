@@ -190,3 +190,8 @@ html:has(.admin-main.cp){scroll-behavior:auto}
  .admin-body.staff-app .cp .cp-form .cp-fields:has(select) :is(input,select){padding-inline:4px}
  .admin-body.staff-app .cp .cp-form .cp-fields:has(select):has(input[type=date]) [role=alert]{font-size:14px}
 }
+/* Keep the mobile tab bar from reappearing under a tap as the keyboard closes. */
+@media(max-width:759px){
+ .admin-body.staff-app .admin-nav:has(~ main.cp :is(button,summary,a):active){visibility:hidden}
+ .admin-body.staff-app main.cp :is(input,select,button,summary,a){scroll-margin-block:72px calc(80px + env(safe-area-inset-bottom))}
+}
