@@ -1,12 +1,12 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { clientScope } from "../../../lib/portal/auth.ts";
+import { downloadScope } from "../../../lib/portal/preview.ts";
 import { projectInfo, allocations } from "../../../lib/portal/project.ts";
 import { displayDate } from "../../../lib/portal/policy.ts";
 export const dynamic = "force-dynamic";
 // Report just the allocation to this invoice, never the customer's whole payment.
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
-  const scope = await clientScope(params.get("project") ?? "");
+  const scope = await downloadScope(params);
   const headers = {
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",

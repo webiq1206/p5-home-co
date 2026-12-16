@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 
+import { assignedProjects } from "./assignments.ts";
 import { query, queryOne } from "../db.ts";
 
 export const PORTAL_COOKIE = "p5_portal";
@@ -183,17 +184,9 @@ export async function destroyPortalSession(): Promise<void> {
 
 // Only explicit, active client assignments on this authenticated mailbox.
 // Never infer access through an email found in CRM or QuickBooks.
-export async function clientScope(requested?:string) {
-  const user=await getPortalContact();
-  if(!user||user.kind!=="client"||!user.projectId)return null;
-  const options=await query<{id:string; project:string; name:string; full_name:string}>(
-    `SELECT DISTINCT ON (c.project_id) c.id,c.project_id AS project,p.name,c.full_name
-     FROM portal_contact c JOIN p5_project p ON p.id=c.project_id
-     JOIN portal_contact anchor ON anchor.id=$1 AND anchor.is_active AND anchor.kind='client'
-     WHERE c.kind='client' AND c.is_active AND lower(c.email)=lower(anchor.email)
-     ORDER BY c.project_id,c.id`,[user.id]);
-  const selected=options.find(o=>String(o.project)===(requested??String(user.projectId)));
-  if(!selected)return null;
-  return {project:Number(selected.project), contact:Number(selected.id),email:user.email,name:selected.full_name,
-    projects:options.map(o=>({id:String(o.project),name:o.name}))};
+export async function clientScope(requested?: string) {
+  const user = await getPortalContact();
+  if (!user || user.kind !== "client" || !user.projectId) return null;
+  const project = String(user.projectId);
+  return assignedProjects(String(user.id), project, requested ?? project);
 }

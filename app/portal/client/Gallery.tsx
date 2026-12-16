@@ -1,19 +1,22 @@
 "use client";
+import { resourceUrl } from "../../lib/portal/navigation.ts";
 import { useRef, useState } from "react";
 import type { PublishedFile } from "../../lib/portal/files.ts";
 
 export default function Gallery({
   items,
   project,
+  previewContact,
 }: {
   items: PublishedFile[];
   project: number;
+  previewContact?: number;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(0);
   const [limit, setLimit] = useState(9);
   const url = (i: number) =>
-    "/portal/client/file?project=" + project + "&photo=1&key=" + items[i].key;
+    resourceUrl("file", project, previewContact) + "&photo=1&key=" + items[i].key;
   const move = (step: number) =>
     setIndex((i) => (i + step + items.length) % items.length);
   const start = useRef(0);

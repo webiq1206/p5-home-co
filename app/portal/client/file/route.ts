@@ -1,4 +1,4 @@
-import { clientScope } from "../../../lib/portal/auth.ts";
+import { downloadScope } from "../../../lib/portal/preview.ts";
 import { fileBytes, sharedFiles } from "../../../lib/portal/files.ts";
 export const dynamic = "force-dynamic";
 const headers = {
@@ -9,7 +9,7 @@ const headers = {
 };
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
-  const scope = await clientScope(params.get("project") ?? "");
+  const scope = await downloadScope(params);
   const unavailable = () =>
     new Response(
       "This file is unavailable. Return to your project and refresh the list.",
