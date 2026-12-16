@@ -12,6 +12,7 @@ import { query, queryOne } from "../../db.ts";
 import { qboQueryAll } from "./client.ts";
 import { storeLines } from "./lines.ts";
 import { syncReports } from "./reports.ts";
+import { syncBalance } from "./balance.ts";
 import { ensureProjectsRegistered } from "../project-registry.ts";
 
 type QboRef = { value: string; name?: string };
@@ -298,6 +299,7 @@ export async function runQboSync(
     // sync still succeeds, because the transactions above are the record.
     counts.TimeActivity = await syncTimeActivities();
     counts.Report = await syncReports();
+    counts.BalanceSheet = await syncBalance();
     const registry = await ensureProjectsRegistered();
     counts.ProjectsRegistered = registry.created;
 

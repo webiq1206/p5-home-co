@@ -1,0 +1,37 @@
+import {z} from "zod";
+import {query,transaction} from "../../../lib/db.ts";
+import {cadences,defaults,kinds,type Book,type Saved} from "./model.ts";
+
+const date=z.iso.date().min(10).refine(v=>v>="2000-01-01"&&v<="2100-12-31");
+const name=z.string().trim().min(1).max(120);
+const id=z.string().regex(/^[a-zA-Z0-9:-]{1,80}$/);
+const cash=z.number().int().min(0).max(100_000_000_000);
+const project=z.number().int().nonnegative();
+const timing=z.number().int().min(0).max(730);
+const pct=z.number().min(0).max(100);
+const entry=z.strictObject({id,label:name,date,amount:z.number().int().min(-100_000_000_000).max(100_000_000_000),job:project,kind:z.enum(kinds),repeat:z.enum(cadences),end:z.union([date,z.literal("")]),estimated:z.boolean(),included:z.boolean()}).refine(v=>v.amount!==0&&(!v.end||v.end>=v.date)&&((v.amount>0)===["Client payment","Financing","Other income"].includes(v.kind)));
+const scenario=z.strictObject({id,name,entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean()})).max(500),cancel:z.array(project.positive()).max(250)});
+const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
+export const schema=z.strictObject({base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
+  const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
+  return b.base.id==="base"&&!b.base.cancel.length&&new Set(ids).size===ids.length&&all.every(s=>new Set(s.changes.map(c=>c.id)).size===s.changes.length);
+});
+export const authorized=(user:{role:string;isActive:boolean}|null)=>!!user?.isActive&&["administrator","manager"].includes(user.role);
+const filter="object_kind='cash_plan' AND object_id='company' AND action='cash_plan_saved'";
+export async function readPlan():Promise<Saved>{
+  const records=await query<{id:string;book:Book;stamp:string}>(`SELECT id,next AS book,to_char(created_at AT TIME ZONE 'America/Boise','Mon DD, YYYY HH24:MI')||' · Staff '||coalesce(actor_id::text,'removed') AS stamp FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 10`);
+  return {version:String(records[0]?.id??0),book:records.length?schema.parse(records[0].book):defaults(),history:records.map(r=>r.stamp)};
+}
+// Append-only finance audit revisions hold the plan. No ledger or registry edits.
+export async function commitPlan(actor:number,version:string,book:Book){
+  const parsed=schema.safeParse(book);
+  if(!parsed.success||JSON.stringify(book).length>350000)return {ok:false,error:"Check dates, values and plan limits."} as const;
+  return transaction(async client=>{
+    await client.query("SELECT pg_advisory_xact_lock(501204, 1)");
+    const prev=await client.query<{id:string}>(`SELECT id FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 1`);
+    if(version!==String(prev.rows[0]?.id??0))return {ok:false,error:"The plan changed elsewhere. Reload before saving."} as const;
+    const result=await client.query<{id:string}>(`INSERT INTO finance_audit (actor_id,action,object_kind,object_id,next,reason)
+      VALUES ($1,'cash_plan_saved','cash_plan','company',$2::jsonb,$3) RETURNING id`,[actor,JSON.stringify(parsed.data),"Forecast only. Replaces revision "+version]);
+    return {ok:true,version:String(result.rows[0].id)} as const;
+  });
+}
