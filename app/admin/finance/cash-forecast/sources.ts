@@ -70,7 +70,8 @@ export async function readSources(): Promise<Snapshot> {
         }>(`SELECT EXISTS (SELECT 1 FROM qbo_connection WHERE refresh_expires_at>now()) AS ok`),
         query<{
             raw: RawReport;
-        }>(`SELECT raw FROM qbo_report WHERE report_key='cash-balance' AND synced_at>now()-interval '36 hours' AND period_end >= $1`, [day(today, -1)]),
+            synced_at: string;
+        }>(`SELECT raw,synced_at FROM qbo_report WHERE report_key='cash-balance' AND synced_at>now()-interval '36 hours' AND period_end >= $1`, [day(today, -1)]),
         query<{
             customer_qbo_id: string;
         }>(`SELECT DISTINCT customer_qbo_id FROM qbo_txn WHERE txn_type='Estimate' AND raw->>'TxnStatus' IN ('Accepted','Closed')`)
@@ -232,5 +233,5 @@ export async function readSources(): Promise<Snapshot> {
         warnings.push("Past renewals roll forward. Check missed payments against bills.");
     if (moves.some(m => m.date > periodEnd(today)))
         warnings.push("Some payments fall beyond the 24-month forecast.");
-    return { today, sync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    return { today, sync, balanceSync: sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : "", connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
 }

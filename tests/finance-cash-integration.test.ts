@@ -50,6 +50,18 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         assert.equal(base.events.filter(e => e.kind === "Subscription").length, 24);
         assert.equal(base.events.filter(e => e.kind === "Transfer" || e.kind === "Payment" || e.kind === "Purchase").length, 0);
         assert.equal(sum(base.events.filter(e => e.kind === "Card payment")), -20000);
+        // Refresh only the mirror. Check that a card credit keeps its sign, an
+        // expired report falls back to account balances and no data is double counted.
+        const raw = { Rows: { Row: [["1", "10,000.00"], ["2", "1,500.00"], ["3", "600.00"], ["4", "-62.90"]].map(([id, value]) => ({ ColData: [{ id }, { value }] })) } };
+        await db.query("INSERT INTO qbo_report(report_key,period_end,raw) VALUES ('cash-balance',$1,$2::jsonb)", [data.today, JSON.stringify(raw)]);
+        const checked = await readSources();
+        assert.ok(checked.balanceSync);
+        assert.equal(checked.bank, data.bank);
+        assert.equal(checked.cards, 0);
+        await db.exec("UPDATE qbo_report SET synced_at=now()-interval '37 hours'");
+        const stale = await readSources();
+        assert.equal(stale.cards, 20000);
+        assert.ok(!stale.balanceSync);
         assert.equal(authorized(null), false);
         for (const role of ["project_manager", "sales_rep", "lead_coordinator", "vendor", "client"])
             assert.equal(authorized({ role, isActive: true }), false);

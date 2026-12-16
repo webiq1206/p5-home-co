@@ -1,7 +1,7 @@
 "use client";
 import {useState,useMemo,useEffect} from "react";
 import {useRouter} from "next/navigation";
-import {savePlan} from "./actions.ts";
+import {savePlan,checkBalanceSheet} from "./actions.ts";
 import {EntryEditor} from "./EntryEditor.tsx";
 import {assumptions,blank,day,month,periods,plan,sum,money,cents,views,presets,type Mode,type Scenario,type Snapshot,type Saved,type Book,type Move,type Entry,type Forecast,type Rules} from "./model.ts";
 const tabs=["Overview","Forecast","Calendar","Jobs","Plans"] as const;
@@ -72,6 +72,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const router=useRouter();
  const [tab,go]=useState<typeof tabs[number]>("Overview"),[mode,setMode]=useState<Mode>("Expected");
  const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,choose]=useState("base");
+ const [checking,check]=useState(false),[report,reportStatus]=useState("");
  const [busy,wait]=useState(false),[message,say]=useState(""),[editor,edit]=useState<Entry|null>(null);
  const [brand,filter]=useState(""),[name,setName]=useState(""),[search,find]=useState("");
  const scenario=book.cases.find(s=>s.id===current),active=scenario??book.base;
@@ -138,6 +139,15 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    setSaved({viewer:initial.viewer,book,version:result.version,history:["Just saved · revision "+result.version,...saved.history].slice(0,10)});say("Saved to P5 Finance");router.refresh()}
    catch{say("Save failed. Try again.")}finally{wait(false)}
  };
+ const refreshBalance=async()=>{
+   check(true);reportStatus("Checking QuickBooks…");
+   try{
+     const result=await checkBalanceSheet();
+     reportStatus(result.message);
+     if(result.ok)router.refresh();
+   }catch{reportStatus("Could not check balances. Try again.")}
+   finally{check(false)}
+ };
  const newCase=(copy=false)=>{
    const id=uid();
    const ids=new Map(scenario?.entries.map(e=>[e.id,uid()]));
@@ -189,6 +199,9 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <p>Gap divided by gross margin, rounded up to whole jobs. Assumes contribution arrives {r.start+r.collection} days after signing and {r.sales} days to close. New jobs can require cash first. Model their actual draws and costs under Plans.</p>
  <button onClick={()=>go("Plans")}>Adjust assumptions</button>{first&&items(first.items)}</details>
  <details className="cp-detail"><summary>Where the cash is committed</summary>
+ <p>Balance sheet {d.balanceSync?"checked "+new Date(d.balanceSync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" MT":"pending"}. This check refreshes balances only. Invoices and bills use the regular QuickBooks sync.</p>
+ <button disabled={checking||!d.connected} onClick={refreshBalance}>Check QuickBooks balances</button>
+ {report&&<small role="status">{report}</small>}
  {d.accounts.map((x,i)=><Line key={i} label={x.name} value={x.balance}/>)}
  <Line label="Undeposited · excluded" value={d.undeposited}/><Line label="Customer funds held" value={-d.held}/><Line label="Unpaid bills" value={-d.ap}/><Line label="Credit cards" value={-d.cards}/><Line label="Payroll and taxes due" value={-d.taxDue}/><Line label="Other committed costs · 30 days" value={-f.plannedHolds}/><Line label="Operating reserves" value={-a.reserve}/><Line label="Tax reserve" value={-d.tax}/><Line label="After holds" value={f.free}/>
  <p>Bank runway starts with deposited cash and applies dated inflows and outflows once. Job funds stay in bank cash to cover the work. After holds excludes the larger of unearned job receipts and the deposit liability.</p>

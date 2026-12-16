@@ -192,6 +192,8 @@ html:has(.admin-main.cp){scroll-behavior:auto}
 }
 /* Keep the mobile tab bar from reappearing under a tap as the keyboard closes. */
 @media(max-width:759px){
- .admin-body.staff-app .admin-nav:has(~ main.cp :is(button,summary,a):active){visibility:hidden}
+ /* No animation. Keep the touch guard when reduced motion is enabled. */
+ .admin-body.staff-app .admin-nav:has(~ main.cp){transition:visibility 0s linear 200ms !important}
+ .admin-body.staff-app .admin-nav:has(~ main.cp :is(input,textarea):focus,~ main.cp :is(button,summary,a):active){transition-delay:0s !important;visibility:hidden}
  .admin-body.staff-app main.cp :is(input,select,button,summary,a){scroll-margin-block:72px calc(80px + env(safe-area-inset-bottom))}
 }

@@ -105,6 +105,7 @@ export type Job = {
 export type Snapshot = {
     today: string;
     sync: string;
+    balanceSync?: string;
     connected: boolean;
     fresh: boolean;
     warnings: string[];
