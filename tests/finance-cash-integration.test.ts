@@ -1,23 +1,22 @@
-import {test} from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
-import {PGlite} from "@electric-sql/pglite";
-import {readSources} from "../app/admin/finance/cash-forecast/sources.ts";
-import {readPlan,commitPlan,authorized} from "../app/admin/finance/cash-forecast/store.ts";
-import {defaults,plan,sum} from "../app/admin/finance/cash-forecast/model.ts";
-
-test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited plan",async()=>{
- const db=new PGlite();
- const url=process.env.DATABASE_URL;
- const old=globalThis.__p5Pool;
- try{
-   process.env.DATABASE_URL="postgres://isolated";
-   const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
-   globalThis.__p5Pool=pool as unknown as typeof old;
-   for(const f of ["001_init","003_finance","006_lender_draws","009_assets_subcontracts","034_finance_dashboard"])
-     await db.exec(readFileSync(new URL("../migrations/"+f+".sql",import.meta.url),"utf8"));
-   assert.equal((await readSources()).fresh,false);
-   await db.exec(`
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { readSources } from "../app/admin/finance/cash-forecast/sources.ts";
+import { readPlan, commitPlan, authorized } from "../app/admin/finance/cash-forecast/store.ts";
+import { defaults, plan, sum } from "../app/admin/finance/cash-forecast/model.ts";
+test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited plan", async () => {
+    const db = new PGlite();
+    const url = process.env.DATABASE_URL;
+    const old = globalThis.__p5Pool;
+    try {
+        process.env.DATABASE_URL = "postgres://isolated";
+        const pool = { query: (sql: string, args?: unknown[]) => db.query(sql, args), connect: async () => ({ ...pool, release() { } }) };
+        globalThis.__p5Pool = pool as unknown as typeof old;
+        for (const f of ["001_init", "003_finance", "006_lender_draws", "009_assets_subcontracts", "034_finance_dashboard"])
+            await db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+        assert.equal((await readSources()).fresh, false);
+        await db.exec(`
     INSERT INTO app_user (email,full_name,role) VALUES ('test@example.invalid','Test','administrator');
     INSERT INTO qbo_connection (realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES ('test','fixture','fixture',now(),now()+interval '1 day');
     INSERT INTO qbo_sync_run(status,finished_at) VALUES ('succeeded',now());
@@ -38,29 +37,39 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
       VALUES(1,'Billed deposit',4000,current_date+1,'1'),(1,'Finish',6000,current_date+45,null);
     INSERT INTO subscription_registry(vendor_name,product,amount,next_renewal) VALUES ('Example','Tool',100,current_date+2);
    `);
-   const data=await readSources();
-   assert.equal(data.bank,1000000);assert.equal(data.undeposited,80000);assert.equal(data.fresh,true);
-   assert.equal(data.ar,150000);assert.equal(data.ap,60000);assert.equal(data.pipeline.length,1);
-   const base=plan(data,defaults(),"Expected");
-   assert.equal(sum(base.events.filter(e=>e.job===1&&e.amount>0)),750000);
-   assert.equal(sum(base.events.filter(e=>e.job===1&&e.amount<0)),-660000);
-   assert.equal(base.events.filter(e=>e.kind==="Subscription").length,24);
-   assert.equal(base.events.filter(e=>e.kind==="Transfer"||e.kind==="Payment"||e.kind==="Purchase").length,0);
-   assert.equal(sum(base.events.filter(e=>e.kind==="Card payment")),-20000);
-   assert.equal(authorized(null),false);
-   for(const role of ["project_manager","sales_rep","lead_coordinator","vendor","client"])assert.equal(authorized({role,isActive:true}),false);
-   assert.equal(authorized({role:"administrator",isActive:false}),false);
-   assert.equal(authorized({role:"manager",isActive:true}),true);
-   const {book,version}=await readPlan();assert.equal(version,"0");
-   book.rules.burn=100000;
-   assert.equal((await commitPlan(1,version,book)).ok,true);
-   assert.equal((await commitPlan(1,version,defaults())).ok,false);
-   assert.equal((await readPlan()).book.rules.burn,100000);
-   assert.equal((await db.query("SELECT * FROM qbo_txn")).rows.length,6);
-   assert.equal((await db.query("SELECT * FROM finance_audit")).rows.length,1);
- }finally{
-   globalThis.__p5Pool=old;
-   if(url===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=url;
-   await db.close();
- }
+        const data = await readSources();
+        assert.equal(data.bank, 1000000);
+        assert.equal(data.undeposited, 80000);
+        assert.equal(data.fresh, true);
+        assert.equal(data.ar, 150000);
+        assert.equal(data.ap, 60000);
+        assert.equal(data.pipeline.length, 1);
+        const base = plan(data, defaults(), "Expected");
+        assert.equal(sum(base.events.filter(e => e.job === 1 && e.amount > 0)), 750000);
+        assert.equal(sum(base.events.filter(e => e.job === 1 && e.amount < 0)), -660000);
+        assert.equal(base.events.filter(e => e.kind === "Subscription").length, 24);
+        assert.equal(base.events.filter(e => e.kind === "Transfer" || e.kind === "Payment" || e.kind === "Purchase").length, 0);
+        assert.equal(sum(base.events.filter(e => e.kind === "Card payment")), -20000);
+        assert.equal(authorized(null), false);
+        for (const role of ["project_manager", "sales_rep", "lead_coordinator", "vendor", "client"])
+            assert.equal(authorized({ role, isActive: true }), false);
+        assert.equal(authorized({ role: "administrator", isActive: false }), false);
+        assert.equal(authorized({ role: "manager", isActive: true }), true);
+        const { book, version } = await readPlan();
+        assert.equal(version, "0");
+        book.rules.burn = 100000;
+        assert.equal((await commitPlan(1, version, book)).ok, true);
+        assert.equal((await commitPlan(1, version, defaults())).ok, false);
+        assert.equal((await readPlan()).book.rules.burn, 100000);
+        assert.equal((await db.query("SELECT * FROM qbo_txn")).rows.length, 6);
+        assert.equal((await db.query("SELECT * FROM finance_audit")).rows.length, 1);
+    }
+    finally {
+        globalThis.__p5Pool = old;
+        if (url === undefined)
+            delete process.env.DATABASE_URL;
+        else
+            process.env.DATABASE_URL = url;
+        await db.close();
+    }
 });

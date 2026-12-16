@@ -127,3 +127,54 @@
  .cp .cp-hero{gap:12px}
 }
 html:has(.admin-main.cp){scroll-behavior:auto}
+.cp button{min-width:44px}
+.cp .cp-review{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+.cp .cp-review button:last-child:nth-child(odd){grid-column:1/-1}
+.cp .cp-review button{overflow-wrap:anywhere}
+.cp .cp-review button span{font-size:.9rem}
+.cp .cp-form .cp-inspect{margin-top:8px}
+.cp .cp-form .cp-inspect+div{margin-top:8px}
+.cp .cp-form .cp-fields>label{min-height:44px}
+.cp .cp-form .cp-fields>label:has([type=checkbox]){display:flex;gap:8px;align-items:center}
+.cp .cp-form input[type=checkbox]{flex:none}
+.cp .cp-form:has(.cp-inspect){display:block}
+.cp .cp-form .cp-actions{gap:8px}
+.cp .cp-next{border-top:1px solid #ddd7cd;padding-top:12px}
+.cp .cp-run{margin:8px 0 20px;font-size:.94rem}
+.cp .cp-form .cp-review button{justify-content:space-between}
+.cp .cp-month button{min-width:44px}
+@media(min-width:1024px){.cp .cp-form .cp-review{gap:8px 24px}.cp .cp-form .cp-review button{padding:8px 4px}.cp .cp-fields .cp-review button{min-height:48px}}
+@media(max-width:639px){.cp .cp-form .cp-review{gap:4px 12px}.cp .cp-form .cp-review button{font-size:.9rem}.cp .cp-form .cp-review button span{font-size:.875rem}.cp .cp-review button:last-child:nth-child(odd){grid-column:1/-1}}
+@media(max-height:650px){.admin-body.staff-app:has(.cp-form) .staff-switch{display:none}.admin-body.staff-app:has(.cp-form) .admin-bar{position:static}}
+@media(max-height:520px){.admin-body.staff-app:has(.cp-form) :is(.admin-nav,.admin-bar){display:none}.cp .cp-form .cp-actions{padding:4px 0}.cp .cp-form h2{font-size:1.125rem}.cp .cp-form progress{display:none}}
+
+.admin-body.staff-app main.cp{font-family:var(--font-manrope,system-ui),sans-serif;font-size:17px;line-height:1.6;padding-inline:var(--gutter)}
+.admin-body.staff-app main.cp h1{font-size:clamp(32px,3.6vw,52px)}
+.cp .cp-panel:not(.cp-form){padding:var(--card-pad)}
+.cp :is(button,input,select){font-size:16px}
+.cp .cp-review button{font-size:15px}
+.cp .cp-form .cp-review button{padding-block:4px}
+@media(min-width:640px){.admin-body.staff-app main.cp{font-size:18px}}
+@media(max-width:639px){
+ .cp .cp-form .cp-review button{font-size:14px}
+ .cp .cp-form .cp-review button span{font-size:14px}
+ .cp .cp-form>.cp-actions button{min-height:48px}
+ .cp .cp-controls select{font-size:16px}
+ .cp .cp-alert summary{font-size:15px}
+ .cp .cp-period{font-size:14px}
+}
+.admin-body.staff-app main.cp :is(select,input:not([type=checkbox]),button.cp-primary){min-height:48px}
+.admin-body.staff-app main.cp .cp-panel p{font-size:17px;line-height:1.6}
+@media(max-width:359px){.admin-body.staff-app main.cp{padding-inline:16px}}
+@media(min-width:640px){.admin-body.staff-app main.cp .cp-panel p{font-size:18px}}
+.cp .cp-period .cp-close-label{display:none}
+@media(max-width:639px){.cp .cp-period .cp-close-label{display:inline}}
+@media(max-height:520px){
+ .admin-body.staff-app:has(.cp-form) main.cp{padding-block:4px}
+ .admin-body.staff-app .cp .cp-form{margin:0 auto;padding:8px 12px}
+ .admin-body.staff-app .cp .cp-form .cp-actions{position:static;margin:0}
+ .cp .cp-form .cp-line{padding:0}
+ .cp .cp-form .cp-fields label{margin:4px 0}
+ .cp .cp-form .cp-fields :is(input,select){margin:0}
+ .cp .cp-form .cp-fields small{line-height:1.3}
+}
