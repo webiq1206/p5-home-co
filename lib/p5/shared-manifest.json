@@ -309,7 +309,7 @@
     "scripts/p5-cli-acceptance.mts": "ed5b8fc80231c03b3c2b54de486fb6db7f259947e855ecf4985a9caf6f4ea6b8",
     "scripts/p5-component-review.mjs": "7035921690a6dc0648b1c3142b054ad09d67535c706e108817369e9e6de6ab26",
     "scripts/p5-contact-first-browser.mjs": "92f3646a7736ddf0169e8d700134ae1f4789c6eb01f6d28394deebaa792564f2",
-    "scripts/p5-estimator-browser.mjs": "95d4f04a8c6c392531b60f4ed92a020e7149e81b37695ceab80d233b7d88c2c7",
+    "scripts/p5-estimator-browser.mjs": "85e3abf8589b6e32544bc5276dadb729e1828b20213c6e1e87b562336e7075e1",
     "scripts/p5-exit-browser.mjs": "d2ece7415d3da4b2a19eeb7bdb9ee4915044e6e19453ae56755d6c5c734f7c43",
     "scripts/p5-host-build.mjs": "2ac9f40425e0c279d930a54b56b47dda3b15e3841933a076ddc751e8275c9967",
     "scripts/p5-hub-notification-check.mjs": "e2d4216777feeb2e4099b93986ca257e4760f671312a6b343014ef7677148f06",
