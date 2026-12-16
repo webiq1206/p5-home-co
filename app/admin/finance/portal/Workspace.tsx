@@ -155,7 +155,7 @@ export default async function Workspace({
           )}
           <div className="ops-grid">
             <div>
-              <details open={!data.verified}>
+              <details>
                 <summary>Review contract</summary>
                 <p>
                   Use the signed price. A deposit, budget or spending limit does
@@ -323,7 +323,7 @@ export default async function Workspace({
               </details>
             </div>
             <div>
-              <details open>
+              <details>
                 <summary>Messages and updates</summary>
                 <form action={manageProject}>
                   {hidden}

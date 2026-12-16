@@ -43,7 +43,7 @@ export default function P5EstimateDetails({result,openFirst=false,showGlance=tru
   {showGlance&&grouped.glance&&<Section section={grouped.glance} open={openFirst}/>}
   {grouped.brief&&<Section section={grouped.brief}/>}
   {(grouped.included.length>1||hasCategories)&&<p className={styles.sectionLabel}>{priced?'What is included':'Requested work'}</p>}
-  {grouped.included.map((s,i)=><Section key={s.title+i} section={s} open={!priced}/>)}
+  {grouped.included.map((s,i)=><Section key={s.title+i} section={s}/>)}
   {hasCategories&&<>
    {grouped.categoriesIntro?.text&&<p className={styles.hint} style={{marginBottom:10}}>{grouped.categoriesIntro.text}</p>}
    {breakdown.map(group=><details key={group.category} className={styles.accordion} data-kind="included">

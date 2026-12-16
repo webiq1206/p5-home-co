@@ -82,7 +82,7 @@ export default async function ScopeList({ searchParams }: { searchParams: Promis
           {archived && <input type="hidden" name="archived" value="1" />}
         </form>
 
-        <details className="sc-filter-toggle" open={Boolean(scope || estimate || sort !== "updated")}>
+        <details className="sc-filter-toggle">
           <summary>Filter and sort</summary>
           <form className="sc-filter-row" action="/scopes">
             {q && <input type="hidden" name="q" value={q} />}

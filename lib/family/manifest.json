@@ -1,11 +1,11 @@
 {
   "source": "boise-remodeling-co",
   "note": "P5 Home Co family chrome. Shared files are edited only in the source repository, re-recorded with node scripts/verify-family-chrome.mjs --write, and copied byte-identical to the other family sites. Each site keeps its own lib/familyBrand.ts.",
-  "generatedAt": "2026-11-20T20:01:45.684Z",
+  "generatedAt": "2026-12-16T03:04:42.218Z",
   "files": {
     "components/family/Button.tsx": "b454caf1315b22a29586e0581d75d0080f56540b9950f7d96231868c90414517",
     "components/family/ContactActions.tsx": "5237ea26b9562cbe07eb9f47555d38735974f31c1435464b33b2d31bcbf5ec38",
-    "components/family/FooterFold.tsx": "7d3cbd6cc09d61a79b1b0427b8111ec705de5b05e197bab386746b55a2f948d2",
+    "components/family/FooterFold.tsx": "5886eae76235d323c3b4870c8667a64f095841af528a38e89423c97596866f38",
     "components/family/HeroPhoto.tsx": "49df0b5319420c49979253f0965e072b2e32a09314bdb77f37b0f8e168d33560",
     "components/family/Icons.tsx": "7ea1013424d2f6786cf95f0de999c19f26ac463e161af1b3da5f4c179010e2a6",
     "components/family/MobileActionBar.tsx": "af037b1070d44f815c11f767f83062cf56a251b294ad2d6a1ed728badf23af72",
@@ -19,7 +19,7 @@
     "components/family/track.ts": "51c8593830e68af7c1f4224470d10fb5ef37d19538ced0870c7c13c112e9f05b",
     "lib/family/types.ts": "faeb23ffd1bc1b48e50b22a8bd0057aa8167791892f38cca6de106bacd616904",
     "scripts/verify-family-chrome.mjs": "e922a52bed16a0d058ee5381d01688a5fdeb16ee59940a300b0aa004f253258b",
-    "styles/family-chrome.css": "3f2d6aafb5288437e3a7aef9d903ff6ed41f493c5cbea95a601ebe638d71e0ce",
+    "styles/family-chrome.css": "726d5c7cae9aa12424c9a52bd915076c12033d4eba8d4bf3ef263bbe4ceabc42",
     "styles/family-tokens.css": "7497e6df3d9c9ff101d01315dbe44207bb1d1bd1ef9d0ec20da8b5899e3371ae"
   }
 }

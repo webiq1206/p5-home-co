@@ -188,7 +188,7 @@ export default function ContactPage() {
               </div>
               <div className="faq-list">
                 {CONTACT_FAQS.map((item, index) => (
-                  <details className="faq-item" key={item.q} open={index === 0}>
+                  <details className="faq-item" key={item.q}>
                     <summary>
                       <h3>{item.q}</h3>
                     </summary>

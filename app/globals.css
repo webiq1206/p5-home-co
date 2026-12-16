@@ -960,7 +960,16 @@ main#main-content:focus { outline: none; }
 
 /* Phone polish, under 768px. Desktop layout stays as designed. */
 @media (min-width: 768px) {
-  .brand-fold > summary { display: none; }
+  .brand-fold > summary {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    padding: 1.5rem var(--gutter, 6vw);
+    cursor: pointer;
+    list-style: none;
+    font: 600 1.15rem/1.4 var(--font-sans);
+  }
+  .brand-fold > summary::-webkit-details-marker { display: none; }
   .brand-fold > .brand-fold-body { display: grid; }
 }
 @media (max-width: 767px) {
@@ -1257,3 +1266,8 @@ main#main-content:focus { outline: none; }
 .estimator-contact ~ main [data-p5-estimator][data-layout="page"] {
   top: max(48px, var(--p5-top, 0px), env(safe-area-inset-top, 0px));
 }
+
+.brand-panel:has(> .brand-fold:not([open])) { min-height: 0; }
+.brand-fold > summary::after { content: "+"; font: 400 1.4rem/1 var(--font-sans); }
+.brand-fold[open] > summary::after { content: "\2212"; }
+.brand-fold > summary:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
