@@ -70,3 +70,17 @@ test("the cabinet PDF includes preferences without changing project totals", asy
   assert.match(content, /Beige Arizona.*Black pulls.*Quartz counter/);
   assert.match(content, /Schedule a one-hour walkthrough/);
 });
+
+test("multiple storage and mixed hardware survive the PDF as one design", async () => {
+  const { readCabinets } = await import("../app/lib/estimator/cabinetChoices.ts");
+  const row = checkRow(cases.find(c => c[0] === "cabinet")!);
+  const before = JSON.stringify(row.customer_view.range);
+  const [design] = readCabinets("matte-snow-white~modern-shaker~Black~Quartz~woodgrain-canyon-oak~knob.bar~standard.coffee.drawer.pantry~Mist");
+  row.customer_view.summary.push("Cabinet preference: " + design.label);
+  const message = await confirmationWithPdf(row, link);
+  const content = (await pdfTextLayers(message.attachments![0].content)).join(" ").replace(/\s+/g, " ");
+  for (const label of ["knobs on doors", "bar pulls on drawers", "Standard shelving", "Coffee station", "Drawer organizer", "Pull-out pantry"]) {
+    assert.ok(content.includes(label), label);
+  }
+  assert.equal(JSON.stringify(row.customer_view.range), before);
+});

@@ -814,7 +814,8 @@ if(brand===2){
 
  const search=$('.search-guides input'),stories=list('.story'),filters=list('[data-topic]'),more=$('#more-guides');
  const key='p5-guide-state:'+location.pathname;
- let category=-1,expanded=false;
+ const selectedTopics=new Set();
+ let expanded=false;
  const norm=str=>str.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const aliases={
   'bathroom-layout':'bath bathroom shower tub vanity vanities',
@@ -832,15 +833,29 @@ if(brand===2){
   'cabinet-measurements':'island built ins measuring cabinets'
  };
  const words=stories.map(el=>norm(el.innerText+' '+(aliases[el.dataset.guide]||'')+' '+el.dataset.terms+' '+['planning contractor estimates','new homes construction builder','remodels remodeling renovation','cabinetry cabinets built ins','repairs handyman','adu accessory dwelling units'][el.dataset.category]));
- const topics=$('.topic-picker select');
- topics.onchange=()=>reset(Number(topics.value));
+ // Use the same toggle buttons at every size. On phones the group
+ // stays behind a closed disclosure until the reader asks for filters.
+ const topicGroup=filters[0].parentElement;
+ const picker=document.createElement('details'),topics=document.createElement('summary');
+ picker.className='guide-picker';
+ picker.append(topics);
+ $('.topic-picker').replaceWith(picker);
+ const narrow=matchMedia('(max-width:970px)');
+ function arrangeTopics(){
+  if(narrow.matches)picker.append(topicGroup);
+  else{picker.open=false;picker.after(topicGroup)}
+ }
+ arrangeTopics();
+ bind(narrow,'change',arrangeTopics);
+ const activeTopic=b=>+b.dataset.topic===-1?!selectedTopics.size:selectedTopics.has(+b.dataset.topic);
  const previewCount=window.matchMedia("(max-width: 700px)").matches?3:6;
  function refresh(){
-  topics.value=String(category);
+  const names=filters.filter(b=>+b.dataset.topic>=0&&activeTopic(b)).map(b=>b.textContent);
+  topics.textContent=names.length===1?names[0]:names.length?names.length+' topics':'All topics';
   const query=norm(search.value), matches=[];
-  for(const button of filters)button.setAttribute('aria-pressed',String(+button.dataset.topic===category));
+  for(const button of filters)button.setAttribute('aria-pressed',String(activeTopic(button)));
   stories.forEach((el,j)=>{
-   const hit=(category<0||+el.dataset.category===category)&&query.split(' ').every(term=>words[j].includes(term));
+   const hit=(!selectedTopics.size||selectedTopics.has(+el.dataset.category))&&query.split(' ').every(term=>words[j].includes(term));
    if(hit)matches.push(el);
    el.hidden=!hit||(!query&&!expanded&&matches.length>previewCount);
   });
@@ -849,12 +864,18 @@ if(brand===2){
   $('.nothing').hidden=count!==0;
   more.hidden=!!query||count<=previewCount;
   more.textContent=expanded?'Show fewer guides':'View all '+count+' guides';
-  try{sessionStorage.setItem(key,JSON.stringify({category,expanded,q:search.value}))}catch{}
+  try{sessionStorage.setItem(key,JSON.stringify({categories:[...selectedTopics],expanded,q:search.value}))}catch{}
  }
- function reset(n=-1){category=n;expanded=false;search.value='';refresh()}
- for(const btn of filters)btn.onclick=()=>reset(+btn.dataset.topic);
- search.oninput=()=>{expanded=false;category=-1;refresh()};
- $('[data-reset]').onclick=()=>{reset();search.focus()};
+ for(const btn of filters)btn.onclick=()=>{
+  const n=+btn.dataset.topic;
+  if(n===-1)selectedTopics.clear();
+  else if(!selectedTopics.delete(n))selectedTopics.add(n);
+  expanded=false;refresh();
+ };
+ search.oninput=()=>{expanded=false;refresh()};
+ $('[data-reset]').onclick=()=>{
+  selectedTopics.clear();expanded=false;search.value='';refresh();search.focus();
+ };
  more.onclick=()=>{
   expanded=!expanded;refresh();
   if(expanded){const entry=list('.story:not([hidden])')[previewCount];entry.focus({preventScroll:true});entry.scrollIntoView({block:'center'})}
@@ -863,7 +884,12 @@ if(brand===2){
  try{
   const state=JSON.parse(sessionStorage.getItem(key));
   if(state&&performance.getEntriesByType('navigation')[0]?.type==='back_forward'){
-   category=state.category;expanded=state.expanded;search.value=state.q;
+   const historyTopics=Array.isArray(state.categories)?state.categories:[state.category];
+   for(const btn of filters){
+    const n=+btn.dataset.topic;
+    if(n>=0&&historyTopics.includes(n))selectedTopics.add(n);
+   }
+   expanded=!!state.expanded;search.value=typeof state.q==='string'?state.q:'';
   }
  }catch{}
  $('.search-guides').hidden=$('.guide-tools').hidden=false;refresh();

@@ -1494,3 +1494,28 @@ main .quote-form-field :is(input,textarea)::placeholder { color:#51594f; opacity
 .p5-study .idea-panel[aria-busy=true] .room-proof p[role=status]{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 
 @media(max-height:680px){.p5-study .room-compare .room-proof{scroll-margin-top:-12px}}
+
+
+/* Readers can combine guide topics and search within the results. */
+.p5-study .guide-picker{display:none}
+.p5-study .guide-tools button{min-width:44px;overflow-wrap:anywhere}
+.p5-study .guide-tools button[aria-pressed=true]:before{content:"✓";margin-right:4px}
+@media(max-width:970px){
+ .p5-study .guide-tools:has(.guide-picker){display:grid;grid-template-columns:minmax(0,1fr) fit-content(40%);align-items:start;gap:8px;container-type:inline-size}
+ .p5-study .guide-picker{display:block;grid-column:1/-1;grid-row:1}
+ .p5-study .guide-picker summary{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--color-border);font-size:1rem;font-weight:600;min-height:48px;width:min(260px,55%);padding:8px 12px;cursor:pointer;list-style:none;overflow-wrap:anywhere}
+ .p5-study .guide-picker summary::-webkit-details-marker{display:none}
+ .p5-study .guide-picker summary:after{content:"+";font-size:1.25rem}
+ .p5-study .guide-picker[open] summary:after{content:"−"}
+ .p5-study .guide-picker [role=group]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-top:12px}
+ .p5-study .guide-picker button{min-height:44px;border:1px solid var(--color-border);font-size:.9375rem}
+ .p5-study .guide-picker button:first-child{grid-column:1/-1}
+ .p5-study .guide-picker button[aria-pressed=true]{background:var(--color-bg-alt);border-color:var(--accent-ink)}
+ .p5-study .guide-picker button:after{display:none}
+ .p5-study .guide-picker+#results{grid-column:2;grid-row:1;display:flex;align-items:center;min-height:48px;pointer-events:none;overflow-wrap:anywhere}
+ @container (width < 17rem){
+  .p5-study .guide-picker summary{width:100%}
+  .p5-study .guide-picker [role=group]{grid-template-columns:1fr}
+  .p5-study .guide-picker+#results{grid-row:2;grid-column:1/-1;min-height:0}
+ }
+}
