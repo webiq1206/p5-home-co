@@ -357,6 +357,12 @@ for(const width of progressOnly||focusOnly?[]:[320,390,430,768,1024,1440,1920]){
   if(!(await carpentry.evaluate(el=>el.open)))await carpentry.locator('summary').click();await estimator.getByText('Repair three interior doors',{exact:true}).first().waitFor();
   const exclusions=estimator.locator('details[data-kind="excluded"]');await exclusions.waitFor();assert.equal(await exclusions.count(),1);assert.match(await exclusions.locator('summary').innerText(),/excluded/i);
   if([390,1440].includes(width)){
+   const pdfPanel=estimator.locator('details[aria-label="Estimate PDF attachment"]');
+   assert.equal(await pdfPanel.evaluate(el=>el.open),false,'PDF starts collapsed');
+   const pdfSummary=pdfPanel.locator('summary');
+   if(width===390)await pdfSummary.click();
+   else await pdfSummary.press('Enter');
+   assert.equal(await pdfPanel.evaluate(el=>el.open),true,'PDF opens deliberately');
    state.invalidPdf=true;
    const attachment=estimator.getByRole('button',{name:'Download estimate PDF',exact:true});
    await attachment.click();await estimator.getByRole('alert').filter({hasText:'The PDF is not ready. Your estimate is saved; please retry.'}).waitFor();

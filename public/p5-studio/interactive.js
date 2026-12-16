@@ -346,7 +346,6 @@ function useQuote(){
 }
 
 const optionsPanel=field('scope-options');
-if(!brand && Number(plan['second-trade'])>=0)optionsPanel.open=true;
 // Planning is opt-in. Only predefined selections and public inspiration images travel.
 const bar=one('.study-plan');
 const hub=document.createElement('a');

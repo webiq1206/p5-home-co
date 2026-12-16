@@ -359,7 +359,7 @@ export default async function ProjectPage({ params, searchParams }: {
           <section className="app-card">
             <h2>Every line of the job</h2>
             <p className="app-muted">Grouped the way the cost book is. Tap a group, then a line, to see what was charged, budgeted and spent, and the QuickBooks bills behind it.</p>
-            <details className="app-details" open={filtered}>
+            <details className="app-details">
               <summary><span>Find a line</span></summary>
               <form method="get" className="fd-filter fd-pad">
                 <input type="hidden" name="tab" value="costs" />
@@ -384,7 +384,7 @@ export default async function ProjectPage({ params, searchParams }: {
               <p className="app-muted">This job has no budget lines. They come from the scope the job was sold on. For a job estimated by hand in QuickBooks, add lines below or set one total budget on the Setup tab.</p>
             )}
             {(filtered ? [{ code: "", lines: shown, loose: [], price: 0, budget: 0, actual: 0, committed: 0, projected: 0, variance: 0 }] : v.divisions).map((d) => (
-              <details className="app-details" key={d.code || "filtered"} open={filtered}>
+              <details className="app-details" key={d.code || "filtered"}>
                 <summary>
                   <span>{d.code ? divisionName(d.code) : `${shown.length} matching line${shown.length === 1 ? "" : "s"}`}{d.code ? <><br /><small>{usd(d.actual)} spent of {usd(d.budget)}</small></> : null}</span>
                   {d.code ? <span className={`app-badge ${d.variance < 0 ? "app-badge-bad" : "app-badge-good"}`}>{d.variance < 0 ? `${usd(-d.variance)} over` : d.variance > 0 ? `${usd(d.variance)} under` : "On budget"}</span> : null}

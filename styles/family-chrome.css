@@ -1157,30 +1157,16 @@ html {
   }
 }
 @media (min-width: 1024px) {
-  .fam-footer[data-family-footer] .fam-footer-fold::details-content {
-    display: block;
-    content-visibility: visible;
-  }
-  .fam-footer[data-family-footer] .fam-footer-fold > summary {
-    display: block;
-    min-height: 0;
-    margin: 0 0 var(--space-2);
-    cursor: default;
-    pointer-events: none;
-  }
-  .fam-footer[data-family-footer] .fam-footer-fold > summary::after,
-  .fam-footer[data-family-footer] .fam-footer-fold[open] > summary::after {
-    content: none;
-  }
   .fam-footer[data-family-footer] .fam-footer-fold.fam-footer-row {
     display: block;
+    padding-block: var(--space-2);
   }
-  .fam-footer[data-family-footer] .fam-footer-fold.fam-footer-row > summary {
-    float: left;
-    display: inline-flex;
-    align-items: center;
-    min-height: 32px;
-    margin: 0 var(--space-6) 0 0;
+  .fam-footer[data-family-footer] .fam-footer-fold > summary {
+    min-height: 48px;
+    gap: var(--space-2);
+  }
+  .fam-footer[data-family-footer] .fam-footer-fold[open] > ul {
+    padding-block-end: var(--space-4);
   }
 }
 

@@ -31,7 +31,7 @@ export function PlanTools({topic,budget,add,save,chooseRoom}:Save&{chooseRoom:(i
  const list=topic===1?reasons:priority;
  const names=["Renovate, add or build","Build within budget","Plan a remodel","Design cabinetry","Organize repairs","Compare ADU types"];
  return <>
- {choices.length>0&&<details open={topic!==5}><summary>{names[topic]}</summary>
+ {choices.length>0&&<details><summary>{names[topic]}</summary>
  {topic!==2&&!extras&&<label>Finish level<select value={finish} onChange={e=>level(e.target.value as Tier)}>{(Object.keys(TIER_LABELS) as Tier[]).map(t=><option value={t} key={t}>{TIER_LABELS[t].label}</option>)}</select></label>}
  {topic===0&&<><p>Area of work (sq ft)</p>
  <div className={s.cards}>{["Renovate","Add","Build"].map((t,i)=><Amount key={i} name={t} n={sizes[i]} max={[8000,2000,8000][i]} set={v=>A(sizes.map((n,j)=>i===j?v:n))}/>)}</div>{show&&<p>Areas are rounded to supported sizes.</p>}</>}

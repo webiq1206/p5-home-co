@@ -174,7 +174,7 @@ export default function EstimateView({
 
       <section className={styles.block} aria-label="Understanding your estimate">
         <h3 className={styles.blockTitle}>Understanding your estimate</h3>
-        <Fold title="Overview of your estimate" open>
+        <Fold title="Overview of your estimate">
           {guide.overview.map((s) => (
             <p key={s} className={styles.para}>
               {s}

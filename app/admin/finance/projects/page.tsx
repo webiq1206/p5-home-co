@@ -66,7 +66,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
 
-      <details className="app-details" open={filtered}>
+      <details className="app-details">
         <summary><span>Find, filter or sort</span></summary>
         <form method="get" className="fd-filter fd-pad">
           <label className="app-label fd-wide">Search<input className="app-input" name="q" defaultValue={search.q ?? ""} placeholder="Job name or company" /></label>

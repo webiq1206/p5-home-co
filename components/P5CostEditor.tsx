@@ -45,7 +45,7 @@ type Props={json:string;onChange:(json:string)=>void};
 export function P5CostEditor({json,onChange}:Props){
   let input:any=null;try{input=JSON.parse(json);}catch{/* shown below */}
   const readable=input&&typeof input==="object"&&Array.isArray(input.lines);
-  const asText=<details className="app-details" open={!readable}><summary>Edit as text</summary><div className="app-details-body">
+  const asText=<details className="app-details"><summary>Edit as text</summary><div className="app-details-body">
     <label className="app-label" htmlFor="p5-review-costs">The whole cost record, as saved</label>
     <textarea id="p5-review-costs" rows={14} className="app-input app-code" value={json} onChange={e=>onChange(e.target.value)}/>
     <p>Builder and private bid pricing has no fields above. In reviewedJobTerms, record the job class, allocated costs, cost source and all five competitive checks with a reason. For stock cabinets, set builder.priorBookedProjects and builder.steady. Project three or steady status qualifies, and a production builder qualifies from the first bid when builder.production is true and builder.dealerCostRef names the attached dealer-portal cost. For a single bundled repair visit set bundledVisit to true. Mark rush work with rush. For an eligible private bid, a signed-in owner may add ownerConcession with a netTarget such as 0.16. The server records the approving owner.</p>
@@ -113,7 +113,7 @@ export function P5CostEditor({json,onChange}:Props){
             {fixed?<p className="app-muted">Sold at a fixed price of {money(Number(line.fixedSaleUnitPrice))} each. Its cost is not entered here.</p>:
               broken&&line[broken]?<p className="app-muted">Cost for one: <b>{money(Number(line.unitCost)||0)}</b>, the sum of the parts below.</p>:
               <Num label={`Cost for one ${line.unit||"unit"} ($)`} value={line.unitCost} step="0.01" onChange={n=>setLine(index,{unitCost:n})}/>}
-            {broken&&!fixed&&<details className="app-details" open={Boolean(line[broken])}><summary>{broken==="landed"?"What one costs delivered":"What an hour really costs"}</summary><div className="app-details-body">
+            {broken&&!fixed&&<details className="app-details"><summary>{broken==="landed"?"What one costs delivered":"What an hour really costs"}</summary><div className="app-details-body">
               <p>{broken==="landed"?"A firm proposal needs the purchase price, tax, freight, delivery, waste, storage and handling apart.":"A firm proposal needs the wage and its burden apart, with the unit set to hour."} The parts add up to the cost for one.</p>
               <div className="app-two">{parts.map(([k,l])=><Num key={k} label={`${l} ($)`} step="0.01" value={Number(line[broken]?.[k])||0} onChange={n=>setParts(index,broken,parts,k,n)}/>)}</div>
               {line[broken]&&<div className="app-btns"><button type="button" className="app-btn app-btn-quiet" onClick={()=>{const next={...line};delete next[broken];set({lines:lines.map((l,i)=>i===index?next:l)});}}>Remove the breakdown</button></div>}

@@ -280,7 +280,7 @@ export default function PricingReleases() {
             <p className="app-muted">{diff.lines.toLocaleString("en-US")} lines checked, no problems found.{diff.rateChangeCount === 0 && diff.ruleChanges.length === 0 ? " Publishing this moves no price." : ""}</p>
 
             {diff.ruleChanges.length > 0 && (
-              <details className="app-details" open>
+              <details className="app-details">
                 <summary>{plural(diff.ruleChanges.length, "rule change")}</summary>
                 <ul className="app-list">{diff.ruleChanges.map(change => (
                   <li key={change.rule}><b>{change.rule}</b><span className="app-change"><s>{change.before}</s><span>now {change.after}</span></span></li>
@@ -288,7 +288,7 @@ export default function PricingReleases() {
               </details>
             )}
             {diff.rateChanges.length > 0 && (
-              <details className="app-details" open={diff.rateChanges.length <= 12}>
+              <details className="app-details">
                 <summary>{plural(diff.rateChangeCount, "price change")}</summary>
                 <ul className="app-list">
                   {diff.rateChanges.map(change => (
