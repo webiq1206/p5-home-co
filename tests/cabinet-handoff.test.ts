@@ -57,3 +57,33 @@ test("material-specific colors and cleared preferences survive without quoting p
   for(const bad of ["~","~Linen~","~Walnut","~Pearl~c","~~dd","~~name","~Linen~df~other","~__proto__"])
     assert.deepEqual(readCabinets(kitchen+bad),[]);
 });
+
+test("mixed hardware and every nonempty storage subset stay together in one design", () => {
+  const ids=["standard","coffee","drawer","pantry"];
+  const names=["Standard shelving","Coffee station","Drawer organizer","Pull-out pantry"];
+  const prefix="matte-snow-white~modern-shaker~Black~Quartz~woodgrain-canyon-oak~";
+  for (const fitting of ["bar","knob","cup","bar.cup","bar.knob","knob.bar","bar.none","knob.none","none.bar","none.knob","none.cup"]) {
+    for(let mask=1;mask<16;mask++) {
+      const set=ids.filter((_,i)=>mask&(1<<i)).join(".");
+      const code=prefix+fitting+"~"+set+"~Pearl";
+      const result=readCabinets(code);
+      assert.equal(result.length,1);
+      names.forEach((name,i)=>assert.equal(result[0].label.includes(name),!!(mask&(1<<i))));
+      assert.equal(new URLSearchParams(cabinetFragment(code).slice(1)).get("cabinet"),code);
+      assert.equal(new URLSearchParams(new URL(result[0].href).hash.slice(1)).get("studio"),code);
+      if(fitting==="knob.bar")assert.match(result[0].label,/knobs on doors and bar pulls on drawers/);
+    }
+  }
+  const studio=prefix+"knob.bar~standard.coffee.drawer.pantry";
+  assert.equal(readCabinets([studio,studio+"~Mist",studio+"~Graphite"].join("|")).length,3);
+  assert.doesNotMatch(readCabinets(studio+"~~hs")[0].label,/pulls|knobs|station|organizer|pantry|shelving/i);
+  for(const value of ["bar~coffee.coffee","bar~drawer.coffee","bar~standard.","bar~.drawer","bar~coffee.__proto__","none.none~coffee","cup.bar~pantry","bar~drawer.other","bar~coffee..drawer"]) {
+    assert.deepEqual(readCabinets(prefix+value),[]);
+  }
+});
+
+test("a finish by itself does not imply a hardware type", () => {
+  const [item]=readCabinets("matte-snow-white~modern-shaker~Brass~Quartz~match~bar~coffee.drawer~~h");
+  assert.match(item.label,/Brass finish/);
+  assert.doesNotMatch(item.label,/pulls|knobs/);
+});

@@ -58,12 +58,23 @@ export function readCabinets(value: unknown) {
     const family = slug.split("-")[0];
     const finish = name.toLowerCase().includes(family) ? name : name+" ("+family+")";
     const storage: Record<string,string> = {standard:"Standard shelving",coffee:"Coffee station",drawer:"Drawer organizer",pantry:"Pull-out pantry"};
-    const hardwareStyle: Record<string,string> = {bar:"pulls",knob:"knobs",cup:"cup pulls"};
+    const hardwareStyle: Record<string,string> = {
+      bar:"pulls", knob:"knobs", cup:"cup pulls on drawers and knobs on doors",
+      "knob.bar":"knobs on doors and bar pulls on drawers",
+      "bar.knob":"bar pulls on doors and knobs on drawers",
+      "bar.cup":"bar pulls on doors and cup pulls on drawers",
+      "bar.none":"bar pulls on doors", "knob.none":"knobs on doors",
+      "none.knob":"knobs on drawers", "none.bar":"bar pulls on drawers", "none.cup":"cup pulls on drawers",
+    };
     if (parts.length >= 7) {
       if (parts.length === 9 && (!open || !/^d?f?i?h?m?c?s?$/.test(open))) return [];
       if (parts.length === 8 && !tone) return [];
       if (tone && (open.includes("c") || !colors[counter]?.includes(tone))) return [];
-      if (!hardware || !counter || !Object.hasOwn(hardwareStyle,handle) || !Object.hasOwn(storage,interior)) return [];
+      if (!hardware || !counter || !Object.hasOwn(hardwareStyle,handle)) return [];
+      // Canonical order rejects unknown, repeated and reordered identifiers.
+      const requested = interior.split(".");
+      const features = Object.keys(storage).filter(k=>requested.includes(k));
+      if (!features.length || features.join(".") !== interior) return [];
       if (island !== "match" && (!Object.hasOwn(finishes,island) || (style === "three-piece" && !finishes[island][1]))) return [];
       const islandName = island === "match" ? "Matching island" : finishes[island][0]+" island ("+island.split("-")[0]+")";
       // A cleared option uses a neutral preview. Do not represent it as a customer choice.
@@ -71,9 +82,9 @@ export function readCabinets(value: unknown) {
       const label = [
         !open.includes("f") && finish, !open.includes("d") && profiles[style],
         !open.includes("i") && islandName,
-        !open.includes("h") && metal+hardwareStyle[handle],
+        !open.includes("h") ? metal+hardwareStyle[handle] : metal && metal+"finish",
         !open.includes("c") && (tone ? tone+" " : "")+counter+" counter",
-        !open.includes("s") && storage[interior],
+        !open.includes("s") && features.map(k=>storage[k]).join(", "),
         open && "Remaining details undecided"
       ].filter(Boolean).join(" · ");
       return [{code,label,href:"https://boisecabinet.co/#studio="+encodeURIComponent(code)}];

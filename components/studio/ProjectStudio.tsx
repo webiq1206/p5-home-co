@@ -13,7 +13,7 @@ export default function ProjectStudio({ page }: {
     const host = root.current;
     if (!host) return;
     const script = document.createElement("script");
-    script.src = "/p5-studio/interactive.js?v=20261215fold2";
+    script.src = "/p5-studio/interactive.js?v=20261216topics1";
     host.append(script);
     return () => {
       host.dispatchEvent(new Event("p5:detach"));
