@@ -1,0 +1,199 @@
+.admin-main.cp{font-family:var(--font-manrope,system-ui),sans-serif;font-variant-numeric:tabular-nums;color:#20231f;line-height:1.5;font-size:1rem;min-width:0}
+.cp *{box-sizing:border-box;min-width:0}
+.cp fieldset{margin:0;padding:0;border:none;min-inline-size:0}
+.cp :is(h2,h3,p,progress){margin:0 0 12px;line-height:1.45}
+.cp h2{font-size:clamp(1.35rem,2.4vw,1.8rem);letter-spacing:-.02em}
+.cp h3{font-size:1.13rem}
+.cp :is(p,li){max-width:68ch;margin-bottom:12px}
+.cp small{display:block;font-size:.89rem;font-weight:450;line-height:1.5}
+.cp :is(button,select,input,a){font:inherit;color:inherit;max-width:100%;border-radius:8px}
+.cp :is(input,select,button){border:1px solid #b2ac9f;background:var(--paper);padding:8px 12px;min-height:48px}
+.cp :is(input,select){display:block;width:100%;font-weight:480}
+.cp :is(button,summary,a){cursor:pointer;min-height:44px;font-weight:620}
+.cp a{display:inline-flex;align-items:center;color:#70543c;text-decoration:underline;text-underline-offset:4px}
+.cp button:hover,.cp summary:hover{background:#f1ede4}
+.cp button:disabled{cursor:default;opacity:.55}
+.cp :is(a,button,input,select,summary):focus-visible{outline:3px solid #70543c;outline-offset:2px}
+.cp button.cp-primary,.cp button[aria-pressed=true]{color:#fbfaf6;background:#293e35;border-color:#293e35}
+.cp button.cp-primary{min-height:48px;padding:12px 20px}
+.cp header>button{flex:none}
+.cp :is(.cp-line,.cp-actions,.cp-nav,.cp-controls){display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cp .cp-line{justify-content:space-between;padding:8px 0}
+.cp .cp-line>span{flex:1 1 9rem}
+.cp .cp-line>strong{margin-left:auto;text-align:right}
+.cp .cp-line>select{width:auto}
+.cp .cp-actions{padding:12px 0}
+.cp .cp-actions input{flex:1 1 210px}
+.cp .cp-nav{border-bottom:1px solid #ddd7cd;padding:12px 0;gap:4px}
+.cp .cp-nav button{background:transparent;border-color:transparent}
+.cp .cp-nav button[aria-pressed=true]{color:#20231f;border-color:#ddd7cd;background:#fbfaf6}
+.cp .cp-controls{margin:16px 0}
+.cp .cp-controls select{width:auto;max-width:100%}
+.cp .cp-alert{background:#f6e9d7;color:#624021;border-radius:12px;padding:8px 16px;margin:16px 0}
+.cp .cp-hero{background:#293e35;color:#fbfaf6;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-radius:16px;padding:24px;gap:20px}
+.cp .cp-hero strong{display:block;font-size:clamp(1.25rem,2vw,1.75rem);font-weight:600;letter-spacing:-.03em;margin:4px 0}
+.cp .cp-hero small{color:#f1ede4}
+.cp .cp-panel{background:#fbfaf6;padding:clamp(16px,3vw,32px);margin:20px 0;border:1px solid #ddd7cd;border-radius:16px}
+.cp details{border-top:1px solid #ddd7cd}
+.cp summary{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;list-style:none}
+.cp summary::-webkit-details-marker{display:none}
+.cp summary:after{content:"+";font-size:1.25rem;font-weight:500;flex:none}
+.cp details[open]>summary:after{content:"−"}
+.cp summary>.cp-line{flex:1;padding:0}
+.cp .cp-curve{padding:8px 0 20px}
+.cp .cp-curve svg{display:block;width:100%;max-height:270px;overflow:visible}
+.cp .cp-period{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));text-align:right;flex:1;gap:12px}
+.cp .cp-period>:first-child{text-align:left}
+.cp div.cp-period{padding:12px 24px 12px 0}
+.cp .cp-bad,.cp [role=alert]{color:#8a3b2f}
+.cp .cp-month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;margin:16px 0}
+.cp .cp-month button{padding:8px 4px;min-height:80px;font-size:.89rem}
+.cp .cp-month button span{display:block}
+.cp .cp-agenda{display:none}
+.cp label{display:block;font-size:1rem;font-weight:600;margin:12px 0;max-width:440px}
+.cp label :is(input,select){margin:8px 0}
+.cp input[type=checkbox]{display:inline-block;vertical-align:middle;width:24px;height:24px;min-height:0;accent-color:#293e35}
+.cp label:has(input[type=checkbox]){min-height:48px;cursor:pointer}
+.cp .cp-form{max-width:860px;margin:0 auto;scroll-margin-top:76px}
+.cp .cp-form progress{width:100%;height:8px;accent-color:#293e35}
+.cp .cp-review button{display:flex;justify-content:space-between;width:100%;border:0;border-radius:0;border-bottom:1px solid #ddd7cd;padding:8px 0;text-align:left;gap:8px}
+.cp .cp-review button span{color:#70543c;flex:none}
+.cp footer{margin-top:24px}
+@media(min-width:1024px){.cp .cp-form:has(>details){display:grid;grid-template-columns:3fr 2fr;gap:32px}}
+@media(max-width:1023px){
+ .cp .cp-hero{grid-template-columns:1fr 1fr}
+ .cp .cp-month button span{display:none}
+ .cp .cp-month button{min-height:56px}
+}
+@media(max-width:639px){
+ .cp .cp-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .cp .cp-nav button{padding:8px 4px;font-size:.94rem}
+ .cp .cp-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .cp .cp-controls select{padding:8px;font-size:1rem}
+ .cp .cp-hero{padding:16px;gap:16px}
+ .cp .cp-hero strong{font-size:1.13rem}
+ .cp .cp-hero>div{grid-column:1/-1;display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px}
+ .cp .cp-hero>div small:last-child{grid-column:1/-1}
+ .cp .cp-hero strong{margin:0}
+ .cp .cp-month{display:none}
+ .cp .cp-agenda{display:block}
+ .cp .cp-period{grid-template-columns:1fr 1fr;font-size:.94rem;gap:8px}
+ .cp .cp-period>:nth-child(2):before{content:"In "}
+ .cp .cp-period>:nth-child(3){text-align:left}
+ .cp .cp-period>:nth-child(3):before{content:"Out "}
+ .cp div.cp-period{display:none}
+ .cp header.cp-line{gap:8px}
+ .cp header.cp-line>div{flex:1 1 160px}
+ .cp header.cp-line>button{padding:8px 12px}
+ .staff-app:has(.cp-form) .admin-nav{display:none}
+ .cp .cp-form .cp-actions{position:sticky;bottom:0;background:#fbfaf6;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+ .cp .cp-alert{padding:4px 12px}
+ .cp .cp-line{gap:8px}
+}
+.cp .cp-panel h2,.cp .cp-form h2{text-transform:none}
+.cp .cp-detail>summary::after,.cp .cp-alert>summary::after{border:none;transform:none;width:auto;height:auto}
+.cp .cp-detail>summary{padding:12px 4px;min-height:48px}
+.cp .cp-detail .cp-detail{padding-inline:8px}
+.cp .cp-detail>summary::after{margin-left:auto}
+.cp .cp-detail>summary>span:first-child{width:100%}
+.cp .cp-review{display:grid;gap:4px}
+.cp .cp-review button{align-items:center}
+.cp .cp-line>span{overflow-wrap:anywhere}
+.cp .cp-review button span{padding-left:8px}
+@media(max-width:639px){
+ .cp .cp-nav{display:flex;justify-content:center}
+ .cp .cp-nav button{flex:1 0 28%}
+ .cp .cp-nav button:nth-child(n+4){flex-basis:42%}
+ .cp .cp-form .cp-review{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cp .cp-form .cp-review button{padding:4px;flex-wrap:wrap;gap:4px;font-size:.9rem}
+ .cp .cp-form .cp-review button span{font-size:.875rem;padding-left:0}
+ .cp .cp-form{padding:12px}
+ .cp .cp-form .cp-actions{padding-top:8px}
+ .cp .cp-form .cp-actions button{padding:8px 12px}
+ .cp .cp-form h2{margin-bottom:0}
+ .cp .cp-form progress{margin-bottom:4px}
+ .cp .cp-form .cp-line{padding:0}
+ .cp .cp-form .cp-fields label{margin:8px 0}
+ .cp .cp-form .cp-fields input{margin:4px 0}
+}
+.cp .cp-section{display:none}
+@media(max-width:639px){
+ .cp .cp-section{display:block;width:100%;margin:8px 0;font-weight:650;background:#fbfaf6}
+ .cp .cp-nav{display:none}
+ .cp .cp-controls{margin:8px 0}
+ .cp details.cp-alert{margin:8px 0}
+ .cp .cp-hero small:last-child{font-size:.875rem}
+ .cp .cp-hero>div{gap:0}
+ .cp .cp-hero{gap:12px}
+}
+html:has(.admin-main.cp){scroll-behavior:auto}
+.cp button{min-width:44px}
+.cp .cp-review{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px}
+.cp .cp-review button:last-child:nth-child(odd){grid-column:1/-1}
+.cp .cp-review button{overflow-wrap:anywhere}
+.cp .cp-review button span{font-size:.9rem}
+.cp .cp-form .cp-inspect{margin-top:8px}
+.cp .cp-form .cp-inspect+div{margin-top:8px}
+.cp .cp-form .cp-fields>label{min-height:44px}
+.cp .cp-form .cp-fields>label:has([type=checkbox]){display:flex;gap:8px;align-items:center}
+.cp .cp-form input[type=checkbox]{flex:none}
+.cp .cp-form:has(.cp-inspect){display:block}
+.cp .cp-form .cp-actions{gap:8px}
+.cp .cp-next{border-top:1px solid #ddd7cd;padding-top:12px}
+.cp .cp-run{margin:8px 0 20px;font-size:.94rem}
+.cp .cp-form .cp-review button{justify-content:space-between}
+.cp .cp-month button{min-width:44px}
+@media(min-width:1024px){.cp .cp-form .cp-review{gap:8px 24px}.cp .cp-form .cp-review button{padding:8px 4px}.cp .cp-fields .cp-review button{min-height:48px}}
+@media(max-width:639px){.cp .cp-form .cp-review{gap:4px 12px}.cp .cp-form .cp-review button{font-size:.9rem}.cp .cp-form .cp-review button span{font-size:.875rem}.cp .cp-review button:last-child:nth-child(odd){grid-column:1/-1}}
+@media(max-height:650px){.admin-body.staff-app:has(.cp-form) .staff-switch{display:none}.admin-body.staff-app:has(.cp-form) .admin-bar{position:static}}
+@media(max-height:520px){.admin-body.staff-app:has(.cp-form) :is(.admin-nav,.admin-bar){display:none}.cp .cp-form .cp-actions{padding:4px 0}.cp .cp-form h2{font-size:1.125rem}.cp .cp-form progress{display:none}}
+
+.admin-body.staff-app main.cp{font-family:var(--font-manrope,system-ui),sans-serif;font-size:17px;line-height:1.6;padding-inline:var(--gutter)}
+.admin-body.staff-app main.cp h1{font-size:clamp(32px,3.6vw,52px)}
+.cp .cp-panel:not(.cp-form){padding:var(--card-pad)}
+.cp :is(button,input,select){font-size:16px}
+.cp .cp-review button{font-size:15px}
+.cp .cp-form .cp-review button{padding-block:4px}
+@media(min-width:640px){.admin-body.staff-app main.cp{font-size:18px}}
+@media(max-width:639px){
+ .cp .cp-form .cp-review button{font-size:14px}
+ .cp .cp-form .cp-review button span{font-size:14px}
+ .cp .cp-form>.cp-actions button{min-height:48px}
+ .cp .cp-controls select{font-size:16px}
+ .cp .cp-alert summary{font-size:15px}
+ .cp .cp-period{font-size:14px}
+}
+.admin-body.staff-app main.cp :is(select,input:not([type=checkbox]),button.cp-primary){min-height:48px}
+.admin-body.staff-app main.cp .cp-panel p{font-size:17px;line-height:1.6}
+@media(max-width:359px){.admin-body.staff-app main.cp{padding-inline:16px}}
+@media(min-width:640px){.admin-body.staff-app main.cp .cp-panel p{font-size:18px}}
+.cp .cp-period .cp-close-label{display:none}
+@media(max-width:639px){.cp .cp-period .cp-close-label{display:inline}}
+@media(max-height:520px){
+ .admin-body.staff-app:has(.cp-form) main.cp{padding-block:4px}
+ .admin-body.staff-app .cp .cp-form{margin:0 auto;padding:8px 12px}
+ .admin-body.staff-app .cp .cp-form .cp-actions{position:static;margin:0}
+ .cp .cp-form .cp-line{padding:0}
+ .cp .cp-form .cp-fields label{margin:4px 0}
+ .cp .cp-form .cp-fields :is(input,select){margin:0}
+ .cp .cp-form .cp-fields small{line-height:1.3}
+}
+.admin-body.staff-app main.admin-main.cp{width:min(100%,1180px);box-sizing:border-box}
+@media(max-width:639px){
+ .cp .cp-controls{grid-template-columns:minmax(0,1fr)}
+ .cp .cp-controls select{width:100%;min-width:0}
+ .cp .cp-line:has(>button[aria-label="Previous month"]){display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .cp .cp-line:has(>button[aria-label="Previous month"])>h2{grid-area:1/1/2/3;text-align:center;margin:0}
+}
+@media(max-height:520px){
+ .admin-body.staff-app .cp .cp-form .cp-fields:has(select):has(input[type=date]) label{display:grid;grid-template-columns:35% minmax(0,1fr);gap:4px;align-items:center;font-size:14px;line-height:1.25}
+ .admin-body.staff-app .cp .cp-form .cp-fields:has(select) :is(input,select){padding-inline:4px}
+ .admin-body.staff-app .cp .cp-form .cp-fields:has(select):has(input[type=date]) [role=alert]{font-size:14px}
+}
+/* Keep the mobile tab bar from reappearing under a tap as the keyboard closes. */
+@media(max-width:759px){
+ /* No animation. Keep the touch guard when reduced motion is enabled. */
+ .admin-body.staff-app .admin-nav:has(~ main.cp){transition:visibility 0s linear 200ms !important}
+ .admin-body.staff-app .admin-nav:has(~ main.cp :is(input,textarea):focus,~ main.cp :is(button,summary,a):active){transition-delay:0s !important;visibility:hidden}
+ .admin-body.staff-app main.cp :is(input,select,button,summary,a){scroll-margin-block:72px calc(80px + env(safe-area-inset-bottom))}
+}

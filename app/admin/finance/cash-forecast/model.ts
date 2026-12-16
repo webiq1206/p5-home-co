@@ -1,0 +1,328 @@
+// All amounts inside the planner are integer cents. Dates are Boise civil dates.
+export const cents = (dollars: number | string) => Math.round(Number(dollars) * 100);
+export const money = (value: number) => (value / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+export const day = (s: string, n = 0) => new Date(Date.parse(s + "T00:00:00Z") + 86400000 * n).toISOString().slice(0, 10);
+export const between = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+export function month(s: string, n: number) {
+    const [y, m, d] = s.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1 + n, Math.min(d, new Date(Date.UTC(y, m + n, 0)).getUTCDate()))).toISOString().slice(0, 10);
+}
+export function monthsUntil(start: string, end: string) {
+    const n = (+end.slice(0, 4) - +start.slice(0, 4)) * 12 + +end.slice(5, 7) - +start.slice(5, 7);
+    const whole = month(start, n) > end ? n - 1 : n;
+    return whole + between(month(start, whole), end) / between(month(start, whole), month(start, whole + 1));
+}
+export const periodEnd = (start: string) => day(month(start, 24), -1);
+export const cadences = ["Once", "Weekly", "Biweekly", "Monthly", "Quarterly", "Annual"] as const;
+export type Cadence = typeof cadences[number];
+export const kinds = ["Client payment", "Contractor", "Materials", "Equipment", "Payroll", "Owner pay", "Payroll tax", "Distribution", "Subscription", "Insurance", "Overhead", "Advertising", "Tax", "Debt service", "Card payment", "Financing", "Other income", "Other expense"] as const;
+export const presets = ["Conservative", "Expected", "Optimistic"] as const;
+export type Mode = typeof presets[number];
+export type Entry = {
+    id: string;
+    label: string;
+    date: string;
+    amount: number;
+    kind: string;
+    job: number;
+    repeat: Cadence;
+    end: string;
+    estimated: boolean;
+    included: boolean;
+};
+export type Change = {
+    id: string;
+    date: string;
+    skip: boolean;
+};
+export type Scenario = {
+    id: string;
+    name: string;
+    entries: Entry[];
+    changes: Change[];
+    cancel: number[];
+};
+export type Rules = {
+    reserve: number | null;
+    burn: number | null;
+    size: number;
+    gross: number;
+    sales: number;
+    start: number;
+    collection: number;
+    late: number;
+    overrun: number;
+    early: number;
+    savings: number;
+};
+export type Book = {
+    base: Scenario;
+    cases: Scenario[];
+    rules: Rules;
+};
+export type Move = {
+    id: string;
+    label: string;
+    date: string;
+    amount: number;
+    job: number;
+    kind: string;
+    source: string;
+    estimated: boolean;
+    included?: boolean;
+    link?: string;
+    original?: string;
+    repeat?: Cadence;
+    end?: string;
+    party?: string;
+    simulation?: boolean;
+};
+export type Job = {
+    id: number;
+    name: string;
+    brand: string;
+    status: string;
+    signed: boolean;
+    contract: number;
+    approved: number;
+    pending: number;
+    collected: number;
+    open: number;
+    unbilled: number;
+    budget: number;
+    actual: number;
+    paid: number;
+    committed: number;
+    remaining: number;
+    net: number | null;
+    gross: number | null;
+    earned: number;
+    held: number;
+    finish: string;
+    start: string;
+    notes: string[];
+};
+export type Snapshot = {
+    today: string;
+    sync: string;
+    balanceSync?: string;
+    connected: boolean;
+    fresh: boolean;
+    warnings: string[];
+    bank: number;
+    operating: number;
+    savings: number;
+    undeposited: number;
+    held: number;
+    tax: number;
+    reserve: number;
+    cards: number;
+    taxDue: number;
+    burn: number;
+    ar: number;
+    ap: number;
+    overdue: number;
+    ytd: number | null;
+    jobs: Job[];
+    moves: Move[];
+    pipeline: {
+        label: string;
+        amount: number;
+        stage: string;
+    }[];
+    accounts: {
+        name: string;
+        balance: number;
+    }[];
+    actuals: Move[];
+};
+export type Saved = {
+    viewer?: number;
+    version: string;
+    book: Book;
+    history: string[];
+};
+export const blank = (name: string, id: string): Scenario => ({ id, name, entries: [], changes: [], cancel: [] });
+export const defaults = (): Book => ({ base: blank("Operating plan", "base"), cases: [], rules: { reserve: null, burn: null, size: 0, gross: 0, sales: 30, start: 14, collection: 30, late: 14, overrun: 10, early: 7, savings: 5 } });
+export const sum = (moves: Move[]) => moves.reduce((s, e) => s + e.amount, 0);
+export function recurring(m: Move, start: string, end: string): Move[] {
+    if (!m.repeat || m.repeat === "Once" || !m.date)
+        return [m];
+    const interval = m.repeat === "Weekly" ? 7 : m.repeat === "Biweekly" ? 14 : 0;
+    const step = m.repeat === "Annual" ? 12 : m.repeat === "Quarterly" ? 3 : 1;
+    const rows: Move[] = [];
+    for (let i = interval ? Math.max(0, Math.floor(between(m.date, start) / interval)) : Math.max(0, Math.floor(monthsUntil(m.date, start) / step));; i++) {
+        const date = interval ? day(m.date, i * interval) : month(m.date, i * step);
+        if (date > end || (m.end && date > m.end))
+            break;
+        if (date >= start)
+            rows.push({ ...m, id: m.id + "@" + date, date });
+    }
+    return rows;
+}
+export function spread(amount: number, start: string, finish: string): [
+    string,
+    number
+][] {
+    const n = Math.max(1, Math.ceil((between(start, finish) + 1) / 7));
+    return Array.from({ length: n }, (_, i) => [day(start, 7 * i), Math.round(amount * ((i + 1) / n)) - Math.round(amount * (i / n))] as [
+        string,
+        number
+    ]);
+}
+const fixed = (date: string, amount: number, label: string, kind: string, id: string, job = 0): Move => ({ date, amount, label, kind, id, job, estimated: true, source: "Allowance" });
+export function assumptions(d: Snapshot, r: Rules) {
+    const known = d.jobs.filter(j => j.signed && j.gross !== null && j.contract + j.approved > 0);
+    const value = known.reduce((s, j) => s + j.contract + j.approved, 0);
+    const size = r.size || (known.length ? Math.round(value / known.length) : 0);
+    const gross = r.gross || (value ? Math.round(10000 * known.reduce((s, j) => s + (j.gross ?? 0), 0) / value) / 100 : 0);
+    return { size, gross, burn: r.burn ?? d.burn, reserve: r.reserve ?? d.reserve };
+}
+export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
+    const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r);
+    const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
+    const dropped = new Set(scenario?.cancel ?? []);
+    const exceptions: Move[] = [], pending: Move[] = [], events: Move[] = [], removed: Move[] = [];
+    const seen = new Set<string>(), errors: string[] = [];
+    const push = (m: Move) => {
+        if (seen.has(m.id))
+            return;
+        seen.add(m.id);
+        const change = adjust.get(m.id);
+        if (change?.skip || (dropped.has(m.job) && m.source !== "QuickBooks" && !m.simulation)) {
+            removed.push(m);
+            return;
+        }
+        const date = change?.date || m.date;
+        const item = { ...m, date, original: m.date };
+        if (date > end) {
+            errors.push("Some payments fall beyond the 24-month forecast.");
+            return;
+        }
+        if (!date || (date < start && m.amount > 0) || (date < start && ["Operating plan", "What-if"].includes(m.source))) {
+            pending.push(item);
+            return;
+        }
+        if (date < start) {
+            item.date = start;
+            exceptions.push(m);
+        }
+        if (item.amount > 0 && item.kind !== "Financing" && mode !== "Expected") {
+            const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
+            item.date = shifted < start ? start : shifted;
+        }
+        if (item.amount < 0 && item.estimated && mode !== "Expected" && !["Debt service", "Card payment", "Distribution", "Tax"].includes(item.kind))
+            item.amount = Math.round(item.amount * (100 + (mode === "Conservative" ? r.overrun : -r.savings)) / 100);
+        if (item.date >= start && item.date <= end)
+            events.push(item);
+    };
+    const input: Move[] = [...d.moves, ...b.base.entries.map(e => ({ ...e, source: "Operating plan" })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
+    const expanded = input.flatMap(e => recurring(e, start, end));
+    // A matching manual entry is parked for review, never counted on top of a bill.
+    const bookedKeys = new Set(expanded.filter(e => e.source === "QuickBooks").map(e => [e.job, e.date, e.amount].join(":")));
+    const sourceKeys = new Set(expanded.filter(e => e.source !== "Operating plan" && !e.simulation).map(e => [e.job, e.date, e.amount].join(":")));
+    const matches = new Set<string>();
+    for (const e of expanded) {
+        const key = [e.job, e.date, e.amount].join(":");
+        if (!e.simulation && !adjust.has(e.id) && ((e.source === "Operating plan" && (sourceKeys.has(key) || matches.has(key + ":" + e.label.toLowerCase()))) || (e.source === "Registry" && bookedKeys.has(key) && e.amount !== 0))) {
+            seen.add(e.id);
+            pending.push({ ...e, source: "Possible duplicate" });
+            continue;
+        }
+        matches.add(key + ":" + e.label.toLowerCase());
+        push(e);
+    }
+    // Subtract scheduled baseline amounts from existing budgets only. Added hypothetical
+    // spending is always incremental. Re-timing a payment must not recreate its allowance.
+    for (const j of d.jobs) {
+        if (!j.signed || !j.remaining || dropped.has(j.id))
+            continue;
+        const booked = -sum(expanded.filter(e => e.job === j.id && e.included && e.amount < 0 && !e.simulation && !pending.some(p => p.id === e.id)));
+        const rest = Math.max(0, j.remaining - booked);
+        const begin = j.start > start ? j.start : start, finish = j.finish >= begin ? j.finish : day(begin, 90);
+        if (rest)
+            for (const [date, amt] of spread(rest, begin, finish))
+                if (amt)
+                    push(fixed(date, -amt, j.name + " · work remaining", "Project cost", "etc:" + j.id + ":" + date, j.id));
+    }
+    const months = new Map<string, number>();
+    for (const e of expanded) {
+        if (e.job || !e.included || e.simulation || e.amount >= 0 || pending.some(p => p.id === e.id))
+            continue;
+        const k = e.date.slice(0, 7);
+        months.set(k, (months.get(k) ?? 0) - e.amount);
+    }
+    for (let cursor = start; cursor <= end;) {
+        const key = cursor.slice(0, 7), next = month(key + "-01", 1);
+        const finish = next > end ? end : day(next, -1);
+        const amount = Math.max(0, Math.round(burn * (between(cursor, finish) + 1) / between(key + "-01", next)) - (months.get(key) ?? 0));
+        if (amount)
+            for (const [date, amt] of spread(amount, cursor, finish))
+                if (amt)
+                    push(fixed(date, -amt, "Remaining overhead", "Overhead", "overhead:" + date));
+        cursor = next;
+    }
+    for (const id of adjust.keys())
+        if (!seen.has(id))
+            errors.push("A timing edit no longer matches a forecast item. Check saved adjustments.");
+    const byDate = new Map<string, Move[]>();
+    events.sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
+    for (const e of events) {
+        const list = byDate.get(e.date) ?? [];
+        list.push(e);
+        byDate.set(e.date, list);
+    }
+    const floor = reserve + d.tax;
+    let cash = d.bank, low = cash, lowDate = start, breach = cash < floor ? start : "", zero = cash <= 0 ? start : "";
+    const days: Day[] = [];
+    for (let date = start; date <= end; date = day(date, 1)) {
+        const items = byDate.get(date) ?? [];
+        const incoming = sum(items.filter(e => e.amount > 0)), outgoing = -sum(items.filter(e => e.amount < 0));
+        const opening = cash;
+        cash += incoming - outgoing;
+        if (cash < low) {
+            low = cash;
+            lowDate = date;
+        }
+        if (!breach && cash < floor)
+            breach = date;
+        if (!zero && cash <= 0)
+            zero = date;
+        days.push({ date, opening, incoming, outgoing, cash, items });
+    }
+    const gap = Math.max(0, floor - low), salesNeeded = gross > 0 && gross <= 100 ? Math.ceil(gap * 100 / gross) : null;
+    const sign = breach ? day(breach, -r.start - r.collection) : "";
+    const lead = sign ? day(sign, -r.sales) : "";
+    const plannedHolds = -sum(events.filter(m => m.amount < 0 && !m.estimated && !m.simulation && m.source !== "QuickBooks" && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29)));
+    const free = d.bank - d.held - d.ap - d.cards - d.taxDue - floor - plannedHolds;
+    return { start, end, plannedHolds, events, pending, exceptions, removed, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+        jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
+        safe: Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
+}
+export type Day = {
+    date: string;
+    opening: number;
+    incoming: number;
+    outgoing: number;
+    cash: number;
+    items: Move[];
+};
+export type Forecast = ReturnType<typeof plan>;
+export const views = ["Day", "Week", "Month", "Quarter", "Year"] as const;
+export function periods(days: Day[], unit: typeof views[number]) {
+    const groups = new Map<string, Day>();
+    for (const v of days) {
+        const date = v.date;
+        const key = unit === "Day" ? date : unit === "Week" ? day(date, -((new Date(date).getUTCDay() + 6) % 7)) : unit === "Month" ? date.slice(0, 7) : unit === "Quarter" ? date.slice(0, 4) + " Q" + Math.ceil(+date.slice(5, 7) / 3) : date.slice(0, 4);
+        const prev = groups.get(key);
+        if (prev) {
+            prev.cash = v.cash;
+            prev.incoming += v.incoming;
+            prev.outgoing += v.outgoing;
+            prev.items.push(...v.items);
+        }
+        else
+            groups.set(key, { ...v, items: [...v.items] });
+    }
+    return Array.from(groups, ([label, row]) => ({ label, ...row }));
+}
