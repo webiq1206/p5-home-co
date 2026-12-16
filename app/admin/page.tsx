@@ -600,7 +600,7 @@ export default async function AdminDashboard() {
           <Link href="/admin/lead-manager">Leads <span>›</span></Link>
           <Link href="/scopes">Scopes <span>›</span></Link>
           {finance && <><Link href="/admin/finance/projects">Projects <span>›</span></Link>
-          <Link href="/admin/finance/portal">Client setup <span>›</span></Link></>}
+          <Link href="/admin/finance/portal">Client portals <span>›</span></Link></>}
         </nav>
 
         {settings.automation.testMode && (

@@ -3,6 +3,8 @@
  * see who can sign in, review vendor submissions.
  */
 
+import { getSessionUser } from "../../../lib/auth.ts";
+import { clientPreview } from "../../../lib/portal/navigation.ts";
 import AppTabs, {pickTab} from "../../AppTabs.tsx";
 import Workspace from "./Workspace.tsx";
 import "./workspace.css";
@@ -13,6 +15,8 @@ export const dynamic = "force-dynamic";
 
 export default async function PortalAdminPage({searchParams}:{searchParams:Promise<{project?:string;result?:string;tab?:string}>}) {
   const params=await searchParams;
+  const user = await getSessionUser();
+  if (!user || (user.role !== "administrator" && user.role !== "manager")) return null;
   const db = await checkDatabase();
   if (!db.ok) {
     return (
@@ -27,10 +31,10 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
   }
 
   const contacts = await query<{
-    id: string; kind: string; email: string; full_name: string; is_active: boolean;
+    id: string; project_id: string | null; kind: string; email: string; full_name: string; is_active: boolean;
     last_login_at: Date | null; vendor_name: string | null; project_name: string | null;
   }>(
-    `SELECT c.id, c.kind, c.email, c.full_name, c.is_active, c.last_login_at,
+    `SELECT c.id, c.project_id, c.kind, c.email, c.full_name, c.is_active, c.last_login_at,
             v.display_name AS vendor_name,
             p.p5_id || ' · ' || p.name AS project_name
      FROM portal_contact c
@@ -42,7 +46,7 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
     `SELECT id, display_name FROM vendor_profile WHERE active ORDER BY display_name`,
   );
   const submissions = await query<{
-    id: string; kind: string; reference: string | null; body: string;
+    id: string; project_id: string | null; kind: string; reference: string | null; body: string;
     created_at: Date; contact_name: string; scope: string | null;
   }>(
     `SELECT s.id, s.kind, s.reference, s.body, s.created_at,
@@ -60,7 +64,7 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
     <main className="admin-main">
       <h1 className="admin-h1">Portal access</h1>
       <AppTabs base="/admin/finance/portal" tabs={tabs} current={tab} label="Portal sections"/>
-      {tab==="clients" && <Workspace key={params.project||"index"} id={Number(params.project)} result={params.result}/>}
+      {tab==="clients" && <Workspace administrator={user.role === "administrator"} key={params.project||"index"} id={Number(params.project)} result={params.result}/>}
       {tab==="vendors" && <>
       {submissions.length > 0 && (
         <section className="fin-section">
@@ -118,7 +122,7 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
         <h2>Contacts</h2>
         <p>Clients see assigned projects. Vendors see only their own compliance and payment records.</p>
         <div className="fin-table-wrap">
-          <table className="fin-table">
+          <table className="fin-table ops-contacts" data-cards="">
             <thead>
               <tr><th>Kind</th><th>Scope</th><th>Name</th><th>Email</th><th>Last sign-in</th><th>Status</th><th></th></tr>
             </thead>
@@ -126,16 +130,22 @@ export default async function PortalAdminPage({searchParams}:{searchParams:Promi
               {contacts.map((c) => (
                 <tr key={c.id}>
                   <td>{c.kind}</td>
-                  <td>{c.vendor_name ?? c.project_name ?? "-"}</td>
-                  <td>{c.full_name}</td>
-                  <td>{c.email}</td>
-                  <td>{c.last_login_at ? new Date(c.last_login_at).toLocaleString() : "never"}</td>
-                  <td>
+                  <td data-label="Scope">{c.vendor_name ?? c.project_name ?? "-"}</td>
+                  <td data-label="Name">{c.full_name}</td>
+                  <td data-label="Email">{c.email}</td>
+                  <td data-label="Last sign-in">{c.last_login_at ? new Date(c.last_login_at).toLocaleString() : "never"}</td>
+                  <td data-label="Status">
                     <span className={c.is_active ? "fin-chip fin-chip-green" : "fin-chip"}>
                       {c.is_active ? "active" : "disabled"}
                     </span>
                   </td>
-                  <td>
+                  <td className="ops-contact-actions">
+                    {user.role === "administrator" && c.kind === "client" && c.is_active && c.project_id && (
+                      <a className="ops-contact-preview" href={clientPreview(c.project_id, c.id)}
+                        aria-label={"View as client for " + c.full_name + " on " + c.project_name}>
+                        View as client
+                      </a>
+                    )}
                     <form action={setContactActive}>
                       <input type="hidden" name="id" value={c.id} />
                       <input type="hidden" name="active" value={c.is_active ? "false" : "true"} />

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import ViewLinks, { type ClientOption } from "./ViewLinks.tsx";
 import { useState } from "react";
 type Job = {
   id: string;
@@ -8,6 +9,7 @@ type Job = {
   needs: boolean;
   unanswered: boolean;
   assigned: boolean;
+  clients?: ClientOption[];
 };
 export default function ProjectList({ jobs }: { jobs: Job[] }) {
   const [q, search] = useState("");
@@ -35,33 +37,34 @@ export default function ProjectList({ jobs }: { jobs: Job[] }) {
           onChange={(e) => search(e.target.value)}
         />
       </label>
-      <div
-        className="ops-filter"
-        role="group"
-        aria-label="Filter client projects"
-      >
-        {filters.map(([key, name, check]) => (
-          <button
-            key={key}
-            type="button"
-            aria-pressed={filter === key}
-            onClick={() => select(key)}
-          >
-            {name} · {jobs.filter(check).length}
-          </button>
-        ))}
-      </div>
+      <details className="ops-filters">
+        <summary>
+          {filter === "all" ? "Filter projects" : filters.find(f => f[0] === filter)?.[1]}
+          {" · "}{visible.length}
+        </summary>
+        <div
+          className="ops-filter"
+          role="group"
+          aria-label="Filter client projects"
+        >
+          {filters.map(([key, name, check]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => select(key)}
+            >
+              {name} · {jobs.filter(check).length}
+            </button>
+          ))}
+        </div>
+      </details>
       <span className="sr-only" role="status">
         {visible.length} projects
       </span>
       {visible.map((j) => (
-        <Link
-          prefetch={false}
-          href={"/admin/finance/portal?project=" + j.id}
-          key={j.id}
-          className="ops-project"
-        >
-          <span>
+        <div key={j.id} className="ops-project">
+          <Link prefetch={false} href={"/admin/finance/portal?project=" + j.id}>
             <strong>{j.name}</strong>
             <span>
               {[
@@ -73,9 +76,10 @@ export default function ProjectList({ jobs }: { jobs: Job[] }) {
                 .filter(Boolean)
                 .join(" · ")}
             </span>
-          </span>
-          <span aria-hidden="true">›</span>
-        </Link>
+          </Link>
+          {j.clients ? <ViewLinks id={j.id} name={j.name} clients={j.clients} /> :
+            <span aria-hidden="true">›</span>}
+        </div>
       ))}
       {!visible.length && (
         <p>

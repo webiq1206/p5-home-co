@@ -78,32 +78,109 @@
   background: #2b3c34;
   border-color: #2b3c34;
 }
-.staff-app .portal-ops a.ops-project {
-  color: #343730;
+.staff-app .portal-ops .ops-project {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 12px 24px;
   border-top: 1px solid #e1dbcf;
   padding: 16px 0;
+}
+.staff-app .portal-ops .ops-project > a {
+  color: #343730;
   text-decoration: none;
+  flex: 1 1 300px;
+  min-width: 0;
+  min-height: 44px;
 }
 .portal-ops .ops-project strong {
   display: block;
   font-size: 16px;
   line-height: 1.45;
 }
-.portal-ops .ops-project span span {
+.portal-ops .ops-project > a span {
   font-size: 14px;
   color: #655c50;
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
 }
-.portal-ops .ops-project > span + span {
-  font-size: 23px;
-}
-.portal-ops .ops-project:hover strong {
+.portal-ops .ops-project > a:hover strong {
   text-decoration: underline;
+}
+.portal-ops .ops-views {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.staff-app .portal-ops .ops-views :is(a, summary, span),
+.staff-app .ops-contact-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+  border: 1px solid #b2a28f;
+  border-radius: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  line-height: 1.35;
+  font-weight: 700;
+  font-size: 14px;
+  color: #293b33;
+}
+.staff-app .portal-ops .ops-views > a + a,
+.staff-app .portal-ops .ops-views > span + a,
+.staff-app .portal-ops .ops-views summary,
+.staff-app .ops-contact-preview {
+  background: #293b33;
+  border-color: #293b33;
+  color: #fff;
+}
+.staff-app .portal-ops .ops-views > span { border-color: transparent; }
+.staff-app .portal-ops .ops-views details {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.staff-app .portal-ops .ops-views summary { width: 100%; }
+.staff-app .portal-ops .ops-views summary::after { margin-left: 4px; }
+.staff-app .portal-ops .ops-views summary::-webkit-details-marker { display: none; }
+.staff-app .portal-ops details.ops-filters {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.staff-app .portal-ops .ops-filters summary { color: #705a45; }
+.staff-app .portal-ops .ops-views details a {
+  display: flex;
+  margin-top: 8px;
+  max-width: 24ch;
+}
+.staff-app .portal-ops .ops-views :is(a, summary):hover,
+.staff-app .ops-contact-preview:hover { text-decoration: underline; }
+.staff-app .ops-contact-actions form { margin: 8px 0 0; }
+@media (max-width: 759px) {
+  .portal-ops .ops-views { width: 100%; }
+  .staff-app .portal-ops .ops-views > :is(a, span, details) { flex: 1 1 106px; }
+  .staff-app .portal-ops .ops-views :is(a, span, summary) { padding: 8px 4px; }
+  .staff-app .portal-ops .ops-project:has(> span) > a { flex-basis: 0; }
+  .admin-body.staff-app .ops-contacts[data-cards] > tbody > tr > td.ops-contact-actions {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .staff-app .ops-contact-actions form { margin: 0; }
+  .admin-body.staff-app .ops-contacts[data-cards] > tbody > tr > td[data-label="Email"] {
+    display: block;
+    text-align: left;
+  }
+  .admin-body.staff-app .ops-contacts[data-cards] > tbody > tr > td[data-label="Email"]::before {
+    display: block;
+  }
 }
 .staff-app .portal-ops .ops-facts {
   display: grid;

@@ -1,5 +1,5 @@
+import ViewLinks, { type ClientOption } from "./ViewLinks.tsx";
 import ProjectList from "./ProjectList.tsx";
-import { getSessionUser } from "../../../lib/auth.ts";
 import { finishFolders } from "../health/drive-actions.ts";
 import { randomUUID } from "node:crypto";
 import { query } from "../../../lib/db.ts";
@@ -16,6 +16,7 @@ import { manageProject, invitePortalContact } from "./actions.ts";
 const usd = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const results: Record<string, string> = {
+  inactive: "Client preview is unavailable. Check the active contacts for this project.",
   linked:
     "Empty private folders linked. Review any jobs still marked No folder.",
   check:
@@ -35,33 +36,35 @@ const results: Record<string, string> = {
 export default async function Workspace({
   id,
   result,
+  administrator,
 }: {
+  administrator: boolean;
   id: number;
   result?: string;
 }) {
   const jobs = await query<{
     id: string;
     name: string;
-    assigned: boolean;
+    clients: ClientOption[];
     needs: boolean;
     unanswered: boolean;
     folder: boolean;
   }>(`
  SELECT p.id,p.p5_id||' · '||p.name name, (p.contract_amount<=0 OR b.contract_version IS NULL) needs, b.drive_root IS NOT NULL folder,
- EXISTS(SELECT 1 FROM portal_contact c WHERE c.kind='client' AND c.project_id=p.id AND c.is_active) assigned,
+ COALESCE((SELECT json_agg(json_build_object('id',c.id::text,'name',c.full_name) ORDER BY c.full_name,c.id)
+   FROM portal_contact c WHERE c.kind='client' AND c.project_id=p.id AND c.is_active), '[]'::json) clients,
  EXISTS(SELECT 1 FROM portal_entry e WHERE e.project_id=p.id AND (e.contact_id IS NOT NULL OR e.decision IS NOT NULL)
  AND coalesce(e.decided_at,e.created_at)>coalesce((SELECT max(r.created_at) FROM portal_entry r WHERE r.project_id=p.id AND r.kind='message' AND r.actor_id IS NOT NULL),'-infinity'::timestamptz)) unanswered
  FROM p5_project p LEFT JOIN portal_publication b ON b.project_id=p.id
  WHERE p.status NOT IN ('Closed','Cancelled') OR EXISTS(SELECT 1 FROM portal_contact c WHERE c.project_id=p.id AND c.is_active)
  ORDER BY unanswered DESC,p.p5_id DESC`);
-  const [drive, user] = await Promise.all([driveStatus(), getSessionUser()]);
+  const drive = await driveStatus();
   const chosen = jobs.find((j) => Number(j.id) === id);
   const data = chosen ? await projectInfo(id) : null;
   const source = data ? await contactSource(id) : null;
   const paired = data?.cabinet_cipher
     ? await cabinet(data.project.p5Id, data.cabinet_cipher)
     : null;
-  const destination = "/admin/finance/portal?project=";
   const hidden = <input type="hidden" name="project" value={id} />;
   const p = data?.project;
   return (
@@ -77,14 +80,18 @@ export default async function Workspace({
         </a>
       ) : (
         <>
-          <h2>Client setup</h2>
+          <h2>Client portals</h2>
+          <ProjectList jobs={jobs.map(({ clients, ...job }) => ({
+            ...job, assigned: clients.length > 0,
+            clients: administrator ? clients : undefined,
+          }))} />
           {!drive.mode ? (
             <div className="ops-status">
               <strong>Connect Drive for photos and documents</strong>
               <a href="/admin/finance/health#drive">Review connection</a>
             </div>
           ) : (
-            user?.role === "administrator" &&
+            administrator &&
             jobs.some((j) => !j.folder) && (
               <details>
                 <summary>Set up empty project folders</summary>
@@ -99,12 +106,14 @@ export default async function Workspace({
               </details>
             )
           )}
-          <ProjectList jobs={jobs} />
         </>
       )}
       {p && data && (
         <>
           <h3>{chosen?.name}</h3>
+          {chosen && administrator && (
+            <ViewLinks id={chosen.id} name={chosen.name} clients={chosen.clients} current />
+          )}
           <div className="ops-facts">
             <span>
               <strong>
@@ -120,7 +129,7 @@ export default async function Workspace({
             </span>
             <span>
               <strong>
-                {chosen?.assigned ? "Client active" : "No active client"}
+                {chosen?.clients.length ? "Client active" : "No active client"}
               </strong>
               {source?.conflict
                 ? "Check contact details"

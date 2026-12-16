@@ -1,4 +1,5 @@
-import { clientScope } from "../../../lib/portal/auth.ts";
+import { clientPreview } from "../../../lib/portal/navigation.ts";
+import { downloadScope } from "../../../lib/portal/preview.ts";
 import { queryOne } from "../../../lib/db.ts";
 import {
   getFreshAccessToken,
@@ -13,19 +14,21 @@ const headers = {
 };
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
-  const scope = await clientScope(params.get("project") ?? "");
+  const scope = await downloadScope(params);
   const ref = params.get("invoice") ?? "";
   if (!scope || !/^\d{1,25}$/.test(ref))
     return new Response(null, { status: 404, headers });
   const pdf = params.get("pdf") === "1";
+  const preview = params.has("previewContact");
+  if (preview && !pdf) return new Response(null, { status: 404, headers });
   const back = (reason: string) =>
     new Response(null, {
       status: 303,
       headers: {
         ...headers,
         Location:
-          "/portal/client?project=" +
-          scope.project +
+          (preview ? clientPreview(scope.project, scope.contact)
+            : "/portal/client?project=" + scope.project) +
           "&tab=billing&notice=" +
           reason,
       },
@@ -64,7 +67,7 @@ export async function GET(req: Request) {
         },
       });
     const live = await read(
-      "?minorversion=75&include=invoiceLink",
+      pdf ? "?minorversion=75" : "?minorversion=75&include=invoiceLink",
       "application/json",
     );
     if (!live.ok) return back("unavailable");
