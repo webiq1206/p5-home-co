@@ -139,6 +139,19 @@ async function startFinanceDaily(): Promise<void> {
     (process.env.NODE_ENV === "production" && process.env.FINANCE_JOB_IN_PROCESS !== "false");
   if (!wanted) return;
 
+  // One scheduled, owner-approved onboarding batch. It never runs in previews
+  // or builds and does not trigger the daily finance pass or any notifications.
+  if (process.env.NODE_ENV === "production" && process.env.REPLIT_DEPLOYMENT === "1") {
+    const { inOnboardingWindow, runApprovedOnboarding } = await import("./app/lib/portal/onboarding.ts");
+    if (inOnboardingWindow(Date.now())) {
+      setTimeout(() => {
+        void runApprovedOnboarding()
+          .then(status => console.log("[portal-onboarding]", status))
+          .catch(() => console.error("[portal-onboarding] Batch rolled back. Check Portal access."));
+      }, 30_000).unref();
+    }
+  }
+
   const intervalMs = intFromEnv("FINANCE_JOB_INTERVAL_MS", FINANCE_DEFAULT_INTERVAL_MS);
   const retryAfterMinutes = intFromEnv("FINANCE_JOB_RETRY_MINUTES", FINANCE_DEFAULT_RETRY_MINUTES);
 
