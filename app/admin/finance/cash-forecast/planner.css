@@ -205,3 +205,28 @@ html:has(.admin-main.cp){scroll-behavior:auto}
 .cp .cp-compare .cp-line{border-top:1px solid #d2c6b7}
 .cp header .cp-actions{padding:0}
 @media(max-width:600px){.cp header .cp-actions{width:100%}.cp header .cp-actions button{flex:auto;min-width:110px;padding-inline:8px}}
+
+.admin-body.staff-app main.cp.cp-testing{padding-block:12px}
+.cp-testing .cp-panel.cp-sim{padding:18px;margin:0 auto}
+.cp-testing .cp-sim .cp-timing{border:0;background:none;text-align:left;padding:4px 0;text-decoration:underline;text-underline-offset:4px}
+.cp-testing .cp-sim .cp-actions{padding:6px 0 0;gap:8px}
+.cp-testing .cp-sim .cp-actions button{min-height:48px;flex:1 1 auto}
+.cp-testing .cp-sim .cp-quick{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 4px}
+.cp-testing .cp-sim h2{margin-bottom:4px}
+@media(max-width:759px),(max-height:730px){
+ .staff-app:has(.cp-testing) :is(.staff-switch,.admin-nav,.fin-legal){display:none}
+ .admin-body.staff-app main.cp.cp-testing{padding:8px}
+ .cp-testing .cp-panel.cp-sim{padding:12px}
+ .cp-testing .cp-sim .cp-quick{grid-template-columns:1fr;margin:8px 0 0;gap:6px}
+ .cp-testing .cp-sim .cp-quick label{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(0,1.85fr);font-size:16px;gap:6px;line-height:1.35;margin:0}
+ .cp-testing .cp-sim .cp-quick :is(select,input){margin:0;padding-inline:5px;font-size:16px;height:50px}
+ .cp-testing .cp-sim .cp-actions button{padding-inline:8px}
+}
+@media(max-height:520px){
+ .staff-app:has(.cp-testing) .admin-bar{display:none}
+ .cp-testing .cp-sim .cp-quick{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .cp-testing .cp-sim .cp-quick label{display:block}
+ .cp-testing .cp-panel.cp-sim{padding:6px 12px}
+ .cp-testing .cp-sim h2{font-size:19px;line-height:1.15}
+ .cp-testing .cp-sim .cp-actions{padding-top:0}
+}

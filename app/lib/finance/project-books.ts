@@ -1,4 +1,5 @@
 /** All calculations here are in integer cents. Never infer a cost from a client price. */
+import {createHash} from "node:crypto";
 import type { CostRow, BudgetLineView } from "./dashboard.ts";
 
 type Ref = {value?:string; name?:string};
@@ -84,7 +85,9 @@ export function allocate(lines:number[],total:number,received:number){
    const share=next-prior;prior=next;return share;
  });
 }
-export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineView[],native:NativeBudget|null=null,finished=false){
+// Invalidate manual matches when the corresponding source changes.
+const fingerprint=(...fields:unknown[])=>createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineView[],native:NativeBudget|null=null,finished=false,choices:Record<string,string>={}){
  const accepted=docs.filter(d=>d.txn_type==="Estimate"&&["Accepted","Closed"].includes(d.raw.TxnStatus??""));
  const quotes=docs.filter(d=>d.txn_type==="Estimate"&&d.raw.TxnStatus==="Pending").map(d=>({id:d.qbo_id,doc:d.doc_number??d.qbo_id,total:cash(d.total),lines:sales(d).map(l=>l.v)}));
  const notes=new Set<string>();
@@ -123,6 +126,14 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  if(native&&!fresh)notes.add("The project budget check is overdue. Its amounts are excluded.");
  else if(native&&!locked)notes.add("The linked budget is a draft or archived. Excluded from committed figures.");
  const priced=lines.slice();
+ const targets=priced.map((v,i)=>({key:fingerprint(v.key,v.lineId,v.label,v.item,v.price,v.source),
+  title:(i+1)+". "+v.label}));
+ const review:{key:string;title:string;amount:number;target:string}[]=[];
+ function picked(key:string,title:string,amount:number){
+   const index=targets.findIndex(t=>choices[key]===t.key);
+   if(targets.length)review.push({key,title,amount,target:index<0?"":targets[index].key});
+   return index<0?undefined:priced[index];
+ }
  if(docs.some(d=>d.txn_type==="Estimate"&&unpack(d.raw.Line??[]).some(l=>l.CostAmount===0)))notes.add("QuickBooks returned zero cost fields. These are treated as unverified.");
  const invoices=docs.filter(d=>d.txn_type==="Invoice"||d.txn_type==="CreditMemo");
  let billed=0,received=0,outstanding=0,credits=0;
@@ -165,7 +176,8 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
    const applied=allocate(amounts,total,paid),due=allocate(amounts,total,open);
    for(const [{l,v},i] of rows.map((x,i)=>[x,i] as const)){
      const ref=l.LinkedTxn?.find(t=>t.TxnType==="Estimate"&&t.TxnLineId);
-     const hit=ref?one(priced.filter(x=>x.docId===ref.TxnId&&x.lineId===String(ref.TxnLineId))):match(priced,v.item,v.detail);
+     const auto=ref?one(priced.filter(x=>x.docId===ref.TxnId&&x.lineId===String(ref.TxnLineId))):match(priced,v.item,v.detail);
+     const hit=auto??picked(fingerprint(d.txn_type,d.qbo_id,v.key,v.lineId,v.item,v.detail,amounts[i]),v.source+" · "+v.label,credit?-amounts[i]:amounts[i]);
      const row=hit??{...v,price:null,cost:null};
      if(!hit)lines.push(row);
      row.billed+=amounts[i]*(credit?-1:1);
@@ -176,7 +188,8 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  }
  const loose:CostRow[]=[];
  for(const c of costs){
-   const row=(c.match.lineId?localRows.get(c.match.lineId):null)??match(priced,c.itemId??"",c.description??c.itemName??"",c.accountId??"");
+   const row=(c.match.lineId?localRows.get(c.match.lineId):null)??match(priced,c.itemId??"",c.description??c.itemName??"",c.accountId??"")??
+     picked(fingerprint(c.key,c.itemId,c.accountId,c.vendorId,c.description,c.amount),[c.txnType,c.docNumber,c.vendor,c.description||c.itemName||c.accountName].filter(Boolean).join(" · "),cash(c.amount));
    if(!row){loose.push(c);continue}
    row.costs.push(c);row.paid+=cash(c.paid);row.actual+=cash(c.paid)+cash(c.unpaid);row.committed+=cash(c.committed);
  }
@@ -203,6 +216,6 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  const totalPrice=accepted.reduce((n,d)=>n+cash(d.total),0);
  const minimum=costs.reduce((n,c)=>n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0);
  const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),0)):null;
- return {lines,quotes,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ return {lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 

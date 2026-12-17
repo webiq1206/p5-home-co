@@ -120,3 +120,16 @@ test("only unique jobs under the same QuickBooks customer can acquire a director
  assert.deepEqual(directoryPairs([customer],[{...project,customer:{id:"5"}}]),{});
  assert.deepEqual(directoryPairs([customer],[{...project,deleted:true}]),{});
 });
+
+test("manual line matches move a draw and a cost once and stop applying after source changes",()=>{
+ const draw={...invoice,raw:{Line:[rawLine("300",100)],Deposit:70}};
+ const cost={key:"bill:88:1",amount:21,paid:21,unpaid:0,committed:0,match:{lineId:null}} as unknown as CostRow;
+ const base=projectBooks([sold,draw],[cost],[]);
+ assert.equal(base.review.length,2);
+ const choices=Object.fromEntries(base.review.map(v=>[v.key,base.targets[0].key]));
+ const picked=projectBooks([sold,draw],[cost],[],null,false,choices);
+ assert.equal(picked.unmatched,0);assert.equal(picked.loose.length,0);assert.equal(picked.lines[0].collected,7000);
+ assert.equal(picked.lines[0].actual,2100);assert.equal(picked.billed,base.billed);
+ const edited=projectBooks([sold,draw],[{...cost,amount:22,paid:22}],[],null,false,choices);
+ assert.equal(edited.loose.length,1);assert.equal(edited.unmatched,0);
+});

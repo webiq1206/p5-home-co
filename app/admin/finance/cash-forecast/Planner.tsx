@@ -71,30 +71,34 @@ function Timing({m,change,job}:{m:Move;job?:string;change:(m:Move,v:string,skip:
 
 function QuickWhatIf({data,done,back}:{data:Snapshot;done:(e:Entry)=>void;back:()=>void}){
  const [amount,setAmount]=useState(""),[when,setWhen]=useState(data.today),[kind,select]=useState("Contractor"),[repeat,setRepeat]=useState<Entry["repeat"]>("Once");
- const [job,setJob]=useState(0),[label,name]=useState("");
+ const [job,setJob]=useState(0),[label,name]=useState(""),[extra,setExtra]=useState(false);
+ useEffect(()=>{window.scrollTo(0,0);document.getElementById("cash-test-title")?.focus({preventScroll:true})},[extra]);
  const ok=/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=100_000_000_000;
  const dates=when>=data.today&&when<month(data.today,24);
  return <form className="cp-panel cp-sim" onSubmit={e=>{
     e.preventDefault();if(!ok||!dates)return;
     done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(kind==="Client payment"?1:-1),estimated:false,included:false,end:""});
    }}>
-   <h2>Test a cash change</h2>
-   <p>Preview the impact without changing your operating plan or QuickBooks.</p>
+   <h2 id="cash-test-title" tabIndex={-1}>{extra?"Timing and job":"What-if forecast"}</h2>
+   {!extra&&<small>Preview only. QuickBooks stays unchanged.</small>}
    <div className="cp-quick">
+    {!extra?<>
     <label>What changes?<select value={kind} onChange={e=>{select(e.target.value);setRepeat(e.target.value==="Subscription"?"Monthly":"Once")}}>
-     <option value="Contractor">Pay a contractor</option><option value="Client payment">Collect a payment</option><option value="Subscription">Add a subscription</option><option value="Other expense">Other spending</option>
+     <option value="Contractor">Contractor</option><option value="Client payment">Client payment</option><option value="Subscription">Subscription</option><option value="Other expense">Expense</option>
     </select></label>
     <label>Amount ($)<input required inputMode="decimal" value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value.replace(/[$,]/g,""))}/></label>
+    </>:<>
     <label>First date<input type="date" min={data.today} max={day(month(data.today,24),-1)} value={when} onChange={e=>setWhen(e.target.value)}/></label>
     <label>Repeat<select value={repeat} onChange={e=>setRepeat(e.target.value as Entry["repeat"])}>{cadences.map(c=><option key={c}>{c}</option>)}</select></label>
-   </div>
-   <details className="cp-detail"><summary>Name or assign to a job</summary>
+
     <label>Label<input maxLength={90} value={label} placeholder={kind} onChange={e=>name(e.target.value)}/></label>
     <label>Job<select value={job} onChange={e=>setJob(Number(e.target.value))}><option value={0}>Company</option>{data.jobs.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
-   </details>
+   </>}
+   </div>
+   <button type="button" className="cp-timing" onClick={()=>setExtra(!extra)}>{extra?"Back to amount":(when===data.today?"Today":date(when))+" · "+repeat+" · Edit timing or job"}</button>
    {amount&&!ok&&<p role="alert">Enter a positive amount up to $1 billion with at most two decimal places.</p>}
    {!dates&&<p role="alert">Choose a day within the next 24 months.</p>}
-   <div className="cp-actions"><button className="cp-primary" disabled={!ok||!dates} type="submit">Preview impact</button><button type="button" onClick={back}>Cancel</button></div>
+   {extra&&!ok&&<small>Go back to enter the amount.</small>}<div className="cp-actions"><button className="cp-primary" disabled={!ok||!dates} type="submit">Preview impact</button><button type="button" onClick={back}>Cancel</button></div>
  </form>
 }
 
@@ -194,7 +198,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:keyof Rules)=><RuleInput key={field} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
- if(quick&&!editor)return <main data-keep className="admin-main cp"><QuickWhatIf data={d} back={()=>setQuick(false)} done={entry=>{
+ if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} back={()=>setQuick(false)} done={entry=>{
     if(scenario)update({entries:[...scenario.entries,entry]});
     else {
      const next={...blank(entry.label+" · "+date(entry.date),uid()),entries:[entry]};

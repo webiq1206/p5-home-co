@@ -20,3 +20,11 @@
 .ow-fold>summary::-webkit-details-marker,.ow-rest summary::-webkit-details-marker{display:none}
 @media(max-width:759px){.ow-grid{grid-template-columns:1fr;gap:12px}.ow-grid .ow-cash a{flex:1 1 110px;padding-inline:7px;font-size:16px}.ow-grid .ow-next a{font-size:16px}}
 
+
+@media(max-width:389px){
+ .ow-grid{gap:8px;margin:8px 0}
+ .ow-grid section{padding:12px 14px}
+ .ow-grid .ow-cash a{min-height:48px;font-size:15px;padding:6px}
+ .ow-cash small{margin:4px 0 10px}
+ .staff-app .ow-grid h2{margin-bottom:6px}
+}

@@ -1,6 +1,6 @@
 "use client";
 import {useState} from "react";
-import {checkJob} from "./book-actions.ts";
+import {checkJob,saveJobMatch} from "./book-actions.ts";
 
 export function BookCheck({id,budget,administrator,connected,linked}:{id:number;budget:string;administrator:boolean;connected:boolean;linked:boolean}){
  const [number,setNumber]=useState(budget),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
@@ -30,4 +30,32 @@ export function BookCheck({id,budget,administrator,connected,linked}:{id:number;
    </details>
    {message&&<p role="status">{message}</p>}
  </div>
+}
+
+type Option={key:string;title:string};
+export function ReviewMatches({id,version,sources,targets}:{id:number;version:string;sources:(Option&{target:string;amount:number})[];targets:Option[]}){
+ const [key,pick]=useState(""),[target,assign]=useState(""),[busy,setBusy]=useState(false),[message,say]=useState("");
+ const selected=sources.find(s=>s.key===key);
+ const open=sources.filter(s=>!s.target).length;
+ async function save(){
+   if(!selected)return;
+   setBusy(true);
+   try{say(await saveJobMatch(id,selected.key,target,version));pick("");assign("")}
+   catch{say("Save interrupted. Check this job and try again.")}
+   finally{setBusy(false)}
+ }
+ return <details className="jb-block jb-map"><summary>Review line matches · {open} unmatched</summary>
+ <p>Assign a full charge or cost only when it belongs to one line. Leave shared draws separate. These matches affect P5 reporting only.</p>
+ <label>Invoice line or cost<select value={key} disabled={busy} onChange={e=>{
+   pick(e.target.value);assign(sources.find(s=>s.key===e.target.value)?.target??"");say("");
+ }}>
+ <option value="">Select a transaction</option>
+ {sources.map((s,i)=><option key={s.key} value={s.key}>{s.target?"Matched · ":""}{i+1}. {(s.amount/100).toLocaleString("en-US",{style:"currency",currency:"USD"})} · {s.title}</option>)}
+ </select></label>
+ {selected&&<><p>{selected.title}</p>
+ <label>Job line<select disabled={busy} value={target} onChange={e=>assign(e.target.value)}>
+ <option value="">Keep separate</option>{targets.map(t=><option key={t.key} value={t.key}>{t.title}</option>)}</select></label>
+ {target&&<p>{targets.find(t=>t.key===target)?.title}</p>}
+ <button type="button" disabled={busy||selected.target===target} onClick={save}>{busy?"Saving…":target?"Save match":"Remove match"}</button></>}
+ {message&&<p role="status">{message}</p>}</details>
 }

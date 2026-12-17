@@ -91,7 +91,7 @@ export type ProjectView = {
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
   companyOverheadRateUsed: number;
-  books?:ReturnType<typeof projectBooks> & {connected:boolean;project:string;last:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
+  books?:ReturnType<typeof projectBooks> & {connected:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
@@ -299,7 +299,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
   let books:ProjectView["books"];
   if(h.qboCustomerId&&identity){
     const link=identity;
-    const [sales,native,stamp]=await Promise.all([
+    const [sales,native,stamp,mapping]=await Promise.all([
       query<SalesDoc & {customer_qbo_id:string}>(`SELECT txn_type,qbo_id,doc_number,customer_qbo_id,total,balance,raw
         FROM qbo_txn WHERE (customer_qbo_id=$1 AND txn_type IN ('Estimate','Invoice','CreditMemo','Payment'))
         OR (customer_qbo_id=$2 AND txn_type='Payment')
@@ -308,13 +308,16 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
       storedBudget(link),
       queryOne<{last:string}>(`SELECT max(stamp) AS last FROM (
          SELECT finished_at AS stamp FROM qbo_sync_run WHERE status='succeeded'
-         UNION ALL SELECT synced_at FROM qbo_report WHERE report_key=$1) checks`,["project-check:"+link.realm+":"+link.customer])
+         UNION ALL SELECT synced_at FROM qbo_report WHERE report_key=$1) checks`,["project-check:"+link.realm+":"+link.customer]),
+      queryOne<{id:string;next:Record<string,string>}>(`SELECT id::text,next FROM finance_audit
+        WHERE object_kind='job_line_matches' AND object_id=$1 ORDER BY id DESC LIMIT 1`,
+        [[link.realm,link.customer,h.id].join(":")])
     ]);
     const own=sales.filter(d=>d.customer_qbo_id===h.qboCustomerId);
     const parent=sales.filter(d=>d.customer_qbo_id!==h.qboCustomerId);
     const parentPayments=parent.filter(x=>x.txn_type==="Payment").map(x=>({...x,
         raw:{...x.raw,UnappliedAmt:0},total:String(Number(x.total)-Number(x.raw.UnappliedAmt??0))}));
-    books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed"),
+    books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed",mapping?.next??{}),mapVersion:mapping?.id??"0",
       connected:link.connected,project:link.project,budgetId:native?.id||link.budget||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;

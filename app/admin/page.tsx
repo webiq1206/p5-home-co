@@ -496,7 +496,7 @@ function OwnerToday({p,leads}:{p:FinancePulse;leads:LeadPulse|null}){
     <b>{p.cash.hasData?money(p.cash.total):"Unavailable"}</b>
     <small>{stale?"Check sync before planning":p.cash.asOf?"Before holds · "+new Date(p.cash.asOf).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"Before holds"}</small>
     <div><Link prefetch={false} href="/admin/finance/cash-forecast">Cash forecast</Link>
-    <a href="/admin/finance/cash-forecast#what-if">Run a what-if</a></div>
+    <a href="/admin/finance/cash-forecast#what-if">What-if</a></div>
    </section>
  </div>
 }
@@ -553,8 +553,7 @@ export default async function AdminDashboard() {
       <main className="admin-main">
         <h1 className="admin-h1">Today at P5</h1>
         <p className="admin-sub">
-          {today} · {restrictTo ? "your assigned leads" : "the whole company"}
-          {finance ? " and company finances" : ""}
+          {today}{restrictTo?" · Your assigned leads":""}
         </p>
 
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk}/>}

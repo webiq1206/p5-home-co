@@ -1,7 +1,7 @@
 import {getSessionUser} from "../../../lib/auth.ts";
 import {qboLink,type ProjectView} from "../../../lib/finance/dashboard.ts";
 import type {Item} from "../../../lib/finance/project-books.ts";
-import {BookCheck} from "./BookCheck.tsx";
+import {BookCheck,ReviewMatches} from "./BookCheck.tsx";
 import "./job-books.css";
 
 const money=(n:number|null)=>n==null?"Unknown":(n/100).toLocaleString("en-US",{style:"currency",currency:"USD"});
@@ -92,6 +92,7 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
     {b.notes.map(n=><p key={n}>{n}</p>)}
     {b.unmatched>0&&b.price>0&&<p>Unmatched draws reduce the job balance. Individual unbilled lines are provisional until those draws are matched.</p>}
    </div>
+   {viewer.role==="administrator"&&b.review.length>0&&<ReviewMatches id={v.head.id} version={b.mapVersion} sources={b.review} targets={b.targets}/>}
    <div className="jb-block" id="line-items"><h2>Line items</h2><p>Expand a line to see billing, expenses and margin. Remaining budget is only a saving once work is complete.</p>
     <nav aria-label="Filter job lines">{[["all","All"],["open","Open balances"],["over","Over budget"],["under","Under budget"],["missing","Missing cost"]].map(([key,name])=><a key={key} href={"?tab=lines&show="+key+"#line-items"} aria-current={(filter||"all")===key?"page":undefined}>{name}</a>)}</nav>
     {!rows.length&&<p>{b.lines.length?"No matching lines.":"No approved estimate or invoice lines have been returned for this job."}</p>}

@@ -29,3 +29,35 @@ export async function checkLinkedBudgets(){
  const {projectTick}=await import("../../../lib/finance/qbo/project-directory.ts");
  await projectTick().catch(()=>console.warn("[finance] project check unavailable"));
 }
+
+/** Save a P5-only classification for one ambiguous line. No QBO writes. */
+export async function saveJobMatch(id:number,source:string,target:string,version:string){
+ const user=await getSessionUser();
+ if(!user?.isActive||user.role!=="administrator")return "Administrator access required.";
+ if(!Number.isSafeInteger(id)||id<=0||typeof source!=="string"||typeof target!=="string"||
+   !/^[0-9a-f]{64}$/.test(source)||target.length>64||typeof version!=="string")return "Check the selected line.";
+ const {loadProject}=await import("../../../lib/finance/dashboard.ts");
+ const {loadFinanceSettings}=await import("../../../lib/finance/settings.ts");
+ const {transaction}=await import("../../../lib/db.ts");
+ const {projectLink}=await import("../../../lib/finance/qbo/project-budget.ts");
+ const job=await loadProject(id,await loadFinanceSettings()),b=job?.books;
+ if(!job?.head.qboCustomerId||!b?.connected||b.mapVersion!==version||
+    !b.review.some(v=>v.key===source)||target&&!b.targets.some(t=>t.key===target))
+   return "The job changed. Refresh and choose the line again.";
+ const link=await projectLink(job.head.qboCustomerId);
+ if(!link.realm||!link.connected)return "Check the QuickBooks connection.";
+ const object=[link.realm,link.customer,id].join(":");
+ const saved=await transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["job-matches:"+object]);
+   const {rows}=await client.query("SELECT id::text,next FROM finance_audit WHERE object_kind='job_line_matches' AND object_id=$1 ORDER BY id DESC LIMIT 1",[object]);
+   if((rows[0]?.id??"0")!==version)return false;
+   const current=Object.fromEntries(b.review.filter(v=>v.target).map(v=>[v.key,v.target]));
+   if(target)current[source]=target;else delete current[source];
+   await client.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
+    VALUES($1,'job_line_match','job_line_matches',$2,$3::jsonb,$4::jsonb,$5)`,
+    [user.id,object,JSON.stringify(rows[0]?.next??{}),JSON.stringify(current),target?"Assign QuickBooks line in P5":"Undo line match"]);
+   return true;
+ });
+ revalidatePath("/admin/finance/projects/"+id);
+ return saved?(target?"Match saved in P5.":"Match removed."):"Someone updated this job. Review the latest matches.";
+}
