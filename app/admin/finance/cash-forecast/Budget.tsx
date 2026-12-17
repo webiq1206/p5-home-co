@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {costName,budgetTotal,budgetKinds,monthlyBudget,type OperatingBudget} from "./cost-rules.ts";
-import {cents,money,month,type Snapshot} from "./model.ts";
+import {between,cents,day,money,month,weeklyOwnerPay,type Snapshot} from "./model.ts";
 
 const monthLabel=(key:string)=>new Date(key+"-01T12:00Z").toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
 const format=(n:number)=>String(n/100);
@@ -49,6 +49,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
  const today=d.today.slice(0,7),[selected,select]=useState(today);
  const history=d.actualMonths?.find(h=>h.month===selected);
  const amounts=budget?monthlyBudget(budget):[];
+ const nextPay=budget?day(budget.payday,7*Math.max(0,Math.ceil(between(budget.payday,d.today)/7))):"";
  const kinds=[...new Set([...amounts.map(a=>a.kind),...(history?.lines??[]).map(l=>l.kind)])];
  const jobs=(d.costsPosted??[]).filter(l=>l.date.startsWith(selected));
  const jobIds=[...new Set(jobs.map(j=>j.job))];
@@ -67,7 +68,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
    <small>QuickBooks profit and loss, accrual basis. Loan principal is outside this report. Categories use account names. {d.actualSync?"Report checked "+new Date(d.actualSync).toLocaleDateString("en-US",{timeZone:"America/Boise"})+" MT.":""}</small>
    {budget&&!active&&<p>This month predates the plan. The amounts below are for comparison only.</p>}
    {budget&&<details className="cp-detail"><summary>Owner payroll and reserves</summary>
-    <p>{money(budget.annual)} combined annual owner pay, about {money(Math.round(budget.annual/52))} per week. Employer payroll taxes are a separate estimate. Regular wages in QuickBooks stay separate unless the account identifies owner pay.</p>
+    <p>{money(budget.annual)} combined annual owner pay. The next estimated gross payment is {money(weeklyOwnerPay(budget,nextPay))} on {nextPay}. Full years divide pay across 52 or 53 weekly paydays. Employer payroll taxes are a separate estimate. Regular wages in QuickBooks stay separate unless the account identifies owner pay.</p>
     <p>Three months at this budget is {money(3*budgetTotal(budget))}. Four months is {money(4*budgetTotal(budget))}. Use Plans to change your protected reserve.</p>
    </details>}
    {kinds.map(kind=>{
