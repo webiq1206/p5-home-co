@@ -225,6 +225,7 @@ test("recover an overwritten Projects flag by reading the directory, isolate res
      const body=JSON.parse(String(opts?.body));
      assert.match(body.query,/^query P5Projects/);assert.match(body.query,/edges\{node\{/);
      reads++;
+     if(outcome==="session")return Response.json({errors:[{message:"Unauthorized"}]},{status:401});
      if(outcome==="scope")return Response.json({errors:[{message:"insufficient_scope sensitive sample"}]},{status:403});
      if(outcome==="query")return Response.json({errors:[{message:"Cannot query field, sensitive sample"}]});
      if(outcome==="outage")return Response.json({errors:[{message:"forbidden"}]},{status:503});
@@ -264,6 +265,11 @@ test("recover an overwritten Projects flag by reading the directory, isolate res
    assert.equal((await projectStatus())?.reason,"provider");
    assert.equal(await existingProjectsAccess(),true);
    assert.equal(exchanges,2);
+   outcome="session";const before=reads;await projectTick(true,"admin");
+   assert.equal((await projectStatus())?.reason,"session");
+   assert.equal(reads,before+2);assert.equal(exchanges,3);
+   assert.equal(await existingProjectsAccess(),true);
+
  }finally{
    globalThis.fetch=send;globalThis.__p5Pool=prev;
    for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v}

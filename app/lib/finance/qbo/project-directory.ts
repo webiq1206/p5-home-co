@@ -21,8 +21,8 @@ function problem(status:number,errors:unknown){
  if(status===429||/rate.limit|throttl/i.test(summary))return "throttled";
  if(status>=500)return "provider";
  if(/invalid.scope|insufficient.scope|not.entitled|not.subscribed|scope.*missing/i.test(summary))return "scope";
- if(status===403||/forbidden|permission.denied|not.authorized|unauthorized|access.denied/i.test(summary))return "restricted";
  if(status===401)return "session";
+ if(status===403||/forbidden|permission.denied|not.authorized|unauthorized|access.denied/i.test(summary))return "restricted";
  if(/validation|unknown.argument|cannot.query.field|field.undefined/i.test(summary))return "query";
  return "provider";
 }
