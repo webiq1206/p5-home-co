@@ -77,6 +77,27 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         assert.equal((await readPlan()).book.rules.burn, 100000);
         assert.equal((await db.query("SELECT * FROM qbo_txn")).rows.length, 6);
         assert.equal((await db.query("SELECT * FROM finance_audit")).rows.length, 1);
+        await db.exec(`
+          UPDATE p5_project SET contract_amount=0;
+          UPDATE qbo_txn SET due_date=null WHERE txn_type='Bill';
+          INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,due_date,total,po_status,raw)
+             VALUES ('PurchaseOrder','10',current_date,current_date+6,2100,'Open','{}'),
+                    ('PurchaseOrder','11',current_date,null,900,'Closed','{}');
+          INSERT INTO qbo_txn_line(txn_type,qbo_id,line_no,amount,customer_qbo_id) VALUES
+             ('PurchaseOrder','10',1,1100,'10'),('PurchaseOrder','10',2,0,'10'),('PurchaseOrder','11',1,900,'10');
+        `);
+        const report={rows:[{id:"9",name:"Campaign",account:"Advertising",project:"",customer:"",amount:30000,
+            vendor:"Sample",date:data.today,end:"",repeat:"Monthly",source:"Purchase"}],review:[]};
+        await db.query("INSERT INTO qbo_report(report_key,raw) VALUES ('cash-recurring:test',$1::jsonb)",[JSON.stringify(report)]);
+        const updated=await readSources(), rolled=plan(updated,defaults(),"Expected");
+        assert.ok(updated.recurringSync);
+        assert.equal(rolled.events.filter(m=>m.kind==="Advertising").length,24);
+        assert.equal(rolled.events.find(m=>m.kind==="Bill")?.date,data.today);
+        assert.equal(sum(rolled.events.filter(m=>m.kind==="Purchase order")),-110000);
+        assert.equal(sum(rolled.events.filter(m=>m.job===1 && m.amount<0)),-660000);
+        assert.equal(rolled.events.some(m=>m.source==="Milestone"),false);
+        await db.exec("UPDATE qbo_connection SET realm_id='another'");
+        assert.equal((await readSources()).moves.some(m=>m.template),false);
     }
     finally {
         globalThis.__p5Pool = old;

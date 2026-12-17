@@ -89,3 +89,76 @@ test("balance sheet ignores parent and subtotal duplication and retains credit s
     const amounts = balanceByAccount({ Rows: { Row: [{ Header: { ColData: [{ id: "a" }, { value: "0.00" }] }, Rows: { Row: [{ ColData: [{ id: "b" }, { value: "1,234.56" }] }, { ColData: [{ id: "c" }, { value: "-2.01" }] }] }, Summary: { ColData: [{ id: "a" }, { value: "1,232.55" }] } }] } });
     assert.deepEqual([...amounts.values()], [0, 1234.56, -2.01]);
 });
+
+import {expenseKind,splitExpenses} from "../app/admin/finance/cash-forecast/cost-rules.ts";
+import {normalizeRecurring} from "../app/lib/finance/qbo/recurring.ts";
+import type {Job} from "../app/admin/finance/cash-forecast/model.ts";
+
+test("a larger subscription cannot erase payroll, benefits or marketing, even with an isolated scenario",()=>{
+    const overhead=splitExpenses([
+        {name:"Website marketing",group:"Expenses",monthly:300},
+        {name:"Software",group:"Expenses",monthly:50},
+        {name:"Wages",group:"Expenses",monthly:800},
+        {name:"Payroll taxes",group:"Expenses",monthly:100},
+        {name:"Health insurance",group:"Expenses",monthly:50},
+        {name:"Job materials",group:"COGS",monthly:8500},
+    ],150000,20000);
+    assert.equal(overhead.reduce((s,v)=>s+v.amount,0),150000);
+    assert.equal(expenseKind("Google Ads"),"Advertising");
+    assert.equal(expenseKind("Payroll service fees"),"Overhead");
+    const d={...snapshot,today:"2027-01-01",overhead,burn:150000};
+    const b=defaults();
+    b.base.entries=[{...entry,date:"2027-01-03",included:true,amount:-30000}];
+    const base=plan(d,b,"Expected");
+    const jan=base.events.filter(m=>m.date.startsWith("2027-01"));
+    assert.equal(sum(jan),-175000);
+    assert.equal(sum(jan.filter(m=>m.kind==="Payroll")),-80000);
+    assert.equal(sum(jan.filter(m=>m.kind==="Advertising")),-30000);
+    const scenario=blank("Hire","abc");
+    scenario.entries=[{...entry,id:"hire",kind:"Payroll",included:true,amount:-50000,date:"2027-01-15",repeat:"15th & month end"}];
+    assert.equal(plan(d,b,"Expected",scenario).cash,base.cash-48*50000);
+    assert.equal(plan(d,b,"Expected").cash,base.cash);
+    assert.ok(schema.safeParse({...b,cases:[scenario]}).success);
+});
+test("twice monthly honors leap years and inclusive end dates, annual renewals do not stack on monthly averages",()=>{
+    assert.deepEqual(recurring({...move,date:"2028-01-16",repeat:"15th & month end",end:"2028-03-15"},"2028-01-01","2028-05-01").map(m=>m.date),
+        ["2028-01-31","2028-02-15","2028-02-29","2028-03-15"]);
+    const b=defaults();
+    b.base.entries=[{...entry,repeat:"Annual",date:"2027-11-01",amount:-120000,included:true}];
+    const f=plan({...snapshot,today:"2027-01-01",burn:10000,overhead:[{kind:"Subscription",amount:10000}]},b,"Expected");
+    assert.equal(sum(f.events),-240000);
+});
+test("open orders and contractor schedules draw once against dated work on a job with an unconfirmed price",()=>{
+    const j={id:2,name:"Test",status:"Active",signed:false,start:"",finish:"",remaining:90000,committed:20000,actual:10000} as Job;
+    const d={...snapshot,jobs:[j],moves:[
+        {...move,job:2},
+        {...move,id:"po",kind:"Purchase order",job:2,amount:-20000,included:true},
+        {...move,id:"job",kind:"Project cost",job:2,amount:-70000,included:true,source:"Job budget"},
+    ]};
+    const b=defaults();
+    b.base.entries=[{...entry,job:2,kind:"Contractor",amount:-40000,repeat:"Once",included:true}];
+    const f=plan(d,b,"Expected");
+    assert.equal(sum(f.events),-100000);
+    assert.equal(f.events.find(m=>m.id==="job")?.amount,-30000);
+    const s=blank("Stop","stop");s.cancel=[2];
+    assert.equal(sum(plan(d,b,"Expected",s).events),-30000);
+    assert.equal(sum(plan({...d,jobs:[{...j,actual:0,committed:0,status:"Proposal"}],moves:[]},defaults(),"Expected").events),0);
+});
+test("automated QuickBooks purchases respect month ends, credits, limits, exclusions and posting IDs",()=>{
+    const info={Active:true,Name:"Tool",RecurType:"Automated",ScheduleInfo:{IntervalType:"Monthly",NumInterval:1,DayOfMonth:31,NextDate:"2027-02-28"}};
+    const item={TotalAmt:35.48,RecurringInfo:info,EntityRef:{name:"Example"}};
+    const report=normalizeRecurring([{Id:"1",Purchase:item},{Id:"2",Purchase:{...item,Credit:true}},
+        {Id:"3",Bill:{...item,RecurringInfo:{...info,Active:false}}},
+        {Id:"4",Bill:{...item,RecurringInfo:{...info,ScheduleInfo:{...info.ScheduleInfo,MaxOccurrences:3}}}},
+        {Id:"5",Purchase:{...item,CurrencyRef:{value:"CAD"}}}]);
+    assert.equal(report.rows.length,2);
+    assert.equal(report.review.length,2);
+    assert.equal(report.rows[0].amount,3548);
+    assert.equal(report.rows[1].repeat,"Once");
+    const template={...move,...report.rows[0],source:"QuickBooks schedule",amount:-3548,template:"1"};
+    const d={...snapshot,moves:[template],postedTemplates:[{template:"1",date:"2027-02-28"}]};
+    assert.equal(plan(d,defaults(),"Expected").events[0].date,"2027-03-31");
+    const match=plan({...snapshot,moves:[template,{...move,date:template.date,amount:template.amount}]},defaults(),"Expected");
+    assert.equal(match.pending.length,1);
+    assert.equal(sum(match.events.filter(m=>m.date===template.date)),-3548);
+});

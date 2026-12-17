@@ -36,3 +36,10 @@ export async function checkBalanceSheet() {
     }
     return { ok: false, message: "Balance sheet unavailable. The previous snapshot is unchanged. Check QuickBooks health." };
 }
+
+export async function checkRecurringCosts(){
+    const user=await getSessionUser();
+    if(!user || !authorized(user))return false;
+    const {syncRecurring}=await import("../../../lib/finance/qbo/recurring.ts");
+    return syncRecurring().catch(()=>false);
+}
