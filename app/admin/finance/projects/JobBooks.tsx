@@ -1,3 +1,4 @@
+import Link from "next/link";
 import {getSessionUser} from "../../../lib/auth.ts";
 import {qboLink,type ProjectView} from "../../../lib/finance/dashboard.ts";
 import type {Item} from "../../../lib/finance/project-books.ts";
@@ -78,7 +79,7 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
  if(!viewer||!["manager","administrator"].includes(viewer.role))return null;
  const b=v.books,r=v.result;
  if(!b)return <section className="app-card">No QuickBooks project link. Review this job in Finance.</section>;
- const stale=!b.connected||!b.last||Date.now()-Date.parse(b.last)>36*3600000;
+ const stale=b.stale;
  const cost=Math.round(r.actualCost*100),orders=Math.round(r.committed*100),contract=Math.round(r.revisedContract*100);
  const budget=r.revisedBudget>0&&!v.linesWithoutBudget?Math.round(r.revisedBudget*100):null;
  const net=b.billed-b.credits;
@@ -118,7 +119,7 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
        <Value label="Budget margin" n={pct(stale||d.cost===null?null:d.price-d.cost,d.price)}/></dl>
      </article>)}
     </details>}
-    {!b.projectsEnabled&&!b.native&&<p>Projects access is unconfirmed. <a href="/admin/finance/projects">Check QuickBooks access</a></p>}
+    {!b.projectsEnabled&&!b.native&&<p>Projects access is unconfirmed. <Link prefetch={false} href="/admin/finance/projects">Check QuickBooks access</Link></p>}
     {b.native?<details className="jb-native"><summary>Project budget {b.native.id} · {b.native.archived?"Archived":b.native.state}</summary>
       <p>Checked {when(b.native.updated)}. Only current, locked budgets count toward projections.</p>
       {b.native.items.map(x=><p key={x.key}>{x.budgetItemName?x.budgetItemName+" · ":""}{x.label} · Cost {money(x.cost)} · Revenue {money(x.price)}</p>)}</details>:<p>No standalone budget linked. Available cost figures come from approved estimates or P5 job budgets.</p>}

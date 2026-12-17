@@ -91,7 +91,7 @@ export type ProjectView = {
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
   companyOverheadRateUsed: number;
-  books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
+  books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
@@ -317,8 +317,10 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     const parent=sales.filter(d=>d.customer_qbo_id!==h.qboCustomerId);
     const parentPayments=parent.filter(x=>x.txn_type==="Payment").map(x=>({...x,
         raw:{...x.raw,UnappliedAmt:0},total:String(Number(x.total)-Number(x.raw.UnappliedAmt??0))}));
+    const last=stamp?.last?new Date(stamp.last).toISOString():"";
+    const stale=!link.connected||!last||Date.now()-Date.parse(last)>36*3600000;
     books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed",mapping?.next??{}),mapVersion:mapping?.id??"0",
-      connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
+      connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last,stale,
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;
   }

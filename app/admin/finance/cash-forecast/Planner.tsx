@@ -133,7 +133,16 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const router=useRouter();
  const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
- useEffect(()=>{if(location.hash==="#what-if"){setQuick(true);history.replaceState(history.state,"",location.pathname+location.search)}},[]);
+ useEffect(()=>{
+   const handleHash=()=>{
+     if(location.hash!=="#what-if")return;
+     setQuick(true);
+     history.replaceState(history.state,"",location.pathname+location.search);
+   };
+   const frame=requestAnimationFrame(handleHash);
+   window.addEventListener("hashchange",handleHash);
+   return ()=>{cancelAnimationFrame(frame);window.removeEventListener("hashchange",handleHash)};
+ },[]);
  const [tab,go]=useState<typeof tabs[number]>("Overview"),[mode,setMode]=useState<Mode>("Expected");
  const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,choose]=useState("base");
  const [checking,check]=useState(false),[report,reportStatus]=useState("");
@@ -143,28 +152,33 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const scenario=book.cases.find(s=>s.id===current),active=scenario??book.base;
  const dirty=JSON.stringify(book)!==JSON.stringify(saved.book);
  const cacheKey="cash-session:"+initial.viewer+":"+saved.version;
- const [ready,setReady]=useState(false);
+ // Restore browser-only state once per viewer and revision. Never clear a new
+ // revision's saved draft while the previous revision is still on screen.
+ const [ready,setReady]=useState("");
  useEffect(()=>{
-   try{
-     const draft=JSON.parse(sessionStorage.getItem(cacheKey)??"null");
-     if(draft&&Date.now()-draft.at<1800000){
-       setBook(draft.book);choose(draft.current);edit(draft.editor);go(draft.tab);say("Local draft restored");
-     }
-   }catch{}
-   setReady(true);
+   let currentKey=true;
+   queueMicrotask(()=>{
+     if(!currentKey)return;
+     try{
+       const draft=JSON.parse(sessionStorage.getItem(cacheKey)??"null");
+       if(draft&&Date.now()-draft.at<1800000&&draft.book?.base&&Array.isArray(draft.book.cases)&&tabs.includes(draft.tab)){
+         setBook(draft.book);choose(draft.current);edit(draft.editor);go(draft.tab);say("Local draft restored");
+       }
+     }catch{}
+     setReady(cacheKey);
+   });
+   return ()=>{currentKey=false};
  },[cacheKey]);
  useEffect(()=>{
-   if(!ready)return;
+   if(ready!==cacheKey)return;
    try{
      if(!dirty&&!editor)sessionStorage.removeItem(cacheKey);
      else sessionStorage.setItem(cacheKey,JSON.stringify({book,current,editor,tab,at:Date.now()}));
    }catch{}
  },[cacheKey,dirty,editor,tab,current,book,ready]);
- useEffect(()=>{
-   if(!prompt&&!dirty&&!editor&&Number(initial.version)>Number(saved.version)){
-     setSaved(initial);setBook(initial.book);choose("base");
-   }
- },[initial,saved.version,dirty,editor,prompt]);
+ if(!prompt&&!dirty&&!editor&&!busy&&ready===cacheKey&&Number(initial.version)>Number(saved.version)){
+   setSaved(initial);setBook(initial.book);choose("base");
+ }
  const f=useMemo(()=>plan(d,book,mode,scenario),[d,book,mode,scenario]);
  const baseline=useMemo(()=>scenario?plan(d,book,mode):f,[scenario,d,book,mode,f]);
  const r=book.rules,a=assumptions(d,r,book.budget,book.decisions);
