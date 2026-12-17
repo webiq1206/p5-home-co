@@ -5,7 +5,8 @@ import { loadCompany, qboLink } from "../../../lib/finance/dashboard.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
 import type { RecurringReport } from "../../../lib/finance/qbo/recurring.ts";
 import { actualMonths, expenseKind, splitExpenses } from "./cost-rules.ts";
-import { operatingJob, day, cents, cadences, periodEnd, type Snapshot, type Move, type Job, type Cadence } from "./model.ts";
+import { classify, confirmed, installmentHints } from "./projects.ts";
+import { day, cents, cadences, type Snapshot, type Move, type Job, type Cadence } from "./model.ts";
 type Row = {
     id: string;
     kind: string;
@@ -31,8 +32,8 @@ UNION ALL SELECT 'trade:'||s.id,'Contractor',v.display_name||' · '||s.reference
 export async function readSources(): Promise<Snapshot> {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const settings = await loadFinanceSettings();
-    const [c, accounts, rows, scheduled, deals, connection, sheet, accepted, orders, templates, posted, history] = await Promise.all([
-        loadCompany(settings),
+    const [c, accounts, rows, scheduled, deals, connection, sheet, evidence, orders, templates, posted, history, notesByInvoice] = await Promise.all([
+        loadCompany(settings,{forecast:true}),
         query<{
             qbo_id: string;
             name: string;
@@ -74,9 +75,13 @@ export async function readSources(): Promise<Snapshot> {
             raw: RawReport;
             synced_at: string;
         }>(`SELECT raw,synced_at FROM qbo_report WHERE report_key='cash-balance' AND synced_at>now()-interval '36 hours' AND period_end >= $1`, [day(today, -1)]),
-        query<{
-            customer_qbo_id: string;
-        }>(`SELECT DISTINCT customer_qbo_id FROM qbo_txn WHERE txn_type='Estimate' AND raw->>'TxnStatus' IN ('Accepted','Closed')`),
+        query<{id:string;origin:string|null;accepted:boolean;offer:string|null}>(`
+          SELECT p.id,p.origin,
+            bool_or(t.raw->>'TxnStatus' IN ('Accepted','Closed')) AS accepted,
+            CASE WHEN count(*) FILTER (WHERE t.raw->>'TxnStatus'='Pending')=1
+              THEN max(t.total) FILTER (WHERE t.raw->>'TxnStatus'='Pending') END AS offer
+          FROM p5_project p LEFT JOIN qbo_txn t ON t.txn_type='Estimate' AND t.customer_qbo_id=p.qbo_customer_id
+          GROUP BY p.id,p.origin`),
         query<{qbo_id:string;line_no:number|null;amount:string;due:string|null;vendor:string|null;doc_number:string|null;description:string|null;customer:string|null}>(`
           SELECT t.qbo_id,l.line_no,coalesce(l.amount,t.total) AS amount,t.due_date::text AS due,v.display_name AS vendor,t.doc_number,
            coalesce(l.description,l.item_name) AS description,coalesce(l.customer_qbo_id,t.customer_qbo_id) AS customer
@@ -90,7 +95,11 @@ export async function readSources(): Promise<Snapshot> {
           WHERE c.id=1 AND c.refresh_expires_at>now()`),
         query<{template:string;date:string}>(`SELECT raw->'RecurDataRef'->>'value' AS template,txn_date::text AS date FROM qbo_txn
           WHERE txn_type IN ('Bill','Purchase') AND raw->'RecurDataRef'->>'value' IS NOT NULL AND txn_date>=$1`,[day(today,-35)]),
-        storedProfitAndLoss()
+        storedProfitAndLoss(),
+        query<{customer:string;id:string;note:string}>(`
+          SELECT customer_qbo_id AS customer,qbo_id AS id,raw->>'PrivateNote' AS note
+          FROM qbo_txn WHERE txn_type='Invoice' AND total>0 AND customer_qbo_id IS NOT NULL
+            AND raw->>'PrivateNote' ILIKE '%payment %' AND raw->>'PrivateNote' LIKE '%$%'`)
     ]);
     const warnings = [...c.gaps], moves: Move[] = [], actuals: Move[] = [];
     const sync = c.lastSync.at ? new Date(c.lastSync.at).toISOString() : "";
@@ -139,46 +148,50 @@ export async function readSources(): Promise<Snapshot> {
             warnings.push(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
     const jobs: Job[] = c.projects.map(({ head: h, result: r, linesWithoutBudget, warnings: flags,companyOverheadRateUsed }) => {
-        const signed = !["Draft", "Proposal", "Contract Pending"].includes(h.status) && r.revisedContract > 0;
-        if (signed && !accepted.some(a => a.customer_qbo_id && a.customer_qbo_id === h.qboCustomerId))
-            warnings.push(h.name + " · Verify contract acceptance. Registry value only.");
+        const source=evidence.find(x=>Number(x.id)===h.id);
+        const stage=classify(h.status,source?.origin==="quickbooks",r.revisedContract,h.plannedStart??"",today);
+        const signed=confirmed(stage) && r.revisedContract>0;
+        const basis=[h.id,h.qboCustomerId,h.status,cents(r.originalContract),source?.origin].join(":");
         const known = r.revisedBudget > 0 && !linesWithoutBudget;
         const notes = flags.map(f => f.text);
         if (!known)
             notes.push("Incomplete budget. Margin withheld.");
         if (r.remainingCost > r.committed && !h.plannedCompletion)
             notes.push("Undated costs spread over 13 weeks.");
-        if (signed && notes.length)
-            warnings.push(h.name + " · " + notes.join(" "));
-        return { id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && signed && c.pnl && companyOverheadRateUsed>0 ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && c.pnl && companyOverheadRateUsed>0 ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
-    const pipeline = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
+    const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";
     for (const t of rows) {
         const kind = t.txn_type, id = kind + ":" + t.qbo_id;
-        const job = c.projects.find(q => q.head.qboCustomerId && q.head.qboCustomerId === t.customer_qbo_id)?.head.id ?? 0;
+        const matches = c.projects.filter(q => q.head.qboCustomerId && q.head.qboCustomerId === t.customer_qbo_id);
+        const job = matches.length===1 ? matches[0].head.id : 0;
+        if(matches.length>1)warnings.push("Multiple projects share a customer. Check the project mapping before relying on job totals.");
         const label = [t.label, kind, t.doc_number].filter(Boolean).join(" · ");
         const link = qboLink(kind, t.qbo_id) ?? undefined;
         const item = { id, job, kind, label, party: t.label ?? undefined, source, link, estimated: false };
         if (kind === "Estimate") {
-            pipeline.push({ label, stage: "Pending estimate", amount: cents(t.total) });
+            pipeline.push({ job, label, stage: "Pending estimate", amount: cents(t.total) });
             continue;
         }
         if (kind === "Invoice") {
-            moves.push({ ...item, date: t.due ?? "", amount: cents(t.balance) });
+            const milestone=c.projects.find(p=>p.head.id===job)?.milestones.find(m=>m.qboInvoiceId===t.qbo_id);
+            const planned=milestone?.expectedOn;
+            moves.push({ ...item, date: planned && planned>=today ? planned : t.due ?? "", amount: cents(t.balance),
+                invoiceOn:t.posted, needsDate:!t.due && !planned });
             continue;
         }
         if (kind === "Bill") {
-            if (!t.due) warnings.push(label + " · unpaid bill reserved today. Confirm the due date.");
+
             let left = cents(t.balance);
             for (const q of c.projects) {
                 const share = Math.min(left, Math.max(0, q.costs.filter(l => l.txnType === "Bill" && l.qboId === t.qbo_id).reduce((s, l) => s + cents(l.unpaid), 0)));
                 if (share)
-                    moves.push({ ...item, id: id + ":" + q.head.id, job: q.head.id, amount: -share, date: t.due ?? today });
+                    moves.push({ ...item, needsDate:!t.due, id: id + ":" + q.head.id, job: q.head.id, amount: -share, date: t.due ?? today });
                 left -= share;
             }
             if (left)
-                moves.push({ ...item, amount: -left, date: t.due ?? today });
+                moves.push({ ...item, needsDate:!t.due, amount: -left, date: t.due ?? today });
             continue;
         }
         actuals.push({ ...item, date: t.posted, amount: cents(t.total) * (["BillPayment", "Purchase"].includes(kind) ? -1 : 1), kind: t.pay_type === "CreditCard" ? "Card charge" : kind });
@@ -193,10 +206,10 @@ export async function readSources(): Promise<Snapshot> {
         const phase=project?.lines.find(l=>l.costs.some(x=>x.txnType==="PurchaseOrder" && x.qboId===line.qbo_id && x.lineNo===line.line_no));
         const label=[line.vendor,"PO "+(line.doc_number??line.qbo_id),line.description].filter(Boolean).join(" · ");
         const date=line.due??phase?.endsOn??phase?.startsOn??today;
-        if(!line.due) warnings.push(label+" · confirm the order payment date. Held "+date+".");
+
         if(!line.line_no || !project) warnings.push(label+" · check unallocated purchase order.");
         moves.push({id:"po:"+line.qbo_id+":"+(line.line_no??0),label,job:project?.head.id??0,amount:-amount,date,kind:"Purchase order",
-            source,estimated:false,included:!!project,committed:true,link:qboLink("PurchaseOrder",line.qbo_id)??undefined});
+            source,needsDate:!line.due,estimated:false,included:!!project,committed:true,link:qboLink("PurchaseOrder",line.qbo_id)??undefined});
     }
     if(templateReport?.raw){
         warnings.push(...templateReport.raw.review);
@@ -220,7 +233,7 @@ export async function readSources(): Promise<Snapshot> {
     }
     for (const j of jobs) {
         const project = c.projects.find(q => q.head.id === j.id)!;
-        if (operatingJob(j)) {
+        if (j.remaining>0) {
             for (const l of project.lines) {
                 const amount=cents(l.remaining)-cents(l.committed);
                 if (amount<=0 || (!l.endsOn && !l.startsOn)) continue;
@@ -228,23 +241,36 @@ export async function readSources(): Promise<Snapshot> {
                     source:"Job budget",amount:-amount,estimated:true,included:true});
             }
         }
-        if (!j.signed) continue;
+        if (j.contract+j.approved<=0) continue;
+        if(project.head.qboCustomerId && c.projects.some(q=>q.head.id!==j.id&&q.head.qboCustomerId===project.head.qboCustomerId))continue;
         let room = Math.max(0, Math.min(j.unbilled, j.contract + j.approved - j.collected - j.open));
         for (const m of project.milestones) {
             if (m.qboInvoiceId || m.invoiceStatus !== "not invoiced")
                 continue;
             const amt = Math.min(room, Math.max(0, cents(m.amount)));
             if (amt < cents(m.amount))
-                warnings.push(j.name + " · Scheduled payments capped at the unbilled balance.");
-            if (amt)
-                moves.push({ id: "ms:" + m.id, label: m.name, date: m.expectedOn ?? "", amount: amt, job: j.id, kind: "Client payment", source: "Milestone", estimated: true });
+                j.capped=(j.capped??0)+cents(m.amount)-amt;
+            if (amt) {
+                // A recorded milestone date is useful even without a collection
+                // date. Never fabricate a missing milestone or revive late AR.
+                moves.push({ id: "ms:" + m.id, label: m.name, date: m.expectedOn ?? "", invoiceOn:m.invoiceOn??undefined,
+                    amount: amt, job: j.id, kind: "Client payment", source: "Milestone", estimated: true });
+            }
             room -= amt;
         }
-        if (room)
-            warnings.push(j.name + " · Part of the contract has no payment schedule.");
+        if(room && j.accepted && !project.milestones.some(m=>!m.qboInvoiceId)){
+            const candidates=notesByInvoice.filter(n=>n.customer===project.head.qboCustomerId)
+                .map(n=>({id:n.id,parts:installmentHints(n.note,room)})).filter(n=>n.parts.length);
+            if(candidates.length===1){
+                const {id,parts}=candidates[0];
+                for(const part of parts) moves.push({
+                    id:["hint",j.id,id,part.number,part.amount].join(":"),label:"Payment "+part.number+" · verify milestone",
+                    job:j.id,kind:"Client payment",source:"Invoice note",amount:part.amount,estimated:true,
+                    link:qboLink("Invoice",id)??undefined,date:""
+                });
+            }
+        }
     }
-    if (c.overdueInvoices > 0)
-        warnings.push("Overdue invoices need new collection dates. They are excluded until scheduled.");
     let cardLeft = cards;
     for (const s of scheduled) {
         const job = Number(s.job ?? 0), project = c.projects.find(q => q.head.id === job);
@@ -273,10 +299,9 @@ export async function readSources(): Promise<Snapshot> {
         if (s.cadence && !["one_time", "once"].includes(s.cadence.toLowerCase()) && labelCadence(s.cadence) === "Once")
             warnings.push(s.label + " · Unknown frequency, next date only.");
         const committed = ["Contractor","Reimbursement"].includes(s.kind);
-        if (!s.on_date && amount>0 && s.kind!=="Lender draw")
-            warnings.push(s.label+" · first payment held today. Confirm the schedule.");
+
         const date=s.on_date??(amount>0 && s.kind!=="Lender draw"?today:"");
-        moves.push({ committed, id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date, repeat: !s.on_date || s.kind === "Card payment" ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor","Debt service"].includes(s.kind) });
+        moves.push({ committed, needsDate:!s.on_date, id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date, repeat: !s.on_date || s.kind === "Card payment" ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor","Debt service"].includes(s.kind) });
     }
     if (cardLeft)
         moves.push({ id: "cards", label: "Card balance · confirm due date", amount: -cardLeft, date: today, kind: "Card payment", job: 0, estimated: false, source: "Reserve hold" });
@@ -290,8 +315,7 @@ export async function readSources(): Promise<Snapshot> {
         warnings.push("No average spending is available. Enter a monthly operating budget.");
     if (moves.some(m => m.repeat && m.repeat !== "Once" && m.date && m.date < today))
         warnings.push("Past renewals roll forward. Check missed payments against bills.");
-    if (moves.some(m => m.date > periodEnd(today)))
-        warnings.push("Some payments fall beyond the 24-month forecast.");
+
     const overhead=splitExpenses(c.pnl?.accounts??[],cents(p.monthlyBurn),
         cents(Math.max(0,c.monthlyOwnerPay-(c.pnl?.summary.monthlyOwnerPayInOverhead??0))));
     const costsPosted=c.projects.flatMap(q=>q.costs.filter(l=>l.date&&l.date<=today&&(l.paid||l.unpaid)).map(l=>({

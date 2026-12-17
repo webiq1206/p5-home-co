@@ -133,3 +133,67 @@ test("manual line matches move a draw and a cost once and stop applying after so
  const edited=projectBooks([sold,draw],[{...cost,amount:22,paid:22}],[],null,false,choices);
  assert.equal(edited.loose.length,1);assert.equal(edited.unmatched,0);
 });
+
+test("project costing preserves unit precision, estimate markup and division subtotals when a locked budget replaces the cost",()=>{
+ const doc:SalesDoc={...sold,raw:{...sold.raw,TotalCostAmount:60,Line:[{DetailType:"GroupLineDetail",GroupLineDetail:{Line:[
+   {...rawLine("1",55),SalesItemLineDetail:{Qty:3,UnitCostPrice:"10.001",ItemRef:{value:"a",name:"Div 03 Site Work"},MarkupInfo:{Percent:"83.33"}}},
+   {...rawLine("2",45,30),SalesItemLineDetail:{Qty:1,UnitCostPrice:30,ItemRef:{value:"b",name:"Div 03 Site Work"}}}
+ ]}}]}};
+ const result=projectBooks([doc],[],[]);
+ assert.equal(result.complete,true);assert.equal(result.budget,6000);
+ assert.equal(result.lines[0].reportedMarkup,83.33);assert.equal(result.lines[0].estimateUnit,10.001);
+ assert.equal(result.divisions.length,1);assert.equal(result.divisions[0].cost,6000);
+ assert.equal(result.divisions[0].price,10000);assert.equal(result.divisions[0].division,"03");
+ const items=["a","b"].map((itemId,i)=>budgetItem({sequenceId:String(i),type:"ITEM",itemId,quantity:2,unitCost:20})!);
+ const revised=projectBooks([doc],[],[],{id:"7",project:"802",state:"LOCKED",items,updated:new Date().toISOString()});
+ assert.equal(revised.budget,8000);assert.equal(revised.lines[0].estimateCost,3000);
+ assert.equal(revised.lines[0].budgetUnit,20);assert.equal(revised.divisions[0].cost,8000);
+ assert.equal(revised.projected,8000);
+});
+test("a markup, a client price, missing cost fields and mismatched totals cannot create a job margin",()=>{
+ const line={...rawLine("1",100),SalesItemLineDetail:{Qty:1,UnitPrice:100,MarkupInfo:{Percent:25}}};
+ for(const [Line,TotalCostAmount] of [
+   [[line],undefined],[[line],80],[[{...line,CostAmount:55}],85],
+   [[{...line,CostAmount:55,SalesItemLineDetail:{...line.SalesItemLineDetail,UnitCostPrice:65}}],55]
+ ] as const){
+  const detail=projectBooks([{...sold,raw:{...sold.raw,Line:[...Line],TotalCostAmount}}],[],[]);
+  assert.equal(detail.complete,false);assert.equal(detail.projected,null);
+ }
+});
+test("the by-ID fallback fills only missing cost fields on the identical estimate revision",async()=>{
+ const {estimateDetail}=await import("../app/lib/finance/qbo/estimate-detail.ts");
+ const db=new PGlite(),old=globalThis.__p5Pool,url=process.env.DATABASE_URL,oldKey=process.env.QBO_TOKEN_KEY,send=globalThis.fetch;
+ try{
+  process.env.DATABASE_URL="postgres://isolated";process.env.QBO_TOKEN_KEY=randomBytes(32).toString("base64");
+  globalThis.__p5Pool={query:(sql:string,args?:unknown[])=>db.query(sql,args)} as unknown as typeof old;
+  for(const m of ["001_init","003_finance"])await db.exec(readFileSync(new URL("../migrations/"+m+".sql",import.meta.url),"utf8"));
+  await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES ('test',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("sample")]);
+  const line=rawLine("1",100);
+  const list={Id:"12",SyncToken:"5",CustomerRef:{value:"40"},ProjectRef:{value:"802"},TxnStatus:"Accepted",TotalAmt:100,Line:[line]};
+  const detail={...list,TotalCostAmount:80,Line:[{...line,Description:"different",CostAmount:80,SalesItemLineDetail:{...line.SalesItemLineDetail,MarkupInfo:{Percent:25},UnitCostPrice:40}}]};
+  let served:unknown=detail,method="",path="";
+  globalThis.fetch=async(input,opts)=>{method=opts?.method??"";path=new URL(String(input)).pathname;return Response.json({Estimate:served})};
+  const enriched=await estimateDetail(list);
+  assert.equal(method,"GET");assert.ok(path.endsWith("/estimate/12"));
+  assert.equal(enriched.Line[0].Description,line.Description);assert.equal(enriched.Line[0].CostAmount,80);
+  assert.equal(line.CostAmount,undefined);
+  assert.equal(projectBooks([{...sold,raw:enriched}],[],[]).lines[0].reportedMarkup,25);
+  for(const changed of [{SyncToken:"6"},{ProjectRef:{value:"999"}},{CustomerRef:{value:"2"}},{TotalAmt:200},{Line:[rawLine("2",100,10)]}]){
+    served={...detail,...changed};assert.equal(await estimateDetail(list),list);
+  }
+  globalThis.fetch=async()=>Response.json({}, {status:403});
+  assert.equal(await estimateDetail(list),list);
+ }finally{
+   globalThis.fetch=send;globalThis.__p5Pool=old;
+   if(url===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=url;
+   if(oldKey===undefined)delete process.env.QBO_TOKEN_KEY;else process.env.QBO_TOKEN_KEY=oldKey;
+   await db.close();
+ }
+});
+test("a partial locked budget cannot silently combine unrelated estimate and budget costs",()=>{
+ const budget={id:"6",project:"802",updated:new Date().toISOString(),state:"LOCKED",
+  items:[budgetItem({sequenceId:"1",type:"ITEM",itemId:"1",quantity:1,unitCost:20})!,
+    budgetItem({sequenceId:"2",type:"ACCOUNT",amount:100})!]};
+ const result=projectBooks([sold],[],[],budget);
+ assert.equal(result.complete,false);assert.equal(result.projected,null);assert.equal(result.lines[0].cost,3000);
+});

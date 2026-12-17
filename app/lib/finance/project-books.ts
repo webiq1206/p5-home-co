@@ -3,32 +3,42 @@ import {createHash} from "node:crypto";
 import type { CostRow, BudgetLineView } from "./dashboard.ts";
 
 type Ref = {value?:string; name?:string};
-type Detail = { ItemRef?:Ref; Qty?:number; UnitPrice?:number; UnitCostPrice?:number; Line?:RawLine[] };
+type Numeric=number|string|null;
+type Markup={Percent?:Numeric};
+type Detail = { ItemRef?:Ref; Qty?:Numeric; UnitPrice?:Numeric; UnitCostPrice?:Numeric; CostAmount?:Numeric; MarkupInfo?:Markup; Line?:RawLine[] };
 type RawLine = {
-  Id?:string; DetailType?:string; Description?:string; Amount?:number; CostAmount?:number;
+  Id?:string; DetailType?:string; Description?:string; Amount?:number; CostAmount?:Numeric; MarkupInfo?:Markup;
   SalesItemLineDetail?:Detail; GroupLineDetail?:Detail;
   LinkedTxn?:{TxnId?:string; TxnType?:string; TxnLineId?:string}[];
 };
 export type SalesDoc = {
   txn_type:string; qbo_id:string; doc_number:string|null; total:string|null; balance:string|null;
-  raw:{Line?:RawLine[]; ProjectRef?:Ref; TxnStatus?:string; TotalCostAmount?:number;
+  raw:{Line?:RawLine[]; ProjectRef?:Ref; TxnStatus?:string; TotalCostAmount?:Numeric;
     Deposit?:number; UnappliedAmt?:number; CurrencyRef?:Ref; BudgetRef?:Ref; ProjectBudgetRef?:Ref;
     LinkedTxn?:{TxnId?:string;TxnType?:string}[]};
 };
-export type BudgetItem = {key:string; label:string; item:string; account:string; cost:number|null; price:number|null};
+export type BudgetItem = {key:string; label:string; item:string; account:string; cost:number|null; price:number|null; budgetItemName?:string; budgetUnit?:number|null; budgetQty?:number|null};
 export type NativeBudget = {id:string; project:string; state:string; items:BudgetItem[]; updated:string; archived?:boolean};
 type Source = {type:string; id:string; doc:string; amount:number; label:string};
 export type Item = BudgetItem & {
+  itemName:string; estimateUnit:number|null; estimateCost:number|null; reportedMarkup:number|null;
+  costCheck:string; division:string;
   source:string; docId:string; lineId:string; code:string; quantity:number|null; rate:number|null; detail:string;
   billed:number; collected:number; open:number; allocated:boolean; costs:CostRow[]; bills:Source[]; complete:boolean;
   actual:number; committed:number; paid:number; projection:number|null; target:number|null;
 };
+const decimal=(v:unknown):number|null=>{
+ if(typeof v!=="number"&&(typeof v!=="string"||!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v.trim())))return null;
+ const n=Number(v);
+ return Number.isFinite(n)&&Math.abs(n)<Number.MAX_SAFE_INTEGER/100?n:null;
+};
+const divOf=(s:string)=>s.match(/(?:^|:)\s*Div(?:ision)?\.?\s*(0\d|1\d|2[0-3])\b/i)?.[1]??"";
 const cents=(v:unknown)=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?null:Math.round(Number(v)*100);
 const cash=(v:unknown)=>cents(v)??0;
 const normalize=(s:string)=>s.toLowerCase().replace(/\s+/g," ").trim();
 const codeOf=(s:string)=>s.match(/\b\d{2}[-. ]\d{2}[-. ]\d{2}\b/)?.[0]?.replace(/[. ]/g,"-")??"";
 function empty(b:BudgetItem,source:string):Item {
-  return {...b,source,docId:"",lineId:"",code:codeOf(b.label),quantity:null,rate:null,detail:"",
+  return {...b,source,itemName:"",estimateUnit:null,estimateCost:null,reportedMarkup:null,costCheck:"",division:divOf(b.budgetItemName??"")||divOf(b.label),docId:"",lineId:"",code:codeOf(b.label),quantity:null,rate:null,detail:"",
     billed:0,collected:0,open:0,allocated:false,costs:[],bills:[],complete:false,actual:0,paid:0,
     committed:0,projection:null,target:null};
 }
@@ -42,12 +52,22 @@ function sales(doc:SalesDoc){
  const rows=unpack(doc.raw.Line??[]).map((l,i)=>{
   const d=l.SalesItemLineDetail;
   const label=l.Description?.trim()||d?.ItemRef?.name||(l.DetailType==="DiscountLineDetail"?"Discount":"Line "+(i+1));
-  const qty=d?.Qty??null;
-  const explicit=cents(l.CostAmount);
-  const cost=explicit??(qty!==null&&d?.UnitCostPrice!=null?cash(qty*d.UnitCostPrice):null);
+  const qty=decimal(d?.Qty);
+  const estimate=doc.txn_type==="Estimate";
+  const unit=estimate?decimal(d?.UnitCostPrice):null;
+  const total=estimate?cents(decimal(l.CostAmount??d?.CostAmount)):null;
+  // Multiply the original unit amount before rounding. Never backsolve costs from sales or markup.
+  const product=qty!==null&&unit!==null?cents(qty*unit):null;
+  const conflict=total!==null&&total!==0&&product!==null&&product!==0&&Math.abs(total-product)>1;
+  const cost=conflict?null:total||product||null;
   const v=empty({key:doc.txn_type+":"+doc.qbo_id+":"+i,label:label.split("\n")[0].slice(0,165),item:d?.ItemRef?.value??"",account:"",
    cost:cost===0?null:cost,price:l.Amount==null?null:amount(l)},name);
   v.detail=label;v.code=codeOf(label);v.lineId=String(l.Id??"");v.docId=doc.qbo_id;v.quantity=qty;v.rate=cents(d?.UnitPrice);
+  v.itemName=d?.ItemRef?.name??"";
+  v.division=divOf(v.itemName)||v.division||v.code.slice(0,2);
+  v.estimateUnit=unit;v.estimateCost=total||product||null;
+  v.reportedMarkup=estimate?decimal(d?.MarkupInfo?.Percent??l.MarkupInfo?.Percent):null;
+  if(conflict)v.costCheck="Unit cost times quantity differs from the line cost. Check the estimate.";
   return {v,l};
  });
  const diff=cash(doc.total)-rows.reduce((a,b)=>a+(b.v.price??0),0);
@@ -91,7 +111,17 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  const accepted=docs.filter(d=>d.txn_type==="Estimate"&&["Accepted","Closed"].includes(d.raw.TxnStatus??""));
  const quotes=docs.filter(d=>d.txn_type==="Estimate"&&d.raw.TxnStatus==="Pending").map(d=>({id:d.qbo_id,doc:d.doc_number??d.qbo_id,total:cash(d.total),lines:sales(d).map(l=>l.v)}));
  const notes=new Set<string>();
- const lines:Item[]=accepted.flatMap(d=>sales(d).map(({v})=>v));
+ const estimates=accepted.map(doc=>{
+   const rows=sales(doc).map(({v})=>v);
+   const header=cents(decimal(doc.raw.TotalCostAmount));
+   const sum=rows.reduce((n,v)=>n+(v.cost??0),0);
+   const priced=rows.filter(v=>v.price!==null&&v.price>0);
+   const covered=priced.filter(v=>v.cost!==null).length;
+   const conflict=rows.some(v=>!!v.costCheck)||(header!==null&&header>0&&header!==sum);
+   if(conflict)notes.add("QuickBooks estimate costs do not reconcile. Review the unit, line and estimate totals.");
+   return {rows,header,sum,conflict,covered,count:priced.length,id:doc.qbo_id,doc:doc.doc_number||doc.qbo_id};
+ });
+ const lines:Item[]=estimates.flatMap(d=>d.rows);
  const localRows=new Map<number,Item>();
  for(const l of local){
    const label=l.scope||l.title;
@@ -102,18 +132,24 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
    row.target=cents(l.projectedEntry);row.complete=l.progress==="complete";
    localRows.set(l.id,row);
  }
- const fresh=native&&Date.now()-Date.parse(native.updated)<36*3600000;
+ const fresh=!!native&&Date.now()-Date.parse(native.updated)<36*3600000;
  const locked=native?.state==="LOCKED"&&!native.archived&&fresh;
  const nativeCost=new Set<Item>();
- if(native&&locked){
+ // Do not splice an incomplete external budget into an otherwise reconciled estimate.
+ const usable=locked&&native.items.length>0&&native.items.every(b=>b.cost!==null||b.price!==null);
+ if(locked&&!usable)notes.add("The locked project budget has incomplete items. Check the budget connection and cost lines.");
+ if(native&&usable){
    const mapped=new Set<Item>();
    for(const b of native.items){
-     const hit=match(lines.filter(x=>!x.key.startsWith("budget:")),b.item,b.label,b.account);
+     const candidates=lines.filter(x=>!x.key.startsWith("budget:"));
+     const candidate=match(candidates,b.item,b.label,b.account);
+     const hit=candidate&&(!b.item||!candidate.item||candidate.item===b.item)?candidate:undefined;
      if(!hit||mapped.has(hit)){
-       const entry=empty(b,"QuickBooks budget "+native.id);
+       const entry=empty(b,"QuickBooks budget "+native.id);entry.itemName=b.budgetItemName??"";
        lines.push(entry);if(b.cost!==null)nativeCost.add(entry);continue;
      }
      mapped.add(hit);hit.account=b.account;
+     hit.division ||= divOf(b.budgetItemName??"");hit.budgetUnit=b.budgetUnit;hit.budgetQty=b.budgetQty;
      if(b.price!=null&&hit.price==null)hit.price=b.price;
      if(b.cost!=null){
        if(localRows.size&&[...localRows.values()].includes(hit)&&hit.cost!=null&&hit.cost!==b.cost){
@@ -203,7 +239,9 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  const independent=!!(locked&&!local.length&&nativeCost.size&&native!.items.every(b=>b.cost!==null||b.price!==null));
  const known=independent?[...nativeCost]:priced.filter(r=>r.cost!=null);
  const budget=known.reduce((n,r)=>n+r.cost!,0);
- const complete=known.length>0&&(independent||known.length===priced.length)&&budget>0&&
+ const balanced=estimates.every(d=>!d.conflict);
+ const complete=(!locked||usable)&&known.length>0&&(independent||(balanced&&priced.every(x=>x.cost!==null||
+    (x.key.startsWith("Estimate:")&&x.price!==null&&x.price<=0&&estimates.some(e=>e.id===x.docId&&e.header===e.sum&&e.sum>0)))))&&budget>0&&
   !docs.some(d=>d.raw.CurrencyRef?.value&&d.raw.CurrencyRef.value!=="USD")&&
   (!native||native.archived||native.state!=="LOCKED"||Date.now()-Date.parse(native.updated)<36*3600000);
  const unmatched=lines.length-priced.length;
@@ -216,6 +254,14 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  const totalPrice=accepted.reduce((n,d)=>n+cash(d.total),0);
  const minimum=costs.reduce((n,c)=>n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0);
  const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),0)):null;
- return {lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ const divisions=[...new Set(priced.map(v=>v.division).filter(Boolean))].sort().map(division=>{
+   const list=priced.filter(v=>v.division===division);
+   const source=independent?list.filter(v=>nativeCost.has(v)):list;
+   const price=list.reduce((n,v)=>n+(accepted.length&&!v.key.startsWith("Estimate:")?0:v.price??0),0);
+   const cost=(!locked||usable)&&(!native||native.state!=="LOCKED"||native.archived||fresh)&&source.length&&source.every(v=>v.cost!==null)&&(!independent||list.every(v=>nativeCost.has(v)))&&
+     (balanced||independent)?source.reduce((n,v)=>n+v.cost!,0):null;
+   return {division,price,cost,actual:list.reduce((n,v)=>n+v.actual,0),committed:list.reduce((n,v)=>n+v.committed,0)};
+ });
+ return {divisions,independent,estimates:estimates.map(({rows,...s})=>s),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 

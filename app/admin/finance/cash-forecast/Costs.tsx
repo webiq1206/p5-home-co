@@ -1,17 +1,15 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {day,month,money,sum,operatingJob,type Forecast,type Move,type Snapshot} from "./model.ts";
+import {day,month,money,sum,type Forecast,type Move,type Snapshot} from "./model.ts";
 import {Budget} from "./Budget.tsx";
 import {costName,type OperatingBudget} from "./cost-rules.ts";
 
 const keyCosts=["Payroll","Payroll tax","Benefits","Owner pay","Advertising","Subscription","Insurance"];
-export function gaps(d:Snapshot,base:Forecast){
+export function gaps(base:Forecast){
  const missing=keyCosts.filter(k=>!base.events.some(m=>m.kind===k && m.amount<0 && !["Allowance","Reserve hold"].includes(m.source)));
- const jobs=d.jobs.filter(j=>operatingJob(j)&&j.gross===null);
+
  const checks:string[]=[];
  if(missing.length)checks.push("Confirm dates and amounts for "+missing.map(costName).join(", ")+". Historical averages may be included.");
- if(jobs.length)checks.push(jobs.length+" active "+(jobs.length===1?"job needs":"jobs need")+" a complete cost budget. Cash includes known amounts only.");
- if(d.jobs.some(j=>!operatingJob(j)&&j.remaining>0))checks.push("Proposed job budgets stay outside cash until work starts or the job is confirmed.");
  if(!base.events.some(m=>m.kind==="Payroll" && m.amount<0 && m.source==="Operating plan" && m.repeat!=="Once"))
     checks.push("Payroll runs are unverified. Check paydays, employer costs and any labor already in job budgets.");
  return checks;
@@ -32,9 +30,9 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
  const total=-sum(out);
  const groups=[...new Set([...keyCosts,...company.map(m=>m.kind)])];
  const held=f.pending.filter(m=>m.amount<0);
- const missing=d.jobs.filter(j=>operatingJob(j)&&j.gross===null);
+ const missing=f.jobs.filter(j=>f.selected.has(j.id)&&j.gross===null);
  const schedule=(kind:string,job=0)=><button onClick={()=>add(kind,job)}>{scenario?"Test":"Add"} {job?"job cost":costName(kind).toLowerCase()}</button>;
- const jobList=[...d.jobs].sort((a,b)=>sum(jobs.filter(m=>m.job===a.id))-sum(jobs.filter(m=>m.job===b.id)));
+ const jobList=f.jobs.filter(j=>f.selected.has(j.id)||jobs.some(m=>m.job===j.id)).sort((a,b)=>sum(jobs.filter(m=>m.job===a.id))-sum(jobs.filter(m=>m.job===b.id)));
  const known=new Set(jobList.map(j=>j.id)),unassigned=jobs.filter(m=>!known.has(m.job));
  return <>
   <section className="cp-panel cp-expenses">
@@ -81,7 +79,7 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
     const rows=jobs.filter(m=>m.job===j.id);
     const incomplete=j.gross===null;
     return <details className="cp-detail" key={j.id}><summary><span className="cp-line"><span>{j.name}
-     <small>{incomplete?"Check budget":j.actual+j.remaining>j.budget?"Over budget":"Budget on file"}{!j.signed?" · Contract unconfirmed":""}</small></span>
+     <small>{incomplete?"Check budget":j.actual+j.remaining>j.budget?"Over budget":"Budget on file"}{" · "+j.stage}</small></span>
      <b>{!rows.length&&incomplete?"Check":money(-sum(rows))}</b></span></summary>
      <p>To date, {money(j.actual)} recorded and {money(j.paid)} paid. {incomplete?"Remaining cost is unverified.":"Estimated work remaining is "+money(j.remaining)+" across all dates."}</p>
      <div className="cp-actions">{schedule("Contractor",j.id)}<a href={"/admin/finance/projects/"+j.id+"?tab=lines"}>Check budget lines</a></div>

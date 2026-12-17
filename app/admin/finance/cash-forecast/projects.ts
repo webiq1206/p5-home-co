@@ -1,0 +1,100 @@
+import type {Book, Job, Move, Scenario, Snapshot} from "./model.ts";
+
+export const stages = ["Active", "Upcoming", "Potential", "Completed", "Cancelled"] as const;
+export type Stage = typeof stages[number];
+export type Decision = {id:number; stage:Stage; basis:string};
+export const confirmed = (stage:Stage) => stage === "Active" || stage === "Upcoming";
+export const projectUrl = (id:number, tab:"payments"|"setup"|"lines"|"costs") =>
+    "/admin/finance/projects/" + id + "?tab=" + tab;
+
+// Imported projects default to Active in the registry even before a bid is accepted.
+// An estimate, deposit or preconstruction invoice alone cannot authorize a build.
+export function classify(status:string, imported:boolean, contract:number, start:string, today:string):Stage {
+    if (status === "Cancelled") return "Cancelled";
+    if (["Closed","Warranty"].includes(status)) return "Completed";
+    if (imported || !["Active","Substantial Completion","Closeout","Deposit Pending","Ready to Start"].includes(status))
+        return "Potential";
+    if (["Deposit Pending","Ready to Start"].includes(status) || start > today) return "Upcoming";
+    return contract > 0 || status === "Active" ? "Active" : "Potential";
+}
+
+export function classifyJobs(jobs:Job[], book:Pick<Book,"decisions">) {
+    const byId = new Map(book.decisions?.map(x=>[x.id,x]));
+    return jobs.map(j=>{
+        const auto = j.stage ?? classify(j.status,false,j.contract,j.start,"9999-12-31");
+        const decision = byId.get(j.id);
+        const valid = !!decision && !!j.basis && decision.basis === j.basis;
+        const stage = valid ? decision.stage : auto;
+        return {...j, stage, reviewed:valid, stale:!!decision && !valid,
+            signed:confirmed(stage) && j.contract+j.approved>0};
+    });
+}
+export type ForecastJob = ReturnType<typeof classifyJobs>[number];
+export function enabled(j:ForecastJob, scenario?:Scenario) {
+    if (scenario?.cancel.includes(j.id)) return false;
+    return confirmed(j.stage) || (j.stage==="Potential" && !!scenario?.include?.includes(j.id));
+}
+export function keepObligation(m:Move) {
+    return m.source === "QuickBooks" || m.committed || m.simulation;
+}
+export type Issue = { job:number; title:string; detail:string; amount:number; action?:string; link?:string; move?:Move };
+export function collectIssues(d:Snapshot, jobs:ForecastJob[], selected:Set<number>, pending:Move[],
+                              exceptions:Move[], events:Move[], removed:Move[]) {
+    const issues:Issue[]=[];
+    for(const j of jobs){
+        const add=(title:string,detail:string,amount:number,tab:Parameters<typeof projectUrl>[1],action:string)=>{
+            issues.push({job:j.id,title,detail,amount,link:projectUrl(j.id,tab),action});
+        };
+        if(j.stale || (!j.reviewed && j.stage==="Potential" && (j.accepted || j.contract>0 || j.collected>0 || j.committed>0 || j.status==="On Hold"))){
+            issues.push({job:j.id,title:j.stale?"Project details changed":"Check signed scope",
+                detail:j.accepted?"QuickBooks shows acceptance. Confirm the signed phase and price in Jobs.":"Verify the contract before including future work.",
+                amount:Math.max(j.contract+j.approved-j.collected,0)});
+        }
+        if(!selected.has(j.id)) continue;
+        if(d.moves.some(m=>m.job===j.id&&m.source==="Invoice note"))
+            add("Confirm contract milestones","Amounts from an invoice note are provisional. Enter the signed schedule to replace them.",0,"payments","Review milestones");
+        const preview=j.stage==="Potential";
+        const room=Math.max(0,Math.min(j.unbilled,j.contract+j.approved-j.collected-j.open));
+        if(!preview && !j.signed)
+            add("Contract amount missing","Only posted receipts and known costs are available.",0,"setup","Check contract");
+        if(j.gross===null)
+            add("Cost budget incomplete","Unpriced work can overstate closing cash.",Math.max(0,j.remaining),"lines","Review budget");
+        if(j.remaining>j.committed && (!j.finish || j.finish<d.today || j.finish<j.start))
+            add("Check finish date","Undated work is estimated over 13 weeks.",j.remaining-j.committed,"setup","Set job dates");
+        if(j.stage==="Upcoming" && (!j.start || j.start<d.today))
+            add("Start date needed","Undated costs can begin too early.",j.remaining,"setup","Set job dates");
+        const scheduled=d.moves.filter(m=>m.job===j.id && (m.source==="Milestone"||m.source==="Invoice note")).reduce((s,m)=>s+m.amount,0);
+        if(room>scheduled && !preview)
+            add("Missing payment schedule","This unbilled amount is outside projected receipts. Add the contract milestones.",room-scheduled,"payments","Add milestones");
+        if(j.capped)
+            add("Check milestone amounts","Scheduled payments exceed the amount still to bill. Excess excluded.",j.capped,"payments","Reconcile draws");
+        if(preview && !events.concat(pending).some(m=>m.job===j.id && m.amount>0 && m.source!=="QuickBooks"))
+            issues.push({job:j.id,title:"No scenario receipts",detail:"Choose a quote or add the expected payments to this scenario.",amount:room||j.offer||0});
+        if(preview && !events.some(m=>m.job===j.id&&m.amount<0))
+            issues.push({job:j.id,title:"No scenario costs",detail:"Add estimated project costs before comparing cash.",amount:0});
+    }
+    for(const m of pending) issues.push({job:m.job,move:m,title:m.label,amount:Math.abs(m.amount),
+        detail:m.source==="Invoice note"?"Check the invoice terms against the contract, then set a collection date. Excluded until dated.":m.source==="Possible duplicate"?"Possible duplicate. Excluded until reviewed.":m.amount>0?"Excluded from receipts until you set a collection date.":"Excluded until you check the payment date."});
+    for(const m of exceptions) issues.push({job:m.job,move:m,title:m.label,amount:Math.abs(m.amount),
+        detail:"Past due. Reserved today until you set a payment date."});
+    for(const m of events) if(m.needsDate && !m.retimed && !exceptions.some(x=>x.id===m.id))
+        issues.push({job:m.job,move:m,title:m.label,amount:Math.abs(m.amount),
+            detail:m.amount>0?"Collection date is estimated. Confirm when cash will arrive.":"Payment date is estimated. Confirm when cash will leave."});
+    for(const m of removed) if(keepObligation(m) && !m.simulation)
+        issues.push({job:m.job,title:m.label,amount:Math.abs(m.amount),detail:"An existing timing edit excludes this obligation. Reset it in Plans.",action:"Review exclusions"});
+    return issues.sort((a,b)=>b.amount-a.amount || a.title.localeCompare(b.title));
+}
+
+// Read only explicitly numbered, conditional installments. Do not send the
+// private memo to the browser, infer dates, or combine conflicting schedules.
+export function installmentHints(note:string, room:number) {
+    const result:{number:number;amount:number}[]=[];
+    if (!room || !note || /void|superseded|do not use|cancelled/i.test(note)) return [];
+    for (const match of note.matchAll(/^\s*Payment +(\d+) *: *\$((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2})?) +(?:after|upon|when)\b/gim)) {
+        const number=Number(match[1]),amount=Math.round(Number(match[2].replaceAll(",",""))*100);
+        if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(number)||amount<=0||!number||
+            (result.length && number!==result[result.length-1].number+1))return [];
+        result.push({number,amount});
+    }
+    return result.reduce((s,x)=>s+x.amount,0)===room ? result : [];
+}

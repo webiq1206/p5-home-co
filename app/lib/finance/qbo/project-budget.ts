@@ -23,15 +23,16 @@ export function budgetItem(r:Detail,account?:string):BudgetItem|null{
  const amount=number(r.amount),qty=number(r.quantity),unit=number(r.unitCost);
  const cost=spend&&amount!==null?Math.round(amount*100):r.type==="ITEM"&&unit!==null&&qty!==null?Math.round(unit*qty*100):null;
  return {key:"budget:"+r.sequenceId,label:r.description||"Budget line "+r.sequenceId,item:String(r.itemId??""),account:String(r.accountId??""),
- cost:cost===0?null:cost,price:income&&amount!==null?Math.round(amount*100):null};
+ budgetQty:qty,budgetUnit:unit,cost:cost===0?null:cost,price:income&&amount!==null?Math.round(amount*100):null};
 }
-export type ProjectLink={customer:string;project:string;budget:string;realm:string;parent:string;connected:boolean};
+export type ProjectLink={customer:string;project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean};
 export async function projectLink(customer:string):Promise<ProjectLink>{
- const row=await queryOne<{project:string;budget:string;realm:string;parent:string;connected:boolean}>(`
-  SELECT c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
+ const row=await queryOne<{project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean}>(`
+  SELECT a.raw->>'authorized'='true' AS "projectsEnabled",c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
   coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project,CASE WHEN source.distinct_projects=0 AND directory.synced_at>now()-interval '36 hours' THEN directory.raw->'pairs'->>c.qbo_id END) AS project,
   coalesce(c.raw#>>'{ProjectBudgetRef,value}',c.raw#>>'{BudgetRef,value}',source.budget) AS budget
   FROM qbo_customer c LEFT JOIN qbo_connection cn ON cn.id=1
+  LEFT JOIN qbo_report a ON a.report_key='project-access:'||cn.realm_id
   LEFT JOIN qbo_report directory ON directory.report_key='project-directory:'||cn.realm_id
   LEFT JOIN LATERAL (SELECT
     count(DISTINCT raw#>>'{ProjectRef,value}') AS distinct_projects,
@@ -39,7 +40,7 @@ export async function projectLink(customer:string):Promise<ProjectLink>{
     CASE WHEN count(DISTINCT raw#>>'{ProjectBudgetRef,value}')=1 THEN min(raw#>>'{ProjectBudgetRef,value}') END AS budget
     FROM qbo_txn WHERE customer_qbo_id=c.qbo_id AND txn_type IN ('Invoice','Estimate')) source ON true
   WHERE c.qbo_id=$1`,[customer]);
- return {customer,project:row?.project??"",budget:row?.budget??"",realm:row?.realm??"",parent:row?.parent??"",connected:!!row?.connected};
+ return {customer,projectsEnabled:!!row?.projectsEnabled,project:row?.project??"",budget:row?.budget??"",realm:row?.realm??"",parent:row?.parent??"",connected:!!row?.connected};
 }
 const key=(link:ProjectLink)=>"project-budget:"+link.realm+":"+link.customer;
 export async function storedBudget(link:ProjectLink){
@@ -54,6 +55,10 @@ export async function downloadBudget(link:ProjectLink,id:string){
  const url=process.env.QBO_ENV==="sandbox"?"https://qb-sandbox.api.intuit.com/graphql":"https://qb.api.intuit.com/graphql";
  const accounts=await query<{qbo_id:string;account_type:string}>("SELECT qbo_id,account_type FROM qbo_account");
  const types=new Map(accounts.map(a=>[a.qbo_id,a.account_type]));
+ const names=await query<{id:string;name:string}>(`SELECT item_qbo_id AS id,min(item_name) AS name
+   FROM qbo_txn_line WHERE item_qbo_id IS NOT NULL AND item_name IS NOT NULL
+   GROUP BY item_qbo_id HAVING count(DISTINCT item_name)=1`);
+ const itemNames=new Map(names.map(n=>[n.id,n.name]));
  const items:BudgetItem[]=[],seen=new Set<string>();
  let after:string|null=null,version:string|undefined;
  for(let i=0;i<100;i++){
@@ -72,7 +77,7 @@ export async function downloadBudget(link:ProjectLink,id:string){
      if(!node.sequenceId||seen.has(node.sequenceId))throw Error("changed");
      seen.add(node.sequenceId);
      const row=budgetItem(node,types.get(String(node.accountId)));
-     if(row)items.push(row);
+     if(row)items.push({...row,budgetItemName:itemNames.get(row.item)});
    }
    if(!page.pageInfo.hasNextPage){
      if(page.totalCount!=null&&seen.size!==page.totalCount)throw Error("changed");

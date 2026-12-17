@@ -91,7 +91,7 @@ export type ProjectView = {
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
   companyOverheadRateUsed: number;
-  books?:ReturnType<typeof projectBooks> & {connected:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
+  books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
@@ -318,7 +318,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     const parentPayments=parent.filter(x=>x.txn_type==="Payment").map(x=>({...x,
         raw:{...x.raw,UnappliedAmt:0},total:String(Number(x.total)-Number(x.raw.UnappliedAmt??0))}));
     books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed",mapping?.next??{}),mapVersion:mapping?.id??"0",
-      connected:link.connected,project:link.project,budgetId:native?.id||link.budget||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
+      connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;
   }
@@ -378,6 +378,8 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
   });
 
   const warnings = marginWarnings(result);
+  if(books?.complete&&!useImported&&result.revisedBudget!==books.budget/100)
+    warnings.unshift({level:"watch",text:"P5 budget differs from QuickBooks. Review the job budget before using margins."});
   if(books&&(!result.revisedBudget||lines.some(l=>l.budget===null))){
     warnings.unshift({level:"watch",text:"Cost budget incomplete. Review QuickBooks line items before using margins."});
   }
@@ -475,7 +477,7 @@ const addDays = (iso: string, days: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
-export async function loadCompany(settings: FinanceSettings): Promise<CompanyView> {
+export async function loadCompany(settings: FinanceSettings, options: { forecast?: boolean } = {}): Promise<CompanyView> {
   const [cash, pnl, liabilityRows, ar, ap, owners, sync, openInv, openBill, counts] = await Promise.all([
     cashPosition(),
     loadPnl(),
@@ -506,7 +508,10 @@ export async function loadCompany(settings: FinanceSettings): Promise<CompanyVie
               (SELECT count(*) FROM owner_record WHERE effective_to IS NULL) AS owners`).catch(() => null),
   ]);
 
-  const projects = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0);
+  const portfolio = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, {all: options.forecast});
+  // Closed jobs retain real payable and receivable attribution. Keep historic
+  // budgets out of the existing company position and overhead calculation.
+  const projects = options.forecast ? portfolio.filter(p=>OPEN_STATUSES.includes(p.head.status)) : portfolio;
   const liabilities = liabilityBreakdown(liabilityRows.map((a) => ({
     qboId: a.qbo_id, name: a.name, accountType: a.account_type, subType: a.sub_type, balance: n(a.current_balance),
   })));
@@ -604,18 +609,18 @@ export async function loadCompany(settings: FinanceSettings): Promise<CompanyVie
 
   const gaps: string[] = [];
   if (!pnl) gaps.push("Profit and overhead have not been read from QuickBooks yet. Tap Update now.");
-  if (!projects.length) gaps.push("No open jobs yet. They appear by themselves from QuickBooks projects.");
+  if (!options.forecast && !projects.length) gaps.push("No open jobs yet. They appear by themselves from QuickBooks projects.");
   const noBudget = projects.filter((p) => p.result.revisedBudget === 0 && p.result.revisedContract > 0).length;
-  if (noBudget) gaps.push(`${noBudget} job${noBudget === 1 ? " has" : "s have"} no budget, so ${noBudget === 1 ? "its" : "their"} profit cannot be worked out. Open ${noBudget === 1 ? "it" : "each"} and set one.`);
+  if (!options.forecast && noBudget) gaps.push(`${noBudget} job${noBudget === 1 ? " has" : "s have"} no budget, so ${noBudget === 1 ? "its" : "their"} profit cannot be worked out. Open ${noBudget === 1 ? "it" : "each"} and set one.`);
   const noContract = projects.filter((p) => p.result.revisedContract === 0).length;
-  if (noContract) gaps.push(`${noContract} job${noContract === 1 ? " has" : "s have"} no contract amount. Mark the estimate accepted in QuickBooks, or enter it on the job.`);
+  if (!options.forecast && noContract) gaps.push(`${noContract} job${noContract === 1 ? " has" : "s have"} no contract amount. Mark the estimate accepted in QuickBooks, or enter it on the job.`);
   if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} job cost${n(counts?.unplaced) === 1 ? "" : "s"} in QuickBooks ${n(counts?.unplaced) === 1 ? "has" : "have"} no project chosen, so no job shows ${n(counts?.unplaced) === 1 ? "it" : "them"}.`);
   if (n(counts?.owners) === 0) gaps.push("Owner pay has not been entered yet (Company, then Owners).");
   if (!settings.reserves.minimumOperatingReserveConfirmed) gaps.push("The safety cushion has not been set, so it counts as zero.");
   if (!settings.taxReserve.rateConfirmedByCpa) gaps.push(`The tax set-aside uses ${Math.round(settings.taxReserve.rate * 100)}% of profit until the CPA confirms the rate.`);
 
   return {
-    cash, liabilities, position, pnl, projects,
+    cash, liabilities, position, pnl, projects:portfolio,
     openInvoices: n(ar?.open), overdueInvoices: n(ar?.overdue), openBills: n(ap?.open), overdueBills: n(ap?.overdue),
     ownerWeeklyPay, monthlyOwnerPay, taxReserveRequired, taxBasis, ytdNetIncome, outlook,
     lastSync: { at: sync?.finished_at ?? null, status: sync?.status ?? null },

@@ -96,6 +96,32 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         assert.equal(sum(rolled.events.filter(m=>m.kind==="Purchase order")),-110000);
         assert.equal(sum(rolled.events.filter(m=>m.job===1 && m.amount<0)),-660000);
         assert.equal(rolled.events.some(m=>m.source==="Milestone"),false);
+        // The registry labels imported project customers Active by default.
+        // Invoices and orders remain real, even with no signed project.
+        await db.exec("UPDATE p5_project SET origin='quickbooks',contract_amount=10000");
+        const imported=await readSources();
+        const unconfirmed=plan(imported,defaults(),"Expected");
+        assert.equal(unconfirmed.jobs[0].stage,"Potential");
+        assert.equal(sum(unconfirmed.events.filter(m=>m.job===1&&m.amount>0)),150000);
+        assert.equal(sum(unconfirmed.events.filter(m=>m.job===1&&m.amount<0)),-170000);
+        const reviewed=defaults();
+        reviewed.decisions=[{id:1,stage:"Upcoming",basis:imported.jobs[0].basis!}];
+        assert.ok((await commitPlan(1,(await readPlan()).version,reviewed)).ok);
+        const verified=plan(imported,(await readPlan()).book,"Expected");
+        assert.equal(sum(verified.events.filter(m=>m.job===1&&m.amount>0)),750000);
+        await db.exec("UPDATE project_milestone SET amount=8500 WHERE qbo_invoice_id IS NULL");
+        const limited=plan(await readSources(),reviewed,"Expected");
+        assert.equal(limited.jobs[0].capped,250000);
+        assert.equal(sum(limited.events.filter(m=>m.job===1&&m.amount>0)),750000);
+        await db.exec("UPDATE p5_project SET status='Closed'");
+        const closed=plan(await readSources(),reviewed,"Expected");
+        assert.equal(closed.jobs[0].stage,"Completed");
+        assert.ok(closed.jobs[0].stale);
+        assert.equal(sum(closed.events.filter(m=>m.job===1&&m.amount>0)),150000);
+        assert.equal(sum(closed.events.filter(m=>m.job===1&&m.amount<0)),-170000);
+        await db.exec("UPDATE qbo_txn SET balance=0 WHERE txn_type IN ('Invoice','Bill')");
+        const paid=plan(await readSources(),reviewed,"Expected");
+        assert.equal(paid.events.filter(m=>["Invoice","Bill"].includes(m.kind)).length,0);
         await db.exec("UPDATE qbo_connection SET realm_id='another'");
         assert.equal((await readSources()).moves.some(m=>m.template),false);
     }

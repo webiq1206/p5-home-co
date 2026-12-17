@@ -1,3 +1,4 @@
+import {estimateDetail} from "./estimate-detail.ts";
 import {queryOne,transaction} from "../../db.ts";
 import {explodeLines,storeLines} from "./lines.ts";
 import {qboQueryAll} from "./client.ts";
@@ -14,7 +15,7 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
  const link=await projectLink(job.qbo_customer_id);
  if(!link.connected)throw Error("connection");
  const prior=await storedBudget(link);
- const target=budgetId||prior?.id||link.budget;
+ let target=budgetId||prior?.id||link.budget;
  let count=0;
  if(!budgetOnly){
   const started=new Date();
@@ -29,7 +30,7 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
     const lines=explodeLines(type,r);
     if(direct||(link.project&&r.Line?.some(l=>l.ProjectRef?.value===link.project))||lines.some(l=>l.customerId===link.customer)||
       ((type==="Payment"||type==="Estimate")&&link.parent&&r.CustomerRef?.value===link.parent&&!r.ProjectRef?.value)){
-       changed.push({type,r});
+       changed.push({type,r:type==='Estimate'&&direct?await estimateDetail(r):r});
     }
    }
   }
@@ -56,6 +57,7 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
        ["project-check:"+link.realm+":"+link.customer,JSON.stringify({count})]);
   });
  }
+ if(!target&&!budgetOnly)target=(await projectLink(link.customer)).budget;
  if(budgetOnly&&!target)throw Error("link");
  let budget="";
  if(target){
