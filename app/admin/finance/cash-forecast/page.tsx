@@ -1,16 +1,11 @@
-import { redirect } from "next/navigation";
-import { getSessionUser } from "../../../lib/auth.ts";
-import { authorized, readPlan } from "./store.ts";
+import { requireFinanceViewer } from "../../page-access.ts";
+import { readPlan } from "./store.ts";
 import { readSources } from "./sources.ts";
 import Planner from "./Planner.tsx";
 import "./planner.css";
 export const dynamic = "force-dynamic";
 export default async function CashForecastPage() {
-    const user = await getSessionUser();
-    if (!user)
-        redirect("/admin/login");
-    if (!authorized(user))
-        redirect("/admin");
+    const user = await requireFinanceViewer();
     try {
         const [data, initial] = await Promise.all([readSources(), readPlan()]);
         return <Planner data={data} initial={{ ...initial, viewer: user.id }}/>;

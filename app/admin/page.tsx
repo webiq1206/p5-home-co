@@ -501,7 +501,9 @@ function OwnerToday({p,leads}:{p:FinancePulse;leads:LeadPulse|null}){
  </div>
 }
 export default async function AdminDashboard() {
-  // Diagnose first, so a setup problem explains itself rather than surfacing
+  const user = await getSessionUser();
+  if (!user) redirect("/admin/login");
+  // Check database readiness after sign-in, so a setup problem explains itself rather than surfacing
   // as an unexplained 500 further down.
   const health = await checkDatabase();
   if (!health.ok) {
@@ -521,8 +523,6 @@ export default async function AdminDashboard() {
     );
   }
 
-  const user = await getSessionUser();
-  if (!user) redirect("/admin/login");
 
   const finance = canSeeFinance(user.role);
   const settings = await loadSettings();

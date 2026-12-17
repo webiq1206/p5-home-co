@@ -140,6 +140,8 @@ function Card({ card, timeZone, now }: { card: LeadCard; timeZone: string; now: 
 }
 
 export default async function LeadManagerBoard() {
+  const user = await getSessionUser();
+  if (!user) redirect("/admin/login");
   // Diagnose before doing anything else, so a setup problem explains itself
   // rather than surfacing as an unexplained 500 further down.
   const health = await checkDatabase();
@@ -147,8 +149,6 @@ export default async function LeadManagerBoard() {
     return <SetupNotice title={health.problem} body={health.detail} />;
   }
 
-  const user = await getSessionUser();
-  if (!user) redirect("/admin/login");
 
   const now = new Date();
   const restrictTo = seesAllLeads(user.role) ? null : user.id;

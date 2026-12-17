@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Bills & Payments (S99-S111): open AP, aged, with holds shown where they
  * apply. A held vendor's bills are still real payables - they are simply not
@@ -12,6 +13,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function BillsPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

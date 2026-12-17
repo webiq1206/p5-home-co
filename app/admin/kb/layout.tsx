@@ -1,3 +1,4 @@
+import { requireStaffViewer } from "../page-access.ts";
 /**
  * Knowledge Center layout and gate.
  *
@@ -10,15 +11,12 @@
  */
 
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
-import { getSessionUser } from "../../lib/auth.ts";
 import AdminChrome from "../AdminChrome.tsx";
 import "./kb.css";
 
 export default async function KbLayout({ children }: { children: React.ReactNode }) {
-  const user = await getSessionUser();
-  if (!user) redirect("/admin/login");
+  const user = await requireStaffViewer();
 
   return (
     <>

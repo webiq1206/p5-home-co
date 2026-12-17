@@ -1,3 +1,4 @@
+import { requireStaffViewer } from "../page-access.ts";
 /**
  * Knowledge Center home: search, Ask P5, the section grid, and an honest
  * freshness banner when any page is flagged by the drift check.
@@ -11,6 +12,7 @@ import { loadArticleStates } from "../../lib/kb/state.ts";
 export const dynamic = "force-dynamic";
 
 export default async function KbHome() {
+  await requireStaffViewer();
   const states = await loadArticleStates();
   const flagged = ALL_ARTICLES.filter((a) => states.get(a.slug)?.flagged);
 

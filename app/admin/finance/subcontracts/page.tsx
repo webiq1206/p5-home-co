@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Subcontracts (S91-S98): the commitment a vendor's invoices draw against.
  *
@@ -14,6 +15,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function SubcontractsPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

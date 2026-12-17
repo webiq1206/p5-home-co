@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * QuickBooks data quality (S214).
  *
@@ -12,7 +13,6 @@
 
 import Link from "next/link";
 
-import { getSessionUser } from "../../../lib/auth.ts";
 import { checkDatabase, describeSchemaError, query } from "../../../lib/db.ts";
 import { isQboConnected } from "../../../lib/finance/qbo/oauth.ts";
 import { lastAuditRun } from "../../../lib/finance/qbo/audit-scan.ts";
@@ -63,6 +63,7 @@ type OpenFinding = {
 };
 
 export default async function DataQualityPage() {
+  const user = await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (
@@ -85,7 +86,7 @@ export default async function DataQualityPage() {
   let findings: OpenFinding[] = [];
   let schemaProblem: { problem: string; detail: string } | null = null;
 
-  const [user, connected] = await Promise.all([getSessionUser(), isQboConnected()]);
+  const connected = await isQboConnected();
 
   try {
     [lastRun, findings] = await Promise.all([

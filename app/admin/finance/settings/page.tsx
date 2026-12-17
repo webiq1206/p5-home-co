@@ -1,10 +1,10 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Finance settings (S106, S125, S140, S208): the decision register made
  * concrete. Every number here is policy the engines read - nothing is
  * hardcoded at a call site.
  */
 
-import { getSessionUser } from "../../../lib/auth.ts";
 import { checkDatabase } from "../../../lib/db.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
 import { updateReserves } from "../actions.ts";
@@ -13,6 +13,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
+  const user = await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (
@@ -26,7 +27,6 @@ export default async function SettingsPage() {
     );
   }
 
-  const user = await getSessionUser();
   const s = await loadFinanceSettings();
   const isAdmin = user?.role === "administrator";
 

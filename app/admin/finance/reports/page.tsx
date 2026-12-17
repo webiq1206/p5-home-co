@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Reports (S177-S190): the WIP schedule, backlog, aging, and what the
  * scheduler has actually produced.
@@ -18,6 +19,7 @@ function pct(fraction: number): string {
 }
 
 export default async function ReportsPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

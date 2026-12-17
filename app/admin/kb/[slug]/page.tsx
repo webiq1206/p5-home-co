@@ -1,3 +1,4 @@
+import { requireStaffViewer } from "../../page-access.ts";
 /**
  * One Knowledge Center article: last-verified badge, drift flag when the
  * live systems disagree with the page, the content, and prev/next within
@@ -28,6 +29,7 @@ export default async function KbArticlePage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  await requireStaffViewer();
   const { slug } = await params;
   const article = getArticle(slug);
   if (!article) notFound();

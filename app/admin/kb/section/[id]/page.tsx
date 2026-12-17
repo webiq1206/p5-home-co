@@ -1,3 +1,4 @@
+import { requireStaffViewer } from "../../../page-access.ts";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -12,6 +13,7 @@ export default async function KbSection({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireStaffViewer();
   const { id } = await params;
   const section = SECTIONS.find((s) => s.id === (id as SectionId));
   if (!section) notFound();

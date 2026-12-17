@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Contracts and documents (S215).
  *
@@ -57,7 +58,8 @@ const CATEGORIES: {
   },
 ];
 
-export default function ContractsPage() {
+export default async function ContractsPage() {
+  await requireFinanceViewer();
   const unreviewed = awaitingReview();
   const risky = loadBearingClauses();
 

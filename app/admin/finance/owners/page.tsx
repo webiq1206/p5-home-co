@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Owner Center (S193): ownership, compensation, reimbursement pipeline.
  * Visible to finance roles only (layout gate); amounts stay configuration.
@@ -10,6 +11,7 @@ import { money, ownerBoard } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function OwnersPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (
