@@ -1,0 +1,101 @@
+import {query,queryOne} from "../../db.ts";
+import {getFreshAccessToken} from "./oauth.ts";
+import type {BudgetItem,NativeBudget} from "../project-books.ts";
+
+type Detail={sequenceId:string;type:string;itemId?:string;accountId?:string;description?:string;amount?:number|string|null;quantity?:number|string|null;unitCost?:number|string|null};
+type Page={budgetId:string;budgetType:string;linkedEntityId:string;deleted:boolean;state:string;syncToken:string;viewSettings?:{archived?:boolean};
+ budgetDetailsPaginated:{edges:{node:Detail}[];totalCount:number;pageInfo:{hasNextPage:boolean;endCursor:string|null}}};
+const document=`query JobBudget($id:ID!,$page:BusinessPlanning_FetchBudgetDetailsInput){
+ businessPlanningBudget(budgetId:$id){
+   budgetId budgetType linkedEntityId deleted state syncToken viewSettings{archived}
+   budgetDetailsPaginated(budgetDetailsInput:$page){
+     edges{node{sequenceId type itemId accountId description quantity unitCost amount}}
+     totalCount pageInfo{hasNextPage endCursor}
+   }
+ }
+}`;
+const identifier=/^[0-9]{1,30}$/;
+const number=(n:unknown)=>n==null||n===""||!Number.isFinite(Number(n))?null:Number(n);
+export function budgetItem(r:Detail,account?:string):BudgetItem|null{
+ if(!["ITEM","ACCOUNT"].includes(r.type))return null;
+ const income=["Income","Other Income"].includes(account??"");
+ const spend=["Expense","Cost of Goods Sold","Other Expense"].includes(account??"");
+ const amount=number(r.amount),qty=number(r.quantity),unit=number(r.unitCost);
+ const cost=spend&&amount!==null?Math.round(amount*100):r.type==="ITEM"&&unit!==null&&qty!==null?Math.round(unit*qty*100):null;
+ return {key:"budget:"+r.sequenceId,label:r.description||"Budget line "+r.sequenceId,item:String(r.itemId??""),account:String(r.accountId??""),
+ cost:cost===0?null:cost,price:income&&amount!==null?Math.round(amount*100):null};
+}
+export type ProjectLink={customer:string;project:string;budget:string;realm:string;parent:string;connected:boolean};
+export async function projectLink(customer:string):Promise<ProjectLink>{
+ const row=await queryOne<{project:string;budget:string;realm:string;parent:string;connected:boolean}>(`
+  SELECT c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
+  coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project,CASE WHEN source.distinct_projects=0 AND directory.synced_at>now()-interval '36 hours' THEN directory.raw->'pairs'->>c.qbo_id END) AS project,
+  coalesce(c.raw#>>'{ProjectBudgetRef,value}',c.raw#>>'{BudgetRef,value}',source.budget) AS budget
+  FROM qbo_customer c LEFT JOIN qbo_connection cn ON cn.id=1
+  LEFT JOIN qbo_report directory ON directory.report_key='project-directory:'||cn.realm_id
+  LEFT JOIN LATERAL (SELECT
+    count(DISTINCT raw#>>'{ProjectRef,value}') AS distinct_projects,
+    CASE WHEN count(DISTINCT raw#>>'{ProjectRef,value}')=1 THEN min(raw#>>'{ProjectRef,value}') END AS project,
+    CASE WHEN count(DISTINCT raw#>>'{ProjectBudgetRef,value}')=1 THEN min(raw#>>'{ProjectBudgetRef,value}') END AS budget
+    FROM qbo_txn WHERE customer_qbo_id=c.qbo_id AND txn_type IN ('Invoice','Estimate')) source ON true
+  WHERE c.qbo_id=$1`,[customer]);
+ return {customer,project:row?.project??"",budget:row?.budget??"",realm:row?.realm??"",parent:row?.parent??"",connected:!!row?.connected};
+}
+const key=(link:ProjectLink)=>"project-budget:"+link.realm+":"+link.customer;
+export async function storedBudget(link:ProjectLink){
+ if(!link.project||!link.realm)return null;
+ const r=await queryOne<{raw:NativeBudget}>(`SELECT raw FROM qbo_report WHERE report_key=$1`,[key(link)]);
+ return r?.raw?.project===link.project?r.raw:null;
+}
+export async function downloadBudget(link:ProjectLink,id:string){
+ if(!identifier.test(id)||!identifier.test(link.project))throw Error("link");
+ const token=await getFreshAccessToken();
+ if(!token||token.realmId!==link.realm)throw Error("connection");
+ const url=process.env.QBO_ENV==="sandbox"?"https://qb-sandbox.api.intuit.com/graphql":"https://qb.api.intuit.com/graphql";
+ const accounts=await query<{qbo_id:string;account_type:string}>("SELECT qbo_id,account_type FROM qbo_account");
+ const types=new Map(accounts.map(a=>[a.qbo_id,a.account_type]));
+ const items:BudgetItem[]=[],seen=new Set<string>();
+ let after:string|null=null,version:string|undefined;
+ for(let i=0;i<100;i++){
+   const res=await fetch(url,{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000),
+     headers:{Authorization:"Bearer "+token.accessToken,"Content-Type":"application/json",Accept:"application/json"},
+     body:JSON.stringify({query:document,variables:{id,page:{first:100,after}}})});
+   if(!res.ok)throw Error(res.status===403?"permission":"provider");
+   const result=await res.json() as {errors?:unknown[];data?:{businessPlanningBudget?:Page}};
+   const b:Page|undefined=result.data?.businessPlanningBudget;
+   if(result.errors?.length||!b)throw Error("permission");
+   if(String(b.budgetId)!==id||b.budgetType!=="PROJECT"||String(b.linkedEntityId)!==link.project)throw Error("link");
+   if(i&&version!==b.syncToken)throw Error("changed");
+   version=b.syncToken;
+   const page:Page["budgetDetailsPaginated"]=b.budgetDetailsPaginated;
+   for(const {node} of page.edges){
+     if(!node.sequenceId||seen.has(node.sequenceId))throw Error("changed");
+     seen.add(node.sequenceId);
+     const row=budgetItem(node,types.get(String(node.accountId)));
+     if(row)items.push(row);
+   }
+   if(!page.pageInfo.hasNextPage){
+     if(page.totalCount!=null&&seen.size!==page.totalCount)throw Error("changed");
+     const raw:NativeBudget={project:link.project,id,updated:new Date().toISOString(),state:b.state,archived:!!(b.deleted||b.viewSettings?.archived),items};
+     await query(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES ($1,$2::jsonb,now())
+       ON CONFLICT(report_key) DO UPDATE SET raw=EXCLUDED.raw,synced_at=now()`,[key(link),JSON.stringify(raw)]);
+     return raw;
+   }
+   if(!page.pageInfo.endCursor||page.pageInfo.endCursor===after)throw Error("changed");
+   after=page.pageInfo.endCursor;
+ }
+ throw Error("limit");
+}
+export async function refreshBudgets(){
+ const jobs=await query<{qbo_customer_id:string}>("SELECT DISTINCT qbo_customer_id FROM p5_project WHERE qbo_customer_id IS NOT NULL AND status NOT IN ('Closed','Cancelled')");
+ let updated=0,failed=0;
+ for(const j of jobs){
+   try{
+     const link=await projectLink(j.qbo_customer_id);
+     const prior=await storedBudget(link);
+     const id=prior?.id||link.budget;
+     if(id&&link.connected&&link.project){await downloadBudget(link,id);updated++}
+   }catch{failed++}
+ }
+ return {updated,failed};
+}

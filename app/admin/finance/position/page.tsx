@@ -23,7 +23,7 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 
 function read(v: CompanyView) {
   const p = v.position;
-  const active = v.projects.filter((x) => x.result.revisedContract > 0);
+  const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.companyOverheadRateUsed>0);
   const losing = active.filter((x) => x.result.projectedGrossProfit < 0);
   const underFloor = active.filter((x) => x.result.projectedNetPct !== null && x.result.projectedNetPct < 15 && x.result.projectedGrossProfit >= 0);
   const over = active.filter((x) => x.result.revisedBudget > 0 && x.result.budgetVariance < 0);
@@ -64,6 +64,7 @@ function read(v: CompanyView) {
       : { ok: false, head: "Not from free cash", text: `${usd(p.availableToOperate)} is free against ${usd(v.monthlyOwnerPay)} a month of owner pay. Paying it would use money held for customers or owed to others.` }
     : { ok: null, head: "Not known yet", text: "Owner pay and overhead have not been read from QuickBooks yet." };
 
+  if(tone==="good"&&active.length<v.projects.length){tone="info";verdict="Check project budgets and prices before relying on margin or cash projections."}
   return { p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay };
 }
 
@@ -86,7 +87,7 @@ export default async function PositionPage() {
   const { p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay } = read(v);
   const spoken = p.totalCash - p.availableToOperate;
   const synced = v.lastSync.status === "succeeded";
-  const flagged = new Set([...losing, ...underFloor, ...over, ...short].map((x) => x.head.id)).size;
+  const flagged = new Set([...losing, ...underFloor, ...over, ...short,...v.projects.filter(x=>!active.includes(x))].map((x) => x.head.id)).size;
 
   return (
     <main className="admin-main app-stack fd-page">
@@ -202,15 +203,15 @@ export default async function PositionPage() {
             </p>
             <ul className="fd-checks">
               <li className={losing.length || underFloor.length ? "fd-no" : "fd-yes"}>
-                {!active.length ? "No job has a contract yet."
+                {active.length<v.projects.length ? "Margin checks require verified contracts, budgets and overhead."
                   : !losing.length && !underFloor.length ? "Every job is set to make at least the 15% profit floor."
                     : `${losing.length ? `${plural(losing.length, "job is", "jobs are")} set to lose money. ` : ""}${underFloor.length ? `${plural(underFloor.length, "job is", "jobs are")} under the 15% profit floor.` : ""}`}
               </li>
               <li className={over.length ? "fd-no" : "fd-yes"}>
-                {!over.length ? "Every job is within its budget." : `${plural(over.length, "job is", "jobs are")} heading over budget, by ${usd(overBy)} in all.`}
+                {!over.length ? active.length<v.projects.length?"Review incomplete budgets.":"Every job is within its budget." : `${plural(over.length, "job is", "jobs are")} heading over budget, by ${usd(overBy)} in all.`}
               </li>
               <li className={short.length ? "fd-no" : "fd-yes"}>
-                {!short.length ? "Every job has the cash to reach its next customer payment."
+                {!short.length ? active.length<v.projects.length?"Cash coverage is provisional.":"Every job has the cash to reach its next customer payment."
                   : `${plural(short.length, "job is", "jobs are")} short of cash before the next payment, by ${usd(p.jobShortfalls)}. ${p.canCoverJobShortfalls ? "Company cash covers it." : "Company cash does not cover it."}`}
               </li>
             </ul>
@@ -221,9 +222,9 @@ export default async function PositionPage() {
                     <span>
                       <b>{x.head.name}</b>
                       <small>
-                        {x.result.revisedContract > 0
+                        {active.includes(x)
                           ? `${usd(x.result.projectedNetProfit)} profit expected (${pct(x.result.projectedNetPct)}), ${Math.round(x.result.percentComplete * 100)}% done`
-                          : "No contract yet"}
+                          : "Review contract and costs"}
                       </small>
                     </span>
                     <HealthBadge health={x.health} />
@@ -241,7 +242,7 @@ export default async function PositionPage() {
                 </ul>
               </>
             )}
-            <p className="app-muted">Profit expected when the open jobs finish: {usd(net)} after overhead ({usd(gross)} before it).</p>
+            <p className="app-muted">Profit expected on jobs with complete inputs ({active.length} of {v.projects.length}): {usd(net)} after overhead ({usd(gross)} before it).</p>
             <div className="app-btns">
               <Link className="app-btn app-btn-quiet" href="/admin/finance/projects">See every job</Link>
             </div>

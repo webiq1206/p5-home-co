@@ -118,7 +118,7 @@ export async function readSources(): Promise<Snapshot> {
         if (!items.length || items.some(a => a.current_balance === null) || items.reduce((s, a) => s + cents(a.current_balance ?? 0), 0) !== expected)
             warnings.push(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
-    const jobs: Job[] = c.projects.map(({ head: h, result: r, linesWithoutBudget, warnings: flags }) => {
+    const jobs: Job[] = c.projects.map(({ head: h, result: r, linesWithoutBudget, warnings: flags,companyOverheadRateUsed }) => {
         const signed = !["Draft", "Proposal", "Contract Pending"].includes(h.status) && r.revisedContract > 0;
         if (signed && !accepted.some(a => a.customer_qbo_id && a.customer_qbo_id === h.qboCustomerId))
             warnings.push(h.name + " · Verify contract acceptance. Registry value only.");
@@ -130,7 +130,7 @@ export async function readSources(): Promise<Snapshot> {
             notes.push("Undated costs spread over 13 weeks.");
         if (signed && notes.length)
             warnings.push(h.name + " · " + notes.join(" "));
-        return { id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && c.pnl ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && signed && c.pnl && companyOverheadRateUsed>0 ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";

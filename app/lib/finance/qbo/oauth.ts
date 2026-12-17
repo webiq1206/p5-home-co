@@ -91,14 +91,15 @@ function clientCredentials(): { id: string; secret: string } {
 /** Build the Intuit consent URL. State is returned for cookie storage. */
 export async function buildAuthorizeUrl(
   redirectUri: string,
+  projects = false,
 ): Promise<{ url: string; state: string }> {
   const { id } = clientCredentials();
   const { authorize } = await endpoints();
-  const state = randomBytes(16).toString("base64url");
+  const state = (projects?"projects.":"")+randomBytes(16).toString("base64url");
   const params = new URLSearchParams({
     client_id: id,
     response_type: "code",
-    scope: SCOPE,
+    scope: projects?SCOPE+" project-management.project":SCOPE,
     redirect_uri: redirectUri,
     state,
   });

@@ -72,6 +72,21 @@ type IntuitPayload = {
 
 export function parseWebhookEvents(payload: unknown): WebhookEvent[] {
   const out: WebhookEvent[] = [];
+  if(Array.isArray(payload)){
+    const operations:Record<string,string>={created:"Create",updated:"Update",deleted:"Delete",voided:"Void",merged:"Merge",emailed:"Emailed"};
+    const entities=[...NAME_ENTITIES,...TXN_SET,"Budget"];
+    for(const e of payload){
+      if(e?.specversion!=="1.0"||typeof e.type!=="string")continue;
+      const parts=/^qbo\.([a-z]+)\.([a-z]+)\.v1$/i.exec(e.type);
+      if(!parts)continue;
+      const entityName=entities.find(n=>n.toLowerCase()===parts[1].toLowerCase());
+      const operation=operations[parts[2].toLowerCase()];
+      if(!entityName||typeof operation!=="string"||!e.intuitaccountid||!e.intuitentityid)continue;
+      out.push({realmId:String(e.intuitaccountid),entityName,entityId:String(e.intuitentityid),operation,
+        lastUpdated:typeof e.time==="string"?e.time:null});
+    }
+    return out;
+  }
   const notifications = (payload as IntuitPayload)?.eventNotifications;
   if (!Array.isArray(notifications)) return out;
   for (const n of notifications) {
@@ -98,14 +113,16 @@ export function parseWebhookEvents(payload: unknown): WebhookEvent[] {
 
 export async function storeWebhookEvents(events: WebhookEvent[]): Promise<number> {
   let stored = 0;
+  const [company]=await query<{realm_id:string}>("SELECT realm_id FROM qbo_connection WHERE id=1");
   for (const e of events) {
+    if(!company||e.realmId!==company.realm_id)continue;
     // One pending row per (entity, id): a burst of updates to the same record
     // needs one refetch, not five. Processed rows stay for audit.
     const rows = await query(
       `INSERT INTO qbo_webhook_event (realm_id, entity_name, entity_id, operation, event_time)
        VALUES ($1,$2,$3,$4,$5)
        ON CONFLICT (entity_name, entity_id) WHERE processed_at IS NULL
-       DO UPDATE SET operation = EXCLUDED.operation, event_time = EXCLUDED.event_time
+       DO UPDATE SET operation = EXCLUDED.operation, event_time = EXCLUDED.event_time,received_at=now(),realm_id=EXCLUDED.realm_id
        RETURNING id`,
       [e.realmId, e.entityName, e.entityId, e.operation, e.lastUpdated],
     );
@@ -161,6 +178,10 @@ async function applyEvent(e: {
     return;
   }
 
+  if(name==="Budget"){
+    const {projectTick}=await import("./project-directory.ts");
+    await projectTick(true);return
+  }
   if (!NAME_ENTITIES.has(name) && !TXN_SET.has(name)) return; // not modeled
 
   const row = await fetchEntity(name, id);
@@ -198,7 +219,7 @@ export async function processPendingWebhookEvents(
   }>(
     `SELECT id, entity_name, entity_id, operation
      FROM qbo_webhook_event
-     WHERE processed_at IS NULL
+     WHERE processed_at IS NULL AND realm_id=(SELECT realm_id FROM qbo_connection WHERE id=1)
      ORDER BY received_at
      LIMIT $1`,
     [limit],

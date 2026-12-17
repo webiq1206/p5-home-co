@@ -47,7 +47,10 @@ export default function StaffFind({
             label: "Portal access",
             term: "customers jobs photos clients sign in invites messages",
           },
-          { href: "/admin/finance/projects", label: "Projects", term: "jobs" },
+          { href: "/admin/finance/projects", label: "Jobs", term: "projects budget cost margin lines estimates collected over under" },
+          { href: "/admin/finance/cash-forecast", label: "Cash forecast", term: "runway test what if what-if mock scenarios money payments month simulation calendar" },
+          { href: "/admin/finance/customers", label: "Client invoices", term: "customers collections accounts receivable ar overdue" },
+          { href: "/admin/finance/vendors", label: "Contractors and vendors", term: "directory compliance subcontractor insurance" },
           {
             href: "/admin/finance/health",
             label: "System health",
@@ -59,13 +62,11 @@ export default function StaffFind({
       ? [
           { href: "/admin/pricing", label: "Pricing", term: "cost book" },
           { href: "/admin/lead-manager/meta", label: "Meta lead intake" },
+          { href: "/admin/p5-estimators", label: "Estimator setup", term: "estimates hours costs" },
+          { href: "/admin/p5-estimators/project-review", label: "Estimate review" },
+          { href: "/admin/p5-estimators/qa-recovery", label: "Recover a saved reading" },
         ]
       : []),
-    {
-      href: "/admin/p5-estimators",
-      label: "Estimator setup",
-      term: "estimates hours costs",
-    },
     { href: "/admin/kb", label: "Knowledge Center", term: "guide help" },
     { href: "/admin/kb/ask", label: "Ask P5" },
     { href: "/admin/kb/search", label: "Search articles" },
@@ -81,7 +82,7 @@ export default function StaffFind({
         }))
       : []),
   ];
-  const words = term.trim().toLowerCase().split(/\s+/);
+  const words = term.trim().toLowerCase().split(/[\s-]+/);
   const matches = groups
     .map((g) => ({
       ...g,

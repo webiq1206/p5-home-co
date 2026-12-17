@@ -5,6 +5,10 @@
  */
 
 import Link from "next/link";
+import {getSessionUser} from "../../../lib/auth.ts";
+import {projectStatus} from "../../../lib/finance/qbo/project-directory.ts";
+import {LiveBooks} from "./LiveBooks.tsx";
+import "./job-books.css";
 
 import { checkDatabase } from "../../../lib/db.ts";
 import { loadPnl, loadPortfolio, type ProjectView } from "../../../lib/finance/dashboard.ts";
@@ -51,6 +55,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const pnl = await loadPnl();
   const all = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, { all: search.show === "all" });
   const projects = arrange(all, search);
+  const [status,viewer]=await Promise.all([projectStatus().catch(()=>null),getSessionUser()]);
+  const verified=all.filter(p=>p.result.revisedBudget>0&&!p.linesWithoutBudget).length;
+  const sum=(fn:(p:ProjectView)=>number)=>all.reduce((n,p)=>n+fn(p),0);
+  const time=(stamp:string|null)=>stamp?new Date(stamp).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"No check yet";
 
   const filtered = Boolean(search.q || search.show || search.sort);
   const needLook = all.filter((p) => p.health !== "good").length;
@@ -66,6 +74,25 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
 
+      <LiveBooks budgets={!!status?.authorized}/>
+      <section className="app-card jb" data-keep>
+        <h2>{search.show==="all"?"All jobs":"Open jobs"}</h2>
+        <dl>
+          <div><dt>Collected</dt><dd>{usd(sum(p=>p.result.collected),true)}</dd></div>
+          <div><dt>Unpaid invoices</dt><dd>{usd(sum(p=>p.result.outstanding),true)}</dd></div>
+          <div><dt>Unbilled contracts</dt><dd>{usd(sum(p=>p.result.remainingToBill),true)}</dd></div>
+          <div><dt>Cost budgets ready</dt><dd>{verified} of {all.length}</dd></div>
+        </dl>
+        <a href="/admin/finance/cash-forecast">Run a what-if forecast</a>
+        <details className="jb-connection">
+          <summary>{!status?"Check QuickBooks":!status.authorized?"Connect project budgets":status.error?"Check budget access":"QuickBooks activity"}</summary>
+          {status?<><p>Last accounting event · {time(status.event)}<br/>Last full sync · {time(status.sync)}<br/>Project directory · {time(status.directory)}</p>
+          <p>Changes appear automatically. Linked budgets are checked about once a minute while you view jobs. Open Line items to check a match.</p>
+          {(!status.authorized||status.error)&&viewer?.role==="administrator"&&<><p>Enable Projects for P5’s Intuit app and select the same company. The permission includes edits. This view only reads QuickBooks.</p>
+          <a href="/api/qbo/connect?projects=1">Authorize Projects with Intuit</a></>}
+          </>:<a href="/admin/finance/health">Check the connection</a>}
+        </details>
+      </section>
       <details className="app-details">
         <summary><span>Find, filter or sort</span></summary>
         <form method="get" className="fd-filter fd-pad">
@@ -92,7 +119,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <h3>No jobs to show</h3>
           <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
-      ) : projects.map(({ head: h, result: r, coverage, health, warnings }) => {
+      ) : projects.map(({ head: h, result: r, coverage, health, warnings, linesWithoutBudget,companyOverheadRateUsed }) => {
+        const ready=!!r.revisedBudget&&!linesWithoutBudget;
         const over = r.revisedBudget > 0 && r.budgetVariance < 0;
         return (
           <section className="app-card" key={h.id}>
@@ -102,14 +130,15 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             </div>
             <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
             <div className="fd-grid fd-grid-3">
-              <Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />
-              <Stat label="Budget" value={!r.revisedBudget ? "Not set" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
-              <Stat label="Cash to next payment" value={coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
+              {!ready||!r.revisedContract||!companyOverheadRateUsed?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}
+              <Stat label="Budget" value={!ready ? "Needs review" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
+              <Stat label="Cash to next payment" value={!ready?"Unknown":coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
             </div>
-            <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />
-            <p className="app-muted">{Math.round(r.percentComplete * 100)}% done, {usd(r.collected)} received</p>
+            {ready&&<Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />}
+            <p className="app-muted">{usd(r.collected,true)} received · {usd(r.outstanding,true)} open</p>
             <div className="app-btns">
               <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}`}>Open</Link>
+              <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}?tab=lines`}>Line items</Link>
               <Link className="app-btn app-btn-quiet" href={"/admin/finance/portal?project="+h.id}>Client setup</Link>
             </div>
           </section>

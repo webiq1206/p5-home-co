@@ -12,6 +12,7 @@ import { query, queryOne } from "../../db.ts";
 import { qboQueryAll } from "./client.ts";
 import { storeLines } from "./lines.ts";
 import { syncReports } from "./reports.ts";
+import { refreshBudgets } from "./project-budget.ts";
 import { syncBalance } from "./balance.ts";
 import { ensureProjectsRegistered } from "../project-registry.ts";
 
@@ -302,6 +303,9 @@ export async function runQboSync(
     counts.BalanceSheet = await syncBalance();
     const registry = await ensureProjectsRegistered();
     counts.ProjectsRegistered = registry.created;
+    const budgets=await refreshBudgets().catch(()=>({updated:0,failed:1}));
+    counts.ProjectBudget=budgets.updated;
+    if(budgets.failed)console.warn("[finance] project budgets requiring a check",budgets.failed);
 
     const processed = Object.values(counts).reduce((a, b) => a + b, 0);
     await query(

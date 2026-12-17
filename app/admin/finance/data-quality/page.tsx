@@ -448,7 +448,7 @@ function RuleBook() {
         <p className="fin-footnote">
           The full explanation of every rule, including the ones QuickBooks
           enforces, is in the{" "}
-          <Link href="/admin/kb/quickbooks/data-quality-rules">
+          <Link href="/admin/kb/data-quality-rules">
             Knowledge Center
           </Link>
           . Rule {RULES.bill_marked_billable.code} and{" "}

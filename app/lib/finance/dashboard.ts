@@ -5,6 +5,8 @@
  * page can always say where a number came from.
  */
 
+import {projectBooks,type SalesDoc} from "./project-books.ts";
+import {projectLink,storedBudget} from "./qbo/project-budget.ts";
 import { query, queryOne } from "../db.ts";
 import { forecastWeeks, type ForecastItem, type ForecastWeek } from "./aging.ts";
 import { roundMoney, taxReserveRequirement } from "./engines.ts";
@@ -35,6 +37,7 @@ export type ProjectHead = {
 };
 
 export type CostRow = {
+  itemId?:string|null; accountId?:string|null;
   key: string; txnType: string; qboId: string; lineNo: number; date: string | null;
   vendorId: string | null; vendor: string | null; docNumber: string | null;
   description: string | null; itemName: string | null; className: string | null; accountName: string | null;
@@ -88,6 +91,7 @@ export type ProjectView = {
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
   companyOverheadRateUsed: number;
+  books?:ReturnType<typeof projectBooks> & {connected:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
@@ -113,14 +117,14 @@ function head(r: HeadRow): ProjectHead {
 
 const EXPENSE_TYPES = new Set(["Cost of Goods Sold", "Expense", "Other Expense"]);
 
-async function costRows(customerId: string, laborRate: number): Promise<{ rows: Omit<CostRow, "match">[]; hours: number }> {
+async function costRows(customerId: string, laborRate: number, projectId:string): Promise<{ rows: Omit<CostRow, "match">[]; hours: number }> {
   const lines = await query<{
     txn_type: string; qbo_id: string; line_no: number; txn_date: string | null; description: string | null;
-    item_name: string | null; class_name: string | null; account_name: string | null; amount: string;
+    item_qbo_id:string|null; account_qbo_id:string|null; item_name: string | null; class_name: string | null; account_name: string | null; amount: string;
     vendor_id: string | null; vendor: string | null; doc_number: string | null;
     total: string | null; balance: string | null; po_status: string | null; account_type: string | null;
   }>(
-    `SELECT l.txn_type, l.qbo_id, l.line_no, l.txn_date::text, l.description, l.item_name, l.class_name,
+    `SELECT l.txn_type, l.qbo_id, l.line_no, l.txn_date::text, l.description, l.item_qbo_id,l.account_qbo_id,l.item_name, l.class_name,
             COALESCE(l.account_name, a.name) AS account_name, l.amount,
             COALESCE(l.vendor_qbo_id, t.vendor_qbo_id) AS vendor_id, v.display_name AS vendor, t.doc_number,
             t.total, t.balance, t.po_status, a.account_type
@@ -128,10 +132,13 @@ async function costRows(customerId: string, laborRate: number): Promise<{ rows: 
        JOIN qbo_txn t ON t.txn_type = l.txn_type AND t.qbo_id = l.qbo_id
        LEFT JOIN qbo_vendor v ON v.qbo_id = COALESCE(l.vendor_qbo_id, t.vendor_qbo_id)
        LEFT JOIN qbo_account a ON a.qbo_id = l.account_qbo_id
-      WHERE l.customer_qbo_id = $1
+      WHERE (l.customer_qbo_id = $1 OR (l.customer_qbo_id IS NULL AND $2::text<>'' AND
+        t.raw->'Line'->(l.line_no::int-1)->'ProjectRef'->>'value'=$2 AND
+        NOT EXISTS (SELECT 1 FROM jsonb_array_elements(t.raw->'Line') q
+                     WHERE q->>'DetailType' IN ('SubTotalLineDetail','GroupLineDetail','DescriptionOnly'))))
         AND l.txn_type IN ('Bill','Purchase','VendorCredit','PurchaseOrder','JournalEntry')
       ORDER BY l.txn_date NULLS LAST, l.qbo_id, l.line_no`,
-    [customerId],
+    [customerId,projectId],
   );
   const rows: Omit<CostRow, "match">[] = [];
   for (const l of lines) {
@@ -154,6 +161,7 @@ async function costRows(customerId: string, laborRate: number): Promise<{ rows: 
       paid = amount;
     }
     rows.push({
+      itemId:l.item_qbo_id,accountId:l.account_qbo_id,
       key: `${l.txn_type}:${l.qbo_id}:${l.line_no}`, txnType: l.txn_type, qboId: l.qbo_id, lineNo: l.line_no,
       date: l.txn_date, vendorId: l.vendor_id, vendor: l.vendor, docNumber: l.doc_number,
       description: l.description, itemName: l.item_name, className: l.class_name, accountName: l.account_name,
@@ -202,6 +210,7 @@ async function revenue(customerId: string): Promise<{ invoiced: number; collecte
 
 export async function buildProject(h: ProjectHead, settings: FinanceSettings, overheadRate: number): Promise<ProjectView> {
   const laborRate = settings.internalLabor?.costRatePerHour ?? 0;
+  const identity=h.qboCustomerId?await projectLink(h.qboCustomerId):null;
   const [budgetRows, assignments, cos, ms, cost, rev] = await Promise.all([
     query<Record<string, string | null> & { internal: boolean; id: string }>(
       `SELECT id, sort, origin, division, cost_code, title, scope, quantity, unit, price, original_cost, revised_cost,
@@ -220,7 +229,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
          LEFT JOIN qbo_txn t ON t.txn_type = 'Invoice' AND t.qbo_id = m.qbo_invoice_id
         WHERE m.project_id = $1
         ORDER BY COALESCE(m.expected_on, m.invoice_on) NULLS LAST, m.seq, m.id`, [h.id]),
-    h.qboCustomerId ? costRows(h.qboCustomerId, laborRate) : Promise.resolve({ rows: [], hours: 0 }),
+    h.qboCustomerId ? costRows(h.qboCustomerId, laborRate,identity?.project??"") : Promise.resolve({ rows: [], hours: 0 }),
     h.qboCustomerId ? revenue(h.qboCustomerId) : Promise.resolve({ invoiced: 0, collected: 0 }),
   ]);
 
@@ -285,24 +294,57 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
   const approved = changeOrders.filter((c) => c.status === "approved");
   const pending = changeOrders.filter((c) => c.status === "pending");
 
+  // Read the same transaction snapshot used for the project. Parent-only estimates
+  // are candidates for review, never contracts for every sibling project.
+  let books:ProjectView["books"];
+  if(h.qboCustomerId&&identity){
+    const link=identity;
+    const [sales,native,stamp,mapping]=await Promise.all([
+      query<SalesDoc & {customer_qbo_id:string}>(`SELECT txn_type,qbo_id,doc_number,customer_qbo_id,total,balance,raw
+        FROM qbo_txn WHERE (customer_qbo_id=$1 AND txn_type IN ('Estimate','Invoice','CreditMemo','Payment'))
+        OR (customer_qbo_id=$2 AND txn_type='Payment')
+        OR (customer_qbo_id=$2 AND txn_type='Estimate' AND raw->>'TxnStatus'='Pending' AND raw#>>'{ProjectRef,value}' IS NULL)
+        ORDER BY txn_date, qbo_id`,[h.qboCustomerId,link.parent||null]),
+      storedBudget(link),
+      queryOne<{last:string}>(`SELECT max(stamp) AS last FROM (
+         SELECT finished_at AS stamp FROM qbo_sync_run WHERE status='succeeded'
+         UNION ALL SELECT synced_at FROM qbo_report WHERE report_key=$1) checks`,["project-check:"+link.realm+":"+link.customer]),
+      queryOne<{id:string;next:Record<string,string>}>(`SELECT id::text,next FROM finance_audit
+        WHERE object_kind='job_line_matches' AND object_id=$1 ORDER BY id DESC LIMIT 1`,
+        [[link.realm,link.customer,h.id].join(":")])
+    ]);
+    const own=sales.filter(d=>d.customer_qbo_id===h.qboCustomerId);
+    const parent=sales.filter(d=>d.customer_qbo_id!==h.qboCustomerId);
+    const parentPayments=parent.filter(x=>x.txn_type==="Payment").map(x=>({...x,
+        raw:{...x.raw,UnappliedAmt:0},total:String(Number(x.total)-Number(x.raw.UnappliedAmt??0))}));
+    books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed",mapping?.next??{}),mapVersion:mapping?.id??"0",
+      connected:link.connected,project:link.project,budgetId:native?.id||link.budget||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
+      parentQuotes:projectBooks(parent,[],[]).quotes};
+    rev.collected=(books.received+books.unapplied)/100;
+  }
   const rate = h.otherCostRate ?? overheadRate;
+  const useImported=!!books?.complete&&!lines.length&&!h.currentBudget&&!h.originalBudget;
+  const imported=useImported?books!.budget/100:0;
+  const importedRemaining=useImported&&books!.projected!==null?
+    Math.max(0,roundMoney(books!.projected/100-total(costs,c=>c.paid+c.unpaid+c.committed))):null;
   const result = projectFinancials({
     contract: h.contract,
     approvedChangePrice: roundMoney(approved.reduce((a, c) => a + c.price, 0)),
     pendingChangePrice: roundMoney(pending.reduce((a, c) => a + c.price, 0)),
-    fallbackOriginalBudget: h.originalBudget,
+    fallbackOriginalBudget: h.originalBudget||imported,
     // Without budget lines an approved change order's cost still belongs in the budget.
-    fallbackCurrentBudget: lines.length ? h.currentBudget : roundMoney((h.currentBudget || h.originalBudget) + approved.reduce((a, c) => a + c.cost, 0)),
+    fallbackCurrentBudget: useImported?imported:lines.length ? h.currentBudget : roundMoney((h.currentBudget || h.originalBudget) + approved.reduce((a, c) => a + c.cost, 0)),
     lines,
     unassigned: {
       paid: total(unassigned, (c) => c.paid), unpaid: total(unassigned, (c) => c.unpaid), committed: total(unassigned, (c) => c.committed),
     },
-    estimateToComplete: h.etc,
+    estimateToComplete: h.etc??importedRemaining,
     invoiced: rev.invoiced, collected: rev.collected,
     otherCostRate: rate, otherCostAmount: h.otherCostAmount ?? 0,
     targetGrossPct: h.targetGrossPct, targetNetPct: h.targetNetPct,
   });
 
+  if(books)result.outstanding=books.outstanding/100;
   const milestones: MilestoneView[] = ms.map((m) => {
     const invoiced = m.qbo_invoice_id !== null && m.total !== null;
     const open = invoiced ? n(m.balance) : n(m.amount);
@@ -336,11 +378,15 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
   });
 
   const warnings = marginWarnings(result);
+  if(books&&(!result.revisedBudget||lines.some(l=>l.budget===null))){
+    warnings.unshift({level:"watch",text:"Cost budget incomplete. Review QuickBooks line items before using margins."});
+  }
+  if(books?.native&&Date.now()-Date.parse(books.native.updated)>36*3600000)warnings.unshift({level:"watch",text:"QuickBooks project budget is over 36 hours old. Refresh the linked budget."});
   if (coverage.short && result.remainingCost + result.unpaidCost > 0) {
     warnings.push({ level: "watch", text: "This job does not have the cash to reach its next customer payment." });
   }
   return {
-    head: h, result, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
+    head: h, result, books, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
     warnings, health: healthOf(warnings), laborHours: cost.hours,
     linesWithoutBudget: lines.filter((l) => l.budget === null).length,
     companyOverheadRateUsed: rate,

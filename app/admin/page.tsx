@@ -16,6 +16,8 @@
  */
 
 import Link from "next/link";
+import { LiveBooks } from "./finance/projects/LiveBooks.tsx";
+import "./owner.css";
 import { redirect } from "next/navigation";
 
 import { getSessionUser } from "../lib/auth.ts";
@@ -276,14 +278,9 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
                   display: money(pulse.cash.operatingReserve),
                   color: CHART_COLORS.bronze,
                 },
-                {
-                  label: "Undeposited",
-                  value: pulse.cash.undeposited,
-                  display: money(pulse.cash.undeposited),
-                  color: "#c2a37f",
-                },
               ]}
             />
+            {pulse.cash.undeposited!==0&&<p className="dash-foot">{money(pulse.cash.undeposited)} in transit is excluded.</p>}
             {pulse.cash.asOf && (
               <p className="dash-foot">
                 Source: QuickBooks, synced {new Date(pulse.cash.asOf).toLocaleString("en-US")}.
@@ -398,7 +395,7 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
       </Panel>
 
       <Panel
-        title="Project margin health"
+        title="Job margin health"
         hint="Forecast gross profit against each project's target."
         href="/admin/finance/projects"
         linkLabel="Projects"
@@ -472,73 +469,37 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
 }
 
 // ---------------------------------------------------------------------------
-// The menu
-// ---------------------------------------------------------------------------
-
-type MenuGroup = { title: string; blurb: string; links: { href: string; label: string }[] };
-
-const LEAD_MENU: MenuGroup = {
-  title: "Lead Manager",
-  blurb: "Every open enquiry, ordered by what needs doing first.",
-  links: [{ href: "/admin/lead-manager", label: "Needs your attention" }],
-};
-
-const FINANCE_MENU: MenuGroup = {
-  title: "Finance",
-  blurb: "Cash, projects, vendors and the reports that go with them.",
-  links: [
-    { href: "/admin/finance", label: "Attention queue" },
-    { href: "/admin/finance/daily-report", label: "Daily report" },
-    { href: "/admin/finance/money-run", label: "Money run" },
-    { href: "/admin/finance/projects", label: "Projects" },
-    { href: "/admin/finance/vendors", label: "Vendors" },
-    { href: "/admin/finance/draws", label: "Draws" },
-    { href: "/admin/finance/registries", label: "Registries" },
-    { href: "/admin/finance/owners", label: "Owners" },
-    { href: "/admin/finance/portal", label: "Portal" },
-    { href: "/admin/finance/settings", label: "Settings" },
-    { href: "/admin/finance/health", label: "Automation health" },
-  ],
-};
-
-const KB_MENU: MenuGroup = {
-  title: "Knowledge Center",
-  blurb: "How everything works, written down. Ask it a question in plain English.",
-  links: [
-    { href: "/admin/kb", label: "Home" },
-    { href: "/admin/kb/search", label: "Search" },
-    { href: "/admin/kb/ask", label: "Ask P5" },
-  ],
-};
-
-function Menu({ finance }: { finance: boolean }) {
-  const groups = finance ? [LEAD_MENU, FINANCE_MENU, KB_MENU] : [LEAD_MENU, KB_MENU];
-  return (
-    <section className="dash-section">
-      <h2 className="dash-section-head">All tools</h2>
-      <div className="dash-menu">
-        {groups.map((group) => (
-          <div key={group.title} className="dash-menu-group">
-            <h3>{group.title}</h3>
-            <p>{group.blurb}</p>
-            <ul>
-              {group.links.map((link) => (
-                <li key={link.href}>
-                  <Link href={link.href}>{link.label}</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
+// Owner priorities use the same sources as their detail screens.
+function OwnerToday({p,leads}:{p:FinancePulse;leads:LeadPulse|null}){
+ const count=p.attention.critical+p.attention.urgent;
+ const stale=!p.qboConnected||!p.lastSyncAt||Date.now()-Date.parse(p.lastSyncAt)>36*3600000;
+ const urgent=[
+   ...(stale?[{label:"Review the QuickBooks connection",value:"Check sync",href:"/admin/finance/health"}]:[]),
+   ...(count?[{label:"Finance decisions",value:String(count),href:"/admin/finance"}]:[]),
+   ...(leads?.totals.breached?[{label:"Leads waiting for a reply",value:String(leads.totals.breached),href:"/admin/lead-manager"}]:[]),
+   ...(p.ap.overdue>0?[{label:"Overdue bills",value:money(p.ap.overdue),href:"/admin/finance/bills"}]:[]),
+   ...(p.ar.overdue>0?[{label:"Overdue invoices",value:money(p.ar.overdue),href:"/admin/finance/customers"}]:[]),
+   ...(p.projects.red?[{label:"Jobs below target",value:String(p.projects.red),href:"/admin/finance/projects?sort=margin"}]:[]),
+   ...(p.projects.unmeasurable?[{label:"Review job financials",value:String(p.projects.unmeasurable),href:"/admin/finance/projects"}]:[]),
+   ...(leads?.totals.dueToday?[{label:"Lead follow-ups due",value:String(leads.totals.dueToday),href:"/admin/lead-manager"}]:[]),
+ ];
+ const line=(a:typeof urgent[number])=><Link prefetch={false} key={a.label} href={a.href}><span>{a.label}</span><strong>{a.value} ›</strong></Link>;
+ return <div className="ow-grid" data-keep>
+   <LiveBooks/>
+   <section className="ow-next">
+    <h2>Needs attention</h2>
+    {urgent.length?urgent.slice(0,3).map(line):<p>No urgent items in the available data.</p>}
+    {urgent.length>3&&<details className="ow-rest"><summary>Show {urgent.length-3} more</summary>{urgent.slice(3).map(line)}</details>}
+   </section>
+   <section className="ow-cash">
+    <h2>Bank cash</h2>
+    <b>{p.cash.hasData?money(p.cash.total):"Unavailable"}</b>
+    <small>{stale?"Check sync before planning":p.cash.asOf?"Before holds · "+new Date(p.cash.asOf).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"Before holds"}</small>
+    <div><Link prefetch={false} href="/admin/finance/cash-forecast">Cash forecast</Link>
+    <a href="/admin/finance/cash-forecast#what-if">What-if</a></div>
+   </section>
+ </div>
 }
-
-// ---------------------------------------------------------------------------
-// Page
-// ---------------------------------------------------------------------------
-
 export default async function AdminDashboard() {
   // Diagnose first, so a setup problem explains itself rather than surfacing
   // as an unexplained 500 further down.
@@ -592,14 +553,14 @@ export default async function AdminDashboard() {
       <main className="admin-main">
         <h1 className="admin-h1">Today at P5</h1>
         <p className="admin-sub">
-          {today} · {restrictTo ? "your assigned leads" : "the whole company"}
-          {finance ? " and company finances" : ""}
+          {today}{restrictTo?" · Your assigned leads":""}
         </p>
 
+        {financeOk&&<OwnerToday p={financeOk} leads={leadsOk}/>}
         <nav className="staff-quick" aria-label="Quick access">
           <Link href="/admin/lead-manager">Leads <span>›</span></Link>
           <Link href="/scopes">Scopes <span>›</span></Link>
-          {finance && <><Link href="/admin/finance/projects">Projects <span>›</span></Link>
+          {finance && <><Link href="/admin/finance/projects">Jobs <span>›</span></Link>
           <Link href="/admin/finance/portal">Client portals <span>›</span></Link></>}
         </nav>
 
@@ -626,7 +587,7 @@ export default async function AdminDashboard() {
           </div>
         )}
 
-        {/* Headline numbers ------------------------------------------------ */}
+        <details className="ow-fold" data-keep><summary>Company numbers</summary>
         <div className="dash-tiles">
           {leadsOk && (
             <>
@@ -679,11 +640,11 @@ export default async function AdminDashboard() {
                 label="Cash in the bank"
                 tone={financeOk.cash.hasData ? undefined : "muted"}
                 note={financeOk.cash.hasData ? "all accounts" : "nothing synced"}
-                href="/admin/finance/money-run"
+                href="/admin/finance/cash-forecast"
               />
               <Tile
                 value={moneyShort(financeOk.ar.overdue)}
-                label="Overdue receivables"
+                label="Overdue receivables" href="/admin/finance/customers"
                 tone={financeOk.ar.overdue > 0 ? "alarm" : undefined}
                 note={`${moneyShort(financeOk.ar.total)} owed in total`}
               />
@@ -720,9 +681,10 @@ export default async function AdminDashboard() {
           )}
         </div>
 
-        {/* Leads ----------------------------------------------------------- */}
-        <section className="dash-section">
-          <h2 className="dash-section-head">Leads</h2>
+        </details>
+        {/* Leads */}
+        {isUnavailable(leads)&&<p role="alert">Lead activity is unavailable. Check the lead manager.</p>}
+        <details className="ow-fold" data-keep><summary>Sales and leads{leadsOk?" · "+leadsOk.totals.open+" open":""}</summary>
           <div className="dash-grid">
             {isUnavailable(leads) ? (
               <SectionUnavailable title="Leads" problem={leads} />
@@ -730,12 +692,11 @@ export default async function AdminDashboard() {
               <LeadPanels pulse={leads} />
             )}
           </div>
-        </section>
+        </details>
 
         {/* Money ----------------------------------------------------------- */}
         {finance && (
-          <section className="dash-section">
-            <h2 className="dash-section-head">Money</h2>
+          <details className="ow-fold" data-keep><summary>Money and jobs{financeOk?" · "+financeOk.projects.active+" active":""}</summary>
             <div className="dash-grid">
               {finances === null ? null : isUnavailable(finances) ? (
                 <SectionUnavailable title="Finance" problem={finances} />
@@ -743,20 +704,18 @@ export default async function AdminDashboard() {
                 <FinancePanels pulse={finances} />
               )}
             </div>
-          </section>
+          </details>
         )}
-
-        <Menu finance={finance} />
+        {finance&&!financeOk&&<p role="alert">Company figures are unavailable. <Link href="/admin/finance/health">Check system health</Link></p>}
 
         {limitations.length > 0 && (
-          <section className="dash-section">
-            <h2 className="dash-section-head">Data notes</h2>
+          <details className="ow-fold" data-keep><summary>Data notes</summary>
             <ul className="dash-notes">
               {limitations.map((note) => (
                 <li key={note}>{note}</li>
               ))}
             </ul>
-          </section>
+          </details>
         )}
       </main>
     </>

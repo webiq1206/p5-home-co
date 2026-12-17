@@ -2,8 +2,9 @@
 import {useState,useMemo,useEffect} from "react";
 import {useRouter} from "next/navigation";
 import {savePlan,checkBalanceSheet} from "./actions.ts";
+import {LiveBooks} from "../projects/LiveBooks.tsx";
 import {EntryEditor} from "./EntryEditor.tsx";
-import {assumptions,blank,day,month,periods,plan,sum,money,cents,views,presets,type Mode,type Scenario,type Snapshot,type Saved,type Book,type Move,type Entry,type Forecast,type Rules} from "./model.ts";
+import {cadences,assumptions,blank,day,month,periods,plan,sum,money,cents,views,presets,type Mode,type Scenario,type Snapshot,type Saved,type Book,type Move,type Entry,type Forecast,type Rules} from "./model.ts";
 const tabs=["Overview","Forecast","Calendar","Jobs","Plans"] as const;
 const uid=()=>crypto.randomUUID();
 const date=(s:string,long=false)=>s?new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric",year:long?"numeric":undefined}):"Needs date";
@@ -68,8 +69,43 @@ function Timing({m,change,job}:{m:Move;job?:string;change:(m:Move,v:string,skip:
  <div className="cp-actions"><button disabled={!v||v<"2000-01-01"||v>"2100-12-31"} onClick={()=>change(m,v,false)}>Apply date</button><button onClick={()=>change(m,"",true)}>Exclude occurrence</button></div></details>
 }
 
+function QuickWhatIf({data,done,back}:{data:Snapshot;done:(e:Entry)=>void;back:()=>void}){
+ const [amount,setAmount]=useState(""),[when,setWhen]=useState(data.today),[kind,select]=useState("Contractor"),[repeat,setRepeat]=useState<Entry["repeat"]>("Once");
+ const [job,setJob]=useState(0),[label,name]=useState(""),[extra,setExtra]=useState(false);
+ useEffect(()=>{window.scrollTo(0,0);document.getElementById("cash-test-title")?.focus({preventScroll:true})},[extra]);
+ const ok=/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=100_000_000_000;
+ const dates=when>=data.today&&when<month(data.today,24);
+ return <form className="cp-panel cp-sim" onSubmit={e=>{
+    e.preventDefault();if(!ok||!dates)return;
+    done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(kind==="Client payment"?1:-1),estimated:false,included:false,end:""});
+   }}>
+   <h2 id="cash-test-title" tabIndex={-1}>{extra?"Timing and job":"What-if forecast"}</h2>
+   {!extra&&<small>Preview only. QuickBooks stays unchanged.</small>}
+   <div className="cp-quick">
+    {!extra?<>
+    <label>What changes?<select value={kind} onChange={e=>{select(e.target.value);setRepeat(e.target.value==="Subscription"?"Monthly":"Once")}}>
+     <option value="Contractor">Contractor</option><option value="Client payment">Client payment</option><option value="Subscription">Subscription</option><option value="Other expense">Expense</option>
+    </select></label>
+    <label>Amount ($)<input required inputMode="decimal" value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value.replace(/[$,]/g,""))}/></label>
+    </>:<>
+    <label>First date<input type="date" min={data.today} max={day(month(data.today,24),-1)} value={when} onChange={e=>setWhen(e.target.value)}/></label>
+    <label>Repeat<select value={repeat} onChange={e=>setRepeat(e.target.value as Entry["repeat"])}>{cadences.map(c=><option key={c}>{c}</option>)}</select></label>
+
+    <label>Label<input maxLength={90} value={label} placeholder={kind} onChange={e=>name(e.target.value)}/></label>
+    <label>Job<select value={job} onChange={e=>setJob(Number(e.target.value))}><option value={0}>Company</option>{data.jobs.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
+   </>}
+   </div>
+   <button type="button" className="cp-timing" onClick={()=>setExtra(!extra)}>{extra?"Back to amount":(when===data.today?"Today":date(when))+" · "+repeat+" · Edit timing or job"}</button>
+   {amount&&!ok&&<p role="alert">Enter a positive amount up to $1 billion with at most two decimal places.</p>}
+   {!dates&&<p role="alert">Choose a day within the next 24 months.</p>}
+   {extra&&!ok&&<small>Go back to enter the amount.</small>}<div className="cp-actions"><button className="cp-primary" disabled={!ok||!dates} type="submit">Preview impact</button><button type="button" onClick={back}>Cancel</button></div>
+ </form>
+}
+
 export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const router=useRouter();
+ const [quick,setQuick]=useState(false);
+ useEffect(()=>{if(location.hash==="#what-if"){setQuick(true);history.replaceState(history.state,"",location.pathname+location.search)}},[]);
  const [tab,go]=useState<typeof tabs[number]>("Overview"),[mode,setMode]=useState<Mode>("Expected");
  const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,choose]=useState("base");
  const [checking,check]=useState(false),[report,reportStatus]=useState("");
@@ -101,7 +137,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    }
  },[initial,saved.version,dirty,editor]);
  const f=useMemo(()=>plan(d,book,mode,scenario),[d,book,mode,scenario]);
- const baseline=useMemo(()=>plan(d,book,"Expected"),[d,book]);
+ const baseline=useMemo(()=>plan(d,book,mode),[d,book,mode]);
  const r=book.rules,a=assumptions(d,r);
  const problems=[...d.warnings,...f.errors];
  if(f.pending.length)problems.push(f.pending.length+" items excluded until reviewed.");
@@ -118,12 +154,6 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
      .map(g=>g[0]).filter(m=>![...d.moves,...book.base.entries].some(e=>e.amount===m.amount&&e.label.toLowerCase().includes(m.party!.toLowerCase())));
  },[d,book.base.entries]);
  const refresh=()=>{if(!dirty&&!editor)router.refresh()};
- useEffect(()=>{
-   if(dirty||editor)return;
-   const tick=()=>{if(document.visibilityState==="visible")router.refresh()};
-   const timer=setInterval(tick,300000);document.addEventListener("visibilitychange",tick);
-   return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",tick)};
- },[dirty,editor,router]);
  useEffect(()=>{
    if(!dirty)return;
    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=""};
@@ -168,16 +198,36 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:keyof Rules)=><RuleInput key={field} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
+ if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} back={()=>setQuick(false)} done={entry=>{
+    if(scenario)update({entries:[...scenario.entries,entry]});
+    else {
+     const next={...blank(entry.label+" · "+date(entry.date),uid()),entries:[entry]};
+     apply({...book,cases:[...book.cases,next]});choose(next.id);
+    }
+    go("Overview");setQuick(false);window.scrollTo(0,0);
+ }}/></main>;
  if(editor)return <main data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={d.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go("Plans");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
+ <LiveBooks budgets paused={dirty||busy||!!editor}/>
  <header className="cp-line"><div><h1>Cash forecast</h1><small>{d.fresh?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" MT":""}</small></div>
- <button className="cp-primary" disabled={busy} onClick={()=>dirty?save():add()}>{busy?"Saving…":dirty?"Save plan":"Add item"}</button></header>
+ <div className="cp-actions">
+ <button className={dirty?"":"cp-primary"} disabled={busy||(scenario?scenario.entries.length>=300:book.cases.length>=24)} onClick={()=>{setQuick(true);window.scrollTo(0,0)}}>{scenario?"Test another change":"Run a what-if"}</button>
+ <button className={dirty?"cp-primary":""} disabled={busy} onClick={()=>dirty?save():add()}>{busy?"Saving…":dirty?"Save plan":"Add item"}</button></div></header>
+ {(!scenario&&book.cases.length>=24||scenario&&scenario.entries.length>=300)&&<p>Plan limit reached. Remove an unused scenario or entry in Plans.</p>}
  {message&&<div role="status" className="cp-line">{message}{dirty&&<button onClick={()=>{if(confirm("Discard all unsaved forecast changes?")){setBook(saved.book);choose("base");say("")}}}>Discard</button>}</div>}
  <fieldset disabled={busy}>
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></div>
- {scenario&&<div className="cp-alert"><b>What-if · {scenario.name}</b> Changes stay outside your books. <button onClick={()=>choose("base")}>Return to baseline</button></div>}
+ {scenario&&<div className="cp-alert"><b>What-if · {scenario.name}</b> {dirty?"Unsaved preview. ":"Saved in P5. "}QuickBooks is unchanged.
+ <div className="cp-compare">
+ <Line label="Lowest balance without these changes" value={money(baseline.low)}/>
+ <Line label="Lowest balance with changes" value={money(f.low)}/>
+ <Line label="Change at 24 months" value={money(f.cash-baseline.cash)}/>
+ <Line label="First reserve gap" value={(baseline.breach?date(baseline.breach,true):"None")+" → "+(f.breach?date(f.breach,true):"None")}/>
+ <Line label="Runway" value={d.fresh&&a.burn?runway(baseline)+" → "+runway(f):"Incomplete"}/>
+ </div>
+ <button onClick={()=>choose("base")}>Return to baseline</button></div>}
  {provisional&&<details className="cp-alert"><summary>{d.fresh?"Provisional forecast":"Data unavailable or stale"} · {problems.length||1} {problems.length>1?"checks":"check"}</summary>
  <p>Spending guidance paused. Resolve missing data and verify assumptions before relying on these projections.</p>
  <ul>{problems.map((v,i)=><li key={i}>{v}</li>)}</ul>
@@ -220,12 +270,15 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  {tab==="Forecast"&&<PeriodRows f={f} items={items}/>}
  {tab==="Calendar"&&<Calendar f={f} items={items} add={add}/>}
  {tab==="Jobs"&&<section className="cp-panel"><div className="cp-line"><h2>Job cash flow</h2><select aria-label="Brand" value={brand} onChange={e=>filter(e.target.value)}><option value="">All brands</option>{[...new Set(d.jobs.map(j=>j.brand))].map(name=><option key={name}>{name}</option>)}</select></div>
- <Line label="Active contract value" value={jobsTotal(j=>j.contract+j.approved)}/><Line label="Recorded costs" value={jobsTotal(j=>j.actual)}/><Line label="Remaining cost with budgets" value={work.length&&work.every(j=>j.gross!==null)?jobsTotal(j=>j.remaining):null}/>
+ <Line label="Active contract value" value={jobsTotal(j=>j.contract+j.approved)}/><Line label="Recorded costs" value={scoped.reduce((n,j)=>n+j.actual,0)}/>
+ <Line label="Collected across jobs" value={scoped.reduce((n,j)=>n+j.collected,0)}/><Line label="Open invoices" value={scoped.reduce((n,j)=>n+j.open,0)}/>
+ <Line label="Contract value still to bill" value={jobsTotal(j=>j.unbilled)}/><Line label="Remaining cost with budgets" value={work.length&&work.every(j=>j.gross!==null)?jobsTotal(j=>j.remaining):null}/>
  <Line label="Projected net" value={work.length&&work.every(j=>j.net!==null)?jobsTotal(j=>j.net??0):null}/><Line label="Scheduled net movement" value={scoped.reduce((n,j)=>n+impact(j.id),0)}/>
  <p>Contract figures reflect P5 records. Scheduled cash reflects the selected scenario. Open a job for details.</p>
  {scoped.map(j=><details className="cp-detail" key={j.id}><summary><span className="cp-line"><span>{j.name}<small>{j.brand} · {j.status}{j.signed?"":" · Contract unconfirmed"}</small></span><b>{money(impact(j.id))}</b></span></summary>
- {j.notes.map(x=><p key={x}>{x}</p>)}<Line label="Original contract" value={j.contract}/><Line label="Approved changes" value={j.approved}/><Line label="Pending · excluded" value={j.pending}/><Line label="Revised contract" value={j.contract+j.approved}/><Line label="Received" value={j.collected}/><Line label="Outstanding" value={j.open}/><Line label="To bill" value={j.unbilled}/><Line label="Cost budget" value={j.budget||null}/><Line label="Actual cost" value={j.actual}/><Line label="Paid" value={j.paid}/><Line label="Open commitments" value={j.committed}/><Line label="Cost to finish" value={j.gross===null?null:j.remaining}/><Line label="To fund including unpaid costs" value={j.gross===null?null:j.remaining+j.actual-j.paid}/><Line label="Over budget" value={j.budget?Math.max(0,j.actual+j.remaining-j.budget):null}/><Line label="Gross margin on earned work" value={j.gross===null?"Unknown":percent(j.earned-j.actual,j.earned)}/><Line label="Projected gross margin" value={percent(j.gross,j.contract+j.approved)}/><Line label="Projected net margin" value={percent(j.net,j.contract+j.approved)}/>
- <a href={"/admin/finance/projects/"+j.id}>Open budget and draws</a>
+ {j.notes.map(x=><p key={x}>{x}</p>)}<Line label="Original contract" value={j.contract}/><Line label="Approved changes" value={j.approved}/><Line label="Pending · excluded" value={j.pending}/><Line label="Revised contract" value={j.contract+j.approved}/><Line label="Received" value={j.collected}/><Line label="Outstanding" value={j.open}/><Line label="To bill" value={j.unbilled}/><Line label="Cost budget" value={j.budget||null}/><Line label="Actual cost" value={j.actual}/><Line label="Paid" value={j.paid}/><Line label="Open commitments" value={j.committed}/><Line label="Cost to finish" value={j.gross===null?null:j.remaining}/><Line label="To fund including unpaid costs" value={j.gross===null?null:j.remaining+j.actual-j.paid}/><Line label="Budget after costs and orders" value={j.gross===null?null:j.budget-j.actual-j.committed}/><Line label="Over budget" value={j.gross!==null?Math.max(0,j.actual+j.remaining-j.budget):null}/><Line label="Gross margin on earned work" value={j.gross===null?"Unknown":percent(j.earned-j.actual,j.earned)}/><Line label="Projected gross margin" value={percent(j.gross,j.contract+j.approved)}/><Line label="Projected net margin" value={percent(j.net,j.contract+j.approved)}/>
+ <div className="cp-actions"><a href={"/admin/finance/projects/"+j.id+"?tab=lines"}>QuickBooks line items</a>
+ <a href={"/admin/finance/projects/"+j.id}>Open budget and draws</a></div>
  {scenario&&<label><input type="checkbox" checked={scenario.cancel.includes(j.id)} onChange={e=>update({cancel:e.target.checked?[...scenario.cancel,j.id]:scenario.cancel.filter(x=>x!==j.id)})}/> Model cancellation · keep posted bills and invoices</label>}
  {items(f.events.filter(m=>m.job===j.id))}</details>)}
  <details className="cp-detail"><summary>Sales pipeline · excluded from cash</summary><p>Open P5 deals and pending estimates may overlap. Add only the cash you expect to a what-if plan.</p>{d.pipeline.map((p,i)=><div key={i}><Line label={p.label+" · "+p.stage} value={p.amount}/>{scenario&&<button onClick={()=>add(d.today,p.label,p.amount)}>Model receipt</button>}</div>)}</details>
@@ -240,11 +293,11 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    const comparison=plan(d,book,mode,s.id==="base"?undefined:s);
    return <div key={s.id}><button onClick={()=>choose(s.id)}>{s.name}</button><Line label="Closing cash" value={comparison.cash}/><Line label="Lowest balance" value={comparison.low}/><Line label="Bank runway" value={d.fresh&&a.burn?runway(comparison):"Incomplete"}/><Line label="First reserve gap" value={comparison.breach?date(comparison.breach,true):"None in view"}/></div>
  })}</details>
- <Line label="Closing cash vs. expected baseline" value={f.cash-baseline.cash}/><Line label="Selected low balance" value={f.low}/>
+ <Line label="Closing cash vs. same outlook" value={f.cash-baseline.cash}/><Line label="Selected low balance" value={f.low}/>
  </section>
  <section className="cp-panel"><div className="cp-line"><h2>{active.name}</h2><button onClick={()=>add()}>Add item</button></div>
  <p>{scenario?"Add incremental items here. Move or exclude individual payments in Calendar or Forecast.":"Add missing expenses or receipts. Create a scenario above to test a change in isolation."}</p>
- {active.entries.map(e=><details className="cp-detail" key={e.id}><summary><span className="cp-line"><span>{e.label}<small>{e.estimated?"Estimated":"Committed"} · {e.repeat} · {date(e.date,true)}</small></span><b>{money(e.amount)}</b></span></summary><div className="cp-actions"><button onClick={()=>edit(e)}>Edit</button><button onClick={()=>update({entries:active.entries.filter(a=>a.id!==e.id)})}>Remove</button></div></details>)}
+ {active.entries.map(e=><details className="cp-detail" key={e.id}><summary><span className="cp-line"><span>{e.label}<small>{scenario?"What-if":e.estimated?"Estimated":"Committed"} · {e.repeat} · {date(e.date,true)}</small></span><b>{money(e.amount)}</b></span></summary><div className="cp-actions"><button onClick={()=>edit(e)}>Edit</button><button onClick={()=>update({entries:active.entries.filter(a=>a.id!==e.id)})}>Remove</button></div></details>)}
  <details className="cp-detail"><summary>Needs a date or review ({f.pending.length})</summary>{items(f.pending)}</details>
  <details className="cp-detail"><summary>Timing edits ({active.changes.length})</summary>{active.changes.map(c=><div className="cp-line" key={c.id}><span>{[...f.events,...f.removed,...f.pending,...d.moves].find(m=>m.id===c.id)?.label??c.id} · {c.skip?"Excluded":date(c.date,true)}</span><button onClick={()=>update({changes:active.changes.filter(a=>a.id!==c.id)})}>Reset</button></div>)}</details>
  {!scenario&&possible.length>0&&<details className="cp-detail"><summary>Possible monthly costs ({possible.length})</summary>

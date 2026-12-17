@@ -47,7 +47,7 @@ export default async function LoginPage({
   return (
     <div className="admin-login">
       <div className="admin-login-card">
-        <h1>P5 Lead Manager</h1>
+        <h1>P5 Operations</h1>
         <p>Sign in with your P5 Google Workspace account.</p>
 
         {message && (

@@ -123,10 +123,11 @@ export async function storeLines(
   qboId: string,
   raw: Raw,
   vendorId: string | null,
+  run: (sql:string,values:unknown[])=>Promise<unknown> = query,
 ): Promise<number> {
-  if (!LINE_ENTITIES.has(entity) || !(await linesReady())) return 0;
+  if (!LINE_ENTITIES.has(entity) || (run===query && !(await linesReady()))) return 0;
   const lines = explodeLines(entity, raw);
-  await query(`DELETE FROM qbo_txn_line WHERE txn_type = $1 AND qbo_id = $2`, [entity, qboId]);
+  await run(`DELETE FROM qbo_txn_line WHERE txn_type = $1 AND qbo_id = $2`, [entity, qboId]);
   if (!lines.length) return 0;
   const date = text(raw.TxnDate);
   const values: unknown[] = [];
@@ -141,7 +142,7 @@ export async function storeLines(
     );
     return `(${Array.from({ length: 15 }, (_, k) => `$${base + k + 1}`).join(",")})`;
   });
-  await query(
+  await run(
     `INSERT INTO qbo_txn_line (txn_type, qbo_id, line_no, txn_date, customer_qbo_id, vendor_qbo_id,
        item_qbo_id, item_name, class_qbo_id, class_name, account_qbo_id, account_name,
        description, quantity, amount)
