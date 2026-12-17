@@ -14,7 +14,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { query, queryOne, transaction } from "../../db.ts";
+import { queryOne, transaction } from "../../db.ts";
 import { decryptSecret, encryptSecret } from "../crypto.ts";
 
 /**
@@ -140,49 +140,47 @@ async function tokenRequest(body: URLSearchParams): Promise<TokenResponse> {
   return data;
 }
 
-async function persistTokens(
-  realmId: string,
-  tokens: TokenResponse,
-  connectedBy: number | null,
-): Promise<void> {
-  const now = Date.now();
-  await query(
-    `INSERT INTO qbo_connection
-       (id, realm_id, access_cipher, refresh_cipher, access_expires_at, refresh_expires_at, connected_by)
-     VALUES (1, $1, $2, $3, $4, $5, $6)
-     ON CONFLICT (id) DO UPDATE SET
-       realm_id = EXCLUDED.realm_id,
-       access_cipher = EXCLUDED.access_cipher,
-       refresh_cipher = EXCLUDED.refresh_cipher,
-       access_expires_at = EXCLUDED.access_expires_at,
-       refresh_expires_at = EXCLUDED.refresh_expires_at,
-       updated_at = now()`,
-    [
-      realmId,
-      encryptSecret(tokens.access_token),
-      encryptSecret(tokens.refresh_token),
-      new Date(now + tokens.expires_in * 1000),
-      new Date(now + tokens.x_refresh_token_expires_in * 1000),
-      connectedBy,
-    ],
-  );
-}
-
-/** OAuth callback: exchange the authorization code and store the connection. */
+/** Keep one company and its Projects intent together. A callback from an
+ * older, accounting-only tab must not overwrite a new Projects grant. */
 export async function completeConnection(
   code: string,
   realmId: string,
   redirectUri: string,
   connectedBy: number | null,
+  projects = false,
 ): Promise<void> {
-  const tokens = await tokenRequest(
-    new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri,
-    }),
-  );
-  await persistTokens(realmId, tokens, connectedBy);
+  await transaction(async client => {
+    const current = (await client.query<{realm_id:string}>(
+      "SELECT realm_id FROM qbo_connection WHERE id=1 FOR UPDATE"
+    )).rows[0];
+    if (projects && current?.realm_id !== realmId) throw Error("company");
+    const key = "project-access:" + realmId;
+    if (!projects && current?.realm_id === realmId) {
+      const opted = await client.query(`SELECT 1 FROM qbo_report WHERE report_key=$1
+        AND (raw->>'authorized'='true' OR raw->>'requested'='true')`,[key]);
+      if (opted.rows.length) throw Error("superseded");
+    }
+    const tokens = await tokenRequest(new URLSearchParams({
+      grant_type:"authorization_code", code, redirect_uri:redirectUri,
+    }));
+    const now = Date.now();
+    await client.query(
+      `INSERT INTO qbo_connection
+        (id,realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at,connected_by)
+       VALUES (1,$1,$2,$3,$4,$5,$6)
+       ON CONFLICT (id) DO UPDATE SET
+         realm_id=EXCLUDED.realm_id, access_cipher=EXCLUDED.access_cipher,
+         refresh_cipher=EXCLUDED.refresh_cipher, access_expires_at=EXCLUDED.access_expires_at,
+         refresh_expires_at=EXCLUDED.refresh_expires_at, connected_by=EXCLUDED.connected_by,
+         connected_at=clock_timestamp(),updated_at=clock_timestamp()`,
+      [realmId,encryptSecret(tokens.access_token),encryptSecret(tokens.refresh_token),
+       new Date(now+tokens.expires_in*1000), new Date(now+tokens.x_refresh_token_expires_in*1000), connectedBy],
+    );
+    // Consent is a request. Only a successful directory read verifies access.
+    await client.query(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES($1,$2::jsonb,clock_timestamp())
+      ON CONFLICT(report_key) DO UPDATE SET raw=EXCLUDED.raw,synced_at=EXCLUDED.synced_at`,
+      [key,JSON.stringify({requested:projects,authorized:false})]);
+  });
 }
 
 export type QboConnection = { realmId: string; accessToken: string };
@@ -235,7 +233,7 @@ export async function getFreshAccessToken(rejected?:QboConnection):Promise<QboCo
 // A normal reconnect must retain an earlier explicit Projects opt-in for this company.
 export async function existingProjectsAccess(){
   const marker=await queryOne(`SELECT 1 FROM qbo_connection c JOIN qbo_report r
-    ON r.report_key='project-access:'||c.realm_id AND r.raw->>'authorized'='true' WHERE c.id=1`);
+    ON r.report_key='project-access:'||c.realm_id AND (r.raw->>'authorized'='true' OR r.raw->>'requested'='true') WHERE c.id=1`);
   return !!marker;
 }
 

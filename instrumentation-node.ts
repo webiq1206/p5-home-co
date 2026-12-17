@@ -153,10 +153,12 @@ async function startFinanceDaily(): Promise<void> {
   }
 
   // Budget changes do not have the same notification coverage as invoices.
-  // Only an opted-in production company triggers Intuit reads.
+  // Check legacy connection flags once using the current grant. Recent
+  // Accounting-only connections never request or assume new permissions.
   if(process.env.NODE_ENV==="production"&&process.env.REPLIT_DEPLOYMENT==="1"){
     const tickProjects=()=>void import("./app/lib/finance/qbo/project-directory.ts")
-      .then(m=>m.projectTick()).catch(()=>console.warn("[finance] budget refresh pending"));
+      .then(m=>m.projectTick(false,"legacy")).catch(()=>console.warn("[finance] budget refresh pending"));
+    setTimeout(tickProjects,12_000).unref();
     setInterval(tickProjects,15*60_000).unref();
     const tickDrive=()=>void import("./app/lib/portal/drive-check.ts")
       .then(m=>m.retryPendingDrive()).catch(()=>console.warn("[drive] approval check pending"));

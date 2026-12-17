@@ -1,6 +1,19 @@
 "use client";
+import Link from "next/link";
 import {useState} from "react";
-import {checkJob,saveJobMatch} from "./book-actions.ts";
+import {checkJob,saveJobMatch,verifyProjectAccess} from "./book-actions.ts";
+
+export function CheckAccess(){
+ const [busy,setBusy]=useState(false),[message,say]=useState("");
+ async function verify(){
+  setBusy(true);say("");
+  try{say(await verifyProjectAccess())}
+  catch{say("Check interrupted. Try again shortly.")}
+  finally{setBusy(false)}
+ }
+ return <div><button type="button" onClick={verify} disabled={busy}>{busy?"Checking…":"Check existing access"}</button>
+   {message&&<p role="status">{message}</p>}</div>
+}
 
 export function BookCheck({id,budget,administrator,connected,linked}:{id:number;budget:string;administrator:boolean;connected:boolean;linked:boolean}){
  const [number,setNumber]=useState(budget),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
@@ -24,8 +37,8 @@ export function BookCheck({id,budget,administrator,connected,linked}:{id:number;
       <button type="button" disabled={busy||!valid} onClick={()=>check(true)}>Check and link budget</button>
      </div>}
      <details className="jb-permission"><summary>Intuit access and setup</summary>
-      <p>For standalone budgets, Intuit must enable Projects for this app. Choose the same QuickBooks company. The permission includes edits, but this dashboard only reads your books.</p>
-      <a href="/api/qbo/connect?projects=1">Authorize Projects with Intuit</a>
+      <CheckAccess/>
+      <Link href="/admin/finance/projects#intuit-access">View Projects connection details</Link>
      </details></>:<p>Only an administrator can link a budget after connecting QuickBooks.</p>}
    </details>
    {message&&<p role="status">{message}</p>}

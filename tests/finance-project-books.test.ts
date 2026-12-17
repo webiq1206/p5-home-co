@@ -64,7 +64,7 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
    }
    assert.equal(u.pathname,"/graphql");
    const request=JSON.parse(String(opts?.body));assert.ok(request.query.startsWith("query "));
-   if(request.query.includes("P5Projects"))return Response.json({data:{projectManagementProjects:{nodes:[{id:"802",name:"Fixture",customer:{id:"7"}}],pageInfo:{hasNextPage:false}}}});
+   if(request.query.includes("P5Projects"))return Response.json({data:{projectManagementProjects:{edges:[{node:{id:"802",name:"Fixture",customer:{id:"7"}}}],pageInfo:{hasNextPage:false}}}});
    pages++;
    const more=!request.variables.page.after;
    return Response.json({data:{businessPlanningBudget:{budgetId:"777",linkedEntityId:linked,deleted:false,state:locked?"LOCKED":"DRAFT",budgetType:"PROJECT",syncToken:"1",
@@ -196,4 +196,76 @@ test("a partial locked budget cannot silently combine unrelated estimate and bud
     budgetItem({sequenceId:"2",type:"ACCOUNT",amount:100})!]};
  const result=projectBooks([sold],[],[],budget);
  assert.equal(result.complete,false);assert.equal(result.projected,null);assert.equal(result.lines[0].cost,3000);
+});
+
+test("recover an overwritten Projects flag by reading the directory, isolate restrictions, keep later grants and reject stale callbacks",async()=>{
+ const {completeConnection,existingProjectsAccess,buildAuthorizeUrl}=await import("../app/lib/finance/qbo/oauth.ts");
+ const db=new PGlite(),prev=globalThis.__p5Pool,send=globalThis.fetch;
+ const settings={DATABASE_URL:"postgres://isolated",QBO_TOKEN_KEY:randomBytes(32).toString("base64"),
+   QBO_CLIENT_ID:"sample",QBO_CLIENT_SECRET:"fixture",QBO_ENV:"production"};
+ const prior=Object.fromEntries(Object.keys(settings).map(k=>[k,process.env[k]]));
+ try{
+   Object.assign(process.env,settings);
+   const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
+   globalThis.__p5Pool=pool as unknown as typeof prev;
+   for(const name of ["001_init","003_finance","005_webhooks","006_lender_draws","009_assets_subcontracts","034_finance_dashboard"])
+     await db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
+   await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES ('test',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("sample")]);
+   await setProjectAccess("test",false);
+   let outcome="scope",reads=0,exchanges=0;
+   globalThis.fetch=async(input,opts)=>{
+     const url=new URL(String(input));
+     if(url.pathname.includes("openid_configuration"))return Response.json({authorization_endpoint:"https://test.invalid/auth",token_endpoint:"https://test.invalid/token"});
+     if(url.hostname==="test.invalid"){
+       exchanges++;
+       if(outcome==="exchange")return Response.json({error:"invalid_grant"},{status:400});
+       return Response.json({access_token:"new",refresh_token:"rotated",expires_in:3600,x_refresh_token_expires_in:8640000});
+     }
+     assert.equal(url.pathname,"/graphql");assert.equal(opts?.method,"POST");
+     const body=JSON.parse(String(opts?.body));
+     assert.match(body.query,/^query P5Projects/);assert.match(body.query,/edges\{node\{/);
+     reads++;
+     if(outcome==="scope")return Response.json({errors:[{message:"insufficient_scope sensitive sample"}]},{status:403});
+     if(outcome==="query")return Response.json({errors:[{message:"Cannot query field, sensitive sample"}]});
+     if(outcome==="outage")return Response.json({errors:[{message:"forbidden"}]},{status:503});
+     const more=body.variables.after==null;
+     if(!more)assert.equal(body.variables.after,"second");
+     return Response.json({data:{projectManagementProjects:{edges:more?[{node:{id:"42",name:"Test",customer:{id:"7"}}}]:[],
+       pageInfo:{hasNextPage:more,endCursor:more?"second":null}}}});
+   };
+   await projectTick();assert.equal(reads,0);
+   await projectTick(false,"legacy");assert.equal(reads,1);
+   assert.equal((await projectStatus())?.reason,"scope");assert.equal(await existingProjectsAccess(),false);
+   await projectTick(false,"legacy");assert.equal(reads,1);
+   const info=await db.query("SELECT raw FROM qbo_report WHERE report_key='project-poll:test'");
+   assert.ok(!JSON.stringify(info.rows).includes("sensitive"));
+   outcome="ok";
+   await projectTick(true,"admin");
+   assert.equal(reads,3);assert.equal(exchanges,0);
+   assert.equal((await projectStatus())?.authorized,true);assert.equal(await existingProjectsAccess(),true);
+   const cb="https://test.invalid/callback";
+   const auth=await buildAuthorizeUrl(cb,await existingProjectsAccess());
+   assert.equal(new URL(auth.url).searchParams.get("scope"),"com.intuit.quickbooks.accounting project-management.project");
+   await assert.rejects(completeConnection("old","test",cb,null,false),/superseded/);
+   await assert.rejects(completeConnection("bad","another",cb,null,true),/company/);
+   assert.equal(exchanges,0);
+   outcome="exchange";await assert.rejects(completeConnection("code","test",cb,null,true),/declined/);
+   assert.equal((await projectStatus())?.authorized,true);
+   outcome="ok";await completeConnection("code","test",cb,null,true);
+   assert.equal((await projectStatus())?.authorized,false);
+   assert.equal((await projectStatus())?.requested,true);
+   assert.equal(await existingProjectsAccess(),true);
+   await projectTick(true);assert.equal((await projectStatus())?.authorized,true);
+   outcome="query";await projectTick(true);
+   assert.equal((await projectStatus())?.reason,"query");
+   assert.equal((await projectStatus())?.authorized,true);
+   outcome="outage";await projectTick(true);
+   assert.equal((await projectStatus())?.reason,"provider");
+   assert.equal(await existingProjectsAccess(),true);
+   assert.equal(exchanges,2);
+ }finally{
+   globalThis.fetch=send;globalThis.__p5Pool=prev;
+   for(const [k,v] of Object.entries(prior)){if(v===undefined)delete process.env[k];else process.env[k]=v}
+   await db.close();
+ }
 });
