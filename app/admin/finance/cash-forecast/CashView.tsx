@@ -1,5 +1,5 @@
 "use client";
-import {useState, type ReactNode} from "react";
+import {useRef,useState, type ReactNode} from "react";
 import {money,periods,sum,type Forecast,type Move,type Snapshot} from "./model.ts";
 import {projectUrl,stages,type ForecastJob,type Stage} from "./projects.ts";
 
@@ -11,6 +11,17 @@ const short=(amount:number)=>new Intl.NumberFormat("en-US",{style:"currency",cur
 export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
  const months=periods(f.days,"Month");
  const [index,select]=useState(0);
+ const summary=useRef<HTMLDivElement>(null);
+ const viewMonth=(i:number)=>{
+   select(i);
+   requestAnimationFrame(()=>{
+     const el=summary.current;
+     if(!el)return;
+     el.focus({preventScroll:true});
+     if(el.getBoundingClientRect().bottom>window.innerHeight || el.getBoundingClientRect().top<64)
+        el.scrollIntoView({block:"center"});
+   });
+ };
  const active=Math.min(index,months.length-1);
  const start=Math.floor(active/6)*6;
  const group=months.slice(start,start+6);
@@ -25,7 +36,7 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
   </div>
   <div className="cf-key"><span>Money in</span><span>Money out</span><small>Scale to {short(max)}</small></div>
   <div className="cf-bars" role="group" aria-label="Select a month to see its payments">
-   {group.map((m,i)=><button key={m.label} aria-pressed={m===row} onClick={()=>select(start+i)}
+   {group.map((m,i)=><button key={m.label} aria-pressed={m===row} onClick={()=>viewMonth(start+i)}
     aria-label={label(m.label)+", money in "+money(m.incoming)+", money out "+money(m.outgoing)+", net "+money(m.incoming-m.outgoing)+", closing "+money(m.cash)}>
     <span>{label(m.label,"short")}</span>
     <span className="cf-tracks" aria-hidden="true"><i style={{width:100*m.incoming/max+"%"}}/><i style={{width:100*m.outgoing/max+"%"}}/></span>
@@ -36,12 +47,12 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
   <div className="cp-line"><button aria-label="Previous six months" disabled={!start} onClick={()=>select(start-6)}>Earlier</button>
    <small>{start+1} to {start+group.length} of {months.length}</small>
    <button aria-label="Next six months" disabled={start+6>=months.length} onClick={()=>select(start+6)}>Later</button></div>
-  <div aria-live="polite" aria-atomic="true">
+  <div ref={summary} tabIndex={-1} className="cf-target" aria-live="polite" aria-atomic="true">
    <h3>{label(row.label)}{active===0?" from today":active===months.length-1?" through "+f.end:""}</h3>
    <div className="cf-totals">{[["Money in",row.incoming],["Money out",row.outgoing],["Net change",row.incoming-row.outgoing],["Closing cash",row.cash]].map(([title,n])=>
     <div key={title}><small>{title}</small><b className={Number(n)<0?"cp-bad":""}>{money(Number(n))}</b></div>)}</div>
-   <p className={low.cash<f.floor?"cp-bad":""}>Opens at {money(row.opening)}. Lowest close {money(low.cash)} on {low.date}.{low.cash<f.floor?" Below reserve by "+money(f.floor-low.cash)+".":""}</p>
-   {base!==f&&<p>Change in closing cash vs. operating plan <b>{money(delta)}</b></p>}
+   <p className={low.cash<f.floor?"cp-bad":""}>Opens at {money(row.opening)}. Lowest close <span className="cf-amount">{money(low.cash)}</span> on {low.date}.{low.cash<f.floor?" Below reserve by "+money(f.floor-low.cash)+".":""}</p>
+   {base!==f&&<p>Change in closing cash vs. operating plan <b className="cf-amount">{money(delta)}</b></p>}
   </div>
   <details className="cp-detail" key={row.label}><summary>View {row.items.length} scheduled items</summary>
    <p>Open documents and commitments account for {money(sum(known.filter(m=>m.amount>0)))} in and {money(-sum(known.filter(m=>m.amount<0)))} out. Dates are forecasts until payment posts.</p>

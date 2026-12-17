@@ -258,7 +258,7 @@ html:has(.admin-main.cp){scroll-behavior:auto}
 
 /* Cash plan: compare paired amounts, keep the exact dollars beside the chart. */
 .admin-body.staff-app .admin-main.cp{max-width:1280px;padding-inline:clamp(16px,4vw,48px);margin-inline:auto;overflow-wrap:anywhere}
-.admin-body.staff-app .cp .cp-panel{padding:clamp(16px,3vw,32px)}
+.admin-body.staff-app .cp .cp-panel:not(.cp-form):not(.cp-sim){padding:clamp(16px,3vw,32px)}
 .admin-body.staff-app .cp .cp-cost-link{padding:12px 16px}
 .cp .cp-monthly h2{margin:0}
 .cp .cf-key,.cp .cf-key span{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -312,4 +312,17 @@ html:has(.admin-main.cp){scroll-behavior:auto}
  .admin-body.staff-app .cp header.cp-line{padding-block:12px}
  .admin-body.staff-app .cp .cf-source{margin-block:4px}
  .admin-body.staff-app .cp .cf-source a{margin-left:4px}
+}
+.cp .cf-amount{white-space:nowrap}
+.cp .cf-filters select{flex:1 1 200px;width:auto}
+.cp #cf-impact:focus-visible{outline-color:#705a45}
+@media(max-height:520px) and (min-width:520px){
+ .admin-body.staff-app .cp .cp-form .cp-fields:has(input[type=checkbox]){display:grid;grid-template-columns:1fr 1fr;gap:8px}
+ .admin-body.staff-app .cp .cp-form .cp-fields:has(input[type=checkbox]) small{grid-column:1/-1}
+ .admin-body.staff-app .cp .cp-form .cp-review{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .admin-body.staff-app .cp .cp-form .cp-review button{min-height:44px;padding:4px;line-height:1.2}
+ .admin-body.staff-app .cp .cp-form .cp-review button:last-child:nth-child(odd){grid-column:auto}
+ .admin-body.staff-app .cp-testing .cp-panel.cp-sim .cp-quick{gap:4px;margin:4px 0}
+ .admin-body.staff-app .cp-testing .cp-panel.cp-sim .cp-quick label{display:grid;grid-template-columns:32% 1fr;font-size:15px}
+ .admin-body.staff-app .cp-testing .cp-panel.cp-sim :is(.cp-timing,.cp-actions button){padding-block:4px}
 }

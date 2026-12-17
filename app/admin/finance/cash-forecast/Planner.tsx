@@ -234,13 +234,17 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    apply({...book,decisions});
  };
  const toggle=(jobs:ForecastJob[],include:boolean)=>{
-   const draft=scenario??blank((include?"Include ":"Exclude ")+(jobs.length===1?jobs[0].name.slice(0,100):jobs.length+" projects"),uid());
+   const draft=scenario??blank("Compare · "+(jobs.length===1?jobs[0].name.slice(0,100):jobs.length+" projects"),uid());
    const ids=new Set(jobs.map(j=>j.id));
    const revised={...draft,include:[...(draft.include??[]).filter(id=>!ids.has(id)),...jobs.filter(j=>include&&j.stage==="Potential").map(j=>j.id)],
       cancel:[...draft.cancel.filter(id=>!ids.has(id)),...jobs.filter(()=>!include).map(j=>j.id)]};
    if(revised.include.length>250||revised.cancel.length>250){say("Choose up to 250 projects in one scenario.");return}
    if(scenario)update(revised);
    else{apply({...book,cases:[...book.cases,revised]});choose(revised.id)}
+   requestAnimationFrame(()=>{
+     const result=document.getElementById("cf-impact");
+     result?.focus({preventScroll:true});result?.scrollIntoView({block:"start"});
+   });
  };
  const scoped=f.jobs.filter(j=>(!brand||j.brand===brand)&&(!statusFilter||j.stage===statusFilter));
  const switchable=scoped.filter(j=>confirmed(j.stage)||j.stage==="Potential");
@@ -263,7 +267,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  if(editor)return <main data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Plans");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
  <LiveBooks budgets paused={dirty||busy||!!editor}/>
- <header className="cp-line"><div><h1>Cash forecast</h1><small>{d.fresh?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" MT":""}</small></div>
+ <header className="cp-line"><div><h1>Cash forecast</h1><small>{d.fresh?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT":""}</small></div>
  <div className="cp-actions">
  <button className={dirty?"":"cp-primary"} disabled={busy||(scenario?scenario.entries.length>=300:book.cases.length>=24)} onClick={()=>{setQuick(true);window.scrollTo(0,0)}}>{scenario?"Test another change":"Run a what-if"}</button>
  <button className={dirty?"cp-primary":""} disabled={busy} onClick={()=>dirty?save():add()}>{busy?"Saving…":dirty?"Save plan":"Add item"}</button></div></header>
@@ -273,7 +277,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></div>
- {scenario&&<div className="cp-alert"><b>What-if · {scenario.name}</b> {dirty?"Unsaved preview. ":"Saved in P5. "}QuickBooks is unchanged.
+ {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target"><b>What-if · {scenario.name}</b> {dirty?"Unsaved preview. ":"Saved in P5. "}QuickBooks is unchanged.
  <div className="cp-compare">
  <Line label="Lowest balance without these changes" value={money(baseline.low)}/>
  <Line label="Lowest balance with changes" value={money(f.low)}/>
@@ -281,9 +285,11 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <Line label="First reserve gap" value={(baseline.breach?date(baseline.breach,true):"None")+" → "+(f.breach?date(f.breach,true):"None")}/>
  <Line label="Runway" value={d.fresh&&a.burn?runway(baseline)+" → "+runway(f):"Incomplete"}/>
  </div>
- <button onClick={()=>choose("base")}>Return to baseline</button></div>}
+ <div className="cp-actions">
+ {dirty&&<button className="cp-primary" onClick={save}>Save scenario</button>}
+ <button onClick={()=>choose("base")}>Return to baseline</button></div></div>}
  {tab==="Overview"&&<SourceCheck d={d} f={f}/>}
- {tab==="Overview"&&provisional&&<small className="cf-source cp-bad" role="status">{!d.fresh?"Stale or incomplete QuickBooks data. ":"Provisional figures. "}Spending guidance is paused. <a href="#cf-review">Review checks</a></small>}
+ {tab==="Overview"&&provisional&&<small className="cf-source cp-bad" role="status">{!d.fresh?"QuickBooks needs a refresh. ":"Provisional forecast. "}Spending guidance is paused. <a href="#cf-review">Review checks</a></small>}
  {tab==="Overview"&&<>
  <section className="cp-hero"><div><small>Bank cash</small><strong>{d.sync&&d.accounts.length?money(d.bank):"Unavailable"}</strong><small>Excludes deposits in transit</small></div>
  <div><small>After holds</small><strong>{d.sync&&d.accounts.length?money(f.free):"Unavailable"}</strong><small>Before future job costs</small></div>
@@ -299,7 +305,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  </div>
  <button className="cp-line cp-cost-link" onClick={()=>go("Costs")}><span>Review costs · 30 days<small>{checks.length?"Check missing schedules and budgets":"Company and job expenses"}</small></span><b>{money(-sum(f.events.filter(m=>m.date<=day(d.today,29)&&m.amount<0)))} ›</b></button>
  <section className="cp-panel"><h2>{!d.fresh?"Refresh your books":f.breach?"Plan for a shortfall":"Cash outlook"}</h2>
- <p>{f.breach?"The first projected reserve gap is "+date(f.breach,true)+". ":""}Lowest balance of <b>{money(f.low)}</b> on {date(f.lowDate,true)}. {provisional?"Based on the entries available.":"One-time spending room above all holds and the forecast floor is "+money(f.safe)+"."}</p>
+ <p>{f.breach?"The first projected reserve gap is "+date(f.breach,true)+". ":""}Lowest balance of <b className="cf-amount">{money(f.low)}</b> on {date(f.lowDate,true)}. {provisional?"Based on the entries available.":"One-time spending room above all holds and the forecast floor is "+money(f.safe)+"."}</p>
  {f.breach&&<p className="cp-run">Reserve gap by {date(f.breach,true)} · {money(f.gap)} at the low point. {f.lead<d.today?"The modeled lead deadline has passed.":"Target new leads by "+date(f.lead,true)+"."}</p>}
  <details className="cp-detail"><summary>Daily bank balance</summary><Curve f={f} base={baseline}/></details>
  <details className="cp-detail"><summary>How much work do we need?</summary>
@@ -332,8 +338,8 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  {tab==="Costs"&&<Costs d={d} f={f} budget={book.budget} update={budget=>apply({...book,budget})} items={items} add={cost} possible={scenario?0:possible.length} review={()=>go("Plans")} override={r.burn!==null} scenario={!!scenario}/>}
  {tab==="Forecast"&&<><Monthly f={f} base={baseline} items={items}/><PeriodRows f={f} items={items}/></>}
  {tab==="Calendar"&&<Calendar f={f} items={items} add={add}/>}
- {tab==="Jobs"&&<section className="cp-panel"><div className="cp-line"><h2>Job cash flow</h2><select aria-label="Brand" value={brand} onChange={e=>filter(e.target.value)}><option value="">All brands</option>{[...new Set(d.jobs.map(j=>j.brand))].map(name=><option key={name}>{name}</option>)}</select></div>
- <div className="cp-line"><select aria-label="Filter by forecast status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
+ {tab==="Jobs"&&<section className="cp-panel"><h2>Job cash flow</h2><div className="cp-actions cf-filters"><select aria-label="Brand" value={brand} onChange={e=>filter(e.target.value)}><option value="">All brands</option>{[...new Set(d.jobs.map(j=>j.brand))].map(name=><option key={name}>{name}</option>)}</select>
+ <select aria-label="Filter by forecast status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
   <option value="">All statuses</option>{stages.map(stage=><option key={stage}>{stage}</option>)}</select>
   {!!statusFilter&&!!switchable.length&&<button disabled={limited} onClick={()=>toggle(switchable,!allOn)}>{allOn?"Exclude":"Include"} {statusFilter.toLowerCase()} in scenario</button>}</div>
  <p>Signed work is included by default. Use a scenario to test changes. Open invoices, bills and commitments stay linked.</p>
