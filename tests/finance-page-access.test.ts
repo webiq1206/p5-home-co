@@ -13,7 +13,10 @@ for (const [area, guard] of [["finance", "requireFinanceViewer"], ["kb", "requir
     const pages = readdirSync(dir, { recursive: true, encoding: "utf8" })
       .filter(p => /(^|[\\/])page\.tsx$/.test(p));
     assert.ok(pages.length > 0);
-    for (const route of [...pages, "layout.tsx"]) {
+    const layout = readFileSync(join(dir, "layout.tsx"), "utf8");
+    assert.match(layout, /await getSessionUser\(\)/);
+    assert.ok(layout.includes('redirect("/admin/login")'));
+    for (const route of pages) {
       const path = join(dir, route);
       const source = readFileSync(path, "utf8");
       const from = relative(dirname(path), join(admin, "page-access.ts")).split("\\").join("/");

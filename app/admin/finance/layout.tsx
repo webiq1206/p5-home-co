@@ -1,4 +1,3 @@
-import { requireFinanceViewer } from "../page-access.ts";
 /**
  * P5 Finance: layout, navigation and the server-side role gate (S168).
  *
@@ -12,7 +11,9 @@ import { requireFinanceViewer } from "../page-access.ts";
  */
 
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
+import { getSessionUser } from "../../lib/auth.ts";
 import AdminChrome from "../AdminChrome.tsx";
 import "./finance.css";
 import FinanceNav from "./FinanceNav.tsx";
@@ -22,7 +23,11 @@ export default async function FinanceLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const user = await requireFinanceViewer();
+  const user = await getSessionUser();
+  if (!user) redirect("/admin/login");
+  if (user.role !== "administrator" && user.role !== "manager") {
+    redirect("/admin");
+  }
 
   return (
     <>
