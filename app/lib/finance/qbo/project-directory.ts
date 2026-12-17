@@ -1,7 +1,7 @@
 /** Projects are a separate Intuit permission. A company link is established
  * by the signed-in administrator, never inferred from the accounting token. */
 import { query,queryOne } from "../../db.ts";
-import { getFreshAccessToken } from "./oauth.ts";
+import { getFreshAccessToken,projectRead } from "./oauth.ts";
 import { projectLink,storedBudget,downloadBudget,refreshBudgets } from "./project-budget.ts";
 
 type Project={id:string;name:string;customer?:{id:string};deleted?:boolean};
@@ -18,9 +18,9 @@ export async function setProjectAccess(realm:string,authorized:boolean){
 async function read<T>(realm:string,document:string,variables:Record<string,unknown>):Promise<T>{
  const token=await getFreshAccessToken();
  if(!token||token.realmId!==realm)throw Error("connection");
- const res=await fetch(endpoint(),{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000),
-  headers:{Authorization:"Bearer "+token.accessToken,"Content-Type":"application/json",Accept:"application/json"},
-  body:JSON.stringify({query:document,variables})});
+ const res=await projectRead(token,access=>fetch(endpoint(),{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000),
+  headers:{Authorization:"Bearer "+access,"Content-Type":"application/json",Accept:"application/json"},
+  body:JSON.stringify({query:document,variables})}));
  if(!res.ok)throw Error("provider");
  const result=await res.json() as {data?:T;errors?:unknown[]};
  if(result.errors?.length||!result.data)throw Error("permission");

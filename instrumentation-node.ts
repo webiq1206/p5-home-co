@@ -158,6 +158,10 @@ async function startFinanceDaily(): Promise<void> {
     const tickProjects=()=>void import("./app/lib/finance/qbo/project-directory.ts")
       .then(m=>m.projectTick()).catch(()=>console.warn("[finance] budget refresh pending"));
     setInterval(tickProjects,15*60_000).unref();
+    const tickDrive=()=>void import("./app/lib/portal/drive-check.ts")
+      .then(m=>m.retryPendingDrive()).catch(()=>console.warn("[drive] approval check pending"));
+    setTimeout(tickDrive,45_000).unref();
+    setInterval(tickDrive,3*60_000).unref();
   }
 
   const intervalMs = intFromEnv("FINANCE_JOB_INTERVAL_MS", FINANCE_DEFAULT_INTERVAL_MS);

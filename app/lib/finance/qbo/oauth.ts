@@ -14,7 +14,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { query, queryOne } from "../../db.ts";
+import { query, queryOne, transaction } from "../../db.ts";
 import { decryptSecret, encryptSecret } from "../crypto.ts";
 
 /**
@@ -44,7 +44,7 @@ async function endpoints(): Promise<Endpoints> {
   const url =
     process.env.QBO_ENV === "sandbox" ? DISCOVERY_URL_SANDBOX : DISCOVERY_URL_PRODUCTION;
   try {
-    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    const res = await fetch(url, { signal:AbortSignal.timeout(5000), headers: { Accept: "application/json" } });
     if (res.ok) {
       const doc = (await res.json()) as {
         authorization_endpoint?: string;
@@ -117,6 +117,7 @@ async function tokenRequest(body: URLSearchParams): Promise<TokenResponse> {
   const { id, secret } = clientCredentials();
   const { token } = await endpoints();
   const res = await fetch(token, {
+    signal: AbortSignal.timeout(15000), redirect:"error",
     method: "POST",
     headers: {
       Authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`,
@@ -126,10 +127,17 @@ async function tokenRequest(body: URLSearchParams): Promise<TokenResponse> {
     body,
   });
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Intuit token endpoint ${res.status}: ${text.slice(0, 300)}`);
+    const result=await res.json().catch(()=>null) as {error?:string}|null;
+    throw new Error(result?.error==="invalid_grant" ?
+      "Intuit declined this authorization. Reconnect QuickBooks in Finance." :
+      "QuickBooks token request failed ("+res.status+").");
   }
-  return (await res.json()) as TokenResponse;
+  const data=await res.json() as TokenResponse;
+  if(typeof data.access_token!=="string"||!data.access_token||typeof data.refresh_token!=="string"||!data.refresh_token||
+     !Number.isFinite(data.expires_in)||data.expires_in<=0||
+     !Number.isFinite(data.x_refresh_token_expires_in)||data.x_refresh_token_expires_in<=0)
+    throw new Error("Incomplete Intuit authorization. Stored connection unchanged.");
+  return data;
 }
 
 async function persistTokens(
@@ -179,39 +187,66 @@ export async function completeConnection(
 
 export type QboConnection = { realmId: string; accessToken: string };
 
-/**
- * Return a valid access token, refreshing when within 2 minutes of expiry.
- * Returns null when no connection exists - callers surface "not connected"
- * rather than crashing (integration stays 'planned'/'not_connected').
- */
-export async function getFreshAccessToken(): Promise<QboConnection | null> {
-  const row = await queryOne<{
-    realm_id: string;
-    access_cipher: string;
-    refresh_cipher: string;
-    access_expires_at: Date;
-    refresh_expires_at: Date;
-  }>("SELECT * FROM qbo_connection WHERE id = 1");
-  if (!row) return null;
+type StoredConnection = {
+  realm_id:string; access_cipher:string; refresh_cipher:string;
+  access_expires_at:Date; refresh_expires_at:Date;
+};
+const columns="SELECT realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at FROM qbo_connection WHERE id=1";
+function available(row:StoredConnection, rejected?:QboConnection):QboConnection|null {
+  if(rejected&&row.realm_id!==rejected.realmId)throw new Error("QuickBooks company changed. Reload before retrying.");
+  if(new Date(row.refresh_expires_at).getTime()<=Date.now())
+    throw new Error("QuickBooks authorization expired. Reconnect in Finance.");
+  if(new Date(row.access_expires_at).getTime()<=Date.now()+120000)return null;
+  const accessToken=decryptSecret(row.access_cipher);
+  return accessToken===rejected?.accessToken?null:{realmId:row.realm_id,accessToken};
+}
 
-  if (new Date(row.refresh_expires_at).getTime() < Date.now()) {
-    throw new Error(
-      "QuickBooks refresh token has expired; an administrator must reconnect.",
-    );
+// Serialize token rotation across workers as well as simultaneous reads in one process.
+// The second reader checks the committed value again after obtaining the database lock.
+let renewing:Promise<QboConnection|null>|undefined;
+export async function getFreshAccessToken(rejected?:QboConnection):Promise<QboConnection|null>{
+  const initial=await queryOne<StoredConnection>(columns);
+  if(!initial)return null;
+  const ready=available(initial,rejected);
+  if(ready)return ready;
+  if(!renewing){
+    renewing=transaction(async client=>{
+      const row=(await client.query<StoredConnection>(columns+" FOR UPDATE")).rows[0];
+      if(!row)return null;
+      if(row.realm_id!==initial.realm_id)throw new Error("QuickBooks company changed.");
+      const newer=available(row,rejected);
+      if(newer)return newer;
+      const next=await tokenRequest(new URLSearchParams({
+        grant_type:"refresh_token",refresh_token:decryptSecret(row.refresh_cipher)
+      }));
+      const now=Date.now();
+      await client.query(`UPDATE qbo_connection SET access_cipher=$1, refresh_cipher=$2,
+        access_expires_at=$3,refresh_expires_at=$4, updated_at=now() WHERE id=1`,
+        [encryptSecret(next.access_token),encryptSecret(next.refresh_token),
+        new Date(now+next.expires_in*1000),new Date(now+next.x_refresh_token_expires_in*1000)]);
+      return {realmId:row.realm_id,accessToken:next.access_token};
+    }).finally(()=>{renewing=undefined});
   }
+  const result=await renewing;
+  if(result&&result.realmId!==initial.realm_id)throw new Error("QuickBooks company changed.");
+  return result;
+}
 
-  if (new Date(row.access_expires_at).getTime() > Date.now() + 120_000) {
-    return { realmId: row.realm_id, accessToken: decryptSecret(row.access_cipher) };
-  }
+// A normal reconnect must retain an earlier explicit Projects opt-in for this company.
+export async function existingProjectsAccess(){
+  const marker=await queryOne(`SELECT 1 FROM qbo_connection c JOIN qbo_report r
+    ON r.report_key='project-access:'||c.realm_id AND r.raw->>'authorized'='true' WHERE c.id=1`);
+  return !!marker;
+}
 
-  const tokens = await tokenRequest(
-    new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: decryptSecret(row.refresh_cipher),
-    }),
-  );
-  await persistTokens(row.realm_id, tokens, null);
-  return { realmId: row.realm_id, accessToken: tokens.access_token };
+/** For read-only Projects queries only. Do not replay mutations or switch companies. */
+export async function projectRead(connection:QboConnection,request:(token:string)=>Promise<Response>){
+  const response=await request(connection.accessToken);
+  if(response.status!==401)return response;
+  const fresh=await getFreshAccessToken(connection);
+  if(!fresh||fresh.realmId!==connection.realmId)return response;
+  connection.accessToken=fresh.accessToken;
+  return request(fresh.accessToken);
 }
 
 export async function isQboConnected(): Promise<boolean> {

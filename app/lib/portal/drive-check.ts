@@ -7,7 +7,7 @@ import {
 } from "../integrations/google-drive.ts";
 import { portalRoot } from "./files.ts";
 import { encryptSecret, decryptSecret } from "../finance/crypto.ts";
-import { query, queryOne } from "../db.ts";
+import { query, queryOne, transaction } from "../db.ts";
 import { saveDriveConnection, clientFoldersOn } from "../scopes/drive.ts";
 import { linkEmptyProjects } from "./stage.ts";
 
@@ -141,5 +141,51 @@ export async function reviewGrant(
     return skipped ? "review-folders" : "connected";
   } catch {
     return "review-folders";
+  }
+}
+
+// Only retry the still-valid, encrypted approval for a temporary setup failure.
+// Keep the original one-hour limit and never replace another active connection,
+// pair folders, create files, or expand permissions in the background.
+export async function retryPendingDrive(){
+  if(!clientFoldersOn())return "off";
+  const pending=await queryOne<{actor_id:string;encrypted_grant:string}>(`
+    SELECT v.actor_id,v.encrypted_grant FROM drive_verification v
+    JOIN app_user u ON u.id=v.actor_id AND u.role='administrator' AND u.is_active
+    WHERE v.problem IN ('api-disabled','busy','folder','refresh') AND v.expires_at>now()
+    AND NOT EXISTS (SELECT 1 FROM drive_connection WHERE id=1)
+    ORDER BY v.expires_at DESC LIMIT 1`);
+  if(!pending)return "idle";
+  const args=[pending.actor_id,pending.encrypted_grant];
+  let phase:Phase="refresh";
+  try{
+    const {token}=await tokenFromRefresh(decryptSecret(pending.encrypted_grant));
+    phase="folder";
+    const problem=checkParent(await driveGet({token,fetcher:fetch},portalRoot));
+    if(problem){
+      await query("UPDATE drive_verification SET problem=$3 WHERE actor_id=$1 AND encrypted_grant=$2",[...args,problem]);
+      return problem;
+    }
+    phase="storage";
+    return await transaction(async client=>{
+      const {rows}=await client.query(`SELECT v.actor_id FROM drive_verification v
+         JOIN app_user u ON u.id=v.actor_id AND u.role='administrator' AND u.is_active
+         WHERE v.actor_id=$1 AND v.encrypted_grant=$2 AND v.expires_at>clock_timestamp()
+         FOR UPDATE OF v`,args);
+      if(!rows.length)return "expired";
+      const saved=await client.query(`INSERT INTO drive_connection(id,refresh_cipher,account_email,connected_by)
+        VALUES(1,$1,$2,$3) ON CONFLICT(id) DO NOTHING RETURNING id`,
+        [pending.encrypted_grant,ownerMailbox,pending.actor_id]);
+      if(!saved.rows.length)return "idle";
+      await client.query("DELETE FROM drive_verification WHERE actor_id=$1 AND encrypted_grant=$2",args);
+      return "connected";
+    });
+  }catch(error){
+    const reason=failureCode(error,phase);
+    if(reason==="grant"||reason==="scope")
+      await query("DELETE FROM drive_verification WHERE actor_id=$1 AND encrypted_grant=$2",args);
+    else if(reason!=="storage")
+      await query("UPDATE drive_verification SET problem=$3 WHERE actor_id=$1 AND encrypted_grant=$2",[...args,reason]);
+    return reason;
   }
 }

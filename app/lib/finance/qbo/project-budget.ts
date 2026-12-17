@@ -1,5 +1,5 @@
 import {query,queryOne} from "../../db.ts";
-import {getFreshAccessToken} from "./oauth.ts";
+import {getFreshAccessToken,projectRead} from "./oauth.ts";
 import type {BudgetItem,NativeBudget} from "../project-books.ts";
 
 type Detail={sequenceId:string;type:string;itemId?:string;accountId?:string;description?:string;amount?:number|string|null;quantity?:number|string|null;unitCost?:number|string|null};
@@ -62,9 +62,9 @@ export async function downloadBudget(link:ProjectLink,id:string){
  const items:BudgetItem[]=[],seen=new Set<string>();
  let after:string|null=null,version:string|undefined;
  for(let i=0;i<100;i++){
-   const res=await fetch(url,{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000),
-     headers:{Authorization:"Bearer "+token.accessToken,"Content-Type":"application/json",Accept:"application/json"},
-     body:JSON.stringify({query:document,variables:{id,page:{first:100,after}}})});
+   const res=await projectRead(token,access=>fetch(url,{method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(15000),
+     headers:{Authorization:"Bearer "+access,"Content-Type":"application/json",Accept:"application/json"},
+     body:JSON.stringify({query:document,variables:{id,page:{first:100,after}}})}));
    if(!res.ok)throw Error(res.status===403?"permission":"provider");
    const result=await res.json() as {errors?:unknown[];data?:{businessPlanningBudget?:Page}};
    const b:Page|undefined=result.data?.businessPlanningBudget;

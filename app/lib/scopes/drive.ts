@@ -117,22 +117,41 @@ export async function saveDriveConnection(refreshToken: string, email: string | 
   cached = null;
 }
 
-let cached: { token: string; until: number } | null = null;
+type Session = { key:string;token:string;until:number };
+let cached:Session|null=null;
+let loading:{key:string;value:Promise<string>}|null=null;
 
-/** A signed-in Drive, or null when the site has no way to sign in. */
+/** Coalesce renewals, keyed to the saved encrypted grant. A reconnect on another
+ * worker invalidates this worker’s token on the next read. */
 export async function openDrive(fetcher: Fetcher = fetch, env: Env = process.env): Promise<Drive | null> {
   if (!clientFoldersOn(env)) return null;
-  const row = await connection();
-  if (!row && !driveServiceAccountConfigured(env)) {
-    cached = null;
+  const row=await connection();
+  if(!row&&!driveServiceAccountConfigured(env)){
+    cached=null;
     return null;
   }
-  // The token is kept for the real Drive only; a test's fake Drive always signs in afresh.
-  const real = fetcher === fetch && env === process.env;
-  if (real && cached && cached.until > Date.now()) return { token: cached.token, fetcher };
-  const got = row ? await tokenFromRefresh(decryptSecret(row.refresh_cipher), fetcher, env) : await tokenFromServiceAccount(fetcher, env);
-  if (real) cached = { token: got.token, until: Date.now() + Math.max(60, got.expiresIn - 300) * 1000 };
-  return { token: got.token, fetcher };
+  const real=fetcher===fetch&&env===process.env;
+  const key=row?.refresh_cipher??"service";
+  const obtain=async()=>{
+    const got=row?await tokenFromRefresh(decryptSecret(row.refresh_cipher),fetcher,env):await tokenFromServiceAccount(fetcher,env);
+    if(real)cached={token:got.token,key,until:Date.now()+Math.max(0,got.expiresIn-120)*1000};
+    return got.token;
+  };
+  async function session(rejected?:string):Promise<string>{
+    if(!real)return obtain();
+    if(cached?.key===key&&cached.until>Date.now()&&cached.token!==rejected)return cached.token;
+    if(loading?.key===key)return loading.value;
+    if(cached?.token===rejected)cached=null;
+    const value=obtain();
+    loading={key,value};
+    try{return await value}
+    finally{if(loading?.value===value)loading=null}
+  }
+  return {token:await session(),fetcher,renew:async rejected=>{
+    const current=await connection();
+    if((current?.refresh_cipher??"service")!==key)throw new Error("Google Drive connection changed. Reload and retry.");
+    return session(rejected);
+  }};
 }
 
 // ---------------------------------------------------------------------------
