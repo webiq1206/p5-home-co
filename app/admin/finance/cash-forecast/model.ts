@@ -207,6 +207,18 @@ export function operatingJob(j: Job) {
         ["Deposit Pending", "Ready to Start", "Active", "On Hold", "Substantial Completion", "Closeout"].includes(j.status);
 }
 
+// A weekly payroll can have 53 paydays in a calendar year. Use the
+// configured first date, never the rolling forecast start, as the anchor.
+// A partial first year earns only the scheduled weeks, at the normal annual rate.
+export function weeklyOwnerPay(budget: OperatingBudget, date: string) {
+    const year = date.slice(0,4);
+    const first = day(budget.payday, 7 * Math.max(0, Math.ceil(between(budget.payday, year+"-01-01") / 7)));
+    const index = between(first,date) / 7;
+    if(index < 0 || !Number.isInteger(index)) return 0;
+    const weeks = Math.max(52, 1 + Math.floor(between(first,year+"-12-31") / 7));
+    return Math.round((index+1)*budget.annual/weeks) - Math.round(index*budget.annual/weeks);
+}
+
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r, b.budget);
     const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
@@ -369,7 +381,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                 for(let i=Math.max(0,Math.ceil(between(active.payday,cursor)/7));;i++){
                     const date=day(active.payday,i*7);
                     if(date>finish)break;
-                    const pay=Math.round((i+1)*active.annual/52)-Math.round(i*active.annual/52);
+                    const pay=weeklyOwnerPay(active,date);
                     const due=Math.max(0,pay-scheduled);
                     scheduled=Math.max(0,scheduled-pay);
                     if(due)push(fixed(date,-due,"Weekly owner pay · combined","Owner pay","payday:"+date));
@@ -378,7 +390,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             }
             const begin=active && pool.kind==="Advertising" && active.advertising>cursor?active.advertising:cursor;
             if(begin>finish)continue;
-            const applicable=begin===cursor?target:Math.round(pool.amount*(between(begin,finish)+1)/between(key+"-01",next));
+            // Individual planned amounts round independently. Changing an unrelated
+            // category must never move a cent into the advertising forecast.
+            const applicable=!active && begin===cursor?target:Math.round(pool.amount*(between(begin,finish)+1)/between(key+"-01",next));
             const spent=Math.max(0,posted.get(pool.kind)??0);
             // Posted expenses can overlap an issued template or accrued bill.
             // Do not subtract that same covered amount twice.

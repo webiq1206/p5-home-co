@@ -201,3 +201,24 @@ test("posted actuals retain credits and the expense control total without counti
             {group:"COGS",name:"Job costs",amounts:[9999]}]});
     assert.deepEqual(actuals[0].lines.map(l=>[l.kind,l.amount]),[["Subscription",-2000],["Advertising",50000],["Overhead",12000]]);
 });
+
+test("December starts preserve annual pay over a 53-Friday year, a 52-Friday year and a midyear refresh",()=>{
+    const b=defaults();
+    b.budget=configuredBudget("2026-12-01,2026-12-18,2026-12-17,136000,790,1400,100,200,400,500,700,300,150,200");
+    assert.ok(b.budget);
+    const project=(today:string)=>plan({...snapshot,today},b,"Expected").events;
+    const upcoming=project("2026-12-17");
+    const owner=(e:Move)=>e.kind==="Owner pay";
+    const december=upcoming.filter(e=>e.date.startsWith("2026-12"));
+    assert.equal(sum(december.filter(owner)),-Math.round(2*b.budget.annual/52));
+    assert.equal(sum(december.filter(e=>e.kind==="Advertising")),-Math.round(140000*15/31));
+    const full=project("2027-01-01").filter(owner);
+    for (const [year,n] of [["2027",53],["2028",52]] as const){
+        const yearPay=full.filter(e=>e.date.startsWith(year));
+        assert.equal(yearPay.length,n);
+        assert.equal(sum(yearPay),-b.budget.annual);
+        assert.ok(yearPay.every(m=>Math.abs(-m.amount-b.budget!.annual/n)<1));
+    }
+    assert.deepEqual(project("2027-06-02").filter(e=>owner(e)&&e.date<"2028-01-01"),
+        full.filter(e=>e.date>="2027-06-02"&&e.date<"2028-01-01"));
+});
