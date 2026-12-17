@@ -92,7 +92,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <h3>No jobs to show</h3>
           <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
-      ) : projects.map(({ head: h, result: r, coverage, health, warnings }) => {
+      ) : projects.map(({ head: h, result: r, coverage, health, warnings, linesWithoutBudget,companyOverheadRateUsed }) => {
+        const ready=!!r.revisedBudget&&!linesWithoutBudget;
         const over = r.revisedBudget > 0 && r.budgetVariance < 0;
         return (
           <section className="app-card" key={h.id}>
@@ -102,14 +103,15 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             </div>
             <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
             <div className="fd-grid fd-grid-3">
-              <Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />
-              <Stat label="Budget" value={!r.revisedBudget ? "Not set" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
-              <Stat label="Cash to next payment" value={coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
+              {!ready||!r.revisedContract||!companyOverheadRateUsed?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}
+              <Stat label="Budget" value={!ready ? "Needs review" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
+              <Stat label="Cash to next payment" value={!ready?"Unknown":coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
             </div>
-            <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />
-            <p className="app-muted">{Math.round(r.percentComplete * 100)}% done, {usd(r.collected)} received</p>
+            {ready&&<Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />}
+            <p className="app-muted">{usd(r.collected,true)} received · {usd(r.outstanding,true)} open</p>
             <div className="app-btns">
               <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}`}>Open</Link>
+              <Link className="app-btn app-btn-quiet" href={`/admin/finance/projects/${h.id}?tab=lines`}>Line items</Link>
               <Link className="app-btn app-btn-quiet" href={"/admin/finance/portal?project="+h.id}>Client setup</Link>
             </div>
           </section>

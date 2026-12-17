@@ -7,6 +7,7 @@
  * projected. Each cost links to its QuickBooks transaction.
  */
 
+import JobBooks from "../JobBooks.tsx";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -100,15 +101,17 @@ export default async function ProjectPage({ params, searchParams }: {
   const shownIds = new Set(shown.map((l) => l.id));
   const lineOptions = v.lines.map((l) => ({ id: l.id, label: `${l.division} ${l.title}`.slice(0, 80) }));
 
-  const tab = ["payments", "costs", "setup"].includes(search.tab ?? "") ? (search.tab as string) : "summary";
+  const tab = ["lines", "payments", "costs", "setup"].includes(search.tab ?? "") ? (search.tab as string) : "summary";
   const here = `/admin/finance/projects/${pid}`;
   const tabs = [
     { id: "summary", label: "Summary", href: here },
+    { id: "lines", label: "Line items", href: `${here}?tab=lines` },
     { id: "payments", label: "Payments", href: `${here}?tab=payments` },
     { id: "costs", label: "Costs", href: `${here}?tab=costs` },
     { id: "setup", label: "Setup", href: `${here}?tab=setup` },
   ];
-  const hasBudget = r.revisedBudget > 0;
+  const hasBudget = r.revisedBudget > 0 && !v.linesWithoutBudget;
+  const marginReady = hasBudget && r.revisedContract>0 && v.companyOverheadRateUsed>0;
   const overBudget = hasBudget && r.budgetVariance < 0;
   const paidCount = v.milestones.filter((m) => m.invoiceStatus === "paid").length;
   const unassignedTotal = v.unassigned.reduce((a, c) => a + c.paid + c.unpaid + c.committed, 0);
@@ -130,17 +133,19 @@ export default async function ProjectPage({ params, searchParams }: {
         ))}
       </nav>
 
+      {tab === "lines" && <JobBooks view={v} filter={search.show}/>}
       {tab === "summary" && (
         <>
           {v.warnings.length > 0 ? (
             <div className={`app-banner ${v.warnings.some((w) => w.level === "bad") ? "app-banner-bad" : "app-banner-info"}`} role="status">
               <ul className="fd-plain">{v.warnings.map((w) => <li key={w.text}>{w.text}</li>)}</ul>
             </div>
-          ) : r.revisedContract > 0 ? (
+          ) : marginReady ? (
             <div className="app-banner app-banner-good" role="status">This job is on track: on budget, above its profit target and able to reach its next payment.</div>
           ) : null}
 
-          <section className="app-card" data-keep>
+          <Link className="app-btn app-btn-quiet" href={here+"?tab=lines"}>QuickBooks line items and collections</Link>
+          {marginReady?<section className="app-card" data-keep>
             <h2>Will this job make money?</h2>
             <p className={`fd-hero${r.projectedNetProfit < 0 || (r.projectedNetPct !== null && r.projectedNetPct < 15) ? " fd-hero-bad" : ""}`}>{usd(r.projectedNetProfit)}</p>
             <p className="app-muted">
@@ -149,25 +154,29 @@ export default async function ProjectPage({ params, searchParams }: {
             </p>
             <ul className="fd-fall">
               <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
-              <li><span>What the job will cost<small>{hasBudget ? `Budget ${usd(r.revisedBudget)}: ${overBudget ? `${usd(-r.budgetVariance)} over` : `${usd(r.budgetVariance)} under`}` : "No budget set"}</small></span><b>-{usd(r.estimateAtCompletion)}</b></li>
+              <li><span>What the job will cost<small>{hasBudget ? `Budget ${usd(hasBudget?r.revisedBudget:null)}: ${overBudget ? `${usd(-r.budgetVariance)} over` : r.budgetVariance===0?"On budget":`${usd(r.budgetVariance)} under`}` : "No budget set"}</small></span><b>-{usd(hasBudget?r.estimateAtCompletion:null)}</b></li>
               <li><span>Its share of company overhead<small>{(v.companyOverheadRateUsed * 100).toFixed(1)}% of the price</small></span><b>-{usd(r.companyCost)}</b></li>
               <li className="fd-fall-total"><span>Profit</span><b>{usd(r.projectedNetProfit)}</b></li>
             </ul>
-          </section>
+          </section>:<section data-keep className="app-card">
+            <h2>Job financials</h2>
+            <p>Net margin needs a verified price, cost budget and overhead rate.</p>
+            <div className="fd-grid fd-grid-3"><Stat label="Contract" value={usd(r.revisedContract||null,true)}/><Stat label="Billed" value={usd(r.invoiced,true)}/><Stat label="Open balance" value={usd(r.outstanding,true)}/><Stat label="Recorded costs" value={usd(r.actualCost,true)}/><Stat label="Collected" value={usd(r.collected,true)}/><Stat label="Cost budget" value={usd(hasBudget?r.revisedBudget:null,true)}/></div>
+          </section>}
 
-          <section className="app-card" data-keep>
+          {hasBudget&&r.revisedContract>0&&<section className="app-card" data-keep>
             <h2>How far along is it?</h2>
             <p className="fd-answer">{Math.round(r.percentComplete * 100)}% done</p>
             <Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done by cost`} tone={overBudget ? "bad" : "good"} />
-            <p className="app-muted">{usd(r.actualCost)} spent of {usd(r.estimateAtCompletion)} expected{h.plannedCompletion ? `. Planned finish ${day(h.plannedCompletion)}.` : ". No finish date set."}</p>
+            <p className="app-muted">{usd(r.actualCost)} spent of {usd(hasBudget?r.estimateAtCompletion:null)} expected{h.plannedCompletion ? `. Planned finish ${day(h.plannedCompletion)}.` : ". No finish date set."}</p>
             <p className="fd-sub">Paid by the customer</p>
             <Meter value={r.collected} of={r.revisedContract} label={`${usd(r.collected)} received of ${usd(r.revisedContract)}`} />
             <p className="app-muted">{usd(r.collected)} received of {usd(r.revisedContract)}{r.outstanding > 0 ? `. ${usd(r.outstanding)} is invoiced and unpaid.` : "."}</p>
-          </section>
+          </section>}
 
           <section className="app-card" data-keep>
             <h2>Can it reach the next payment?</h2>
-            <p className={`fd-answer${v.coverage.short ? " fd-hero-bad" : ""}`}>{v.coverage.short ? `No: short by ${usd(-v.coverage.surplus)}` : `Yes: ${usd(v.coverage.surplus)} to spare`}</p>
+            <p className={`fd-answer${v.coverage.short ? " fd-hero-bad" : ""}`}>{!hasBudget?"Cost forecast incomplete":v.coverage.short ? `No: short by ${usd(-v.coverage.surplus)}` : `Yes: ${usd(v.coverage.surplus)} to spare`}</p>
             <p className="app-muted">
               {v.coverage.next ? `Next payment: ${usd(v.coverage.next.amount)}, expected ${day(v.coverage.next.expectedOn)}. ` : "No further payment is due. "}
               {v.coverage.short ? "Company cash carries the gap until the customer pays." : ""}
@@ -193,14 +202,14 @@ export default async function ProjectPage({ params, searchParams }: {
                 <li><span>Invoiced</span><b>{usd(r.invoiced, true)}</b></li>
                 <li><span>Received</span><b>{usd(r.collected, true)}</b></li>
                 <li><span>Still to invoice</span><b>{usd(r.remainingToBill, true)}</b></li>
-                <li><span>Original budget</span><b>{usd(r.originalBudget, true)}</b></li>
-                <li><span>Current budget</span><b>{usd(r.revisedBudget, true)}</b></li>
+                <li><span>Original budget</span><b>{usd(hasBudget?r.originalBudget:null, true)}</b></li>
+                <li><span>Current budget</span><b>{usd(hasBudget?r.revisedBudget:null, true)}</b></li>
                 <li><span>Spent so far<small>{usd(r.paidCost, true)} paid, {usd(r.unpaidCost, true)} billed and unpaid</small></span><b>{usd(r.actualCost, true)}</b></li>
                 <li><span>Ordered, not billed yet</span><b>{usd(r.committed, true)}</b></li>
-                <li><span>Still to spend</span><b>{usd(r.remainingCost, true)}</b></li>
-                <li><span>Profit before overhead<small>{pct(r.projectedGrossPct)}{r.targetGrossPct === null ? "" : `, target ${pct(r.targetGrossPct)}`}</small></span><b>{usd(r.projectedGrossProfit, true)}</b></li>
-                <li><span>Work done, at contract value</span><b>{usd(r.earned, true)}</b></li>
-                <li><span>{r.overbilled > 0 ? "Paid for ahead of the work" : "Work done ahead of billing"}</span><b>{usd(r.overbilled > 0 ? r.overbilled : r.underbilled, true)}</b></li>
+                <li><span>Still to spend</span><b>{usd(hasBudget?r.remainingCost:null, true)}</b></li>
+                <li><span>Profit before overhead<small>{pct(hasBudget?r.projectedGrossPct:null)}{r.targetGrossPct === null ? "" : `, target ${pct(r.targetGrossPct)}`}</small></span><b>{usd(hasBudget?r.projectedGrossProfit:null, true)}</b></li>
+                <li><span>Work done, at contract value</span><b>{usd(hasBudget?r.earned:null, true)}</b></li>
+                <li><span>{r.overbilled > 0 ? "Paid for ahead of the work" : "Work done ahead of billing"}</span><b>{usd(!hasBudget?null:r.overbilled > 0 ? r.overbilled : r.underbilled, true)}</b></li>
                 <li><span>P5 hours logged<small>{settings.internalLabor.costRatePerHour ? `Costed at ${usd(settings.internalLabor.costRatePerHour)} an hour` : "No hourly cost set on Setup, so they cost nothing here"}</small></span><b>{v.laborHours}</b></li>
               </ul>
             </details>
@@ -212,7 +221,7 @@ export default async function ProjectPage({ params, searchParams }: {
         <>
           <section className="app-card" data-keep>
             <h2>Payments from the customer</h2>
-            <p className="fd-answer">{usd(r.collected)} of {usd(r.revisedContract)}</p>
+            <p className="fd-answer">{usd(r.collected)} collected{r.revisedContract?" of "+usd(r.revisedContract):""}</p>
             <Meter value={r.collected} of={r.revisedContract} label={`${usd(r.collected)} received of ${usd(r.revisedContract)}`} />
             <p className="app-muted">
               {v.milestones.length === 0 ? "No payments planned or invoiced yet." : `${paidCount} of ${v.milestones.length} payments received.`} Invoices appear here by themselves from QuickBooks. Add the ones still to come so the forecast knows about them.
@@ -316,15 +325,16 @@ export default async function ProjectPage({ params, searchParams }: {
         <>
           <section className="app-card" data-keep>
             <h2>Are we on budget?</h2>
+            <Link className="fd-link" href={here+"?tab=lines"}>Review QuickBooks lines</Link>
             <p className={`fd-answer${overBudget ? " fd-hero-bad" : ""}`}>
-              {!hasBudget ? "No budget set" : overBudget ? `No: ${usd(-r.budgetVariance)} over` : `Yes: ${usd(r.budgetVariance)} under`}
+              {!hasBudget ? "Budget needs review" : overBudget ? `No: ${usd(-r.budgetVariance)} over` : r.budgetVariance===0?"On budget":`${usd(r.budgetVariance)} under`}
             </p>
             <ul className="fd-fall">
-              <li><span>Budget</span><b>{usd(r.revisedBudget)}</b></li>
+              <li><span>Budget</span><b>{usd(hasBudget?r.revisedBudget:null)}</b></li>
               <li><span>Spent so far</span><b>{usd(r.actualCost)}</b></li>
               <li><span>Ordered, not billed yet</span><b>{usd(r.committed)}</b></li>
-              <li><span>Still to spend</span><b>{usd(r.remainingCost)}</b></li>
-              <li className="fd-fall-total"><span>Expected final cost</span><b>{usd(r.estimateAtCompletion)}</b></li>
+              <li><span>Still to spend</span><b>{usd(hasBudget?r.remainingCost:null)}</b></li>
+              <li className="fd-fall-total"><span>Expected final cost</span><b>{usd(hasBudget?r.estimateAtCompletion:null)}</b></li>
             </ul>
             {v.linesWithoutBudget > 0 && (
               <p className="app-muted">{v.linesWithoutBudget} line{v.linesWithoutBudget === 1 ? " has" : "s have"} no budget yet. Open {v.linesWithoutBudget === 1 ? "it" : "each"} below and enter one.</p>
@@ -518,3 +528,4 @@ export default async function ProjectPage({ params, searchParams }: {
     </main>
   );
 }
+

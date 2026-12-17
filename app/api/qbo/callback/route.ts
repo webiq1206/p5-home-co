@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { getSessionUser } from "../../../lib/auth.ts";
+import { queryOne } from "../../../lib/db.ts";
 import { completeConnection } from "../../../lib/finance/qbo/oauth.ts";
 import { runQboSync } from "../../../lib/finance/qbo/sync.ts";
 import { appUrl } from "../../../lib/public-url.ts";
@@ -36,8 +37,14 @@ export async function GET(request: Request): Promise<NextResponse> {
     return NextResponse.json({ ok: false, error: "OAuth state mismatch." }, { status: 400 });
   }
 
+  const projects=state!.startsWith("projects.");
+  if(projects){
+    const existing=await queryOne<{realm_id:string}>("SELECT realm_id FROM qbo_connection WHERE id=1");
+    if(!existing||existing.realm_id!==realmId)return NextResponse.json({ok:false,error:"Choose the connected P5 company."},{status:409});
+  }
   await completeConnection(code, realmId, appUrl(request, "/api/qbo/callback"), user.id);
 
+  if(projects)return NextResponse.redirect(appUrl(request,"/admin/finance/projects"));
   // First pull; a failure here is visible in health rather than fatal.
   try {
     await runQboSync("manual");
