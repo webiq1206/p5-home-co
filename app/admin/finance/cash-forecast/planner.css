@@ -250,3 +250,8 @@ html:has(.admin-main.cp){scroll-behavior:auto}
 .cp .cp-budget-edit label{display:flex;flex-direction:column;justify-content:space-between;gap:6px}
 .cp .cp-budget-edit{margin-bottom:20px}
 .cp .cp-expenses small+button{margin:8px 0}
+.cp .cp-budget-edit{scroll-margin-top:66px;padding-block:6px}
+.cp .cp-budget-edit label{margin:0 0 8px}
+.cp .cp-budget-edit :is(input,select){font-size:16px;min-height:48px}
+.cp .cp-budget-edit .cp-actions{gap:5px;padding:4px 0}
+.cp .cp-budget-edit .cp-actions button{padding:8px;min-height:48px;flex:1}

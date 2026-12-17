@@ -1,29 +1,46 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {costName,budgetTotal,budgetKinds,monthlyBudget,type OperatingBudget} from "./cost-rules.ts";
 import {cents,money,month,type Snapshot} from "./model.ts";
 
 const monthLabel=(key:string)=>new Date(key+"-01T12:00Z").toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"});
 const format=(n:number)=>String(n/100);
 function BudgetEditor({initial,today,done,close}:{initial?:OperatingBudget;today:string;done:(b:OperatingBudget)=>void;close:()=>void}){
+ const form=useRef<HTMLFormElement>(null);
+ const [step,go]=useState(initial?3:0);
+ const titles=["Start month","First weekly payday","Paid ads start","Combined annual owner pay",...budgetKinds.slice(1).map(k=>costName(k)+" per month")];
+ useEffect(()=>{
+    form.current?.scrollIntoView({block:"start"});
+    form.current?.querySelector("input")?.focus({preventScroll:true});
+ },[step]);
  const [start,setStart]=useState(initial?.start.slice(0,7)??month(today,1).slice(0,7));
  const [payday,setPayday]=useState(initial?.payday??"");
  const [ads,setAds]=useState(initial?.advertising??"");
- const [amounts,change]=useState(initial?[format(initial.annual),...initial.monthly.map(v=>format(v.amount))]:budgetKinds.map(()=>""));
+ const [amounts,change]=useState(initial?[format(initial.annual),...initial.monthly.map(v=>format(v.amount))]:budgetKinds.map(()=>"0"));
  const valid=amounts.every(n=>/^\d+(\.\d{1,2})?$/.test(n)&&cents(n)<=100_000_000_000);
  const proposed={start:start+"-01",advertising:ads,payday,annual:cents(amounts[0]),
    monthly:budgetKinds.slice(1).map((kind,i)=>({kind,amount:cents(amounts[i+1])}))};
- return <form className="cp-budget-edit" onSubmit={e=>{e.preventDefault();if(valid)done(proposed)}}>
-   <p>Forecast only. These estimates replace historical allowances from the start month. Enter zero for any unused category.</p>
-   <div className="cp-quick">
-    <label>Start month<input type="month" required min="2000-01" max="2100-12" value={start} onChange={e=>setStart(e.target.value)}/></label>
-    <label>First weekly payday<input type="date" required min={start+"-01"} max="2100-12-31" value={payday} onChange={e=>setPayday(e.target.value)}/></label>
-    <label>Paid ads start<input type="date" required min={start+"-01"} max="2100-12-31" value={ads} onChange={e=>setAds(e.target.value)}/></label>
-    {budgetKinds.map((k,i)=><label key={k}>{i===0?"Combined annual owner pay":costName(k)+" per month"} ($)
-      <input required inputMode="decimal" value={amounts[i]} onChange={e=>change(amounts.map((v,j)=>j===i?e.target.value.replace(/[$,]/g,""):v))}/></label>)}
+ const ready=valid && /^20\d\d-(0[1-9]|1[0-2])$/.test(start)&&payday>=proposed.start&&ads>=proposed.start;
+ const field=step-3;
+ return <form className="cp-budget-edit" ref={form} onSubmit={e=>{
+    e.preventDefault();
+    if(!initial && step<titles.length-1){go(step+1);return}
+    if(ready)done(proposed);
+ }}>
+   <label>Budget item<select value={step} onChange={e=>go(Number(e.target.value))}>{titles.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></label>
+   <label key={step}>{titles[step]}{field>=0?" ($)":""}
+    {step===0?<input type="month" required min="2000-01" max="2099-12" value={start} onChange={e=>setStart(e.target.value)}/>:
+     step===1?<input type="date" required min={proposed.start} max="2100-12-31" value={payday} onChange={e=>setPayday(e.target.value)}/>:
+     step===2?<input type="date" required min={proposed.start} max="2100-12-31" value={ads} onChange={e=>setAds(e.target.value)}/>:
+     <input required inputMode="decimal" value={amounts[field]} onFocus={e=>e.target.select()} onChange={e=>change(amounts.map((v,j)=>j===field?e.target.value.replace(/[$,]/g,""):v))}/>}
+   </label>
+   <small aria-live="polite">{!valid?"Check amounts. Use up to two decimals.":!ready?"Check the start month, first payday and paid ads date.":"Monthly average "+money(budgetTotal(proposed))}</small>
+   <div className="cp-actions">
+    {!initial && step>0&&<button type="button" onClick={()=>go(step-1)}>Back</button>}
+    <button className="cp-primary" type="submit" disabled={!valid||((!!initial||step===titles.length-1)&&!ready)}>{initial||step===titles.length-1?"Apply budget":"Next"}</button>
+    <button type="button" onClick={close}>Cancel</button>
    </div>
-   <small>{valid?"Monthly average "+money(budgetTotal(proposed)):"Enter an amount for each category, using up to two decimal places."}</small>
-   <div className="cp-actions"><button className="cp-primary" type="submit" disabled={!valid}>Apply budget</button><button type="button" onClick={close}>Cancel</button></div>
+   <small>Forecast only. {initial?"Choose another item to edit more.":(step+1)+" of "+titles.length+" · Use zero for unused categories."}</small>
  </form>
 }
 
@@ -65,7 +82,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
        {!lines.length&&<p>{kind==="Debt service"?"Check payments against the loan schedule.":history?"No costs identified in this category. Check other accounts for miscoded expenses.":"No report available for this month."}</p>}
       </details>
    })}
-   <details className="cp-detail"><summary><span className="cp-line"><span>Recorded job costs</span><b>{jobs.length?money(jobs.reduce((n,l)=>n+l.amount,0)):"No entries"}</b></span></summary>
+   <details className="cp-detail"><summary><span className="cp-line"><span>Recorded costs on open jobs</span><b>{jobs.length?money(jobs.reduce((n,l)=>n+l.amount,0)):"No entries"}</b></span></summary>
      <p>Project costs recorded during the month, including unpaid bills. These may overlap the profit and loss accounts. They never reduce opening cash a second time.</p>
      {jobIds.map(id=>{
        const lines=jobs.filter(r=>r.job===id);
