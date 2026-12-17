@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Tax Center (S123-S127, S86): the tax reserve, and who is heading for a 1099.
  *
@@ -13,6 +14,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function TaxPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

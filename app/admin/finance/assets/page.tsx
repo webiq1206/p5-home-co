@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Assets, Vehicles & Debt (S131-S138).
  *
@@ -25,6 +26,7 @@ const DEBT_KINDS = [
 ];
 
 export default async function AssetsPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

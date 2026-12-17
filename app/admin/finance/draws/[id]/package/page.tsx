@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../../../page-access.ts";
 /**
  * The lender draw package (S77): pay application summary, schedule of values
  * evidence, vendor schedule, lien waiver register, draw history. Print-ready -
@@ -24,6 +25,7 @@ export default async function DrawPackagePage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) notFound();
   const { id } = await params;

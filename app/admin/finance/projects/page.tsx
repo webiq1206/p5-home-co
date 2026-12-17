@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Projects: every job with its contract, budget, profit and whether its own
  * cash reaches the next customer payment. Tap one for every division, line,
@@ -5,7 +6,6 @@
  */
 
 import Link from "next/link";
-import {getSessionUser} from "../../../lib/auth.ts";
 import {projectStatus} from "../../../lib/finance/qbo/project-directory.ts";
 import {LiveBooks} from "./LiveBooks.tsx";
 import "./job-books.css";
@@ -39,6 +39,7 @@ function arrange(list: ProjectView[], s: Search): ProjectView[] {
 }
 
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const viewer = await requireFinanceViewer();
   const search = await searchParams;
   const db = await checkDatabase();
   if (!db.ok) {
@@ -55,7 +56,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const pnl = await loadPnl();
   const all = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, { all: search.show === "all" });
   const projects = arrange(all, search);
-  const [status,viewer]=await Promise.all([projectStatus().catch(()=>null),getSessionUser()]);
+  const status = await projectStatus().catch(() => null);
   const verified=all.filter(p=>p.result.revisedBudget>0&&!p.linesWithoutBudget).length;
   const sum=(fn:(p:ProjectView)=>number)=>all.reduce((n,p)=>n+fn(p),0);
   const time=(stamp:string|null)=>stamp?new Date(stamp).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"No check yet";

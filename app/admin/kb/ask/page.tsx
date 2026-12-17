@@ -1,3 +1,4 @@
+import { requireStaffViewer } from "../../page-access.ts";
 /**
  * Ask P5. Answers come only from the curated bank and the article text -
  * there is no generative step, so an answer can never be invented. When
@@ -23,6 +24,7 @@ export default async function AskP5({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
+  await requireStaffViewer();
   const { q } = await searchParams;
   const question = (q ?? "").trim();
   const answer = question ? ask(question) : null;

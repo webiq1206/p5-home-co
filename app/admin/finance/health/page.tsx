@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Automation health (S176): integration states, sync history, the QuickBooks
  * connection itself. No silent failures - if it broke, it shows here and in
@@ -6,7 +7,6 @@
 
 import Link from "next/link";
 
-import { getSessionUser } from "../../../lib/auth.ts";
 import { checkDatabase } from "../../../lib/db.ts";
 import { isQboConfigured, isQboConnected } from "../../../lib/finance/qbo/oauth.ts";
 import { syncNow } from "../actions.ts";
@@ -21,6 +21,7 @@ export const dynamic = "force-dynamic";
 
 type Search = { tab?: string; drive?:string };
 export default async function HealthPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const user = await requireFinanceViewer();
   const search = await searchParams;
   const db = await checkDatabase();
   if (!db.ok) {
@@ -35,7 +36,6 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const user = await getSessionUser();
   const [{ integrations, syncRuns, connection, writeConflicts }, configured, connected] =
     await Promise.all([healthBoard(), isQboConfigured(), isQboConnected()]);
 

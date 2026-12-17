@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../page-access.ts";
 /**
  * Needs Your Attention: the finance home screen (S149, S213).
  *
@@ -64,6 +65,7 @@ function Item({ item }: { item: AttentionRow }) {
 }
 
 export default async function AttentionPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

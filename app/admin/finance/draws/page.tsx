@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Lender draws (S77): configure the project's lender, run draws through
  * draft -> submitted -> approved -> funded, and open the generated package.
@@ -26,6 +27,7 @@ const STATUS_CHIP: Record<DrawStatus, string> = {
 };
 
 export default async function DrawsPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

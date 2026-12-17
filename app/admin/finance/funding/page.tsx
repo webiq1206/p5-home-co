@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Client Funding (S55, S56): whether each project is paying for itself.
  *
@@ -12,6 +13,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function FundingPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

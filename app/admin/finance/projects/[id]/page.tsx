@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../../page-access.ts";
 /**
  * One project, from the contract down to the single QuickBooks line.
  *
@@ -82,6 +83,7 @@ function visible(lines: BudgetLineView[], s: Search): BudgetLineView[] {
 export default async function ProjectPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<Search>;
 }) {
+  await requireFinanceViewer();
   const { id } = await params;
   const search = await searchParams;
   const db = await checkDatabase();

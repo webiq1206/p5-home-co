@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Where we stand (owner, 3 December 2026).
  *
@@ -69,6 +70,7 @@ function read(v: CompanyView) {
 }
 
 export default async function PositionPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

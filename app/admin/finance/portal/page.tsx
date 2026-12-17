@@ -1,9 +1,9 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Portal administration (S151/S152): invite vendor and client contacts,
  * see who can sign in, review vendor submissions.
  */
 
-import { getSessionUser } from "../../../lib/auth.ts";
 import { clientPreview } from "../../../lib/portal/navigation.ts";
 import AppTabs, {pickTab} from "../../AppTabs.tsx";
 import Workspace from "./Workspace.tsx";
@@ -14,9 +14,8 @@ import { invitePortalContact, reviewSubmission, setContactActive } from "./actio
 export const dynamic = "force-dynamic";
 
 export default async function PortalAdminPage({searchParams}:{searchParams:Promise<{project?:string;result?:string;tab?:string}>}) {
+  const user = await requireFinanceViewer();
   const params=await searchParams;
-  const user = await getSessionUser();
-  if (!user || (user.role !== "administrator" && user.role !== "manager")) return null;
   const db = await checkDatabase();
   if (!db.ok) {
     return (

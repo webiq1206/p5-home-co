@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Registries (S127 subscriptions, S130 insurance, S135 corporate compliance).
  * Deadlines feed the attention queue automatically; this page is the record.
@@ -15,6 +16,7 @@ import { money, registryBoard } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function RegistriesPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

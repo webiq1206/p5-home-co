@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Customers & AR (S72, S75): who owes P5, how old it is, and who to chase.
  */
@@ -10,6 +11,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function CustomersPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

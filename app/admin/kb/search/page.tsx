@@ -1,3 +1,4 @@
+import { requireStaffViewer } from "../../page-access.ts";
 /**
  * Knowledge Center search. A plain GET form - works with no JavaScript,
  * bookmarkable, and fast. Synonyms mean "pay subcontractor" finds the AP
@@ -16,6 +17,7 @@ export default async function KbSearch({
 }: {
   searchParams: Promise<{ q?: string }>;
 }) {
+  await requireStaffViewer();
   const { q } = await searchParams;
   const query = (q ?? "").trim();
   const results = query ? search(query, INDEX, 10) : [];

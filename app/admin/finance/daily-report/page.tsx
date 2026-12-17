@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * The daily financial report, in the panel: today's (or the latest) report
  * rendered natively, plus send history. The email and this page assemble
@@ -28,6 +29,7 @@ function HealthChip({ health }: { health: ProjectCard["health"] }) {
 }
 
 export default async function DailyReportPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Weekly Money Run (S139-S143): the owner's primary cash screen.
  *
@@ -16,6 +17,7 @@ import { money } from "../queries.ts";
 export const dynamic = "force-dynamic";
 
 export default async function MoneyRunPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (

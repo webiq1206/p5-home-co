@@ -1,3 +1,4 @@
+import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Vendor compliance board (S81-S89): status, documents, holds with reasons.
  */
@@ -25,6 +26,7 @@ const DOC_TYPES = [
 const DOC_STATUSES = ["missing", "requested", "received", "verified", "expired", "waived"];
 
 export default async function VendorsPage() {
+  await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (
