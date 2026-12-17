@@ -302,6 +302,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     const [sales,native,stamp]=await Promise.all([
       query<SalesDoc & {customer_qbo_id:string}>(`SELECT txn_type,qbo_id,doc_number,customer_qbo_id,total,balance,raw
         FROM qbo_txn WHERE (customer_qbo_id=$1 AND txn_type IN ('Estimate','Invoice','CreditMemo','Payment'))
+        OR (customer_qbo_id=$2 AND txn_type='Payment')
         OR (customer_qbo_id=$2 AND txn_type='Estimate' AND raw->>'TxnStatus'='Pending' AND raw#>>'{ProjectRef,value}' IS NULL)
         ORDER BY txn_date, qbo_id`,[h.qboCustomerId,link.parent||null]),
       storedBudget(link),
@@ -311,10 +312,12 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     ]);
     const own=sales.filter(d=>d.customer_qbo_id===h.qboCustomerId);
     const parent=sales.filter(d=>d.customer_qbo_id!==h.qboCustomerId);
-    books={...projectBooks(own,costs,lines,native,h.status==="Closed"),
-      connected:link.connected,project:link.project,budgetId:link.budget||native?.id||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
+    const parentPayments=parent.filter(x=>x.txn_type==="Payment").map(x=>({...x,
+        raw:{...x.raw,UnappliedAmt:0},total:String(Number(x.total)-Number(x.raw.UnappliedAmt??0))}));
+    books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed"),
+      connected:link.connected,project:link.project,budgetId:native?.id||link.budget||"",last:stamp?.last?new Date(stamp.last).toISOString():"",
       parentQuotes:projectBooks(parent,[],[]).quotes};
-    if(books.credits>0)rev.collected=(books.received+books.unapplied)/100;
+    rev.collected=(books.received+books.unapplied)/100;
   }
   const rate = h.otherCostRate ?? overheadRate;
   const useImported=!!books?.complete&&!lines.length&&!h.currentBudget&&!h.originalBudget;
@@ -338,6 +341,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     targetGrossPct: h.targetGrossPct, targetNetPct: h.targetNetPct,
   });
 
+  if(books)result.outstanding=books.outstanding/100;
   const milestones: MilestoneView[] = ms.map((m) => {
     const invoiced = m.qbo_invoice_id !== null && m.total !== null;
     const open = invoiced ? n(m.balance) : n(m.amount);

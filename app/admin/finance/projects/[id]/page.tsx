@@ -7,6 +7,7 @@
  * projected. Each cost links to its QuickBooks transaction.
  */
 
+import {LiveBooks} from "../LiveBooks.tsx";
 import JobBooks from "../JobBooks.tsx";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -127,7 +128,8 @@ export default async function ProjectPage({ params, searchParams }: {
         <p className="app-lede">{h.division}, {h.status}</p>
       </div>
 
-      <nav className="fd-tabs" aria-label="Sections of this job">
+      {(tab==="lines"||tab==="summary")&&<LiveBooks budgets={!!v.books?.budgetId}/>}
+      <nav className="fd-tabs jb-tabs" aria-label="Sections of this job">
         {tabs.map((t) => (
           <Link key={t.id} href={t.href} className={t.id === tab ? "fd-tab fd-tab-on" : "fd-tab"} aria-current={t.id === tab ? "page" : undefined}>{t.label}</Link>
         ))}
@@ -224,7 +226,7 @@ export default async function ProjectPage({ params, searchParams }: {
             <p className="fd-answer">{usd(r.collected)} collected{r.revisedContract?" of "+usd(r.revisedContract):""}</p>
             <Meter value={r.collected} of={r.revisedContract} label={`${usd(r.collected)} received of ${usd(r.revisedContract)}`} />
             <p className="app-muted">
-              {v.milestones.length === 0 ? "No payments planned or invoiced yet." : `${paidCount} of ${v.milestones.length} payments received.`} Invoices appear here by themselves from QuickBooks. Add the ones still to come so the forecast knows about them.
+              {v.milestones.length === 0 ? "No payments planned or invoiced yet." : `${paidCount} of ${v.milestones.length} milestones paid in full.`} Invoices appear here by themselves from QuickBooks. Add the ones still to come so the forecast knows about them.
             </p>
             {v.milestones.map((m) => (
               <details className="app-details" key={m.id}>
@@ -343,8 +345,8 @@ export default async function ProjectPage({ params, searchParams }: {
 
           {v.unassigned.length > 0 && (
             <section className="app-card">
-              <h2>Costs to sort</h2>
-              <p>{usd(unassignedTotal)} is counted in the job total but is not on a line yet. Pick its line.</p>
+              <h2>Costs without a P5 assignment</h2>
+              <p>{usd(unassignedTotal)} is included in job totals. QuickBooks matches appear on Line items.</p>
               {v.unassigned.map((c) => (
                 <details className="app-details" key={c.key}>
                   <summary><span>{usd(c.amount, true)} {c.vendor ?? ""}<br /><small>{day(c.date)}, {c.description ?? c.itemName ?? c.accountName ?? "No description"}</small></span></summary>
@@ -367,7 +369,7 @@ export default async function ProjectPage({ params, searchParams }: {
           )}
 
           <section className="app-card">
-            <h2>Every line of the job</h2>
+            <h2>P5 budget lines</h2>
             <p className="app-muted">Grouped the way the cost book is. Tap a group, then a line, to see what was charged, budgeted and spent, and the QuickBooks bills behind it.</p>
             <details className="app-details">
               <summary><span>Find a line</span></summary>
@@ -391,7 +393,7 @@ export default async function ProjectPage({ params, searchParams }: {
               {filtered && <p className="fd-pad"><Link className="fd-link" href={`${here}?tab=costs`}>Clear and show every line</Link></p>}
             </details>
             {v.lines.length === 0 && (
-              <p className="app-muted">This job has no budget lines. They come from the scope the job was sold on. For a job estimated by hand in QuickBooks, add lines below or set one total budget on the Setup tab.</p>
+              <p className="app-muted">No P5 scope lines yet. The Line items tab shows QuickBooks pricing and costs. Add P5 lines here only if you need separate cost assignments.</p>
             )}
             {(filtered ? [{ code: "", lines: shown, loose: [], price: 0, budget: 0, actual: 0, committed: 0, projected: 0, variance: 0 }] : v.divisions).map((d) => (
               <details className="app-details" key={d.code || "filtered"}>
@@ -494,7 +496,7 @@ export default async function ProjectPage({ params, searchParams }: {
             <h2>Where this job comes from</h2>
             <ul className="fd-checks">
               <li className={h.qboCustomerId ? "fd-yes" : "fd-no"}>{h.qboCustomerId ? "Linked to its QuickBooks project. Invoices, payments and bills arrive by themselves." : "Not linked to a QuickBooks project, so no invoices or costs arrive."}</li>
-              <li className={h.scopeProjectId ? "fd-yes" : "fd-todo"}>{h.scopeProjectId ? "Linked to its scope. The budget lines came from it." : "No scope linked. Budget lines are added by hand on the Costs tab."}</li>
+              <li className={h.scopeProjectId ? "fd-yes" : "fd-todo"}>{h.scopeProjectId ? "Linked to its scope. The budget lines came from it." : "No P5 scope linked. QuickBooks details appear on Line items. Add P5 cost lines on Costs."}</li>
             </ul>
             <p className="app-muted">{h.p5Id}{h.jobClass ? `, priced as ${h.jobClass.replace(/-/g, " ")}` : ""}</p>
             {h.scopeProjectId ? <div className="app-btns"><Link className="app-btn app-btn-quiet" href={`/scopes/${h.scopeProjectId}`}>Open the scope</Link></div> : null}

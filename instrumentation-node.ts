@@ -152,6 +152,14 @@ async function startFinanceDaily(): Promise<void> {
     }
   }
 
+  // Budget changes do not have the same notification coverage as invoices.
+  // Only an opted-in production company triggers Intuit reads.
+  if(process.env.NODE_ENV==="production"&&process.env.REPLIT_DEPLOYMENT==="1"){
+    const tickProjects=()=>void import("./app/lib/finance/qbo/project-directory.ts")
+      .then(m=>m.projectTick()).catch(()=>console.warn("[finance] budget refresh pending"));
+    setInterval(tickProjects,15*60_000).unref();
+  }
+
   const intervalMs = intFromEnv("FINANCE_JOB_INTERVAL_MS", FINANCE_DEFAULT_INTERVAL_MS);
   const retryAfterMinutes = intFromEnv("FINANCE_JOB_RETRY_MINUTES", FINANCE_DEFAULT_RETRY_MINUTES);
 

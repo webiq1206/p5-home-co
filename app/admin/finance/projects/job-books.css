@@ -37,3 +37,25 @@
  .jb nav a{flex:1 0 auto;justify-content:center}
 }
 @media(max-width:389px){.jb dl{grid-template-columns:1fr}.jb dl>div{display:flex;align-items:center;justify-content:space-between;gap:8px}.jb dd{text-align:right}.jb .jb-line>summary{display:flex;flex-wrap:wrap;position:relative;justify-content:space-between}.jb .jb-line>summary>span:first-child{flex-basis:100%}.jb .jb-line>summary:after{position:absolute;right:0;top:12px}}
+
+.fd-tabs.jb-tabs{grid-template-columns:repeat(5,minmax(0,1fr));max-width:720px}
+.jb-tabs .fd-tab{min-height:48px;overflow-wrap:normal;word-break:normal;white-space:nowrap}
+.jb summary{list-style:none}
+.jb summary::-webkit-details-marker{display:none}
+.jb-check .jb-connection{max-width:100%}
+.jb-check .jb-permission{margin-top:10px;border-top:1px solid #dfd9d0}
+.jb-check .jb-permission summary{justify-content:flex-start}
+.jb-check .jb-connection input[inputmode]{height:50px;min-height:50px;width:100%;max-width:340px;border-radius:8px}
+.jb .jb-check #jb-help{font-size:15px;margin:0 0 12px}
+.jb .jb-check [aria-invalid=true]{border-color:#923e24}
+@media(max-width:550px){
+ .fd-tabs.jb-tabs{grid-template-columns:repeat(6,minmax(0,1fr));border-radius:16px}
+ .jb-tabs .fd-tab{grid-column:span 2;border-radius:12px}
+ .jb-tabs .fd-tab:nth-last-child(-n+2){grid-column:span 3}
+}
+@media(max-width:389px){
+ .jb dl>div{flex-wrap:wrap}
+ .jb dt{flex:1 1 92px}
+ .jb dd{flex:none;max-width:100%;margin:0 0 0 auto}
+}
+.jb #line-items{scroll-margin-top:122px}

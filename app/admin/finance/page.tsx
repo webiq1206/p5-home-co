@@ -88,10 +88,15 @@ export default async function AttentionPage() {
     <main className="admin-main">
       <h1 className="admin-h1">Needs your attention</h1>
       <p className="admin-sub">
-        The exception queue. Normal, safe activity runs itself; anything that
-        needs judgment surfaces here.
+        Start with decisions due today. Open a tool to review the numbers.
       </p>
 
+      <nav className="staff-quick" aria-label="Finance shortcuts">
+        <a href="/admin/finance/cash-forecast">Cash forecast</a>
+        <a href="/admin/finance/projects">Jobs</a>
+        <a href="/admin/finance/customers">Collections</a>
+        <a href="/admin/finance/bills">Bills</a>
+      </nav>
       {!qboConnected && (
         <div className="admin-notice">
           <strong>QuickBooks is not connected</strong>

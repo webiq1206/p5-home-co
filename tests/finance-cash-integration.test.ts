@@ -15,6 +15,8 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         globalThis.__p5Pool = pool as unknown as typeof old;
         for (const f of ["001_init", "003_finance", "006_lender_draws", "009_assets_subcontracts", "034_finance_dashboard"])
             await db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
+        // The planner groups posted transactions by Boise business day. CI runs on UTC.
+        await db.exec("SET TIME ZONE 'America/Boise'");
         assert.equal((await readSources()).fresh, false);
         await db.exec(`
     INSERT INTO app_user (email,full_name,role) VALUES ('test@example.invalid','Test','administrator');
@@ -29,7 +31,7 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
       ('Invoice','1',current_date,current_date+4,'10',4000,1500,'{}'),
       ('Bill','1',current_date,current_date+8,null,1000,600,'{}'),
       ('Transfer','2',current_date,null,null,900,0,'{}'),
-      ('Payment','3',current_date,null,'10',2500,0,'{}'),
+      ('Payment','3',current_date,null,'10',2500,0,'{"Line":[{"Amount":2500,"LinkedTxn":[{"TxnType":"Invoice","TxnId":"1"}]}]}'),
       ('Purchase','4',current_date,null,null,200,0,'{"PaymentType":"CreditCard"}'),
       ('Estimate','5',current_date,null,'10',4000,0,'{"TxnStatus":"Pending"}');
     INSERT INTO qbo_txn_line(txn_type,qbo_id,line_no,amount,customer_qbo_id) VALUES ('Bill','1',1,1000,'10');

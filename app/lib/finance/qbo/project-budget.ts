@@ -29,10 +29,12 @@ export type ProjectLink={customer:string;project:string;budget:string;realm:stri
 export async function projectLink(customer:string):Promise<ProjectLink>{
  const row=await queryOne<{project:string;budget:string;realm:string;parent:string;connected:boolean}>(`
   SELECT c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
-  coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project) AS project,
+  coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project,CASE WHEN source.distinct_projects=0 AND directory.synced_at>now()-interval '36 hours' THEN directory.raw->'pairs'->>c.qbo_id END) AS project,
   coalesce(c.raw#>>'{ProjectBudgetRef,value}',c.raw#>>'{BudgetRef,value}',source.budget) AS budget
   FROM qbo_customer c LEFT JOIN qbo_connection cn ON cn.id=1
+  LEFT JOIN qbo_report directory ON directory.report_key='project-directory:'||cn.realm_id
   LEFT JOIN LATERAL (SELECT
+    count(DISTINCT raw#>>'{ProjectRef,value}') AS distinct_projects,
     CASE WHEN count(DISTINCT raw#>>'{ProjectRef,value}')=1 THEN min(raw#>>'{ProjectRef,value}') END AS project,
     CASE WHEN count(DISTINCT raw#>>'{ProjectBudgetRef,value}')=1 THEN min(raw#>>'{ProjectBudgetRef,value}') END AS budget
     FROM qbo_txn WHERE customer_qbo_id=c.qbo_id AND txn_type IN ('Invoice','Estimate')) source ON true
@@ -91,7 +93,7 @@ export async function refreshBudgets(){
    try{
      const link=await projectLink(j.qbo_customer_id);
      const prior=await storedBudget(link);
-     const id=link.budget||prior?.id;
+     const id=prior?.id||link.budget;
      if(id&&link.connected&&link.project){await downloadBudget(link,id);updated++}
    }catch{failed++}
  }

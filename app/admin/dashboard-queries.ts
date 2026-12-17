@@ -15,7 +15,8 @@
  */
 
 import { describeSchemaError, query, queryOne } from "../lib/db.ts";
-import { forecastToComplete, marginHealth, type MarginHealth } from "../lib/finance/engines.ts";
+import { loadPortfolio } from "../lib/finance/dashboard.ts";
+import { marginHealth, type MarginHealth } from "../lib/finance/engines.ts";
 import { loadFinanceSettings } from "../lib/finance/settings.ts";
 import { isQboConnected } from "../lib/finance/qbo/oauth.ts";
 import { DEAL_STAGES, type DealStage } from "../lib/leads/types.ts";
@@ -352,12 +353,12 @@ export async function financePulse(): Promise<FinancePulse | Unavailable> {
     }>(
       `SELECT
          COALESCE(sum(current_balance) FILTER (
-           WHERE account_type = 'Bank' AND COALESCE(acct_num,'') NOT IN ('1030','1040')), 0) AS operating,
-         COALESCE(sum(current_balance) FILTER (WHERE acct_num = '1030'), 0) AS tax_reserve,
-         COALESCE(sum(current_balance) FILTER (WHERE acct_num = '1040'), 0) AS operating_reserve,
+           WHERE account_type = 'Bank' AND sub_type IS DISTINCT FROM 'UndepositedFunds' AND COALESCE(acct_num,'') NOT IN ('1030','1040')), 0) AS operating,
+         COALESCE(sum(current_balance) FILTER (WHERE account_type='Bank' AND sub_type IS DISTINCT FROM 'UndepositedFunds' AND acct_num = '1030'), 0) AS tax_reserve,
+         COALESCE(sum(current_balance) FILTER (WHERE account_type='Bank' AND sub_type IS DISTINCT FROM 'UndepositedFunds' AND acct_num = '1040'), 0) AS operating_reserve,
          COALESCE(sum(current_balance) FILTER (WHERE sub_type = 'UndepositedFunds'), 0) AS undeposited,
-         max(synced_at) AS as_of,
-         count(*)::int AS n
+         min(synced_at) FILTER (WHERE account_type='Bank') AS as_of,
+         count(current_balance) FILTER (WHERE account_type='Bank' AND sub_type IS DISTINCT FROM 'UndepositedFunds')::int AS n
        FROM qbo_account
        WHERE active AND (account_type = 'Bank' OR sub_type = 'UndepositedFunds')`,
     );
@@ -437,97 +438,26 @@ export async function financePulse(): Promise<FinancePulse | Unavailable> {
        FROM attention_item WHERE resolved_at IS NULL`,
     );
 
-    // One pass over active projects rather than a rollup query per project:
-    // the dashboard only needs the totals and the three worst.
-    const projectRows = await query<{
-      p5_id: string;
-      name: string;
-      contract_amount: string;
-      approved_change_orders: string;
-      etc_amount: string;
-      target_gp_pct: string;
-      qbo_customer_id: string | null;
-      billed: string;
-      open_pos: string;
-      invoiced: string;
-    }>(
-      `SELECT p.p5_id, p.name, p.contract_amount, p.approved_change_orders,
-              p.etc_amount, p.target_gp_pct, p.qbo_customer_id,
-              COALESCE(t.billed, 0)   AS billed,
-              COALESCE(t.open_pos, 0) AS open_pos,
-              COALESCE(t.invoiced, 0) AS invoiced
-       FROM p5_project p
-       LEFT JOIN LATERAL (
-         SELECT COALESCE(sum(total) FILTER (WHERE txn_type = 'Bill'), 0) AS billed,
-                COALESCE(sum(total) FILTER (WHERE txn_type = 'PurchaseOrder'
-                                              AND po_status = 'Open'), 0) AS open_pos,
-                COALESCE(sum(total) FILTER (WHERE txn_type = 'Invoice'), 0) AS invoiced
-         FROM qbo_txn WHERE customer_qbo_id = p.qbo_customer_id
-       ) t ON p.qbo_customer_id IS NOT NULL
-       WHERE p.status = ANY($1::text[])
-       ORDER BY p.p5_id`,
-      [IN_FLIGHT_PROJECT_STATUSES],
-    );
-
-    let green = 0;
-    let yellow = 0;
-    let red = 0;
-    let unmeasurable = 0;
-    let backlog = 0;
-    const scored: FinancePulse["projects"]["worst"] = [];
-
-    for (const row of projectRows) {
-      const revised = Number(row.contract_amount) + Number(row.approved_change_orders);
-      const invoiced = Number(row.invoiced);
-      backlog += Math.max(0, revised - invoiced);
-
-      if (!row.qbo_customer_id) {
-        // Without the QBO link there are no actuals, so this project has no
-        // measured margin. Counting it green would be a guess.
-        unmeasurable += 1;
-        scored.push({
-          p5Id: row.p5_id,
-          name: row.name,
-          health: "unknown",
-          projectedGpPct: null,
-          targetGpPct: Number(row.target_gp_pct),
-          reason: "Not linked to a QuickBooks project, so costs cannot be measured.",
-        });
-        continue;
-      }
-
-      const forecast = forecastToComplete({
-        revisedContract: revised,
-        actualCost: Number(row.billed),
-        remainingCommitments: Number(row.open_pos),
-        additionalEtc: Number(row.etc_amount),
-      });
-      const health = marginHealth(forecast.projectedGpPct, Number(row.target_gp_pct), settings, {
-        projectedLoss: forecast.projectedGrossProfit < 0,
-      });
-      if (health === "green") green += 1;
-      else if (health === "yellow") yellow += 1;
-      else red += 1;
-
-      scored.push({
-        p5Id: row.p5_id,
-        name: row.name,
-        health,
-        projectedGpPct: forecast.projectedGpPct,
-        targetGpPct: Number(row.target_gp_pct),
-        reason:
-          forecast.projectedGpPct === null
-            ? "No contract value set, so margin cannot be calculated."
-            : `Projected ${forecast.projectedGpPct.toFixed(1)}% against a ${Number(row.target_gp_pct)}% target.`,
-      });
+    // The owner view must use the same job-level expenses, approved
+    // estimates and verified budgets as Finance, including line-only bills.
+    const projectRows=(await loadPortfolio(settings,0)).filter(x=>IN_FLIGHT_PROJECT_STATUSES.some(status=>status===x.head.status));
+    let green=0,yellow=0,red=0,unmeasurable=0,backlog=0;
+    const scored: FinancePulse["projects"]["worst"]=[];
+    for(const {head:h,result:r,linesWithoutBudget,books} of projectRows){
+      backlog+=r.remainingToBill;
+      const known=!!(qboConnected&&h.qboCustomerId&&r.revisedBudget>0&&r.revisedContract>0&&
+        !linesWithoutBudget&&books?.last&&Date.now()-Date.parse(books.last)<36*3600000);
+      const gp=known?r.projectedGrossPct:null;
+      const target=r.targetGrossPct;
+      const health=gp===null||target===null?"unknown":marginHealth(gp,target,settings,{projectedLoss:r.projectedGrossProfit<0});
+      if(health==="green")green++;
+      else if(health==="yellow")yellow++;
+      else if(health==="red")red++;
+      else unmeasurable++;
+      scored.push({p5Id:h.p5Id,name:h.name,health,projectedGpPct:gp,targetGpPct:target??0,
+        reason:gp===null?"Check price, costs and QuickBooks connection.":target===null?"Set a gross margin target.":gp.toFixed(1)+"% projected against "+target+"% target."});
     }
-
-    if (unmeasurable > 0) {
-      limitations.push(
-        `${unmeasurable} active project${unmeasurable === 1 ? " is" : "s are"} not linked to QuickBooks, so their costs and margin are not included in the health counts.`,
-      );
-    }
-
+    if(unmeasurable)limitations.push("A margin rating needs current QuickBooks data, a contract, a complete cost budget and a target.");
     const rank: Record<MarginHealth | "unknown", number> = { red: 0, unknown: 1, yellow: 2, green: 3 };
     const worst = scored
       .sort((a, b) => {
@@ -602,7 +532,7 @@ export async function financePulse(): Promise<FinancePulse | Unavailable> {
         taxReserve,
         operatingReserve,
         undeposited,
-        total: operating + taxReserve + operatingReserve + undeposited,
+        total: operating + taxReserve + operatingReserve,
         asOf: cashRow?.as_of ? new Date(cashRow.as_of).toISOString() : null,
         hasData: hasCashData,
       },

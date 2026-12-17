@@ -4,13 +4,14 @@
  * is populated the moment the connection completes.
  */
 
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { getSessionUser } from "../../../lib/auth.ts";
 import { queryOne } from "../../../lib/db.ts";
 import { completeConnection } from "../../../lib/finance/qbo/oauth.ts";
 import { runQboSync } from "../../../lib/finance/qbo/sync.ts";
+import { projectTick,setProjectAccess } from "../../../lib/finance/qbo/project-directory.ts";
 import { appUrl } from "../../../lib/public-url.ts";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,11 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
   await completeConnection(code, realmId, appUrl(request, "/api/qbo/callback"), user.id);
 
-  if(projects)return NextResponse.redirect(appUrl(request,"/admin/finance/projects"));
+  await setProjectAccess(realmId,projects);
+  if(projects){
+    after(async()=>{await projectTick(true).catch(()=>console.warn("[finance] project directory check pending"))});
+    return NextResponse.redirect(appUrl(request,"/admin/finance/projects"));
+  }
   // First pull; a failure here is visible in health rather than fatal.
   try {
     await runQboSync("manual");

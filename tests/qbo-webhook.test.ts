@@ -81,3 +81,10 @@ test("parse: malformed payloads produce no events rather than throwing", () => {
     [],
   );
 });
+
+test("CloudEvents translate to the same job events, preserving company and multiword entity",()=>{
+ const sample={specversion:"1.0",intuitaccountid:"123",intuitentityid:"456",time:"2026-11-12T00:00:00Z"};
+ const events=parseWebhookEvents([{...sample,type:"qbo.purchaseorder.updated.v1"},{...sample,type:"qbo.budget.created.v1"},
+  {...sample,type:"qbo.invoice.deleted.v1"},{type:"qbo.bill.created.v1"},{...sample,type:"wrong.invoice.updated.v1"}]);
+ assert.deepEqual(events.map(e=>[e.realmId,e.entityName,e.operation]),[["123","PurchaseOrder","Update"],["123","Budget","Create"],["123","Invoice","Delete"]]);
+});

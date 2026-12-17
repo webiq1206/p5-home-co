@@ -11,7 +11,7 @@ type RawLine = {
 export type SalesDoc = {
   txn_type:string; qbo_id:string; doc_number:string|null; total:string|null; balance:string|null;
   raw:{Line?:RawLine[]; ProjectRef?:Ref; TxnStatus?:string; TotalCostAmount?:number;
-    UnappliedAmt?:number; CurrencyRef?:Ref; BudgetRef?:Ref; ProjectBudgetRef?:Ref;
+    Deposit?:number; UnappliedAmt?:number; CurrencyRef?:Ref; BudgetRef?:Ref; ProjectBudgetRef?:Ref;
     LinkedTxn?:{TxnId?:string;TxnType?:string}[]};
 };
 export type BudgetItem = {key:string; label:string; item:string; account:string; cost:number|null; price:number|null};
@@ -99,13 +99,16 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
    row.target=cents(l.projectedEntry);row.complete=l.progress==="complete";
    localRows.set(l.id,row);
  }
- const locked=native?.state==="LOCKED"&&!native.archived;
+ const fresh=native&&Date.now()-Date.parse(native.updated)<36*3600000;
+ const locked=native?.state==="LOCKED"&&!native.archived&&fresh;
+ const nativeCost=new Set<Item>();
  if(native&&locked){
    const mapped=new Set<Item>();
    for(const b of native.items){
      const hit=match(lines.filter(x=>!x.key.startsWith("budget:")),b.item,b.label,b.account);
      if(!hit||mapped.has(hit)){
-       lines.push(empty(b,"QuickBooks budget "+native.id));continue;
+       const entry=empty(b,"QuickBooks budget "+native.id);
+       lines.push(entry);if(b.cost!==null)nativeCost.add(entry);continue;
      }
      mapped.add(hit);hit.account=b.account;
      if(b.price!=null&&hit.price==null)hit.price=b.price;
@@ -113,11 +116,12 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
        if(localRows.size&&[...localRows.values()].includes(hit)&&hit.cost!=null&&hit.cost!==b.cost){
          notes.add("A P5 cost differs from the QuickBooks budget. P5 overrides are preserved.");continue;
        }
-       hit.cost=b.cost;hit.source+=" · QuickBooks budget";
+       nativeCost.add(hit);hit.cost=b.cost;hit.source+=" · QuickBooks budget";
      }
    }
  }
- if(native&&!locked)notes.add("The linked budget is a draft or archived. Excluded from committed figures.");
+ if(native&&!fresh)notes.add("The project budget check is overdue. Its amounts are excluded.");
+ else if(native&&!locked)notes.add("The linked budget is a draft or archived. Excluded from committed figures.");
  const priced=lines.slice();
  if(docs.some(d=>d.txn_type==="Estimate"&&unpack(d.raw.Line??[]).some(l=>l.CostAmount===0)))notes.add("QuickBooks returned zero cost fields. These are treated as unverified.");
  const invoices=docs.filter(d=>d.txn_type==="Invoice"||d.txn_type==="CreditMemo");
@@ -125,18 +129,38 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  const receipts=docs.filter(d=>d.txn_type==="Payment");
  let unapplied=0;
  for(const p of receipts)unapplied+=cash(p.raw.UnappliedAmt);
- const summary:{id:string;doc:string;total:number;open:number;received:number;type:string}[]=[];
+ // Invoice settlements include deposits and non-cash credits. Bound every
+ // allocation by cash received on the payment, even for multi-invoice payments.
+ const payments=new Map<string,number>();
+ const mixed=new Set<string>();
+ for(const p of receipts){
+   const applied=(p.raw.Line??[]).flatMap(l=>{
+      const target=l.LinkedTxn?.filter(t=>t.TxnType==="Invoice"&&t.TxnId);
+      return target?.length===1&&cash(l.Amount)>0?[{id:target[0].TxnId!,n:cash(l.Amount)}]:[];
+   });
+   const sum=applied.reduce((n,x)=>n+x.n,0);
+   const funds=Math.max(0,Math.min(sum,cash(p.total)-cash(p.raw.UnappliedAmt)));
+   const shares=allocate(applied.map(x=>x.n),sum,funds);
+   for(const [i,x] of applied.entries()){
+     payments.set(x.id,(payments.get(x.id)??0)+shares[i]);
+     if(sum>funds&&applied.length>1)mixed.add(x.id);
+   }
+ }
+ let deposits=0;
+ const summary:{id:string;doc:string;total:number;open:number;received:number;deposit:number;type:string}[]=[];
  for(const d of invoices){
    const credit=d.txn_type==="CreditMemo",total=cash(d.total),open=credit?0:cash(d.balance);
    const rows=sales(d);
    if(!rows.length&&total===0)continue;
-   const linked=receipts.flatMap(p=>p.raw.Line??[]).filter(l=>l.LinkedTxn?.some(t=>t.TxnType==="Invoice"&&t.TxnId===d.qbo_id));
    const settlement=Math.max(0,total-open);
-   const paid=credit?0:linked.length?Math.min(settlement,linked.reduce((n,l)=>n+cash(l.Amount),0)):invoices.some(x=>x.txn_type==="CreditMemo")?0:settlement;
+   const deposit=credit?0:Math.min(settlement,Math.max(0,cash(d.raw.Deposit)));
+   deposits+=deposit;
+   const paid=credit?0:Math.min(settlement,deposit+(payments.get(d.qbo_id)??0));
+   if(mixed.has(d.qbo_id))notes.add("A receipt with a credit covers several invoices. Its cash share is allocated proportionally.");
    if(!credit&&settlement!==paid)notes.add("Invoice adjustments or credits require review. Only identifiable receipts are included.");
    if(credit)credits+=total;
    else {billed+=total;received+=paid;outstanding+=open}
-   summary.push({id:d.qbo_id,doc:d.doc_number||d.qbo_id,type:d.txn_type,total:credit?-total:total,received:paid,open});
+   summary.push({id:d.qbo_id,doc:d.doc_number||d.qbo_id,type:d.txn_type,total:credit?-total:total,received:paid,deposit,open});
    const amounts=rows.map(({v})=>v.price??0);
    const applied=allocate(amounts,total,paid),due=allocate(amounts,total,open);
    for(const [{l,v},i] of rows.map((x,i)=>[x,i] as const)){
@@ -146,7 +170,7 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
      if(!hit)lines.push(row);
      row.billed+=amounts[i]*(credit?-1:1);
      row.collected+=applied[i];row.open+=due[i];
-     row.allocated ||= rows.length>1&&paid>0&&paid<total;
+     row.allocated ||= mixed.has(d.qbo_id)||rows.length>1&&((paid>0&&paid<total)||(open>0&&open<total));
      row.bills.push({type:d.txn_type,id:d.qbo_id,doc:d.doc_number??d.qbo_id,amount:amounts[i]*(credit?-1:1),label:v.detail});
    }
  }
@@ -161,18 +185,24 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
    const floor=r.actual+r.committed;
    r.projection=r.complete?floor:r.cost!=null||r.target!=null?Math.max(floor,r.target??r.cost??0):null;
  }
- const known=priced.filter(r=>r.cost!=null),budget=known.reduce((n,r)=>n+r.cost!,0);
- const complete=known.length>0&&known.length===priced.length&&budget>0&&
+ // A locked project budget can contain expense accounts and revenue lines
+ // with no one-to-one relationship. Use its complete cost total at job level.
+ const independent=!!(locked&&!local.length&&nativeCost.size&&native!.items.every(b=>b.cost!==null||b.price!==null));
+ const known=independent?[...nativeCost]:priced.filter(r=>r.cost!=null);
+ const budget=known.reduce((n,r)=>n+r.cost!,0);
+ const complete=known.length>0&&(independent||known.length===priced.length)&&budget>0&&
   !docs.some(d=>d.raw.CurrencyRef?.value&&d.raw.CurrencyRef.value!=="USD")&&
   (!native||native.archived||native.state!=="LOCKED"||Date.now()-Date.parse(native.updated)<36*3600000);
  const unmatched=lines.length-priced.length;
  if(unmatched&&priced.length)notes.add("Separate invoice lines have no unique estimate match. They are included in billing only.");
  if(loose.length)notes.add("Some costs have no unique line match. Job totals include them. Individual margins may change.");
- if(known.length!==priced.length||!known.length||!budget)notes.add("Project cost data is incomplete. Client prices cannot establish a cost budget.");
+ if(independent&&priced.some(x=>!nativeCost.has(x)))notes.add("The job uses the locked QuickBooks cost total. Unmatched lines do not establish individual margins.");
+ if(!complete)notes.add("Project cost data is incomplete. Client prices cannot establish a cost budget.");
  if(lines.some(x=>x.allocated))notes.add("Partial receipts and balances are split proportionally across invoice lines. These are allocations.");
  if(docs.some(d=>d.raw.CurrencyRef?.value&&d.raw.CurrencyRef.value!=="USD"))notes.add("Check currency before relying on this job.");
  const totalPrice=accepted.reduce((n,d)=>n+cash(d.total),0);
- const projected=complete?priced.reduce((n,r)=>n+(r.projection??0),0)+loose.reduce((n,c)=>n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0):null;
- return {lines,quotes,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ const minimum=costs.reduce((n,c)=>n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0);
+ const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),0)):null;
+ return {lines,quotes,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 

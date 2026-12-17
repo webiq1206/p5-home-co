@@ -19,7 +19,7 @@ function Quote({data,title}:{data:NonNullable<ProjectView["books"]>["quotes"];ti
  return <details className="jb-block"><summary>{title} · {data.length}</summary>
    <p>Excluded from the contract and margin. Confirm the project and approval in QuickBooks.</p>
    {data.map(q=><article key={q.id}><h3><Source id={q.id} kind="Estimate" label={"Estimate "+q.doc}/> · {money(q.total)}</h3>
-   {q.lines.map(x=><details key={x.key}><summary>{x.label} · {money(x.price)}</summary><p>{x.detail}</p><dl>
+   {q.lines.map(x=><details className="jb-quote" key={x.key}><summary>{x.label} · {money(x.price)}</summary><p>{x.detail}</p><dl>
     <Value label="Quoted price" n={x.price}/><Value label="Estimated cost" n={x.cost}/><Value label="Quoted margin" n={pct(x.price!==null&&x.cost!==null?x.price-x.cost:null,x.price)}/>
    </dl></details>)}</article>)}</details>
 }
@@ -31,9 +31,9 @@ function status(x:Item){
  if(x.complete)return used===x.cost?"On budget":money(x.cost-used)+" under";
  return money(x.cost-used)+" left";
 }
-function Line({row:x}:{row:Item}){
+function Line({row:x,provisional}:{row:Item;provisional:boolean}){
  const price=x.price,budget=x.cost,used=x.actual+x.committed;
- const gp=price!==null&&x.projection!==null?price-x.projection:null;
+ const gp=price!==null&&x.projection!==null&&x.cost!==null?price-x.projection:null;
  return <details className="jb-line"><summary>
   <span>{x.label}<small>{x.source}</small></span>
   <span><small>{price===null?"Billed":"Client price"}</small>{money(price??x.billed)}</span>
@@ -46,7 +46,7 @@ function Line({row:x}:{row:Item}){
    <Value label="Client price" n={price}/><Value label="Net billed" n={x.billed}/>
    <Value label={x.allocated?"Allocated receipts *":"Collected"} n={x.collected}/>
    <Value label={x.allocated?"Allocated open *":"Open invoice"} n={x.open}/>
-   <Value label="Still to bill" n={price===null?null:Math.max(0,price-x.billed)}/>
+   <Value label={provisional?"Before unmatched draws":"Still to bill"} n={price===null?null:Math.max(0,price-x.billed)}/>
    <Value label="Cost budget" n={budget}/><Value label="Actual cost" n={x.actual}/>
    <Value label="Paid cost" n={x.paid}/><Value label="Unpaid cost" n={x.actual-x.paid}/><Value label="Open orders" n={x.committed}/>
    <Value label="Budget less costs and orders" n={budget===null?null:budget-used} alert={budget!==null&&used>budget}/>
@@ -77,28 +77,29 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
       <Value label="Contract with changes" n={contract||null}/><Value label="Net billed" n={net}/>
       <Value label="Collected on invoices" n={b.received}/><Value label="Open invoices" n={b.outstanding}/>
       <Value label="Still to bill" n={contract?Math.max(0,contract-net):null}/>
-      <Value label="Remaining to collect" n={contract?Math.max(0,contract-net+b.outstanding-b.unapplied):b.outstanding}/>
+      <Value label="Remaining to collect" n={contract?Math.max(0,contract-b.received-b.unapplied):b.outstanding}/>
       <Value label="Cost budget" n={budget}/><Value label="Actual costs" n={cost}/>
       <Value label="Open orders" n={orders}/><Value label="Budget left after orders" n={budget===null?null:budget-cost-orders} alert={budget!==null&&cost+orders>budget}/>
       <Value label="Projected gross margin" n={budget!==null&&contract&&!stale?pct(Math.round(r.projectedGrossProfit*100),contract):"Unknown"}/>
       <Value label="Projected net margin" n={budget!==null&&contract&&!stale&&v.companyOverheadRateUsed>0?pct(Math.round(r.projectedNetProfit*100),contract):"Unknown"}/>
     </dl>
+    {b.deposits>0&&<p>Collections include {money(b.deposits)} in deposits recorded on invoices.</p>}
     {b.unapplied!==0&&<p>Unapplied receipts · {money(b.unapplied)}</p>}
     {b.credits!==0&&<p>Customer credits · {money(b.credits)}</p>}
-    {b.native?<details><summary>Project budget {b.native.id} · {b.native.archived?"Archived":b.native.state}</summary>
+    {b.native?<details className="jb-native"><summary>Project budget {b.native.id} · {b.native.archived?"Archived":b.native.state}</summary>
       <p>Checked {when(b.native.updated)}. Only current, locked budgets count toward projections.</p>
       {b.native.items.map(x=><p key={x.key}>{x.label} · Cost {money(x.cost)} · Revenue {money(x.price)}</p>)}</details>:<p>No standalone budget linked. Available cost figures come from approved estimates or P5 job budgets.</p>}
     {b.notes.map(n=><p key={n}>{n}</p>)}
     {b.unmatched>0&&b.price>0&&<p>Unmatched draws reduce the job balance. Individual unbilled lines are provisional until those draws are matched.</p>}
    </div>
-   <div className="jb-block"><h2>Line items</h2><p>Expand a line to see billing, expenses and margin. Remaining budget is only a saving once work is complete.</p>
-    <nav aria-label="Filter job lines">{[["all","All"],["open","Open balances"],["over","Over budget"],["under","Under budget"],["missing","Missing cost"]].map(([key,name])=><a key={key} href={"?tab=lines&show="+key} aria-current={(filter||"all")===key?"page":undefined}>{name}</a>)}</nav>
+   <div className="jb-block" id="line-items"><h2>Line items</h2><p>Expand a line to see billing, expenses and margin. Remaining budget is only a saving once work is complete.</p>
+    <nav aria-label="Filter job lines">{[["all","All"],["open","Open balances"],["over","Over budget"],["under","Under budget"],["missing","Missing cost"]].map(([key,name])=><a key={key} href={"?tab=lines&show="+key+"#line-items"} aria-current={(filter||"all")===key?"page":undefined}>{name}</a>)}</nav>
     {!rows.length&&<p>{b.lines.length?"No matching lines.":"No approved estimate or invoice lines have been returned for this job."}</p>}
-    {rows.map(x=><Line key={x.key} row={x}/>)}
+    {rows.map(x=><Line key={x.key} row={x} provisional={!!b.unmatched&&!!b.price}/>)}
    </div>
    {b.summary.length>0&&<details className="jb-block"><summary>Invoices and credits · {b.summary.length}</summary>
      {b.summary.map(s=><article key={s.type+s.id}><Source id={s.id} kind={s.type} label={s.type+" "+s.doc}/><dl>
-       <Value label="Total" n={s.total}/><Value label="Collected" n={s.received}/><Value label="Open" n={s.open}/>
+       <Value label="Total" n={s.total}/>{s.deposit>0&&<Value label="Deposit included" n={s.deposit}/>}<Value label="Collected" n={s.received}/><Value label="Open" n={s.open}/>
      </dl></article>)}</details>}
    <Quote title="Pending project estimates" data={b.quotes}/><Quote title="Parent customer estimates" data={b.parentQuotes}/>
    {!!b.loose.length&&<details className="jb-block"><summary>Unmatched costs · {b.loose.length}</summary>

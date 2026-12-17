@@ -5,13 +5,14 @@ import {readFileSync} from "node:fs";
 import {randomBytes} from "node:crypto";
 import {projectBooks,allocate,type SalesDoc} from "../app/lib/finance/project-books.ts";
 import {budgetItem,projectLink,storedBudget,downloadBudget} from "../app/lib/finance/qbo/project-budget.ts";
+import {directoryPairs,projectTick,setProjectAccess,projectStatus} from "../app/lib/finance/qbo/project-directory.ts";
 import {refreshProject} from "../app/lib/finance/qbo/project-refresh.ts";
 import {encryptSecret} from "../app/lib/finance/crypto.ts";
 import {loadFinanceSettings} from "../app/lib/finance/settings.ts";
 import {loadProject,type CostRow} from "../app/lib/finance/dashboard.ts";
 const rawLine=(id:string,Amount:number,CostAmount?:number)=>({Id:id,Description:"Work "+id,DetailType:"SalesItemLineDetail",Amount,CostAmount,SalesItemLineDetail:{ItemRef:{value:id},Qty:2,UnitPrice:Amount/2}});
 const sold:SalesDoc={txn_type:"Estimate",qbo_id:"13",doc_number:"A",total:"100",balance:null,raw:{TxnStatus:"Accepted",ProjectRef:{value:"802"},Line:[rawLine("1",60,30),rawLine("2",40,20),{DetailType:"SubTotalLineDetail",Amount:100}]}};
-const invoice:SalesDoc={txn_type:"Invoice",qbo_id:"27",doc_number:"B",total:"100",balance:"30",raw:{Line:[rawLine("1",60),rawLine("2",40)]}};
+const invoice:SalesDoc={txn_type:"Invoice",qbo_id:"27",doc_number:"B",total:"100",balance:"30",raw:{Deposit:70,Line:[rawLine("1",60),rawLine("2",40)]}};
 test("distinct prices, proportional receipts, explicit costs, open orders and projected margin",()=>{
  const cost={itemId:"1",actual:36,paid:35,unpaid:1,committed:4,match:{lineId:null}} as unknown as CostRow;
  const r=projectBooks([sold,invoice],[cost],[]);
@@ -30,7 +31,7 @@ test("no margin on blank or all-zero costs, pending changes, or duplicate billin
  assert.equal(r.unmatched,1);assert.equal(r.lines[2].price,null);assert.equal(r.quotes.length,1);
  assert.equal(r.lines.reduce((s,x)=>s+x.billed,0),10000);
  const credit={...invoice,qbo_id:"c",txn_type:"CreditMemo",total:"30",balance:"0",raw:{Line:[rawLine("1",30)]}};
- const adjusted=projectBooks([sold,credit,{...invoice,balance:"0"}],[],[]);
+ const adjusted=projectBooks([sold,credit,{...invoice,raw:{Line:invoice.raw.Line},balance:"0"}],[],[]);
  assert.equal(adjusted.credits,3000);assert.equal(adjusted.received,0);
 });
 test("budget detail never adds subtotal or classifies unknown account amounts as costs",()=>{
@@ -45,7 +46,7 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
   process.env.DATABASE_URL="postgres://isolated";process.env.QBO_TOKEN_KEY=randomBytes(32).toString("base64");
   const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
   globalThis.__p5Pool=pool as unknown as typeof old;
-  for(const m of ["001_init","003_finance","006_lender_draws","009_assets_subcontracts","034_finance_dashboard"])
+  for(const m of ["001_init","003_finance","005_webhooks","006_lender_draws","009_assets_subcontracts","034_finance_dashboard"])
    await db.exec(readFileSync(new URL("../migrations/"+m+".sql",import.meta.url),"utf8"));
   await db.exec(`INSERT INTO qbo_customer(qbo_id,display_name,raw,is_project) VALUES ('40','Fixture','{}',true);
    INSERT INTO p5_project (p5_id,name,division,project_type,contract_type,status,qbo_customer_id,contract_amount)
@@ -62,7 +63,9 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
     return Response.json({QueryResponse:{[type]:rows}});
    }
    assert.equal(u.pathname,"/graphql");
-   const request=JSON.parse(String(opts?.body));assert.ok(request.query.startsWith("query "));pages++;
+   const request=JSON.parse(String(opts?.body));assert.ok(request.query.startsWith("query "));
+   if(request.query.includes("P5Projects"))return Response.json({data:{projectManagementProjects:{nodes:[{id:"802",name:"Fixture",customer:{id:"7"}}],pageInfo:{hasNextPage:false}}}});
+   pages++;
    const more=!request.variables.page.after;
    return Response.json({data:{businessPlanningBudget:{budgetId:"777",linkedEntityId:linked,deleted:false,state:locked?"LOCKED":"DRAFT",budgetType:"PROJECT",syncToken:"1",
      budgetDetailsPaginated:{edges:[{node:{type:"ITEM",sequenceId:more?"1":"2",itemId:more?"1":"2",quantity:1,unitCost:more?40:25}}],totalCount:2,pageInfo:{hasNextPage:more,endCursor:"next"}}}}});
@@ -77,6 +80,12 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
   assert.equal((await loadProject(1,settings))?.result.revisedBudget,50);
   locked=true;await downloadBudget(l,"777");
   assert.equal((await loadProject(1,settings))?.result.revisedBudget,65);
+  await projectTick();
+  assert.equal(pages,4);
+  await setProjectAccess("test",true);
+  await projectTick();
+  assert.equal(pages,6);assert.ok((await projectStatus())?.directory);
+  await projectTick();assert.equal(pages,6);
   linked="other";await assert.rejects(downloadBudget(l,"777"),/link/);
   assert.equal((await storedBudget(l))?.project,"802");
   assert.equal((await db.query("SELECT * FROM project_budget_line")).rows.length,0);
@@ -86,4 +95,28 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
    if(oldKey===undefined)delete process.env.QBO_TOKEN_KEY;else process.env.QBO_TOKEN_KEY=oldKey;
    await db.close();
  }
+});
+
+test("deposits, partial cash with credits, and settlements without traceable receipts stay distinct",()=>{
+ const receipt:SalesDoc={...invoice,txn_type:"Payment",qbo_id:"88",total:"60",raw:{UnappliedAmt:10,Line:[{Amount:70,LinkedTxn:[{TxnType:"Invoice",TxnId:"27"}]}]}};
+ const settled={...invoice,raw:{Line:invoice.raw.Line}};
+ const result=projectBooks([sold,settled,receipt],[],[]);
+ assert.equal(result.received,5000);assert.equal(result.unapplied,1000);assert.equal(result.outstanding,3000);
+ assert.equal(projectBooks([sold,settled],[],[]).received,0);
+ assert.equal(projectBooks([sold,invoice],[],[]).deposits,7000);
+ assert.equal(projectBooks([sold,invoice,receipt],[],[]).received,7000);
+});
+test("a separate locked expense account informs the job total without inventing line allocations",()=>{
+ const result=projectBooks([sold],[],[],{id:"9",project:"802",updated:new Date().toISOString(),state:"LOCKED",
+   items:[{label:"General expense",key:"budget:0",account:"2",item:"",cost:8000,price:null}]});
+ assert.equal(result.budget,8000);assert.equal(result.projected,8000);assert.equal(result.price,10000);
+});
+
+test("only unique jobs under the same QuickBooks customer can acquire a directory link",()=>{
+ const customer={qbo_id:"40",parent_qbo_id:"19",display_name:"Fixtures"};
+ const project={id:"8400",name:"Fixtures",customer:{id:"19"}};
+ assert.deepEqual(directoryPairs([customer],[project]),{"40":"8400"});
+ assert.deepEqual(directoryPairs([customer],[project,{...project,id:"8401"}]),{});
+ assert.deepEqual(directoryPairs([customer],[{...project,customer:{id:"5"}}]),{});
+ assert.deepEqual(directoryPairs([customer],[{...project,deleted:true}]),{});
 });

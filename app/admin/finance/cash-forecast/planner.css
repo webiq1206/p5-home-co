@@ -197,3 +197,11 @@ html:has(.admin-main.cp){scroll-behavior:auto}
  .admin-body.staff-app .admin-nav:has(~ main.cp :is(input,textarea):focus,~ main.cp :is(button,summary,a):active){transition-delay:0s !important;visibility:hidden}
  .admin-body.staff-app main.cp :is(input,select,button,summary,a){scroll-margin-block:72px calc(80px + env(safe-area-inset-bottom))}
 }
+
+.cp .cp-quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px;margin:18px 0}
+.cp .cp-sim{width:min(720px,100%);margin-inline:auto}
+.cp .cp-sim :is(input,select){margin-top:6px;min-height:50px;font-size:17px}
+.cp .cp-compare{margin:10px 0 16px;font-variant-numeric:tabular-nums}
+.cp .cp-compare .cp-line{border-top:1px solid #d2c6b7}
+.cp header .cp-actions{padding:0}
+@media(max-width:600px){.cp header .cp-actions{width:100%}.cp header .cp-actions button{flex:auto;min-width:110px;padding-inline:8px}}

@@ -22,3 +22,10 @@ export async function checkJob(id:number,budgetOnly:boolean,budgetId:string){
    return "Could not finish the check. Review the last successful update before relying on these figures.";
  }
 }
+
+export async function checkLinkedBudgets(){
+ const user=await getSessionUser();
+ if(!user?.isActive||!["manager","administrator"].includes(user.role))return;
+ const {projectTick}=await import("../../../lib/finance/qbo/project-directory.ts");
+ await projectTick().catch(()=>console.warn("[finance] project check unavailable"));
+}

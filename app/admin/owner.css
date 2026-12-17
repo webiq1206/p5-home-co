@@ -1,0 +1,22 @@
+.ow-grid{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;align-items:stretch;margin:16px 0}
+.ow-grid section,.ow-fold{min-width:0;border:1px solid #ded9d1;border-radius:16px;background:#fffefa;padding:clamp(16px,2.6vw,28px)}
+.staff-app .ow-grid h2{font-size:20px;line-height:1.3;letter-spacing:0;text-transform:none;color:inherit;margin:0 0 10px;font-weight:650}
+.ow-grid a,.ow-rest summary,.ow-fold>summary{display:flex;min-height:50px;align-items:center;gap:10px;text-decoration:none;justify-content:space-between;color:#263a30;font-weight:600;font-size:17px;line-height:1.4}
+.ow-next a{border-top:1px solid #dfdad1}
+.ow-next strong{white-space:nowrap;min-width:max-content;font-variant-numeric:tabular-nums}
+.ow-grid .ow-cash{background:#293d35;color:#fffefa;border-color:#293d35;display:flex;flex-direction:column;justify-content:center}
+.ow-cash b{font-size:clamp(28px,3.8vw,48px);line-height:1.1;font-weight:600;letter-spacing:-.025em;overflow-wrap:anywhere}
+.ow-cash small{display:block;color:#e5eae2;font-size:15px;margin:8px 0 16px}
+.ow-cash div{display:flex;flex-wrap:wrap;gap:10px}
+.ow-cash a{background:#fbf8f0;padding:10px 14px;justify-content:center;flex:1 1 126px;border-radius:10px;color:#263a30;text-align:center}
+.ow-cash a+a{background:transparent;border:1px solid #c9d5cb;color:white}
+.ow-grid a:hover,.ow-fold summary:hover{text-decoration:underline;text-underline-offset:4px}
+.ow-grid a:focus-visible{outline:3px solid #bf8653;outline-offset:3px}
+.ow-fold{margin-top:12px;padding-block:5px}
+.ow-fold[open]{padding-bottom:16px}
+.ow-fold>summary,.ow-rest summary{list-style:none;cursor:pointer}
+.ow-fold>summary:after,.ow-rest summary:after{content:"+";font-size:24px}
+.ow-fold[open]>summary:after,.ow-rest[open]>summary:after{content:"−"}
+.ow-fold>summary::-webkit-details-marker,.ow-rest summary::-webkit-details-marker{display:none}
+@media(max-width:759px){.ow-grid{grid-template-columns:1fr;gap:12px}.ow-grid .ow-cash a{flex:1 1 110px;padding-inline:7px;font-size:16px}.ow-grid .ow-next a{font-size:16px}}
+

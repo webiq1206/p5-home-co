@@ -14,7 +14,7 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
  const link=await projectLink(job.qbo_customer_id);
  if(!link.connected)throw Error("connection");
  const prior=await storedBudget(link);
- const target=budgetId||link.budget||prior?.id;
+ const target=budgetId||prior?.id||link.budget;
  let count=0;
  if(!budgetOnly){
   const started=new Date();
@@ -28,7 +28,7 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
     const direct=r.CustomerRef?.value===link.customer;
     const lines=explodeLines(type,r);
     if(direct||(link.project&&r.Line?.some(l=>l.ProjectRef?.value===link.project))||lines.some(l=>l.customerId===link.customer)||
-      (type==="Estimate"&&link.parent&&r.CustomerRef?.value===link.parent&&!r.ProjectRef?.value)){
+      ((type==="Payment"||type==="Estimate")&&link.parent&&r.CustomerRef?.value===link.parent&&!r.ProjectRef?.value)){
        changed.push({type,r});
     }
    }
