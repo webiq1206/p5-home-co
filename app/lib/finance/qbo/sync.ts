@@ -11,6 +11,7 @@
 import { query, queryOne } from "../../db.ts";
 import { qboQueryAll } from "./client.ts";
 import { storeLines } from "./lines.ts";
+import { syncRecurring } from "./recurring.ts";
 import { syncReports } from "./reports.ts";
 import { refreshBudgets } from "./project-budget.ts";
 import { syncBalance } from "./balance.ts";
@@ -300,6 +301,7 @@ export async function runQboSync(
     // sync still succeeds, because the transactions above are the record.
     counts.TimeActivity = await syncTimeActivities();
     counts.Report = await syncReports();
+    counts.RecurringReport = Number(await syncRecurring().catch(() => false));
     counts.BalanceSheet = await syncBalance();
     const registry = await ensureProjectsRegistered();
     counts.ProjectsRegistered = registry.created;

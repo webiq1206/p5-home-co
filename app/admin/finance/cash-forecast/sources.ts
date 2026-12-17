@@ -1,9 +1,11 @@
 import { balanceByAccount } from "../../../lib/finance/qbo/balance.ts";
-import type { RawReport } from "../../../lib/finance/qbo/reports.ts";
+import { storedProfitAndLoss,type RawReport } from "../../../lib/finance/qbo/reports.ts";
 import { query } from "../../../lib/db.ts";
 import { loadCompany, qboLink } from "../../../lib/finance/dashboard.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
-import { day, cents, cadences, periodEnd, type Snapshot, type Move, type Job, type Cadence } from "./model.ts";
+import type { RecurringReport } from "../../../lib/finance/qbo/recurring.ts";
+import { actualMonths, expenseKind, splitExpenses } from "./cost-rules.ts";
+import { operatingJob, day, cents, cadences, periodEnd, type Snapshot, type Move, type Job, type Cadence } from "./model.ts";
 type Row = {
     id: string;
     kind: string;
@@ -29,7 +31,7 @@ UNION ALL SELECT 'trade:'||s.id,'Contractor',v.display_name||' · '||s.reference
 export async function readSources(): Promise<Snapshot> {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const settings = await loadFinanceSettings();
-    const [c, accounts, rows, scheduled, deals, connection, sheet, accepted] = await Promise.all([
+    const [c, accounts, rows, scheduled, deals, connection, sheet, accepted, orders, templates, posted, history] = await Promise.all([
         loadCompany(settings),
         query<{
             qbo_id: string;
@@ -74,7 +76,21 @@ export async function readSources(): Promise<Snapshot> {
         }>(`SELECT raw,synced_at FROM qbo_report WHERE report_key='cash-balance' AND synced_at>now()-interval '36 hours' AND period_end >= $1`, [day(today, -1)]),
         query<{
             customer_qbo_id: string;
-        }>(`SELECT DISTINCT customer_qbo_id FROM qbo_txn WHERE txn_type='Estimate' AND raw->>'TxnStatus' IN ('Accepted','Closed')`)
+        }>(`SELECT DISTINCT customer_qbo_id FROM qbo_txn WHERE txn_type='Estimate' AND raw->>'TxnStatus' IN ('Accepted','Closed')`),
+        query<{qbo_id:string;line_no:number|null;amount:string;due:string|null;vendor:string|null;doc_number:string|null;description:string|null;customer:string|null}>(`
+          SELECT t.qbo_id,l.line_no,coalesce(l.amount,t.total) AS amount,t.due_date::text AS due,v.display_name AS vendor,t.doc_number,
+           coalesce(l.description,l.item_name) AS description,coalesce(l.customer_qbo_id,t.customer_qbo_id) AS customer
+          FROM qbo_txn t LEFT JOIN qbo_txn_line l ON t.txn_type=l.txn_type AND t.qbo_id=l.qbo_id
+          LEFT JOIN qbo_vendor v ON t.vendor_qbo_id=v.qbo_id
+          WHERE t.txn_type='PurchaseOrder' AND t.po_status='Open' ORDER BY t.qbo_id,l.line_no`),
+        query<{raw:RecurringReport|null;synced_at:string|null;failed:boolean}>(`
+          SELECT r.raw,r.synced_at,l.raw->>'failed'='true' AS failed FROM qbo_connection c
+          LEFT JOIN qbo_report r ON r.report_key='cash-recurring:'||c.realm_id AND r.synced_at>=c.connected_at
+          LEFT JOIN qbo_report l ON l.report_key='cost-check:'||c.realm_id AND l.synced_at>=r.synced_at
+          WHERE c.id=1 AND c.refresh_expires_at>now()`),
+        query<{template:string;date:string}>(`SELECT raw->'RecurDataRef'->>'value' AS template,txn_date::text AS date FROM qbo_txn
+          WHERE txn_type IN ('Bill','Purchase') AND raw->'RecurDataRef'->>'value' IS NOT NULL AND txn_date>=$1`,[day(today,-35)]),
+        storedProfitAndLoss()
     ]);
     const warnings = [...c.gaps], moves: Move[] = [], actuals: Move[] = [];
     const sync = c.lastSync.at ? new Date(c.lastSync.at).toISOString() : "";
@@ -82,8 +98,12 @@ export async function readSources(): Promise<Snapshot> {
     const report = balanceByAccount(sheet[0]?.raw ?? {});
     if (!report.size)
         warnings.push("Balance sheet check pending. Refresh QuickBooks to verify liability signs.");
-    if (!scheduled.some(s => s.kind === "Subscription"))
-        warnings.push("No active subscriptions registered. Check recurring expenses.");
+    const templateReport = templates[0];
+    const recurringSync = templateReport?.synced_at ? new Date(templateReport.synced_at).toISOString() : "";
+    if (!recurringSync || templateReport?.failed || Date.now()-Date.parse(recurringSync)>36*3600000)
+        warnings.push("Recurring QuickBooks costs need a fresh check. Verify schedules in Costs.");
+    if (!scheduled.some(s=>s.kind==="Debt service"||s.kind==="Card payment") && (c.liabilities.byGroup.loans||c.liabilities.byGroup.credit_cards))
+        warnings.push("Check loan and card payment schedules. Outstanding cards are held until dated.");
     if (!scheduled.some(s => s.kind === "Insurance"))
         warnings.push("No active insurance policies registered.");
     for (const a of accounts) {
@@ -124,9 +144,9 @@ export async function readSources(): Promise<Snapshot> {
             warnings.push(h.name + " · Verify contract acceptance. Registry value only.");
         const known = r.revisedBudget > 0 && !linesWithoutBudget;
         const notes = flags.map(f => f.text);
-        if (signed && !known)
+        if (!known)
             notes.push("Incomplete budget. Margin withheld.");
-        if (signed && r.remainingCost > 0 && !h.plannedCompletion)
+        if (r.remainingCost > r.committed && !h.plannedCompletion)
             notes.push("Undated costs spread over 13 weeks.");
         if (signed && notes.length)
             warnings.push(h.name + " · " + notes.join(" "));
@@ -149,23 +169,66 @@ export async function readSources(): Promise<Snapshot> {
             continue;
         }
         if (kind === "Bill") {
+            if (!t.due) warnings.push(label + " · unpaid bill reserved today. Confirm the due date.");
             let left = cents(t.balance);
             for (const q of c.projects) {
                 const share = Math.min(left, Math.max(0, q.costs.filter(l => l.txnType === "Bill" && l.qboId === t.qbo_id).reduce((s, l) => s + cents(l.unpaid), 0)));
                 if (share)
-                    moves.push({ ...item, id: id + ":" + q.head.id, job: q.head.id, amount: -share, date: t.due ?? "" });
+                    moves.push({ ...item, id: id + ":" + q.head.id, job: q.head.id, amount: -share, date: t.due ?? today });
                 left -= share;
             }
             if (left)
-                moves.push({ ...item, amount: -left, date: t.due ?? "" });
+                moves.push({ ...item, amount: -left, date: t.due ?? today });
             continue;
         }
         actuals.push({ ...item, date: t.posted, amount: cents(t.total) * (["BillPayment", "Purchase"].includes(kind) ? -1 : 1), kind: t.pay_type === "CreditCard" ? "Card charge" : kind });
     }
+    // The mirror zeroes order lines already linked to a bill. Never use
+    // the full header amount in addition to the outstanding order lines.
+    for (const line of orders) {
+        const amount=cents(line.amount);
+        if (!(amount>0)) continue;
+        const project=c.projects.find(q=>q.costs.some(l=>l.txnType==="PurchaseOrder" && l.qboId===line.qbo_id && l.lineNo===line.line_no))
+            ??c.projects.find(q=>line.customer && q.head.qboCustomerId===line.customer);
+        const phase=project?.lines.find(l=>l.costs.some(x=>x.txnType==="PurchaseOrder" && x.qboId===line.qbo_id && x.lineNo===line.line_no));
+        const label=[line.vendor,"PO "+(line.doc_number??line.qbo_id),line.description].filter(Boolean).join(" · ");
+        const date=line.due??phase?.endsOn??phase?.startsOn??today;
+        if(!line.due) warnings.push(label+" · confirm the order payment date. Held "+date+".");
+        if(!line.line_no || !project) warnings.push(label+" · check unallocated purchase order.");
+        moves.push({id:"po:"+line.qbo_id+":"+(line.line_no??0),label,job:project?.head.id??0,amount:-amount,date,kind:"Purchase order",
+            source,estimated:false,included:!!project,committed:true,link:qboLink("PurchaseOrder",line.qbo_id)??undefined});
+    }
+    if(templateReport?.raw){
+        warnings.push(...templateReport.raw.review);
+        for(const t of templateReport.raw.rows){
+            const project=c.projects.find(p=>t.project?p.books?.project===t.project:t.customer && p.head.qboCustomerId===t.customer);
+            if ((t.customer||t.project) && !project) {
+                warnings.push(t.name+" · link the recurring expense to a job. Excluded until matched.");
+                continue;
+            }
+            if (t.date<today && t.repeat==="Once") {
+                warnings.push(t.name+" · template date has passed. Check the next payment.");
+                continue;
+            }
+            const label=t.vendor && !t.name.toLowerCase().includes(t.vendor.toLowerCase())?t.vendor+" · "+t.name:t.name;
+            const kind=expenseKind(t.account || label);
+            const category=kind==="Overhead"?expenseKind(label):kind;
+            moves.push({id:"template:"+t.id,template:t.id,label,party:t.vendor,job:project?.head.id??0,amount:-t.amount,date:t.date,
+                kind:category,source:"QuickBooks schedule",estimated:true,included:true,repeat:t.repeat,end:t.end,anchor:t.anchor});
+            if(t.source!=="Purchase")warnings.push(label+" · estimated on the template date. Verify the "+t.source.toLowerCase()+" settlement date.");
+        }
+    }
     for (const j of jobs) {
-        if (!j.signed)
-            continue;
         const project = c.projects.find(q => q.head.id === j.id)!;
+        if (operatingJob(j)) {
+            for (const l of project.lines) {
+                const amount=cents(l.remaining)-cents(l.committed);
+                if (amount<=0 || (!l.endsOn && !l.startsOn)) continue;
+                moves.push({id:"line:"+l.id,label:l.title,date:l.endsOn??l.startsOn??"",job:j.id,kind:l.internal?"Job labor":"Project cost",
+                    source:"Job budget",amount:-amount,estimated:true,included:true});
+            }
+        }
+        if (!j.signed) continue;
         let room = Math.max(0, Math.min(j.unbilled, j.contract + j.approved - j.collected - j.open));
         for (const m of project.milestones) {
             if (m.qboInvoiceId || m.invoiceStatus !== "not invoiced")
@@ -179,14 +242,6 @@ export async function readSources(): Promise<Snapshot> {
         }
         if (room)
             warnings.push(j.name + " · Part of the contract has no payment schedule.");
-        let remaining = j.remaining;
-        for (const l of project.lines) {
-            if (l.remaining <= 0 || !remaining || (!l.endsOn && !l.startsOn))
-                continue;
-            const amt = Math.min(remaining, cents(l.remaining));
-            moves.push({ id: "line:" + l.id, label: l.title, date: l.endsOn ?? l.startsOn ?? "", job: j.id, kind: "Project cost", source: "Job budget", amount: -amt, estimated: true, included: true });
-            remaining -= amt;
-        }
     }
     if (c.overdueInvoices > 0)
         warnings.push("Overdue invoices need new collection dates. They are excluded until scheduled.");
@@ -217,7 +272,11 @@ export async function readSources(): Promise<Snapshot> {
         }
         if (s.cadence && !["one_time", "once"].includes(s.cadence.toLowerCase()) && labelCadence(s.cadence) === "Once")
             warnings.push(s.label + " · Unknown frequency, next date only.");
-        moves.push({ id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date: s.on_date ?? "", repeat: s.kind === "Card payment" ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw", "Contractor"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor"].includes(s.kind) });
+        const committed = ["Contractor","Reimbursement"].includes(s.kind);
+        if (!s.on_date && amount>0 && s.kind!=="Lender draw")
+            warnings.push(s.label+" · first payment held today. Confirm the schedule.");
+        const date=s.on_date??(amount>0 && s.kind!=="Lender draw"?today:"");
+        moves.push({ committed, id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date, repeat: !s.on_date || s.kind === "Card payment" ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor","Debt service"].includes(s.kind) });
     }
     if (cardLeft)
         moves.push({ id: "cards", label: "Card balance · confirm due date", amount: -cardLeft, date: today, kind: "Card payment", job: 0, estimated: false, source: "Reserve hold" });
@@ -233,5 +292,12 @@ export async function readSources(): Promise<Snapshot> {
         warnings.push("Past renewals roll forward. Check missed payments against bills.");
     if (moves.some(m => m.date > periodEnd(today)))
         warnings.push("Some payments fall beyond the 24-month forecast.");
-    return { today, sync, balanceSync: sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : "", connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    const overhead=splitExpenses(c.pnl?.accounts??[],cents(p.monthlyBurn),
+        cents(Math.max(0,c.monthlyOwnerPay-(c.pnl?.summary.monthlyOwnerPayInOverhead??0))));
+    const costsPosted=c.projects.flatMap(q=>q.costs.filter(l=>l.date&&l.date<=today&&(l.paid||l.unpaid)).map(l=>({
+        job:q.head.id, date:l.date!, name:l.txnType==="TimeActivity"?"Job labor":l.vendor||l.itemName||l.accountName||l.txnType,
+        amount:cents(l.paid+l.unpaid),paid:cents(l.paid)
+    })));
+    const actualSync=history?new Date(history.syncedAt).toISOString():"";
+    return { today, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync: sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : "", connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
 }

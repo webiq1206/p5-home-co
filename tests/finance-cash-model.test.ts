@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { balanceByAccount } from "../app/lib/finance/qbo/balance.ts";
 import { schema } from "../app/admin/finance/cash-forecast/store.ts";
-import { blank, defaults, month, monthsUntil, periods, plan, recurring, spread, sum, views, type Snapshot, type Move, type Entry } from "../app/admin/finance/cash-forecast/model.ts";
+import { blank, defaults, money, month, monthsUntil, periods, plan, recurring, spread, sum, views, type Snapshot, type Move, type Entry } from "../app/admin/finance/cash-forecast/model.ts";
 const snapshot: Snapshot = { today: "2026-12-16", sync: "", connected: true, fresh: true, warnings: [], bank: 100000, operating: 100000, savings: 0, undeposited: 3000, held: 0, tax: 0, reserve: 25000, cards: 0, taxDue: 0, burn: 0, ar: 0, ap: 0, overdue: 0, ytd: null, jobs: [], moves: [], pipeline: [], accounts: [], actuals: [] };
 const move: Move = { id: "a", amount: -10000, job: 0, label: "Expense", source: "QuickBooks", date: "2026-12-20", kind: "Bill", estimated: false };
 const entry: Entry = { id: "b", amount: -10000, job: 0, label: "Renewal", date: "2026-12-31", kind: "Subscription", estimated: false, included: false, repeat: "Monthly", end: "" };
@@ -88,4 +88,116 @@ test("reject invalid dates, non-cent values, mismatched directions and duplicate
 test("balance sheet ignores parent and subtotal duplication and retains credit signs", () => {
     const amounts = balanceByAccount({ Rows: { Row: [{ Header: { ColData: [{ id: "a" }, { value: "0.00" }] }, Rows: { Row: [{ ColData: [{ id: "b" }, { value: "1,234.56" }] }, { ColData: [{ id: "c" }, { value: "-2.01" }] }] }, Summary: { ColData: [{ id: "a" }, { value: "1,232.55" }] } }] } });
     assert.deepEqual([...amounts.values()], [0, 1234.56, -2.01]);
+});
+
+import {expenseKind,splitExpenses} from "../app/admin/finance/cash-forecast/cost-rules.ts";
+import {normalizeRecurring} from "../app/lib/finance/qbo/recurring.ts";
+import type {Job} from "../app/admin/finance/cash-forecast/model.ts";
+
+test("a larger subscription cannot erase payroll, benefits or marketing, even with an isolated scenario",()=>{
+    const overhead=splitExpenses([
+        {name:"Website marketing",group:"Expenses",monthly:300},
+        {name:"Software",group:"Expenses",monthly:50},
+        {name:"Wages",group:"Expenses",monthly:800},
+        {name:"Payroll taxes",group:"Expenses",monthly:100},
+        {name:"Health insurance",group:"Expenses",monthly:50},
+        {name:"Job materials",group:"COGS",monthly:8500},
+    ],150000,20000);
+    assert.equal(overhead.reduce((s,v)=>s+v.amount,0),150000);
+    assert.equal(expenseKind("Google Ads"),"Advertising");
+    assert.equal(expenseKind("Payroll service fees"),"Overhead");
+    const d={...snapshot,today:"2027-01-01",overhead,burn:150000};
+    const b=defaults();
+    b.base.entries=[{...entry,date:"2027-01-03",included:true,amount:-30000}];
+    const base=plan(d,b,"Expected");
+    const jan=base.events.filter(m=>m.date.startsWith("2027-01"));
+    assert.equal(sum(jan),-175000);
+    assert.equal(sum(jan.filter(m=>m.kind==="Payroll")),-80000);
+    assert.equal(sum(jan.filter(m=>m.kind==="Advertising")),-30000);
+    const scenario=blank("Hire","abc");
+    scenario.entries=[{...entry,id:"hire",kind:"Payroll",included:true,amount:-50000,date:"2027-01-15",repeat:"15th & month end"}];
+    assert.equal(plan(d,b,"Expected",scenario).cash,base.cash-48*50000);
+    assert.equal(plan(d,b,"Expected").cash,base.cash);
+    assert.ok(schema.safeParse({...b,cases:[scenario]}).success);
+});
+test("twice monthly honors leap years and inclusive end dates, annual renewals do not stack on monthly averages",()=>{
+    assert.deepEqual(recurring({...move,date:"2028-01-16",repeat:"15th & month end",end:"2028-03-15"},"2028-01-01","2028-05-01").map(m=>m.date),
+        ["2028-01-31","2028-02-15","2028-02-29","2028-03-15"]);
+    const b=defaults();
+    b.base.entries=[{...entry,repeat:"Annual",date:"2027-11-01",amount:-120000,included:true}];
+    const f=plan({...snapshot,today:"2027-01-01",burn:10000,overhead:[{kind:"Subscription",amount:10000}]},b,"Expected");
+    assert.equal(sum(f.events),-240000);
+});
+test("open orders and contractor schedules draw once against dated work on a job with an unconfirmed price",()=>{
+    const j={id:2,name:"Test",status:"Active",signed:false,start:"",finish:"",remaining:90000,committed:20000,actual:10000} as Job;
+    const d={...snapshot,jobs:[j],moves:[
+        {...move,job:2},
+        {...move,id:"po",kind:"Purchase order",job:2,amount:-20000,included:true},
+        {...move,id:"job",kind:"Project cost",job:2,amount:-70000,included:true,source:"Job budget"},
+    ]};
+    const b=defaults();
+    b.base.entries=[{...entry,job:2,kind:"Contractor",amount:-40000,repeat:"Once",included:true}];
+    const f=plan(d,b,"Expected");
+    assert.equal(sum(f.events),-100000);
+    assert.equal(f.events.find(m=>m.id==="job")?.amount,-30000);
+    const s=blank("Stop","stop");s.cancel=[2];
+    assert.equal(sum(plan(d,b,"Expected",s).events),-30000);
+    assert.equal(sum(plan({...d,jobs:[{...j,actual:0,committed:0,status:"Proposal"}],moves:[]},defaults(),"Expected").events),0);
+});
+test("automated QuickBooks purchases respect month ends, credits, limits, exclusions and posting IDs",()=>{
+    const info={Active:true,Name:"Tool",RecurType:"Automated",ScheduleInfo:{IntervalType:"Monthly",NumInterval:1,DayOfMonth:31,NextDate:"2027-02-28"}};
+    const item={TotalAmt:35.48,RecurringInfo:info,EntityRef:{name:"Example"}};
+    const report=normalizeRecurring([{Id:"1",Purchase:item},{Id:"2",Purchase:{...item,Credit:true}},
+        {Id:"3",Bill:{...item,RecurringInfo:{...info,Active:false}}},
+        {Id:"4",Bill:{...item,RecurringInfo:{...info,ScheduleInfo:{...info.ScheduleInfo,MaxOccurrences:3}}}},
+        {Id:"5",Purchase:{...item,CurrencyRef:{value:"CAD"}}}]);
+    assert.equal(report.rows.length,2);
+    assert.equal(report.review.length,2);
+    assert.equal(report.rows[0].amount,3548);
+    assert.equal(report.rows[1].repeat,"Once");
+    const template={...move,...report.rows[0],source:"QuickBooks schedule",amount:-3548,template:"1"};
+    const d={...snapshot,moves:[template],postedTemplates:[{template:"1",date:"2027-02-28"}]};
+    assert.equal(plan(d,defaults(),"Expected").events[0].date,"2027-03-31");
+    const match=plan({...snapshot,moves:[template,{...move,date:template.date,amount:template.amount}]},defaults(),"Expected");
+    assert.equal(match.pending.length,1);
+    assert.equal(sum(match.events.filter(m=>m.date===template.date)),-3548);
+});
+
+import {configuredBudget} from "../app/admin/finance/cash-forecast/store.ts";
+import {actualMonths,budgetTotal} from "../app/admin/finance/cash-forecast/cost-rules.ts";
+test("monthly operating plan starts on schedule and preserves annual gross across weekly rounding",()=>{
+    const raw="2027-01-01,2027-01-08,2027-01-01,97000,600,400,1200,750,520,890,250,410,200,750";
+    const b=defaults(),budget=configuredBudget(raw);
+    assert.ok(budget);
+    assert.equal(configuredBudget(raw+",45"),undefined);
+    assert.equal(configuredBudget(raw.replace("01-08","02-29")),undefined);
+    b.budget=budget;
+    assert.ok(schema.safeParse(b).success);
+    const forecast=plan({...snapshot,overhead:[{kind:"Advertising",amount:20000}],burn:20000},b,"Expected");
+    const year=forecast.events.filter(m=>m.date.startsWith("2027-"));
+    const pay=year.filter(m=>m.kind==="Owner pay");
+    assert.equal(pay.length,52);
+    assert.equal(sum(pay),-9700000);
+    assert.equal(pay[0].date,"2027-01-08");
+    assert.equal(sum(year.filter(m=>m.kind==="Advertising")),-480000);
+    assert.equal(sum(year),-budget.annual-12*(budgetTotal(budget)-Math.round(budget.annual/12)));
+    assert.equal(forecast.events.some(m=>m.date.startsWith("2026-")),false);
+});
+test("an issued payment uses its allowance once, and remains covered after the charge clears",()=>{
+    const schedule={...move,amount:-30000,source:"QuickBooks schedule",date:"2026-12-20",kind:"Advertising",included:true,repeat:"Monthly",template:"A"} as Move;
+    const bill={...move,id:"bill",amount:-30000};
+    const input={...snapshot,today:"2026-12-01",moves:[schedule,bill],overhead:[{kind:"Advertising",amount:30000}],burn:30000};
+    const total=(d:Snapshot)=>sum(plan(d,defaults(),"Expected").events.filter(e=>e.date.startsWith("2026-12")));
+    assert.equal(total(input),-30000);
+    const postedTemplates=[{template:"A",date:schedule.date}];
+    assert.equal(total({...input,postedTemplates}),-30000);
+    assert.equal(total({...input,today:"2026-12-21",moves:[schedule],postedTemplates}),0);
+    assert.equal(total({...input,today:"2026-12-21",moves:[],actualMonths:[{month:"2026-12",lines:[{kind:"Advertising",name:"Ads",amount:30000}]}]}),0);
+    assert.equal(money(-0),"$0.00");
+});
+test("posted actuals retain credits and the expense control total without counting job COGS",()=>{
+    const actuals=actualMonths({periods:[{start:"2026-11-01",end:null,label:"Nov"}],totals:{Expenses:[600]},
+        accounts:[{group:"Expenses",name:"Software",amounts:[-20]},{group:"Expenses",name:"Marketing",amounts:[500]},
+            {group:"COGS",name:"Job costs",amounts:[9999]}]});
+    assert.deepEqual(actuals[0].lines.map(l=>[l.kind,l.amount]),[["Subscription",-2000],["Advertising",50000],["Overhead",12000]]);
 });

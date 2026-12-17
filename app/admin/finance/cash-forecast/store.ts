@@ -1,3 +1,4 @@
+import {budgetKinds,type OperatingBudget} from "./cost-rules.ts";
 import {z} from "zod";
 import {query,transaction} from "../../../lib/db.ts";
 import {cadences,defaults,kinds,type Book,type Saved} from "./model.ts";
@@ -12,7 +13,21 @@ const pct=z.number().min(0).max(100);
 const entry=z.strictObject({id,label:name,date,amount:z.number().int().min(-100_000_000_000).max(100_000_000_000),job:project,kind:z.enum(kinds),repeat:z.enum(cadences),end:z.union([date,z.literal("")]),estimated:z.boolean(),included:z.boolean()}).refine(v=>v.amount!==0&&(!v.end||v.end>=v.date)&&((v.amount>0)===["Client payment","Financing","Other income"].includes(v.kind)));
 const scenario=z.strictObject({id,name,entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean()})).max(500),cancel:z.array(project.positive()).max(250)});
 const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
-export const schema=z.strictObject({base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
+export const budgetSchema=z.strictObject({
+  start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,
+  monthly:z.array(z.strictObject({kind:z.enum(budgetKinds),amount:cash})).length(budgetKinds.length-1)
+}).refine(v=>v.payday>=v.start && v.advertising>=v.start && v.monthly.every((m,i)=>m.kind===budgetKinds[i+1]));
+
+// An optional server-only starting plan. A saved P5 revision always wins.
+export function configuredBudget(value:string|undefined):OperatingBudget|undefined{
+  if(!value)return;
+  const [start,payday,advertising,...money]=value.trim().split(",");
+  if(money.length!==budgetKinds.length || !money.every(v=>/^\d+(?:\.\d{1,2})?$/.test(v)))return;
+  const [annual,...amounts]=money.map(v=>Math.round(Number(v)*100));
+  const result=budgetSchema.safeParse({start,payday,advertising,annual,monthly:amounts.map((amount,i)=>({kind:budgetKinds[i+1],amount}))});
+  return result.success?result.data:undefined;
+}
+export const schema=z.strictObject({budget:budgetSchema.optional(),base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
   const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
   return b.base.id==="base"&&!b.base.cancel.length&&new Set(ids).size===ids.length&&all.every(s=>new Set(s.changes.map(c=>c.id)).size===s.changes.length);
 });
@@ -20,7 +35,9 @@ export const authorized=(user:{role:string;isActive:boolean}|null)=>!!user?.isAc
 const filter="object_kind='cash_plan' AND object_id='company' AND action='cash_plan_saved'";
 export async function readPlan():Promise<Saved>{
   const records=await query<{id:string;book:Book;stamp:string}>(`SELECT id,next AS book,to_char(created_at AT TIME ZONE 'America/Boise','Mon DD, YYYY HH24:MI')||' · Staff '||coalesce(actor_id::text,'removed') AS stamp FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 10`);
-  return {version:String(records[0]?.id??0),book:records.length?schema.parse(records[0].book):defaults(),history:records.map(r=>r.stamp)};
+  const book=records.length?schema.parse(records[0].book):defaults();
+  if(!book.budget)book.budget=configuredBudget(process.env.P5_OPERATING_PLAN);
+  return {version:String(records[0]?.id??0),book,history:records.map(r=>r.stamp)};
 }
 // Append-only finance audit revisions hold the plan. No ledger or registry edits.
 export async function commitPlan(actor:number,version:string,book:Book){

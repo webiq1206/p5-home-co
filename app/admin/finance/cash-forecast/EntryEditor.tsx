@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {costName} from "./cost-rules.ts";
 import {cadences,kinds,money,cents,type Entry,type Job,type Cadence} from "./model.ts";
 
 const titles=["Payment type","Description","Amount","First date","Repeat","Project","Budget","Review"];
@@ -11,7 +12,7 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  const [last,review]=useState(false),[inspect,show]=useState(false);
  const form=useRef<HTMLFormElement>(null);
  const plus=["Client payment","Financing","Other income"].includes(e.kind);
- const canInclude=!simulation&&!plus&&!["Debt service","Card payment","Tax","Distribution"].includes(e.kind);
+ const canInclude=!simulation&&!plus&&!["Card payment","Tax","Distribution"].includes(e.kind);
  const update=(part:Partial<Entry>)=>set({...e,...part});
  useEffect(()=>{
    try{
@@ -59,16 +60,17 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  <h2 aria-live="polite">{titles[step]}</h2>
  <progress max={8} value={step+1}/>
  <div key={step} onBlur={()=>touch(true)} className="cp-fields">
- {step===0&&<label>Category<select value={e.kind} onChange={a=>update({kind:a.target.value})}>{kinds.map(i=><option key={i}>{i}</option>)}</select></label>}
+ {step===0&&<label>Category<select value={e.kind} onChange={a=>update({kind:a.target.value})}>{kinds.map(i=><option key={i} value={i}>{costName(i)}</option>)}</select></label>}
  {step===1&&<label>Name<input maxLength={120} autoComplete="off" value={e.label} placeholder="e.g. Electrical rough-in" onChange={a=>update({label:a.target.value})}/></label>}
  {step===2&&<label>{plus?"Money in ($)":"Money out ($)"}<input inputMode="decimal" value={amount} placeholder="0.00" onChange={a=>type(a.target.value)}/></label>}
  {step===3&&<label>Expected on<input type="date" value={e.date} min="2000-01-01" max="2100-12-31" onChange={a=>update({date:a.target.value})}/></label>}
  {step===4&&<><label>Frequency<select value={e.repeat} onChange={a=>update({repeat:a.target.value as Cadence,end:""})}>{cadences.map(i=><option key={i}>{i}</option>)}</select></label>
+ {e.repeat==="15th & month end"&&<small>Starts on the first 15th or last day on or after your chosen date.</small>}
  {e.repeat!=="Once"&&<label>Last date (optional)<input type="date" min={e.date} max="2100-12-31" value={e.end} onChange={a=>update({end:a.target.value})}/></label>}</>}
  {step===5&&<label>Apply to<select value={e.job} onChange={a=>update({job:+a.target.value})}><option value={0}>Company</option>{jobList.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>}
  {step===6&&<><label><input type="checkbox" checked={e.estimated} onChange={a=>update({estimated:a.target.checked})}/> Estimated amount</label>
  {canInclude&&<label><input type="checkbox" checked={e.included} onChange={a=>update({included:a.target.checked})}/> Already in {e.job?"remaining job budget":"monthly overhead"}</label>}
- <small>{simulation?"This changes only the scenario.":"Only add items missing from the forecast."}</small></>}
+ <small>{simulation?"This changes only the scenario.":"Included costs use the existing category or job budget. Leave unchecked for additional spending."}</small></>}
  {step===7&&summary}
  {blur&&!valid[step]&&<small role="alert">{messages[step]}</small>}
  </div>
