@@ -63,3 +63,8 @@
 .jb .jb-map select{font:inherit;display:block;width:100%;max-width:100%;height:50px;padding:8px;border:1px solid #afa89c;background:white;border-radius:8px;margin:6px 0 14px}
 .jb .jb-map button{background:#283d33;color:white}
 .jb .jb-map button:disabled{opacity:.7}
+
+.jb .jb-map{scroll-margin-top:128px}
+.jb .jb-map p{margin:2px 0 6px;font-size:16px;line-height:1.35}
+.jb .jb-map label{display:block;line-height:1.35}
+@media(max-width:760px){.jb .jb-map{padding:12px}}
