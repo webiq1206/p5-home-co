@@ -12,7 +12,7 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  const [last,review]=useState(false),[inspect,show]=useState(false);
  const form=useRef<HTMLFormElement>(null);
  const plus=["Client payment","Financing","Other income"].includes(e.kind);
- const canInclude=!simulation&&!plus&&!["Debt service","Card payment","Tax","Distribution"].includes(e.kind);
+ const canInclude=!simulation&&!plus&&!["Card payment","Tax","Distribution"].includes(e.kind);
  const update=(part:Partial<Entry>)=>set({...e,...part});
  useEffect(()=>{
    try{

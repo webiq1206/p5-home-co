@@ -1,7 +1,8 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {day,month,money,sum,operatingJob,type Forecast,type Move,type Snapshot} from "./model.ts";
-import {costName} from "./cost-rules.ts";
+import {Budget} from "./Budget.tsx";
+import {costName,type OperatingBudget} from "./cost-rules.ts";
 
 const keyCosts=["Payroll","Payroll tax","Benefits","Owner pay","Advertising","Subscription","Insurance"];
 export function gaps(d:Snapshot,base:Forecast){
@@ -19,10 +20,12 @@ function Part({name,amount,total}:{name:string;amount:number;total:number}){
  return <div className="cp-part"><div className="cp-line"><span>{name}</span><b>{money(amount)}</b></div>
  <div aria-hidden="true"><i style={{width:(total?amount*100/total:0)+"%"}}/></div></div>
 }
-export function Costs({d,f,items,add,possible,review,override,scenario}:{
+export function Costs({d,f,items,add,possible,review,override,scenario,budget,update}:{
  d:Snapshot; f:Forecast; items:(m:Move[])=>React.ReactNode;add:(kind:string,job?:number)=>void;
- possible:number;review:()=>void;override:boolean;scenario:boolean;
+ budget?:OperatingBudget;update:(b:OperatingBudget)=>void;possible:number;review:()=>void;override:boolean;scenario:boolean;
 }){
+ const heading=useRef<HTMLHeadingElement>(null);
+ useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:"start"})},[]);
  const [range,set]=useState("30");
  const through=range==="month"?day(month(f.start.slice(0,7)+"-01",1),-1):range==="year"?day(month(f.start,12),-1):range==="all"?f.end:day(f.start,+range-1);
  const out=f.events.filter(m=>m.amount<0 && m.date<=through),company=out.filter(m=>!m.job),jobs=out.filter(m=>m.job);
@@ -35,7 +38,7 @@ export function Costs({d,f,items,add,possible,review,override,scenario}:{
  const known=new Set(jobList.map(j=>j.id)),unassigned=jobs.filter(m=>!known.has(m.job));
  return <>
   <section className="cp-panel cp-expenses">
-   <div className="cp-line"><h2>Money going out</h2><select aria-label="Cost period" value={range} onChange={e=>set(e.target.value)}>
+   <div className="cp-line"><h2 ref={heading} tabIndex={-1}>Money going out</h2><select aria-label="Cost period" value={range} onChange={e=>set(e.target.value)}>
     <option value="30">Next 30 days</option><option value="month">Rest of month</option><option value="90">Next 90 days</option>
     <option value="year">Next 12 months</option><option value="all">All 24 months</option></select></div>
    <small>Through {new Date(through+"T12:00Z").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric",timeZone:"UTC"})}</small>
@@ -46,15 +49,16 @@ export function Costs({d,f,items,add,possible,review,override,scenario}:{
    {held.length>0&&<details className="cp-detail"><summary>Excluded costs to review ({held.length})</summary>{items(held)}</details>}
    {!!possible&&<button onClick={review}>Check {possible} possible recurring {possible===1?"cost":"costs"} in Plans</button>}
   </section>
+  <Budget d={d} budget={budget} update={update} scenario={scenario} override={override}/>
   <section className="cp-panel cp-expenses"><h2>Company expenses</h2>
-   <p>{override?"Your monthly override replaces category averages. Included costs draw from that total.":"Averages use full months in QuickBooks. Included payments reduce only their category’s allowance."}</p>
+   <p>{override?"Your monthly override replaces category averages. Included costs draw from that total.":budget?"The monthly plan covers each category. Scheduled costs use the allowance first. Additional spending stays separate.":"Averages use full months in QuickBooks. Included payments reduce only their category’s allowance."}</p>
    {groups.map(kind=>{
     const rows=company.filter(m=>m.kind===kind);
     const later=f.events.some(m=>m.amount<0&&!m.job&&m.kind===kind&&m.date>through);
     const estimated=rows.length>0 && rows.every(m=>m.source==="Allowance");
-    const allowance=!override && d.overhead?.find(v=>v.kind===kind);
+    const allowance=!budget && !override && d.overhead?.find(v=>v.kind===kind);
     return <details key={kind} className="cp-detail"><summary><span className="cp-line"><span>{costName(kind)}
-      <small>{estimated?"Average only · check dates":!rows.length?later?"Outside this period":"No schedule":rows.length+" "+(rows.length===1?"item":"items")}</small></span>
+      <small>{estimated?"Estimate · check dates":!rows.length?later?"Outside this period":"No schedule":rows.length+" "+(rows.length===1?"item":"items")}</small></span>
       <b>{rows.length?money(-sum(rows)):later?money(0):"Check"}</b></span></summary>
       {allowance&&<p>Monthly allowance {money(allowance.amount)}</p>}
       {kind==="Payroll"&&<p>Check each bank withdrawal. Enter net pay and separate tax or benefit withdrawals, or one combined debit. Avoid duplicating job labor or owner pay.</p>}

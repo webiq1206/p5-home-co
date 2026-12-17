@@ -1,7 +1,7 @@
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
-import { costName, type Allowance } from "./cost-rules.ts";
+import { budgetTotal, monthlyBudget, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
 export const cents = (dollars: number | string) => Math.round(Number(dollars) * 100);
-export const money = (value: number) => (value / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+export const money = (value: number) => ((value===0?0:value) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 export const day = (s: string, n = 0) => new Date(Date.parse(s + "T00:00:00Z") + 86400000 * n).toISOString().slice(0, 10);
 export const between = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
 export function month(s: string, n: number) {
@@ -16,7 +16,7 @@ export function monthsUntil(start: string, end: string) {
 export const periodEnd = (start: string) => day(month(start, 24), -1);
 export const cadences = ["Once", "Weekly", "Biweekly", "15th & month end", "Monthly", "Quarterly", "Annual"] as const;
 export type Cadence = typeof cadences[number];
-export const kinds = ["Client payment", "Contractor", "Materials", "Equipment", "Payroll", "Owner pay", "Payroll tax", "Benefits", "Job labor", "Permits", "Freight", "Facilities", "Vehicle", "Fees", "Project cost", "Distribution", "Subscription", "Insurance", "Overhead", "Advertising", "Tax", "Debt service", "Card payment", "Financing", "Other income", "Other expense"] as const;
+export const kinds = ["Client payment", "Contractor", "Materials", "Equipment", "Payroll", "Owner pay", "Payroll tax", "Benefits", "Job labor", "Permits", "Freight", "Facilities", "Vehicle", "Content", "Accounting", "Licenses", "Contingency", "Fees", "Project cost", "Distribution", "Subscription", "Insurance", "Overhead", "Advertising", "Tax", "Debt service", "Card payment", "Financing", "Other income", "Other expense"] as const;
 export const presets = ["Conservative", "Expected", "Optimistic"] as const;
 export type Mode = typeof presets[number];
 export type Entry = {
@@ -60,6 +60,7 @@ export type Book = {
     base: Scenario;
     cases: Scenario[];
     rules: Rules;
+    budget?: OperatingBudget;
 };
 export type Move = {
     id: string;
@@ -128,6 +129,9 @@ export type Snapshot = {
     overdue: number;
     ytd: number | null;
     overhead?: Allowance[];
+    actualMonths?: ActualMonth[];
+    actualSync?: string;
+    costsPosted?: {job:number; date:string; name:string; amount:number; paid:number}[];
     recurringSync?: string;
     postedTemplates?: {template:string;date:string}[];
     jobs: Job[];
@@ -191,12 +195,12 @@ export function spread(amount: number, start: string, finish: string): [
     ]);
 }
 const fixed = (date: string, amount: number, label: string, kind: string, id: string, job = 0): Move => ({ date, amount, label, kind, id, job, estimated: true, source: "Allowance" });
-export function assumptions(d: Snapshot, r: Rules) {
+export function assumptions(d: Snapshot, r: Rules, budget?:OperatingBudget) {
     const known = d.jobs.filter(j => j.signed && j.gross !== null && j.contract + j.approved > 0);
     const value = known.reduce((s, j) => s + j.contract + j.approved, 0);
     const size = r.size || (known.length ? Math.round(value / known.length) : 0);
     const gross = r.gross || (value ? Math.round(10000 * known.reduce((s, j) => s + (j.gross ?? 0), 0) / value) / 100 : 0);
-    return { size, gross, burn: r.burn ?? d.burn, reserve: r.reserve ?? d.reserve };
+    return { size, gross, burn: r.burn ?? (budget?budgetTotal(budget):d.burn), reserve: r.reserve ?? d.reserve };
 }
 export function operatingJob(j: Job) {
     return j.signed || j.actual > 0 || j.committed > 0 || j.collected > 0 ||
@@ -204,7 +208,7 @@ export function operatingJob(j: Job) {
 }
 
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
-    const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r);
+    const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r, b.budget);
     const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
     const dropped = new Set(scenario?.cancel ?? []);
     const exceptions: Move[] = [], pending: Move[] = [], events: Move[] = [], removed: Move[] = [];
@@ -249,15 +253,24 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const sourceKeys = new Set(expanded.filter(e => e.source !== "Operating plan" && !e.simulation).map(e => [e.job, e.date, e.amount].join(":")));
     const matches = new Set<string>();
     const otherSchedules = expanded.filter(e => e.source === "Registry" || e.source === "QuickBooks");
-    const accepted: Move[] = [];
+    const accepted: Move[] = [], replaced: Move[] = [];
+    const issued = new Set((d.postedTemplates??[]).map(t=>t.template+":"+t.date));
+    const actualsByMonth = new Map((d.actualMonths??[]).map(m=>[m.month,m.lines]));
+    const templateAlreadyIssued = (m:Move) => m.template && issued.has(m.template+":"+m.date);
     for (const e of expanded) {
         const key = [e.job, e.date, e.amount].join(":");
-        if (e.template && d.postedTemplates?.some(p=>p.template===e.template && p.date===e.date)) continue;
-        const templateMatch = e.template && otherSchedules.some(x =>
+        if (templateAlreadyIssued(e)) {
+            if (!e.job && e.included) replaced.push(e);
+            seen.add(e.id);
+            continue;
+        }
+        const templateMatch = !!e.template ? otherSchedules.find(x =>
             x.job === e.job && x.amount === e.amount && (x.date === e.date ||
-              (x.date && Math.abs(between(x.date,e.date)) <= 5 && e.party && x.label.toLowerCase().includes(e.party.toLowerCase()))));
+              (x.date && Math.abs(between(x.date,e.date)) <= 5 && e.party && x.label.toLowerCase().includes(e.party.toLowerCase())))) : undefined;
         if (!e.simulation && !adjust.has(e.id) && (templateMatch || (e.source === "Operating plan" && (sourceKeys.has(key) || matches.has(key + ":" + e.label.toLowerCase()))) || (e.source === "Registry" && bookedKeys.has(key) && e.amount !== 0))) {
             seen.add(e.id);
+            if (!e.job && e.included && (bookedKeys.has(key) || templateMatch?.source === "QuickBooks"))
+                replaced.push(e);
             pending.push({ ...e, source: "Possible duplicate" });
             continue;
         }
@@ -292,28 +305,52 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     }
     // An explicit total replaces the automatic breakdown. With the automatic
     // budget an oversized renewal must never consume wages or ad allowances.
-    const separate = r.burn === null && !!d.overhead?.length;
-    const pools = separate ? d.overhead! : [{kind:"Overhead", amount:burn}];
     const company = included.filter(e => !e.job);
-    const regular = input.filter(e => !e.job && e.included && !e.simulation && e.amount < 0 &&
-        e.repeat && ["Quarterly","Annual","Biweekly","Weekly"].includes(e.repeat));
+    const regular = input.filter(e => !e.job && e.included && !e.simulation && e.amount < 0 && e.repeat && e.repeat !== "Once");
+    const bySchedule = new Map<string, Move[]>();
+    const byMonth = new Map<string, Move[]>();
+    const index = (map:Map<string,Move[]>,key:string,m:Move) => {
+        const list = map.get(key) ?? [];
+        list.push(m);
+        map.set(key,list);
+    };
+    for(const e of [...company,...replaced]){
+        const original=e.date || adjust.get(e.id)?.date;
+        if(!original) continue;
+        index(byMonth,original.slice(0,7),e);
+        if(e.id.includes("@"))index(bySchedule,e.id.slice(0,e.id.lastIndexOf("@")),e);
+    }
+    // Only finance plan inputs affect estimates. Paid history is already in
+    // opening cash. The private budget supersedes past averages from its start.
+    const budget = r.burn===null ? b.budget : undefined;
+    const firstMonth=start.slice(0,7);
+    const currentPayments=regular.filter(e=>e.date<start).flatMap(e=>recurring(e,firstMonth+"-01",day(start,-1)));
     for (let cursor = start; cursor <= end;) {
         const key = cursor.slice(0, 7), next = month(key + "-01", 1);
         const finish = next > end ? end : day(next, -1);
         const fraction = (between(cursor, finish) + 1) / between(key + "-01", next);
+        const active = budget && budget.start<=finish ? budget : undefined;
+        const separate = r.burn===null && (!!active || !!d.overhead?.length);
+        const pools = active ? monthlyBudget(active) : separate ? d.overhead! : [{kind:"Overhead",amount:r.burn??d.burn}];
         const booked = new Map<string,number>();
         const bucket = (e:Move) => !separate || ["Other expense","Reimbursement"].includes(e.kind) ? "Overhead" : e.kind;
-        for (const e of company) {
-            const original = e.date || adjust.get(e.id)?.date;
-            if (!original || original.slice(0,7) !== key) continue;
+        for (const e of byMonth.get(key)??[])
             booked.set(bucket(e), (booked.get(bucket(e)) ?? 0) - e.amount);
+        // A scheduled amount already in the opening balance must not return
+        // as an allowance in a partial month. Keep posted and scheduled amounts
+        // separate from actual history for variance reporting.
+        const posted = new Map<string,number>();
+        if(key===firstMonth && separate) {
+            const prior = new Map<string,number>();
+            for(const e of currentPayments)prior.set(bucket(e),(prior.get(bucket(e))??0)-e.amount);
+            for(const line of actualsByMonth.get(key)??[])posted.set(line.kind,(posted.get(line.kind)??0)+line.amount);
+            for(const [kind,amount] of prior)posted.set(kind,Math.max(posted.get(kind)??0,amount));
         }
-        // Remove the monthly equivalent of a nonmonthly schedule from history
-        // even in months without renewals. Only actual payment dates move cash.
         for (const e of regular) {
-            const payments = company.filter(x => x.id.startsWith(e.id + "@"));
-            if (!payments.length || (e.end && e.end < cursor)) continue;
-            const rate = e.repeat === "Annual" ? 1 : e.repeat === "Quarterly" ? 4 : e.repeat === "Weekly" ? 52 : 26;
+            const payments = bySchedule.get(e.id);
+            if (!payments?.length || (e.end && e.end < cursor)) continue;
+            const rate = e.repeat === "Annual" ? 1 : e.repeat === "Quarterly" ? 4 : e.repeat === "Weekly" ? 52 : e.repeat==="Biweekly"?26:0;
+            if(!rate || (active && e.kind==="Owner pay"))continue;
             const equivalent = Math.round(-e.amount * rate / 12 * fraction);
             const current = -sum(payments.filter(x => x.date.startsWith(key)));
             if (equivalent > current && (e.date <= finish || rate <= 4 && month(e.date, -12/rate) < cursor))
@@ -323,11 +360,33 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         for (const pool of pools) {
             const target = Math.round((total + pool.amount) * fraction) - Math.round(total * fraction);
             total += pool.amount;
-            const amount = Math.max(0, target - (booked.get(pool.kind) ?? 0));
+            const covered=booked.get(pool.kind)??0;
+            if(budget && !active && (pool.kind==="Owner pay" || pool.kind==="Advertising"))continue;
+            if(active && pool.kind==="Owner pay"){
+                // Round cumulative weekly pay to preserve the annual amount to
+                // the cent. An explicit included amount covers that much pay.
+                let scheduled=covered;
+                for(let i=Math.max(0,Math.ceil(between(active.payday,cursor)/7));;i++){
+                    const date=day(active.payday,i*7);
+                    if(date>finish)break;
+                    const pay=Math.round((i+1)*active.annual/52)-Math.round(i*active.annual/52);
+                    const due=Math.max(0,pay-scheduled);
+                    scheduled=Math.max(0,scheduled-pay);
+                    if(due)push(fixed(date,-due,"Weekly owner pay · combined","Owner pay","payday:"+date));
+                }
+                continue;
+            }
+            const begin=active && pool.kind==="Advertising" && active.advertising>cursor?active.advertising:cursor;
+            if(begin>finish)continue;
+            const applicable=begin===cursor?target:Math.round(pool.amount*(between(begin,finish)+1)/between(key+"-01",next));
+            const spent=Math.max(0,posted.get(pool.kind)??0);
+            // Posted expenses can overlap an issued template or accrued bill.
+            // Do not subtract that same covered amount twice.
+            const amount=Math.max(0,Math.min(applicable-covered,pool.amount-spent));
             if (!amount) continue;
             const label = pool.kind === "Overhead" ? "Remaining overhead" : costName(pool.kind) + " · monthly allowance";
             const id = pool.kind === "Overhead" ? "overhead:" : "allowance:" + pool.kind + ":";
-            for (const [date, amt] of spread(amount, cursor, finish))
+            for (const [date, amt] of spread(amount, begin, finish))
                 if (amt) push(fixed(date, -amt, label, pool.kind, id + date));
         }
         cursor = next;

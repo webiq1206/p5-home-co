@@ -6,7 +6,7 @@ import {LiveBooks} from "../projects/LiveBooks.tsx";
 import {Costs,gaps} from "./Costs.tsx";
 import {costName} from "./cost-rules.ts";
 import {EntryEditor} from "./EntryEditor.tsx";
-import {cadences,assumptions,blank,day,month,periods,plan,sum,money,cents,views,presets,type Mode,type Scenario,type Snapshot,type Saved,type Book,type Move,type Entry,type Forecast,type Rules} from "./model.ts";
+import {cadences,operatingJob,assumptions,blank,day,month,periods,plan,sum,money,cents,views,presets,type Mode,type Scenario,type Snapshot,type Saved,type Book,type Move,type Entry,type Forecast,type Rules} from "./model.ts";
 const tabs=["Overview","Forecast","Calendar","Costs","Jobs","Plans"] as const;
 const uid=()=>crypto.randomUUID();
 const date=(s:string,long=false)=>s?new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric",year:long?"numeric":undefined}):"Needs date";
@@ -61,6 +61,11 @@ function Calendar({f,items,add}:{f:Forecast;items:(m:Move[])=>React.ReactNode;ad
  <Line label="Month end in view" value={list.at(-1)!.cash}/>
  <details className="cp-detail"><summary>Daily balances</summary>{list.map(d=><button className="cp-line" key={d.date} onClick={()=>set(d.date)}>{date(d.date)} · {d.items.length} {d.items.length===1?"item":"items"} <b>{money(d.cash)}</b></button>)}</details>
  </section>
+}
+function Rows({list,render}:{list:Move[];render:(m:Move)=>React.ReactNode}){
+ const [count,show]=useState(12);
+ if(!list.length)return <p>No items scheduled.</p>;
+ return <>{list.slice(0,count).map(render)}{count<list.length&&<button onClick={()=>show(count+24)}>Show more ({list.length-count} left)</button>}</>
 }
 function Timing({m,change,job}:{m:Move;job?:string;change:(m:Move,v:string,skip:boolean)=>void}){
  const [v,set]=useState(m.date);
@@ -140,10 +145,12 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    }
  },[initial,saved.version,dirty,editor]);
  const f=useMemo(()=>plan(d,book,mode,scenario),[d,book,mode,scenario]);
- const baseline=useMemo(()=>plan(d,book,mode),[d,book,mode]);
- const r=book.rules,a=assumptions(d,r);
+ const baseline=useMemo(()=>scenario?plan(d,book,mode):f,[scenario,d,book,mode,f]);
+ const r=book.rules,a=assumptions(d,r,book.budget);
  const checks=useMemo(()=>gaps(d,baseline),[d,baseline]);
  const problems=[...d.warnings,...f.errors,...checks];
+ if(!book.budget)problems.push("No monthly operating plan is loaded. Set the budget in Costs.");
+ if(book.budget&&r.burn!==null)problems.push("The pooled budget override replaces the monthly plan. Clear the override in Plans to restore category allowances.");
  useEffect(()=>{
    if(dirty || busy || editor || !d.connected)return;
    let stopped=false;
@@ -207,8 +214,9 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  };
  const cost=(kind:string,job=0)=>edit({id:uid(),label:"",amount:0,job,date:d.today,end:"",repeat:job?"Once":defaultRepeat(kind),kind,estimated:true,included:!scenario});
  const change=(m:Move,v:string,skip:boolean)=>update({changes:[...active.changes.filter(c=>c.id!==m.id),{id:m.id,date:v,skip}]});
- const items=(list:Move[])=>list.length?list.map(m=><Timing key={current+m.id+m.date} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>):<p>No items scheduled.</p>;
+ const items=(list:Move[])=><Rows list={list} key={current+list.length+(list[0]?.id??"")} render={m=><Timing key={current+m.id+m.date} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>}/>;
  const scoped=d.jobs.filter(j=>!brand||j.brand===brand);
+ const costing=(tab==="Jobs"?scoped:d.jobs).filter(operatingJob);
  const work=(tab==="Jobs"?scoped:d.jobs).filter(j=>j.signed);
  const jobsTotal=(fn:(j:typeof work[number])=>number)=>work.reduce((s,j)=>s+fn(j),0);
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
@@ -272,7 +280,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  {d.accounts.map((x,i)=><Line key={i} label={x.name} value={x.balance}/>)}
  <Line label="Undeposited · excluded" value={d.undeposited}/><Line label="Customer funds held" value={-d.held}/><Line label="Unpaid bills" value={-d.ap}/><Line label="Credit cards" value={-d.cards}/><Line label="Payroll and taxes due" value={-d.taxDue}/><Line label="Other committed costs · 30 days" value={-f.plannedHolds}/><Line label="Operating reserves" value={-a.reserve}/><Line label="Tax reserve" value={-d.tax}/><Line label="After holds" value={f.free}/>
  <p>Bank runway starts with deposited cash and applies dated inflows and outflows once. Job funds stay in bank cash to cover the work. After holds excludes the larger of unearned job receipts and the deposit liability.</p>
- <Line label="Unbilled project commitments" value={d.jobs.reduce((n,j)=>n+j.committed,0)}/><Line label="Gross cost to complete" value={work.length&&work.every(j=>j.gross!==null)?jobsTotal(j=>j.remaining):null}/><Line label="Operating budget per month" value={a.burn}/><Line label="Net cash over next 30 days" value={f.days[29].cash-d.bank}/>
+ <Line label="Unbilled project commitments" value={d.jobs.reduce((n,j)=>n+j.committed,0)}/><Line label="Gross cost to complete" value={costing.length&&costing.every(j=>j.gross!==null)?costing.reduce((n,j)=>n+j.remaining,0):null}/><Line label="Operating budget per month" value={a.burn}/><Line label="Net cash over next 30 days" value={f.days[29].cash-d.bank}/>
  <a href="/admin/finance/position">View company position</a></details>
  <details className="cp-detail"><summary>Invoices, bills and profit</summary><Line label="Receivables" value={d.ar}/><Line label="Past due" value={d.overdue}/><Line label="Payables" value={d.ap}/><Line label="Net income year to date" value={d.ytd}/>
  <Line label="Projected gross on active contracts" value={work.length&&work.every(j=>j.gross!==null)?jobsTotal(j=>j.gross??0):null}/>
@@ -284,13 +292,13 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <input aria-label="Search history" placeholder="Search transactions" value={search} onChange={a=>find(a.target.value)}/>
  {d.actuals.filter(m=>m.label.toLowerCase().includes(search.toLowerCase())).map(m=><div key={m.id}><Line label={date(m.date,true)+" · "+m.label} value={m.amount}/>{m.link&&<a href={m.link} target="_blank" rel="noreferrer">QuickBooks record</a>}</div>)}</details>
  </section></>}
- {tab==="Costs"&&<Costs d={d} f={f} items={items} add={cost} possible={scenario?0:possible.length} review={()=>go("Plans")} override={r.burn!==null} scenario={!!scenario}/>}
+ {tab==="Costs"&&<Costs d={d} f={f} budget={book.budget} update={budget=>apply({...book,budget})} items={items} add={cost} possible={scenario?0:possible.length} review={()=>go("Plans")} override={r.burn!==null} scenario={!!scenario}/>}
  {tab==="Forecast"&&<PeriodRows f={f} items={items}/>}
  {tab==="Calendar"&&<Calendar f={f} items={items} add={add}/>}
  {tab==="Jobs"&&<section className="cp-panel"><div className="cp-line"><h2>Job cash flow</h2><select aria-label="Brand" value={brand} onChange={e=>filter(e.target.value)}><option value="">All brands</option>{[...new Set(d.jobs.map(j=>j.brand))].map(name=><option key={name}>{name}</option>)}</select></div>
  <Line label="Active contract value" value={jobsTotal(j=>j.contract+j.approved)}/><Line label="Recorded costs" value={scoped.reduce((n,j)=>n+j.actual,0)}/>
  <Line label="Collected across jobs" value={scoped.reduce((n,j)=>n+j.collected,0)}/><Line label="Open invoices" value={scoped.reduce((n,j)=>n+j.open,0)}/>
- <Line label="Contract value still to bill" value={jobsTotal(j=>j.unbilled)}/><Line label="Remaining cost with budgets" value={work.length&&work.every(j=>j.gross!==null)?jobsTotal(j=>j.remaining):null}/>
+ <Line label="Contract value still to bill" value={jobsTotal(j=>j.unbilled)}/><Line label="Remaining cost with budgets" value={costing.length&&costing.every(j=>j.gross!==null)?costing.reduce((n,j)=>n+j.remaining,0):null}/>
  <Line label="Projected net" value={work.length&&work.every(j=>j.net!==null)?jobsTotal(j=>j.net??0):null}/><Line label="Scheduled net movement" value={scoped.reduce((n,j)=>n+impact(j.id),0)}/>
  <p>Contract figures reflect P5 records. Scheduled cash reflects the selected scenario. Open a job for details.</p>
  {scoped.map(j=><details className="cp-detail" key={j.id}><summary><span className="cp-line"><span>{j.name}<small>{j.brand} · {j.status}{j.signed?"":" · Contract unconfirmed"}</small></span><b>{money(impact(j.id))}</b></span></summary>
