@@ -326,3 +326,14 @@ html:has(.admin-main.cp){scroll-behavior:auto}
  .admin-body.staff-app .cp-testing .cp-panel.cp-sim .cp-quick label{display:grid;grid-template-columns:32% 1fr;font-size:15px}
  .admin-body.staff-app .cp-testing .cp-panel.cp-sim :is(.cp-timing,.cp-actions button){padding-block:4px}
 }
+.cp #cf-impact{scroll-margin-top:64px}
+.cp #cf-impact .cp-actions{padding:8px 0;gap:8px}
+.cp #cf-impact .cp-actions button{padding:8px 16px;min-height:48px}
+.cp #cf-impact .cp-compare{margin:0}
+.cp #cf-impact .cp-line{padding:4px 0;gap:4px}
+.cp #cf-impact .cp-line>span{flex-basis:auto}
+@media(max-height:520px) and (min-width:520px){
+ .cp #cf-impact .cp-compare{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
+ .cp #cf-impact .cp-line:nth-child(4){grid-column:1/-1}
+ .cp #cf-impact .cp-line:last-child{grid-row:2;grid-column:2}
+}

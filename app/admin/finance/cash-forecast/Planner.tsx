@@ -277,17 +277,20 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></div>
- {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target"><b>What-if · {scenario.name}</b> {dirty?"Unsaved preview. ":"Saved in P5. "}QuickBooks is unchanged.
+ {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target">
+ <b>{scenario.name}</b><small>{dirty?"Unsaved what-if":"Saved what-if"} · QuickBooks unchanged</small>
+ <div className="cp-actions">
+ {dirty&&<button className="cp-primary" onClick={save} aria-label="Save scenario">Save</button>}
+ <button aria-label="Return to baseline" onClick={()=>choose("base")}>Baseline</button></div>
  <div className="cp-compare">
- <Line label="Lowest balance without these changes" value={money(baseline.low)}/>
- <Line label="Lowest balance with changes" value={money(f.low)}/>
- <Line label="Change at 24 months" value={money(f.cash-baseline.cash)}/>
+ <Line label="Baseline low" value={money(baseline.low)}/>
+ <Line label="Scenario low" value={money(f.low)}/>
+ <Line label="24-month change" value={money(f.cash-baseline.cash)}/>
  <Line label="First reserve gap" value={(baseline.breach?date(baseline.breach,true):"None")+" → "+(f.breach?date(f.breach,true):"None")}/>
  <Line label="Runway" value={d.fresh&&a.burn?runway(baseline)+" → "+runway(f):"Incomplete"}/>
  </div>
- <div className="cp-actions">
- {dirty&&<button className="cp-primary" onClick={save}>Save scenario</button>}
- <button onClick={()=>choose("base")}>Return to baseline</button></div></div>}
+ {f.jobs.some(j=>j.stage==="Potential"&&f.selected.has(j.id)&&j.gross===null)&&<small>Incomplete costs. Check the job budget before relying on this comparison.</small>}
+ </div>}
  {tab==="Overview"&&<SourceCheck d={d} f={f}/>}
  {tab==="Overview"&&provisional&&<small className="cf-source cp-bad" role="status">{!d.fresh?"QuickBooks needs a refresh. ":"Provisional forecast. "}Spending guidance is paused. <a href="#cf-review">Review checks</a></small>}
  {tab==="Overview"&&<>
