@@ -53,6 +53,7 @@ const done = (id: number): void => {
   revalidatePath(`/admin/finance/projects/${id}`);
   revalidatePath("/admin/finance/projects");
   revalidatePath("/admin/finance/position");
+  revalidatePath("/admin/finance/cash-forecast");
 };
 
 // ---------------------------------------------------------------------------

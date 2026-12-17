@@ -1,3 +1,4 @@
+import {classifyJobs, collectIssues, confirmed, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
 import { budgetTotal, monthlyBudget, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
 export const cents = (dollars: number | string) => Math.round(Number(dollars) * 100);
@@ -42,6 +43,7 @@ export type Scenario = {
     entries: Entry[];
     changes: Change[];
     cancel: number[];
+    include?: number[];
 };
 export type Rules = {
     reserve: number | null;
@@ -58,6 +60,7 @@ export type Rules = {
 };
 export type Book = {
     base: Scenario;
+    decisions?: Decision[];
     cases: Scenario[];
     rules: Rules;
     budget?: OperatingBudget;
@@ -81,6 +84,9 @@ export type Move = {
     committed?: boolean;
     anchor?: number;
     template?: string;
+    needsDate?: boolean;
+    retimed?: boolean;
+    invoiceOn?: string;
 };
 export type Job = {
     id: number;
@@ -88,6 +94,11 @@ export type Job = {
     brand: string;
     status: string;
     signed: boolean;
+    stage?: Stage;
+    basis?: string;
+    accepted?: boolean;
+    offer?: number;
+    capped?: number;
     contract: number;
     approved: number;
     pending: number;
@@ -140,6 +151,7 @@ export type Snapshot = {
         label: string;
         amount: number;
         stage: string;
+        job?: number;
     }[];
     accounts: {
         name: string;
@@ -195,22 +207,19 @@ export function spread(amount: number, start: string, finish: string): [
     ]);
 }
 const fixed = (date: string, amount: number, label: string, kind: string, id: string, job = 0): Move => ({ date, amount, label, kind, id, job, estimated: true, source: "Allowance" });
-export function assumptions(d: Snapshot, r: Rules, budget?:OperatingBudget) {
-    const known = d.jobs.filter(j => j.signed && j.gross !== null && j.contract + j.approved > 0);
+export function assumptions(d: Snapshot, r: Rules, budget?:OperatingBudget, decisions?: Decision[]) {
+    const known = classifyJobs(d.jobs,{decisions}).filter(j => j.signed && j.gross !== null && j.contract + j.approved > 0);
     const value = known.reduce((s, j) => s + j.contract + j.approved, 0);
     const size = r.size || (known.length ? Math.round(value / known.length) : 0);
     const gross = r.gross || (value ? Math.round(10000 * known.reduce((s, j) => s + (j.gross ?? 0), 0) / value) / 100 : 0);
     return { size, gross, burn: r.burn ?? (budget?budgetTotal(budget):d.burn), reserve: r.reserve ?? d.reserve };
 }
-export function operatingJob(j: Job) {
-    return j.signed || j.actual > 0 || j.committed > 0 || j.collected > 0 ||
-        ["Deposit Pending", "Ready to Start", "Active", "On Hold", "Substantial Completion", "Closeout"].includes(j.status);
-}
-
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
-    const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r, b.budget);
+    const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
     const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
-    const dropped = new Set(scenario?.cancel ?? []);
+    const jobs = classifyJobs(d.jobs,b);
+    const selected = new Set(jobs.filter(j=>enabled(j,scenario)).map(j=>j.id));
+    const dropped = new Set([...jobs.filter(j=>!selected.has(j.id)).map(j=>j.id),...scenario?.cancel??[]]);
     const exceptions: Move[] = [], pending: Move[] = [], events: Move[] = [], removed: Move[] = [];
     const seen = new Set<string>(), errors: string[] = [];
     const push = (m: Move) => {
@@ -218,12 +227,12 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             return;
         seen.add(m.id);
         const change = adjust.get(m.id);
-        if (change?.skip || (dropped.has(m.job) && m.source !== "QuickBooks" && !m.committed && !m.simulation)) {
+        if (change?.skip || (dropped.has(m.job) && !keepObligation(m))) {
             removed.push(m);
             return;
         }
         const date = change?.date || m.date;
-        const item = { ...m, date, original: m.date };
+        const item = { ...m, date, original: m.date, retimed: !!change?.date };
         if (date > end) {
             errors.push("Some payments fall beyond the 24-month forecast.");
             return;
@@ -234,7 +243,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         }
         if (date < start) {
             item.date = start;
-            exceptions.push(m);
+            exceptions.push({...m, date, original:m.date});
         }
         if (item.amount > 0 && item.kind !== "Financing" && mode !== "Expected") {
             const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
@@ -245,9 +254,40 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if (item.date >= start && item.date <= end)
             events.push(item);
     };
-    const input: Move[] = [...d.moves, ...b.base.entries.map(e => ({ ...e, source: "Operating plan" })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
+    const input: Move[] = [...d.moves, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
     // Budget lines are allowances, never evidence of a duplicate payment.
-    const expanded = input.filter(e => e.source !== "Job budget").flatMap(e => recurring(e, start, end));
+    const eligible = input.filter(e=>{
+        if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
+        if (e.source==="QuickBooks" || e.committed) return true;
+        if (e.simulation && !scenario?.cancel.includes(e.job)) return true;
+        if(e.source==="Operating plan") removed.push(e);
+        return false;
+    });
+    const schedule=(j:typeof jobs[number])=>{
+        const assumed=j.stage==="Potential"?day(start,r.sales+r.start):start;
+        const begin=j.start>=start ? j.start : j.finish>=start ? start : assumed;
+        const finish=j.finish>=begin ? j.finish : day(begin,90);
+        return {begin,finish};
+    };
+    // A selected bid is a scenario only. Never stack alternative quotes,
+    // posted invoices, deposits, or a manually entered receipt on the same bid.
+    for(const j of jobs) {
+        if (!selected.has(j.id) || j.stage!=="Potential" || !scenario) continue;
+        if (eligible.some(e=>e.job===j.id && e.amount>0 && e.source!=="QuickBooks")) continue;
+        const price=j.contract+j.approved;
+        const available=Math.max(0, price>0 ? Math.min(j.unbilled,price-j.collected-j.open) : (j.offer??0)-j.collected-j.open);
+        if (available>0) {
+            const finish=day(schedule(j).finish,r.collection);
+            eligible.push({id:"bid:"+j.id,job:j.id,label:j.name+" · estimated receipt",amount:available,
+                date:finish,kind:"Client payment",source:"What-if",estimated:true,simulation:true,needsDate:true});
+        }
+    }
+    const expanded = eligible.filter(e => e.source !== "Job budget").flatMap(e => {
+        if(e.source==="Milestone" && !e.date && e.invoiceOn) {
+            return [{...e,date:day(e.invoiceOn,r.collection),needsDate:true}];
+        }
+        return recurring(e,start,end);
+    });
     // A matching manual entry is parked for review, never counted on top of a bill.
     const bookedKeys = new Set(expanded.filter(e => e.source === "QuickBooks").map(e => [e.job, e.date, e.amount].join(":")));
     const sourceKeys = new Set(expanded.filter(e => e.source !== "Operating plan" && !e.simulation).map(e => [e.job, e.date, e.amount].join(":")));
@@ -282,8 +322,8 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     // spending is always incremental. Re-timing a payment must not recreate its allowance.
     const parked = new Set(pending.map(e => e.id));
     const included = accepted.filter(e => e.included && e.amount < 0 && !e.simulation && !parked.has(e.id));
-    for (const j of d.jobs) {
-        if (!operatingJob(j) || !j.remaining || dropped.has(j.id))
+    for (const j of jobs) {
+        if (!selected.has(j.id) || !j.remaining)
             continue;
         // AP is already actual cost. Orders are part of remaining work. Apply
         // the explicit cash schedule first, then dated lines, then the residual.
@@ -297,7 +337,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                 rest -= amount;
             }
         }
-        const begin = j.start > start ? j.start : start, finish = j.finish >= begin ? j.finish : day(begin, 90);
+        const {begin,finish}=schedule(j);
         if (rest)
             for (const [date, amt] of spread(rest, begin, finish))
                 if (amt)
@@ -424,7 +464,10 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const lead = sign ? day(sign, -r.sales) : "";
     const plannedHolds = -sum(events.filter(m => m.amount < 0 && !m.estimated && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29)));
     const free = d.bank - d.held - d.ap - d.cards - d.taxDue - floor - plannedHolds;
-    return { start, end, plannedHolds, events, pending, exceptions, removed, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !adjust.get(m.id)?.skip);
+    if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
+    const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);
+    return { start, end, jobs, selected, issues, plannedHolds, events, pending, exceptions, removed, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
         safe: Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
 }
