@@ -248,6 +248,7 @@ test("recover an overwritten Projects flag by reading the directory, isolate res
    assert.equal(new URL(auth.url).searchParams.get("scope"),"com.intuit.quickbooks.accounting project-management.project");
    await assert.rejects(completeConnection("old","test",cb,null,false),/superseded/);
    await assert.rejects(completeConnection("bad","another",cb,null,true),/company/);
+   await assert.rejects(completeConnection("old","another",cb,null,false),/company/);
    assert.equal(exchanges,0);
    outcome="exchange";await assert.rejects(completeConnection("code","test",cb,null,true),/declined/);
    assert.equal((await projectStatus())?.authorized,true);

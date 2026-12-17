@@ -150,10 +150,12 @@ export async function completeConnection(
   projects = false,
 ): Promise<void> {
   await transaction(async client => {
+    // Serialize even the initial callback, when there is no singleton row to lock.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('p5-qbo-oauth-callback'))");
     const current = (await client.query<{realm_id:string}>(
       "SELECT realm_id FROM qbo_connection WHERE id=1 FOR UPDATE"
     )).rows[0];
-    if (projects && current?.realm_id !== realmId) throw Error("company");
+    if ((current && current.realm_id !== realmId) || (projects && !current)) throw Error("company");
     const key = "project-access:" + realmId;
     if (!projects && current?.realm_id === realmId) {
       const opted = await client.query(`SELECT 1 FROM qbo_report WHERE report_key=$1
