@@ -1,3 +1,4 @@
+import {estimateDetail} from "./estimate-detail.ts";
 /**
  * QBO -> read model sync (S155).
  *
@@ -226,7 +227,7 @@ export async function upsertTxn(
 
 async function syncTxnEntity(entity: (typeof TXN_ENTITIES)[number]): Promise<number> {
   const rows = await qboQueryAll<QboRow>(entity);
-  for (const r of rows) await upsertTxn(entity, r);
+  for (const r of rows) await upsertTxn(entity, entity==="Estimate"&&r.TxnStatus!=="Pending"?await estimateDetail(r):r);
   return rows.length;
 }
 

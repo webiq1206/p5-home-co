@@ -1,5 +1,5 @@
 "use client";
-import {useState,useMemo,useEffect} from "react";
+import {useState,useMemo,useEffect,useRef} from "react";
 import {Monthly, Corrections, JobSelection, SourceCheck} from "./CashView.tsx";
 import {confirmed, stages, type ForecastJob, type Stage} from "./projects.ts";
 import {useRouter} from "next/navigation";
@@ -113,8 +113,25 @@ function QuickWhatIf({data,done,back}:{data:Snapshot;done:(e:Entry)=>void;back:(
  </form>
 }
 
+type DecisionPrompt={title:string;message:string;action:string;run:()=>void};
+function DecisionDialog({prompt,dismiss}:{prompt:DecisionPrompt;dismiss:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+   const el=ref.current!;
+   el.showModal();
+   return ()=>el.close();
+ },[]);
+ return <dialog className="cf-prompt" ref={ref} aria-labelledby="cf-question" aria-describedby="cf-description" onCancel={dismiss}>
+   <h2 id="cf-question">{prompt.title}</h2><p id="cf-description">{prompt.message}</p>
+   <div className="cp-actions"><button type="button" onClick={dismiss}>Cancel</button>
+    <button type="button" className="cp-primary" onClick={()=>{dismiss();prompt.run()}}>{prompt.action}</button>
+   </div>
+ </dialog>
+}
+
 export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const router=useRouter();
+ const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
  useEffect(()=>{if(location.hash==="#what-if"){setQuick(true);history.replaceState(history.state,"",location.pathname+location.search)}},[]);
  const [tab,go]=useState<typeof tabs[number]>("Overview"),[mode,setMode]=useState<Mode>("Expected");
@@ -144,10 +161,10 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    }catch{}
  },[cacheKey,dirty,editor,tab,current,book,ready]);
  useEffect(()=>{
-   if(!dirty&&!editor&&Number(initial.version)>Number(saved.version)){
+   if(!prompt&&!dirty&&!editor&&Number(initial.version)>Number(saved.version)){
      setSaved(initial);setBook(initial.book);choose("base");
    }
- },[initial,saved.version,dirty,editor]);
+ },[initial,saved.version,dirty,editor,prompt]);
  const f=useMemo(()=>plan(d,book,mode,scenario),[d,book,mode,scenario]);
  const baseline=useMemo(()=>scenario?plan(d,book,mode):f,[scenario,d,book,mode,f]);
  const r=book.rules,a=assumptions(d,r,book.budget,book.decisions);
@@ -156,7 +173,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  if(!book.budget)problems.push("No monthly operating plan is loaded. Set the budget in Costs.");
  if(book.budget&&r.burn!==null)problems.push("The pooled budget override replaces the monthly plan. Clear the override in Plans to restore category allowances.");
  useEffect(()=>{
-   if(dirty || busy || editor || !d.connected)return;
+   if(dirty || busy || editor || prompt || !d.connected)return;
    let stopped=false;
    const poll=async()=>{
      if(document.visibilityState!=="visible")return;
@@ -165,7 +182,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
    void poll();
    const timer=setInterval(poll,300000);
    return ()=>{stopped=true;clearInterval(timer)};
- },[dirty,busy,editor,d.connected,router]);
+ },[dirty,busy,editor,prompt,d.connected,router]);
  const provisional=!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
  const inspect=(id:number)=>{
     filter("");setStatusFilter("");setTarget(id);go("Jobs");
@@ -228,10 +245,13 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  };
  const items=(list:Move[])=><Rows list={list} key={current+list.length+(list[0]?.id??"")} render={m=><Timing key={current+m.id+m.date} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>}/>;
  const decide=(j:ForecastJob,stage?:Stage)=>{
-   if(stage&&confirmed(stage)&&!window.confirm("Confirm a signed "+stage.toLowerCase()+" scope for "+j.name+"? This updates the operating plan and all scenarios when saved."))return;
-   const decisions=(book.decisions??[]).filter(v=>v.id!==j.id);
-   if(stage&&j.basis)decisions.push({id:j.id,stage,basis:j.basis});
-   apply({...book,decisions});
+   const run=()=>{
+     const decisions=(book.decisions??[]).filter(v=>v.id!==j.id);
+     if(stage&&j.basis)decisions.push({id:j.id,stage,basis:j.basis});
+     apply({...book,decisions});setStatusFilter("");
+   };
+   if(stage&&confirmed(stage))ask({title:"Confirm signed work",message:"Has the client signed for the current scope of "+j.name+"? Saving this change sets the job to "+stage+" in the operating plan and all scenarios.",action:"Confirm "+stage,run});
+   else run();
  };
  const toggle=(jobs:ForecastJob[],include:boolean)=>{
    const draft=scenario??blank("Compare · "+(jobs.length===1?jobs[0].name.slice(0,100):jobs.length+" projects"),uid());
@@ -266,13 +286,14 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  }}/></main>;
  if(editor)return <main data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Plans");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
- <LiveBooks budgets paused={dirty||busy||!!editor}/>
+ {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
+ <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
  <header className="cp-line"><div><h1>Cash forecast</h1><small>{d.fresh?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT":""}</small></div>
  <div className="cp-actions">
  <button className={dirty?"":"cp-primary"} disabled={busy||(scenario?scenario.entries.length>=300:book.cases.length>=24)} onClick={()=>{setQuick(true);window.scrollTo(0,0)}}>{scenario?"Test another change":"Run a what-if"}</button>
  <button className={dirty?"cp-primary":""} disabled={busy} onClick={()=>dirty?save():add()}>{busy?"Saving…":dirty?"Save plan":"Add item"}</button></div></header>
  {(!scenario&&book.cases.length>=24||scenario&&scenario.entries.length>=300)&&<p>Plan limit reached. Remove an unused scenario or entry in Plans.</p>}
- {message&&<div role="status" className="cp-line">{message}{dirty&&<button onClick={()=>{if(confirm("Discard all unsaved forecast changes?")){setBook(saved.book);choose("base");say("")}}}>Discard</button>}</div>}
+ {message&&<div role="status" className="cp-line">{message}{dirty&&<button onClick={()=>ask({title:"Discard changes?",message:"This restores the last saved plan and all saved scenarios.",action:"Discard changes",run:()=>{setBook(saved.book);choose("base");say("")}})}>Discard</button>}</div>}
  <fieldset disabled={busy}>
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
@@ -354,7 +375,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <Line label="Projected net" value={work.length&&work.every(j=>j.net!==null)?jobsTotal(j=>j.net??0):null}/><Line label="Scheduled net movement" value={scoped.reduce((n,j)=>n+impact(j.id),0)}/>
  <p>Contract figures reflect P5 records. Scheduled cash reflects the selected scenario.</p></details>
  {scoped.map(j=><details id={"cf-project-"+j.id} tabIndex={-1} className="cp-detail cf-target" key={j.id} open={target===j.id||undefined} onToggle={e=>{if(!e.currentTarget.open&&target===j.id)setTarget(0)}}><summary><span className="cp-line"><span>{j.name}<small>{j.stage} · {f.selected.has(j.id)?"Included":"Obligations only"} · {j.brand}</small></span><b>{money(impact(j.id))}</b></span></summary>
- <JobSelection job={j} selected={f.selected.has(j.id)} change={v=>{decide(j,v);setStatusFilter("")}} reset={()=>{decide(j);setStatusFilter("")}} disabled={limited} toggle={()=>toggle([j],!f.selected.has(j.id))}/>
+ <JobSelection job={j} selected={f.selected.has(j.id)} change={v=>decide(j,v)} reset={()=>decide(j)} disabled={limited} toggle={()=>toggle([j],!f.selected.has(j.id))}/>
  {j.stage==="Potential"&&!!j.offer&&<Line label="Single pending estimate" value={j.offer}/>}
  {items(f.pending.filter(m=>m.job===j.id))}
  {j.stage==="Potential"&&f.selected.has(j.id)&&<p>Only dated items affect cash. A single quote uses completion plus the collection delay. Without dates, the estimate allows time to close, start and complete 13 weeks of work. Enter a receipt to replace that assumption.</p>}
@@ -369,7 +390,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  <div className="cp-actions"><input maxLength={110} value={name} onChange={e=>setName(e.target.value)} placeholder="e.g. Hire a project manager" aria-label="Plan name"/>
  <button disabled={!name.trim()||book.cases.length>=24} className="cp-primary" onClick={()=>newCase()}>Create scenario</button></div>
  {scenario&&<div className="cp-actions"><button disabled={!name.trim()} onClick={()=>{update({name:name.trim()});setName("")}}>Rename</button><button disabled={book.cases.length>=24} onClick={()=>newCase(true)}>Duplicate</button>
- <button onClick={()=>{if(confirm("Remove this what-if scenario?")){apply({...book,cases:book.cases.filter(s=>s.id!==current)});choose("base")}}}>Remove scenario</button></div>}
+ <button onClick={()=>ask({title:"Remove scenario?",message:scenario.name+" will be removed when you save the plan.",action:"Remove scenario",run:()=>{apply({...book,cases:book.cases.filter(s=>s.id!==current)});choose("base")}})}>Remove scenario</button></div>}
  <details className="cp-detail"><summary>Compare scenarios</summary>{[book.base,...book.cases].map(s=>{
    const comparison=plan(d,book,mode,s.id==="base"?undefined:s);
    return <div key={s.id}><button onClick={()=>choose(s.id)}>{s.name}</button><Line label="Closing cash" value={comparison.cash}/><Line label="Lowest balance" value={comparison.low}/><Line label="Bank runway" value={d.fresh&&a.burn?runway(comparison):"Incomplete"}/><Line label="First reserve gap" value={comparison.breach?date(comparison.breach,true):"None in view"}/></div>

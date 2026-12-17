@@ -14,13 +14,23 @@ function Source({kind,id,label}:{kind:string;id:string;label:string}){
 function Value({label,n,alert=false}:{label:string;n:number|null|string;alert?:boolean}){
  return <div><dt>{label}</dt><dd className={alert?"jb-neg":""}>{typeof n==="string"?n:money(n)}</dd></div>
 }
+function EstimateFields({x}:{x:Item}){
+ const markup=x.reportedMarkup;
+ const gain=x.estimateCost!==null&&!x.costCheck&&x.price!==null?x.price-x.estimateCost:null;
+ return <>
+   <Value label="Unit cost" n={x.estimateUnit==null?"Unknown":x.estimateUnit.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:6})}/>
+   <Value label="Estimate total cost" n={x.estimateCost}/>
+   <Value label={markup===null?"Calculated markup":"QuickBooks markup"} n={markup===null?pct(gain,x.estimateCost):markup.toFixed(2)+"%"}/>
+   <Value label="Estimated gross margin" n={pct(gain,x.price)}/>
+ </>
+}
 function Quote({data,title}:{data:NonNullable<ProjectView["books"]>["quotes"];title:string}){
  if(!data.length)return null;
  return <details className="jb-block"><summary>{title} · {data.length}</summary>
    <p>Excluded from the contract and margin. Confirm the project and approval in QuickBooks.</p>
    {data.map(q=><article key={q.id}><h3><Source id={q.id} kind="Estimate" label={"Estimate "+q.doc}/> · {money(q.total)}</h3>
    {q.lines.map(x=><details className="jb-quote" key={x.key}><summary>{x.label} · {money(x.price)}</summary><p>{x.detail}</p><dl>
-    <Value label="Quoted price" n={x.price}/><Value label="Estimated cost" n={x.cost}/><Value label="Quoted margin" n={pct(x.price!==null&&x.cost!==null?x.price-x.cost:null,x.price)}/>
+    <Value label="Quoted price" n={x.price}/><EstimateFields x={x}/>
    </dl></details>)}</article>)}</details>
 }
 function status(x:Item){
@@ -31,18 +41,23 @@ function status(x:Item){
  if(x.complete)return used===x.cost?"On budget":money(x.cost-used)+" under";
  return money(x.cost-used)+" left";
 }
-function Line({row:x,provisional}:{row:Item;provisional:boolean}){
+function Line({row:x,provisional,allow}:{row:Item;provisional:boolean;allow:boolean}){
  const price=x.price,budget=x.cost,used=x.actual+x.committed;
- const gp=price!==null&&x.projection!==null&&x.cost!==null?price-x.projection:null;
+ const gp=allow&&price!==null&&x.projection!==null&&x.cost!==null?price-x.projection:null;
  return <details className="jb-line"><summary>
   <span>{x.label}<small>{x.source}</small></span>
   <span><small>{price===null?"Billed":"Client price"}</small>{money(price??x.billed)}</span>
   <span><small>Collected{x.allocated?" *":""}</small>{money(x.collected)}</span>
   <span className={budget!==null&&used>budget?"jb-neg":""}><small>Cost status</small>{status(x)}</span>
  </summary>
+ {x.itemName&&x.itemName!==x.label&&<p><b>{x.itemName}</b></p>}
+ {x.costCheck&&<p className="jb-neg">{x.costCheck}</p>}
  {x.detail&&x.detail!==x.label&&<p>{x.detail}</p>}
  <dl>
    <Value label="Quantity" n={x.quantity===null?"Unknown":String(x.quantity)}/><Value label="Unit price" n={x.rate}/>
+   {x.key.startsWith("Estimate:")&&<EstimateFields x={x}/>}
+   {x.budgetQty!=null&&<Value label="Budget quantity" n={String(x.budgetQty)}/>}
+   {x.budgetUnit!=null&&<Value label="Budget unit cost" n={x.budgetUnit.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:6})}/>}
    <Value label="Client price" n={price}/><Value label="Net billed" n={x.billed}/>
    <Value label={x.allocated?"Allocated receipts *":"Collected"} n={x.collected}/>
    <Value label={x.allocated?"Allocated open *":"Open invoice"} n={x.open}/>
@@ -86,9 +101,27 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
     {b.deposits>0&&<p>Collections include {money(b.deposits)} in deposits recorded on invoices.</p>}
     {b.unapplied!==0&&<p>Unapplied receipts · {money(b.unapplied)}</p>}
     {b.credits!==0&&<p>Customer credits · {money(b.credits)}</p>}
+    <details className="jb-native"><summary>Estimate costs · {b.estimates.reduce((n,d)=>n+d.covered,0)} of {b.estimates.reduce((n,d)=>n+d.count,0)} priced lines</summary>
+     <p>Markup uses cost as the denominator. Gross margin uses client price. Calculated markup only appears when QuickBooks supplies a usable cost and price.</p>
+     {b.estimates.map(d=><article key={d.id}><h3><Source kind="Estimate" id={d.id} label={"Estimate "+d.doc}/></h3>
+       <p>{d.covered} of {d.count} priced lines have costs. {d.conflict?"Totals disagree. Review in QuickBooks.":d.covered<d.count?"Check missing costs in QuickBooks.":""}</p>
+       <dl><Value label="Reported total cost" n={d.header||null}/><Value label="Known line costs" n={d.sum||null}/></dl>
+     </article>)}
+     {!b.estimates.length&&<p>No accepted estimates returned for this project.</p>}
+    </details>
+    {b.divisions.length>0&&<details className="jb-native"><summary>Costs by division · {b.divisions.length}</summary>
+     <p>Only matched items appear here. Unassigned costs stay in job totals. Budget margin excludes overhead and uses the budget before actual spending.</p>
+     {b.divisions.map(d=><article key={d.division}><h3>Div {d.division}</h3>
+       <dl><Value label="Client price" n={d.price}/><Value label="Cost budget" n={d.cost}/>
+       <Value label="Actual cost" n={d.actual}/><Value label="Open orders" n={d.committed}/>
+       <Value label="Remaining budget" n={d.cost===null?null:d.cost-d.actual-d.committed}/>
+       <Value label="Budget margin" n={pct(stale||d.cost===null?null:d.price-d.cost,d.price)}/></dl>
+     </article>)}
+    </details>}
+    {!b.projectsEnabled&&!b.native&&<p>Projects access is unconfirmed. <a href="/admin/finance/projects">Check QuickBooks access</a></p>}
     {b.native?<details className="jb-native"><summary>Project budget {b.native.id} · {b.native.archived?"Archived":b.native.state}</summary>
       <p>Checked {when(b.native.updated)}. Only current, locked budgets count toward projections.</p>
-      {b.native.items.map(x=><p key={x.key}>{x.label} · Cost {money(x.cost)} · Revenue {money(x.price)}</p>)}</details>:<p>No standalone budget linked. Available cost figures come from approved estimates or P5 job budgets.</p>}
+      {b.native.items.map(x=><p key={x.key}>{x.budgetItemName?x.budgetItemName+" · ":""}{x.label} · Cost {money(x.cost)} · Revenue {money(x.price)}</p>)}</details>:<p>No standalone budget linked. Available cost figures come from approved estimates or P5 job budgets.</p>}
     {b.notes.map(n=><p key={n}>{n}</p>)}
     {b.unmatched>0&&b.price>0&&<p>Unmatched draws reduce the job balance. Individual unbilled lines are provisional until those draws are matched.</p>}
    </div>
@@ -96,7 +129,7 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
    <div className="jb-block" id="line-items"><h2>Line items</h2><p>Expand a line to see billing, expenses and margin. Remaining budget is only a saving once work is complete.</p>
     <nav aria-label="Filter job lines">{[["all","All"],["open","Open balances"],["over","Over budget"],["under","Under budget"],["missing","Missing cost"]].map(([key,name])=><a key={key} href={"?tab=lines&show="+key+"#line-items"} aria-current={(filter||"all")===key?"page":undefined}>{name}</a>)}</nav>
     {!rows.length&&<p>{b.lines.length?"No matching lines.":"No approved estimate or invoice lines have been returned for this job."}</p>}
-    {rows.map(x=><Line key={x.key} row={x} provisional={!!b.unmatched&&!!b.price}/>)}
+    {rows.map(x=><Line key={x.key} row={x} allow={!stale&&b.complete&&!b.loose.length&&(!b.independent||x.source.includes("QuickBooks budget"))} provisional={!!b.unmatched&&!!b.price}/>)}
    </div>
    {b.summary.length>0&&<details className="jb-block"><summary>Invoices and credits · {b.summary.length}</summary>
      {b.summary.map(s=><article key={s.type+s.id}><Source id={s.id} kind={s.type} label={s.type+" "+s.doc}/><dl>
