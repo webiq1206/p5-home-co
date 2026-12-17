@@ -1,4 +1,4 @@
-import {classifyJobs, collectIssues, confirmed, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
+import {classifyJobs, collectIssues, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
 import { budgetTotal, monthlyBudget, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
 export const cents = (dollars: number | string) => Math.round(Number(dollars) * 100);
@@ -215,7 +215,7 @@ export function assumptions(d: Snapshot, r: Rules, budget?:OperatingBudget, deci
     return { size, gross, burn: r.burn ?? (budget?budgetTotal(budget):d.burn), reserve: r.reserve ?? d.reserve };
 }
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
-    const r = b.rules, { burn, reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
+    const r = b.rules, { reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
     const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
     const jobs = classifyJobs(d.jobs,b);
     const selected = new Set(jobs.filter(j=>enabled(j,scenario)).map(j=>j.id));

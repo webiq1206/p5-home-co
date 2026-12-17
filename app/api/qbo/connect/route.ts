@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<NextResponse> {
   const user = await getSessionUser();
-  if (!user || user.role !== "administrator") {
+  if (!user?.isActive || user.role !== "administrator") {
     return NextResponse.json({ ok: false, error: "Administrator only." }, { status: 403 });
   }
   if (!isQboConfigured()) {
@@ -36,7 +36,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const { url, state } = await buildAuthorizeUrl(redirectUri,projects);
 
   const store = await cookies();
-  store.set("qbo_oauth_state", state, {
+  store.set(projects ? "qbo_projects_state" : "qbo_oauth_state", state, {
     httpOnly: true,
     sameSite: "lax",
     secure: true,

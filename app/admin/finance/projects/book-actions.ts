@@ -23,6 +23,21 @@ export async function checkJob(id:number,budgetOnly:boolean,budgetId:string){
  }
 }
 
+export async function verifyProjectAccess(){
+ const user=await getSessionUser();
+ if(!user?.isActive||user.role!=="administrator")return "Administrator access required.";
+ const {projectTick,projectStatus}=await import("../../../lib/finance/qbo/project-directory.ts");
+ await projectTick(true,"admin");
+ const state=await projectStatus();
+ revalidatePath("/admin/finance/projects");
+ if(!state)return "Check the Accounting connection in Finance settings.";
+ if(state.running)return "A check is already running. This page will update shortly.";
+ if(state.reason==="budgets")return "Project list verified. Check the individual budget links.";
+ if(state.reason==="scope"||state.reason==="restricted")return "Intuit declined access. Review P5’s app permissions before signing in again.";
+ if(state.error||!state.authorized)return "Project list unavailable. Review the connection details.";
+ return "Projects verified. The existing connection works.";
+}
+
 export async function checkLinkedBudgets(){
  const user=await getSessionUser();
  if(!user?.isActive||!["manager","administrator"].includes(user.role))return;

@@ -7,6 +7,7 @@ import { requireFinanceViewer } from "../../page-access.ts";
 
 import Link from "next/link";
 import {projectStatus} from "../../../lib/finance/qbo/project-directory.ts";
+import {CheckAccess} from "./BookCheck.tsx";
 import {LiveBooks} from "./LiveBooks.tsx";
 import "./job-books.css";
 
@@ -19,7 +20,33 @@ import { HealthBadge, Meter, pct, Stat, usd } from "../dash-ui.tsx";
 
 export const dynamic = "force-dynamic";
 
-type Search = { q?: string; show?: string; sort?: string };
+type Search = { access?:string; q?: string; show?: string; sort?: string };
+
+function callbackNotice(code?:string){
+  switch(code){
+    case "scope":return "Intuit rejected the Projects permission. Check the production app’s restricted scopes before trying again.";
+    case "company":return "The selected company differed from the one connected to P5. The original connection is unchanged.";
+    case "denied":return "Intuit returned without approval. The previous connection is unchanged.";
+    case "incomplete":return "Intuit didn’t return the details needed to finish. Check the existing connection below.";
+    case "exchange":return "P5 couldn’t finish saving the Intuit connection. Check existing access before starting again.";
+    case "expired":return "This sign-in link expired or opened in another browser. Check existing access in the original browser.";
+    case "superseded":return "P5 kept the newer Projects connection. This older Accounting request was ignored.";
+    default:return null;
+  }
+}
+function accessNote(reason:string|null,verified:boolean){
+  switch(reason){
+    case "scope":return "Intuit reports a missing permission. Check Projects under Restricted scopes in the production Intuit app before authorizing again.";
+    case "restricted":return "Intuit refused the project list. Check the app’s Projects permission and the company admin’s access before authorizing again.";
+    case "session":return "Intuit did not accept this session. Check Accounting in Finance settings.";
+    case "throttled":return "Intuit is limiting requests. Check again later.";
+    case "query":return "Intuit couldn’t process P5’s project list request. Signing in again won’t fix this.";
+    case "connection":return "The connected company or session changed. Check access again.";
+    case "provider":return "P5 couldn’t refresh the project list. Check again later.";
+    case "budgets":return "P5 can read the project list. A budget check failed. Review each job’s budget link under Line items.";
+    default:return verified?"P5 can read the project list. Each job’s budget is verified separately.":"Check the current connection before approving any new permissions.";
+  }
+}
 
 function arrange(list: ProjectView[], s: Search): ProjectView[] {
   const q = (s.q ?? "").trim().toLowerCase();
@@ -57,6 +84,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const all = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, { all: search.show === "all" });
   const projects = arrange(all, search);
   const status = await projectStatus().catch(() => null);
+  const notice=callbackNotice(search.access);
   const verified=all.filter(p=>p.result.revisedBudget>0&&!p.linesWithoutBudget).length;
   const sum=(fn:(p:ProjectView)=>number)=>all.reduce((n,p)=>n+fn(p),0);
   const time=(stamp:string|null)=>stamp?new Date(stamp).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"No check yet";
@@ -75,7 +103,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
 
-      <LiveBooks budgets={!!status?.authorized}/>
+      <LiveBooks budgets={!!status?.requested}/>
       <section className="app-card jb" data-keep>
         <h2>{search.show==="all"?"All jobs":"Open jobs"}</h2>
         <dl>
@@ -85,12 +113,21 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <div><dt>Cost budgets ready</dt><dd>{verified} of {all.length}</dd></div>
         </dl>
         <a href="/admin/finance/cash-forecast">Run a what-if forecast</a>
+        <div id="intuit-access" style={{scrollMarginTop:120}}>
+          {notice&&<p role="status" className="jb-neg">{notice}</p>}
+          {search.access==="checking"&&status&&!notice&&<p role="status">{status.running?"Checking Projects with Intuit…":status.reason?accessNote(status.reason,status.authorized):status.authorized?"Projects verified with Intuit.":"Approval received. Waiting for the first project list."}</p>}
+        </div>
         <details className="jb-connection">
-          <summary>{!status?"Check QuickBooks":!status.authorized?"Connect project budgets":status.error?"Check budget access":"QuickBooks activity"}</summary>
+          <summary>{!status?"Check QuickBooks":status.running?"Checking Projects…":status.error?"Review Projects connection":status.authorized?"Projects verified":"Check Projects access"}</summary>
           {status?<><p>Last accounting event · {time(status.event)}<br/>Last full sync · {time(status.sync)}<br/>Project directory · {time(status.directory)}</p>
-          <p>Changes appear automatically. Linked budgets are checked about once a minute while you view jobs. Open Line items to check a match.</p>
-          {(!status.authorized||status.error)&&viewer?.role==="administrator"&&<><p>Enable Projects for P5’s Intuit app and select the same company. The permission includes edits. This view only reads QuickBooks.</p>
-          <a href="/api/qbo/connect?projects=1">Authorize Projects with Intuit</a></>}
+          <p>{accessNote(status.reason,status.authorized)}</p>
+          {viewer.role==="administrator"&&<>
+            <CheckAccess/>
+            {!status.authorized&&!status.running&&<>
+              <p>Only after confirming P5’s app permissions, choose the same QuickBooks company. Intuit includes edit access. This view only reads your books.</p>
+              <a href="/api/qbo/connect?projects=1">Authorize Projects with Intuit</a>
+            </>}
+          </>}
           </>:<a href="/admin/finance/health">Check the connection</a>}
         </details>
       </section>

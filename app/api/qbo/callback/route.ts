@@ -8,17 +8,16 @@ import { after, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 
 import { getSessionUser } from "../../../lib/auth.ts";
-import { queryOne } from "../../../lib/db.ts";
 import { completeConnection } from "../../../lib/finance/qbo/oauth.ts";
 import { runQboSync } from "../../../lib/finance/qbo/sync.ts";
-import { projectTick,setProjectAccess } from "../../../lib/finance/qbo/project-directory.ts";
+import { projectTick } from "../../../lib/finance/qbo/project-directory.ts";
 import { appUrl } from "../../../lib/public-url.ts";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request): Promise<NextResponse> {
   const user = await getSessionUser();
-  if (!user || user.role !== "administrator") {
+  if (!user?.isActive || user.role !== "administrator") {
     return NextResponse.json({ ok: false, error: "Administrator only." }, { status: 403 });
   }
 
@@ -28,27 +27,35 @@ export async function GET(request: Request): Promise<NextResponse> {
   const state = url.searchParams.get("state");
 
   const store = await cookies();
-  const expectedState = store.get("qbo_oauth_state")?.value;
-  store.delete("qbo_oauth_state");
-
-  if (!code || !realmId) {
+  // Accounting and Projects may both be open on mobile. They must not
+  // invalidate each other's state. Accept the previous cookie during rollout.
+  const cookie=state?.startsWith("projects.") && store.get("qbo_projects_state")?.value===state
+    ? "qbo_projects_state" : "qbo_oauth_state";
+  const expectedState = store.get(cookie)?.value;
+  const result=(outcome:string)=>NextResponse.redirect(appUrl(request,
+    "/admin/finance/projects?access="+outcome+"#intuit-access"));
+  if (!expectedState || state !== expectedState) {
+    // Don't delete a newer request's state on a stale callback.
+    return result("expired");
+  }
+  store.set(cookie,"",{path:"/api/qbo",maxAge:0,secure:true,httpOnly:true,sameSite:"lax"});
+  const projects=expectedState.startsWith("projects.");
+  if (url.searchParams.has("error") || !code || !realmId) {
+    const error=url.searchParams.get("error");
+    if(projects)return result(error==="invalid_scope"?"scope":error==="access_denied"?"denied":"incomplete");
     return NextResponse.redirect(appUrl(request, "/admin/finance/health?qbo=denied"));
   }
-  if (!expectedState || state !== expectedState) {
-    return NextResponse.json({ ok: false, error: "OAuth state mismatch." }, { status: 400 });
+  try {
+    await completeConnection(code,realmId,appUrl(request,"/api/qbo/callback"),user.id,projects);
+  } catch (error) {
+    const reason=error instanceof Error?error.message:"";
+    if(reason==="company"||reason==="superseded")return result(reason);
+    if(projects)return result("exchange");
+    return NextResponse.json({ok:false,error:"QuickBooks connection could not be saved."},{status:502});
   }
-
-  const projects=state!.startsWith("projects.");
-  if(projects){
-    const existing=await queryOne<{realm_id:string}>("SELECT realm_id FROM qbo_connection WHERE id=1");
-    if(!existing||existing.realm_id!==realmId)return NextResponse.json({ok:false,error:"Choose the connected P5 company."},{status:409});
-  }
-  await completeConnection(code, realmId, appUrl(request, "/api/qbo/callback"), user.id);
-
-  await setProjectAccess(realmId,projects);
-  if(projects){
+  if (projects) {
     after(async()=>{await projectTick(true).catch(()=>console.warn("[finance] project directory check pending"))});
-    return NextResponse.redirect(appUrl(request,"/admin/finance/projects"));
+    return result("checking");
   }
   // First pull; a failure here is visible in health rather than fatal.
   try {

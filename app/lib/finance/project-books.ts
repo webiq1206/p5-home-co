@@ -262,6 +262,6 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
      (balanced||independent)?source.reduce((n,v)=>n+v.cost!,0):null;
    return {division,price,cost,actual:list.reduce((n,v)=>n+v.actual,0),committed:list.reduce((n,v)=>n+v.committed,0)};
  });
- return {divisions,independent,estimates:estimates.map(({rows,...s})=>s),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ return {divisions,independent,estimates:estimates.map(({id,doc,count,covered,header,sum,conflict})=>({id,doc,count,covered,header,sum,conflict})),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 

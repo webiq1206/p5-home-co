@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {day,month,money,sum,type Forecast,type Move,type Snapshot} from "./model.ts";
 import {Budget} from "./Budget.tsx";
@@ -88,7 +89,7 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
     </details>
    })}
    {!!unassigned.length&&<details><summary>Other project costs · {money(-sum(unassigned))}</summary>{items(unassigned)}</details>}
-   <a href="/admin/finance/projects">Review QuickBooks jobs</a>
+   <Link prefetch={false} href="/admin/finance/projects">Review QuickBooks jobs</Link>
   </section>
  </>
 }
