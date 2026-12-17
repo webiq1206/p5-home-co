@@ -66,5 +66,6 @@
 
 .jb .jb-map{scroll-margin-top:128px}
 .jb .jb-map p{margin:2px 0 6px;font-size:16px;line-height:1.35}
-.jb .jb-map label{display:block;line-height:1.35}
+.jb .jb-map label{display:block;line-height:1.35;overflow:hidden;padding:0 4px;margin:0 -4px}
+.jb .jb-map select:focus-visible{outline:3px solid #875b35;outline-offset:-3px}
 @media(max-width:760px){.jb .jb-map{padding:12px}}
