@@ -21,7 +21,8 @@ export async function qboRequest<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
-  const conn = await getFreshAccessToken();
+  let conn = await getFreshAccessToken();
+  let renewed=false;
   if (!conn) throw new Error("QuickBooks is not connected.");
 
   const url = `${qboApiHost()}/v3/company/${conn.realmId}${path}${
@@ -42,6 +43,13 @@ export async function qboRequest<T>(
 
     if (res.ok) return (await res.json()) as T;
 
+    if(res.status===401&&!renewed&&(init.method??"GET").toUpperCase()==="GET"&&attempt<MAX_ATTEMPTS){
+      renewed=true;
+      const fresh=await getFreshAccessToken(conn);
+      if(!fresh||fresh.realmId!==conn.realmId)throw new Error("Check the QuickBooks company connection.");
+      conn=fresh;
+      continue;
+    }
     const body = await res.text();
     // Intuit stamps every response with a transaction id. It is the handle
     // their support team asks for first, and it is worthless if we only learn

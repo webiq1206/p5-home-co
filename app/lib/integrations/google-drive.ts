@@ -191,14 +191,28 @@ export type DriveFile = {
 const FIELDS = "id,name,mimeType,size,sha256Checksum,trashed,parents,appProperties,shared,permissions(type,role),ownedByMe,capabilities(canAddChildren)";
 
 /** What every call needs: a token and the fetch to use. */
-export type Drive = { token: string; fetcher: Fetcher };
+export type Drive = { token: string; fetcher: Fetcher; renew?:(rejected:string)=>Promise<string> };
 
 async function call(drive: Drive, url: string | URL, init: RequestInit = {}, timeoutMs = 60_000): Promise<Response> {
-  const res = await drive.fetcher(url, {
+  const read = ["GET","HEAD"].includes((init.method??"GET").toUpperCase());
+  const fetchOnce=()=>drive.fetcher(url, {
     ...init,
     headers: { authorization: `Bearer ${drive.token}`, ...(init.headers as Record<string, string> | undefined) },
     signal: AbortSignal.timeout(timeoutMs),
   });
+  const used=drive.token;
+  let res=await fetchOnce();
+  if(res.status===401&&drive.renew){
+    // Refresh the credential for subsequent requests, but never repeat a file write.
+    drive.token=await drive.renew(used);
+    if(read)res=await fetchOnce();
+  }else if(read&&[429,500,502,503,504].includes(res.status)){
+    const delay=Number(res.headers.get("retry-after")??"1");
+    if(Number.isFinite(delay)&&delay>=0&&delay<=5){
+      await new Promise(resolve=>setTimeout(resolve,delay*1000));
+      res=await fetchOnce();
+    }
+  }
   if (res.ok || res.status === 308) return res;
   const body = (await res.json().catch(() => ({}))) as { error?: { errors?: { reason?: string }[]; details?:{reason?:string}[]; message?: string } };
   throw new DriveError(res.status, body.error?.details?.find(d=>d.reason==="SERVICE_DISABLED")?.reason ?? body.error?.errors?.[0]?.reason ?? "", `Google Drive ${res.status}: ${(body.error?.message ?? "").slice(0, 200)}`);
