@@ -305,7 +305,7 @@ function refreshPhotos(){
   list.append(btn);
  }
 }
-function useQuote(){
+function openQuoteRequest(){
  if(brand===0){
   const url=new URL(field('go').href);
   if(plan.idea)try{
@@ -617,7 +617,7 @@ if(!brand){
  field('room-select').onchange=()=>chooseProject(+value('room-select'));
  field('go').onclick=event=>{
   if(plan.idea&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
-   event.preventDefault();useQuote();
+   event.preventDefault();openQuoteRequest();
   }
  };
 }
@@ -764,7 +764,7 @@ if(brand===2){
   b.onclick=()=>{
    const custom=brand===5&&b.id==='size-estimate'&&plan.Size!==1;
    const project=b.dataset.start;
-   if(custom||b.hasAttribute('data-contact')){useQuote();return}
+   if(custom||b.hasAttribute('data-contact')){openQuoteRequest();return}
    const destination=new URL(estimator,location.origin);
    const values=transferOptions(project);
    if(values)try{
@@ -777,7 +777,7 @@ if(brand===2){
  }
  const carry=field('carry-estimate');
  if(carry)carry.onclick=()=>one('[data-start]').click();
- if(field('carry-quote'))field('carry-quote').onclick=useQuote;
+ if(field('carry-quote'))field('carry-quote').onclick=openQuoteRequest;
  const followHash=()=>{
   const id=location.hash.slice(1);if(!id)return;
   const target=document.getElementById(id);
