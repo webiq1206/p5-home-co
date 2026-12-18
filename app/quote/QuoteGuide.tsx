@@ -64,8 +64,11 @@ export function QuoteGuide({ scope, onChange, disabled, entryLabel }: Props) {
           {second ? "Continue with both" : first ? "Continue to quote" : "Start my quote"}
         </a>
         {first && (
-          <details key={primary}>
-            <summary>{second ? `Also included · ${second.label}` : "Add another project"}</summary>
+          <details key={primary} onToggle={event => {
+            const panel = event.currentTarget;
+            if (panel.open) panel.scrollIntoView({ block: "nearest", behavior: "instant" });
+          }}>
+            <summary>{second ? <><span>Second project</span><span>{second.label}</span></> : "Add another project"}</summary>
             <select aria-label="Additional project" disabled={disabled} value={additional}
               onChange={event => onChange(primary, event.target.value)}>
               <option value="">{second ? "Remove additional project" : "Choose another project"}</option>

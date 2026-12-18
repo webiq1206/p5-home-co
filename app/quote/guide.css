@@ -103,7 +103,7 @@
 #quote-recommendation { margin-block: 16px; }
 .quote-guide h2 { margin: 0 0 4px; font-size: var(--fs-h3); line-height: 1.2; }
 .guide-decision .button { width: 100%; min-height: 48px; height: auto; padding-block: 16px; text-align: center; }
-.guide-decision details { border-block: 1px solid var(--line); margin-top: 16px; }
+.guide-decision details { border-block: 1px solid var(--line); margin-top: 16px; scroll-margin-bottom: 16px; }
 .guide-decision summary {
   display: flex;
   justify-content: space-between;
@@ -118,6 +118,8 @@
 .guide-decision summary::-webkit-details-marker { display: none; }
 .guide-decision summary::after { content: "+"; font-size: 22px; font-weight: 400; }
 .guide-decision details[open] summary::after { content: "−"; }
+.guide-decision details[open] summary span:last-child,
+.guide-decision details:not([open]) summary span:first-child { display: none; }
 .guide-decision details select { margin-bottom: 12px; }
 .guide-estimate, .quote-guide-edit {
   display: flex;
@@ -175,8 +177,6 @@
 @media (prefers-reduced-motion: reduce) {
   .guide-house button span { transition: none; }
 }
-
-
 @media (max-width: 639px) and (max-height: 609px) {
   .guide-intro p { display: none; }
   .guide-intro h1 { margin: 0; }
@@ -184,6 +184,17 @@
   #quote-recommendation { margin-block: 8px; }
   .guide-decision details { margin-top: 4px; }
   .guide-decision summary { min-height: 44px; }
+  .quote-request[data-guided] { padding-top: 12px; }
+  /* Keep the edit action next to the title when all validation hints are visible. */
+  .quote-request[data-guided] .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) > * { grid-column: 1 / -1; }
+  .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) > h2 { grid-area: 1 / 1; }
+  .quote-form:has([aria-invalid="true"]) > .quote-guide-edit { grid-area: 1 / 2; border: 0; }
+  .quote-form:has([aria-invalid="true"]) .quote-guide-edit span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 }
 @media (max-height: 739px) {
   .quote-request[data-guided] .quote-form-pair {
@@ -197,4 +208,17 @@
   .quote-request[data-guided] .quote-form-pair .quote-field-error { text-align: left; }
   .quote-request[data-guided] .quote-form { scroll-margin-top: 0; }
   .quote-request[data-guided] .quote-guide-edit { margin-bottom: 8px; }
+}
+@media (min-width: 640px) and (max-height: 520px) {
+  .quote-request[data-guided] { padding-top: 12px; }
+  .quote-guide {
+    grid-template-areas: "intro decision" "house decision";
+    align-items: start;
+    grid-template-rows: auto 1fr;
+  }
+  .guide-intro { margin-bottom: 8px; }
+  .guide-intro h1 { font-size: var(--fs-h2); margin: 0; }
+  .guide-intro p { display: none; }
+  #quote-recommendation { margin-block: 8px; }
+  .guide-decision details { margin-top: 8px; }
 }
