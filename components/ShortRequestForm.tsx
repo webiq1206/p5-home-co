@@ -645,7 +645,15 @@ export function ShortRequestForm({
         className={active ? "quote-form-mode short-request-sr" : "quote-form-mode quote-form-line-link"}
         aria-pressed={active}
         tabIndex={active ? -1 : undefined}
-        onClick={() => update({ mode })}
+        onClick={() => {
+          update({ mode });
+          // The switch disappears as its panel opens. Keep focus and the
+          // selected projects in view when the taller request panel returns.
+          if (guided) window.requestAnimationFrame(() => {
+            document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
+            headingRef.current?.focus({ preventScroll: true });
+          });
+        }}
       >
         {label}
       </button>
