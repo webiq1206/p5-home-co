@@ -11,6 +11,7 @@
  * section through AdminChrome.
  */
 
+import LeadSearch from "./LeadSearch.tsx";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -176,6 +177,7 @@ export default async function LeadManagerBoard() {
           </p>
         )}
 
+        {user.role === "administrator" && <LeadSearch />}
         {settings.automation.testMode && (
           <div className="admin-notice">
             <strong>Test mode is on.</strong>
