@@ -147,7 +147,7 @@ export async function readSources(): Promise<Snapshot> {
         if (!items.length || items.some(a => a.current_balance === null) || items.reduce((s, a) => s + cents(a.current_balance ?? 0), 0) !== expected)
             warnings.push(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
-    const jobs: Job[] = c.projects.map(({ head: h, result: r, linesWithoutBudget, warnings: flags,companyOverheadRateUsed }) => {
+    const jobs: Job[] = c.projects.map(({ head: h, result: r, linesWithoutBudget, warnings: flags,companyOverheadRateUsed,labor }) => {
         const source=evidence.find(x=>Number(x.id)===h.id);
         const stage=classify(h.status,source?.origin==="quickbooks",r.revisedContract,h.plannedStart??"",today);
         const signed=confirmed(stage) && r.revisedContract>0;
@@ -158,7 +158,8 @@ export async function readSources(): Promise<Snapshot> {
             notes.push("Incomplete budget. Margin withheld.");
         if (r.remainingCost > r.committed && !h.plannedCompletion)
             notes.push("Undated costs spread over 13 weeks.");
-        return { stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null && companyOverheadRateUsed>0 ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        if(labor.amount>0) notes.push("P5 labor inside cost budget: $"+labor.amount.toLocaleString("en-US")+". Only scheduled matching salary is counted once.");
+        return { salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null && companyOverheadRateUsed>0 ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";
@@ -237,7 +238,8 @@ export async function readSources(): Promise<Snapshot> {
             for (const l of project.lines) {
                 const amount=cents(l.remaining)-cents(l.committed);
                 if (amount<=0 || (!l.endsOn && !l.startsOn)) continue;
-                moves.push({id:"line:"+l.id,label:l.title,date:l.endsOn??l.startsOn??"",job:j.id,kind:l.internal?"Job labor":"Project cost",
+                moves.push({id:"line:"+l.id,label:l.title,date:l.endsOn??l.startsOn??"",job:j.id,kind:l.internal&&l.p5Labor?.open===amount/100?"Job labor":"Project cost",
+                    salaryRemaining:cents(l.p5Labor?.salaryOpen??0), laborRemaining:cents(l.p5Labor?.open??0),
                     source:"Job budget",amount:-amount,estimated:true,included:true});
             }
         }

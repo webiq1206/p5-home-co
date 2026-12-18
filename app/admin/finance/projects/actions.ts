@@ -10,7 +10,8 @@
 import { revalidatePath } from "next/cache";
 
 import { getSessionUser, type SessionUser } from "../../../lib/auth.ts";
-import { query, queryOne } from "../../../lib/db.ts";
+import { validSplit, type Split } from "../../../lib/finance/p5-labor.ts";
+import { query, queryOne, transaction } from "../../../lib/db.ts";
 
 async function user(): Promise<SessionUser> {
   const u = await getSessionUser();
@@ -286,5 +287,37 @@ export async function saveProjectBasics(f: FormData): Promise<void> {
       next.targetGrossPct, next.targetNetPct, next.otherCostRate, next.originalBudget, etc, ownerLabor, u.id],
   );
   await audit(u.id, "project_update", "p5_project", String(pid), next);
+  done(pid);
+}
+
+// Planning only. Do not create a bill, move cash, change the client price or write to QuickBooks.
+export async function saveLabor(f: FormData): Promise<void> {
+  const u=await user(), pid=projectId(f);
+  const key="finance.laborLines."+pid;
+  await transaction(async client=>{
+    const locked=await client.query("SELECT id FROM p5_project WHERE id=$1 FOR UPDATE",[pid]);
+    if (!locked.rowCount) throw new Error("Unknown job.");
+    const lines=await client.query("SELECT id, COALESCE(revised_cost,original_cost) AS budget FROM project_budget_line WHERE project_id=$1 FOR UPDATE",[pid]);
+    const prev=await client.query("SELECT value FROM setting WHERE key=$1 FOR UPDATE",[key]);
+    const previous: Record<string,Split> = prev.rows[0]?.value??{};
+    const next={...previous};
+    for(const row of lines.rows) {
+      const id=String(row.id);
+      if(!f.has("labor"+id) || !f.has("salary"+id)) continue;
+      const old=previous[id];
+      if(f.get("prior"+id)!==[row.budget===null?"":Number(row.budget),old?.amount??"",old?.covered??""].join("|"))
+        throw new Error("This budget has changed. Refresh before entering labor.");
+      const amount=num(f,"labor"+id), covered=num(f,"salary"+id);
+      if(amount===null && covered===null){delete next[id];continue;}
+      const split={amount:amount??-1,covered:covered??0};
+      if(!validSplit(split,Math.max(0,Number(row.budget))))throw new Error("Use a P5 amount within budget and payroll no greater than that amount.");
+      next[id]=split;
+    }
+    await client.query(`INSERT INTO setting (key,value,updated_by) VALUES ($1,$2::jsonb,$3)
+      ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=now()`,[key,JSON.stringify(next),u.id]);
+    await client.query(`INSERT INTO finance_audit (actor_id,action,object_kind,object_id,previous,next,reason)
+      VALUES ($1,'update','project',$2,$3::jsonb,$4::jsonb,'P5 internal labor by budget line')`,
+      [u.id,String(pid),JSON.stringify({labor:previous}),JSON.stringify({labor:next})]);
+  });
   done(pid);
 }

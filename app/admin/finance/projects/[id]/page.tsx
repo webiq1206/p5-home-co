@@ -19,7 +19,7 @@ import { loadFinanceSettings } from "../../../../lib/finance/settings.ts";
 import { DIVISIONS, divisionName } from "../../../../lib/scopes/divisions.ts";
 import { day, FlagBadge, HealthBadge, Meter, pct, Stat, usd } from "../../dash-ui.tsx";
 import {
-  addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
+  saveLabor, addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
 } from "../actions.ts";
 
 export const dynamic = "force-dynamic";
@@ -160,6 +160,7 @@ export default async function ProjectPage({ params, searchParams }: {
             <ul className="fd-fall">
               <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
               <li><span>What the job will cost<small>{hasBudget ? `Budget ${usd(hasBudget?r.revisedBudget:null)}: ${overBudget ? `${usd(-r.budgetVariance)} over` : r.budgetVariance===0?"On budget":`${usd(r.budgetVariance)} under`}` : "No budget set"}</small></span><b>-{usd(hasBudget?r.estimateAtCompletion:null)}</b></li>
+              <li><span>P5 internal labor<small>Already included in direct costs · {usd(v.labor.covered,true)} also in payroll</small></span><b>{usd(v.labor.amount,true)}</b></li>
               <li><span>Planned overhead<small>{v.allocation?.basis} · {(v.companyOverheadRateUsed * 100).toFixed(2)}% of price
                 {!!h.otherCostAmount && <> plus {usd(h.otherCostAmount, true)} fixed costs</>}
                 {!!v.allocation?.credit && <> less {usd(v.allocation.credit, true)} of owner labor in the budget</>}</small></span><b>-{usd(r.companyCost, true)}</b></li>
@@ -384,6 +385,26 @@ export default async function ProjectPage({ params, searchParams }: {
 
           <section className="app-card">
             <h2>P5 budget lines</h2>
+            {!!v.lines.length && <details className="app-details">
+              <summary><span>Allocate P5 labor · {usd(v.labor.amount,true)}{v.labor.review ? " · "+v.labor.review+" to review" : ""}</span></summary>
+              <p>P5 keeps all internal work. Management, administration and accounting default to P5 payroll. Enter only the P5 portion of mixed costs. Include salaries already in overhead in the second box. Leave both blank for automatic allocation.</p>
+              <p>Inside the cost budget · {usd(v.labor.amount,true)} P5 labor, including {usd(v.labor.covered,true)} already in payroll. No additional payment or customer charge.</p>
+              {v.labor.salary>v.labor.covered && <p>Setup includes {usd(v.labor.salary,true)} of salary for the entire job. The larger of the job total and the line total applies once.</p>}
+              <form action={saveLabor} className="fd-form">
+                <input type="hidden" name="projectId" value={pid}/>
+                {v.lines.filter(l=>(l.budget??0)>0||l.p5Labor?.saved).map(l=>{
+                  const p=l.p5Labor!, saved=p.saved;
+                  return <fieldset key={l.id} className="fd-wide fd-form" style={{minWidth:0}}>
+                    <legend>{l.title} · {usd(l.budget,true)}</legend>
+                    <input type="hidden" name={"prior"+l.id} value={[l.budget??"",saved?.amount??"",saved?.covered??""].join("|")}/>
+                    <Field label="P5 labor, $" name={"labor"+l.id} value={saved?.amount} hint={saved?"Saved split":"Automatic · "+usd(p.amount,true)}/>
+                    <Field label="Already in payroll, $" name={"salary"+l.id} value={saved?.covered} hint={saved?"Included in P5 labor":"Automatic · "+usd(p.covered,true)}/>
+                    {p.review && <small className="fd-wide">Review the split against posted costs, orders and the latest budget. No posted costs were changed.</small>}
+                  </fieldset>;
+                })}
+                <button className="app-btn app-btn-primary" type="submit">Save P5 labor</button>
+              </form>
+            </details>}
             <p className="app-muted">Grouped the way the cost book is. Tap a group, then a line, to see what was charged, budgeted and spent, and the QuickBooks bills behind it.</p>
             <details className="app-details">
               <summary><span>Find a line</span></summary>
@@ -418,7 +439,7 @@ export default async function ProjectPage({ params, searchParams }: {
                 {d.lines.filter((l) => !filtered || shownIds.has(l.id)).map((l) => (
                   <details className="app-details" key={l.id}>
                     <summary>
-                      <span>{l.title}<br /><small>{usd(l.actual)} spent of {usd(l.budget)}{l.vendorName ? `, ${l.vendorName}` : ""}</small></span>
+                      <span>{l.title}<br /><small>{usd(l.actual)} spent of {usd(l.budget)}{l.vendorName ? `, ${l.vendorName}` : ""}{l.p5Labor?.amount ? " · P5 labor "+usd(l.p5Labor.amount,true) : ""}{l.p5Labor?.review ? " · Check labor" : ""}</small></span>
                       <FlagBadge flag={l.flags.find((f) => f === "over budget") ?? l.flags.find((f) => f === "at risk") ?? l.flags[0] ?? "upcoming"} />
                     </summary>
                     <div className="fd-grid">
@@ -536,8 +557,8 @@ export default async function ProjectPage({ params, searchParams }: {
               <Field label="Profit target before overhead, %" name="targetGrossPct" value={h.targetGrossPct} />
               <Field label="Profit target after overhead, %" name="targetNetPct" value={h.targetNetPct} />
               <Field label="Overhead share, % of price" name="otherCostPct" value={h.otherCostRate === null ? null : Math.round(h.otherCostRate * 10000) / 100} hint="Blank uses the P5 pricing policy. A project rate already includes any owner adjustment." />
-              <Field label="Owner labor in the direct budget, $" name="ownerLabor" value={h.ownerLaborBudget || null}
-                hint="Enter documented owner work only. P5 deducts the overlap from policy overhead up to its salary share. Ignored with a project rate." />
+              <Field label="Total salary already in direct costs, $" name="ownerLabor" value={h.ownerLaborBudget || null}
+                hint="Optional inclusive total. Use Costs for individual lines. P5 counts overlapping salary once, capped at the salary share. A project rate already includes any adjustment." />
               <button className="app-btn app-btn-primary" type="submit">Save</button>
             </form>
           </section>

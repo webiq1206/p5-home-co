@@ -1,3 +1,4 @@
+import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
 /**
  * Loads the figures the dashboard shows and hands them to the pure engine
  * (`position.ts`). Read only: nothing here writes, and every figure comes from
@@ -51,7 +52,7 @@ export type CostRow = {
 export type BudgetLineView = LineResult & {
   id: number; sort: number; origin: string; division: string; costCode: string | null; title: string;
   scope: string | null; quantity: number | null; unit: string | null; laborHours: number | null;
-  internal: boolean; vendorId: string | null; vendorName: string | null;
+  p5Labor?: Labor; internal: boolean; vendorId: string | null; vendorName: string | null;
   startsOn: string | null; endsOn: string | null; progress: LineProgress;
   revisedCost: number | null; projectedEntry: number | null;
   costs: CostRow[];
@@ -94,6 +95,7 @@ export type ProjectView = {
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
   companyOverheadRateUsed: number;
+  labor: ReturnType<typeof laborTotals>;
   allocation: ReturnType<typeof jobAllocation>;
   plan: ReturnType<typeof budgetMargin> | null;
   books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
@@ -232,7 +234,9 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
   const [budgetRows, assignments, cos, ms, cost, rev] = await Promise.all([
     query<Record<string, string | null> & { internal: boolean; id: string }>(
       `SELECT id, sort, origin, division, cost_code, title, scope, quantity, unit, price, original_cost, revised_cost,
-              projected_cost, labor_hours, internal, vendor_qbo_id, vendor_name, starts_on::text, ends_on::text, progress
+              projected_cost, labor_hours, internal, vendor_qbo_id, vendor_name, starts_on::text, ends_on::text, progress,
+              (SELECT (s.value -> project_budget_line.id::text)::text FROM setting s
+                WHERE s.key='finance.laborLines.' || project_budget_line.project_id::text) AS p5_split
          FROM project_budget_line WHERE project_id = $1 ORDER BY division, sort, id`, [h.id]),
     query<{ txn_type: string; qbo_id: string; line_no: number; budget_line_id: string }>(
       `SELECT a.txn_type, a.qbo_id, a.line_no, a.budget_line_id FROM project_cost_assignment a
@@ -277,11 +281,17 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
       // Money spent on a line nobody has marked started means it has started.
       progress: progress === "upcoming" && mine.some((c) => c.paid || c.unpaid) ? "in_progress" : progress,
     });
+    const p5Labor = laborLine({
+      title:b.title??"", code:b.cost_code, tagged:b.origin==="manual" && b.internal,
+      vendor:!!(b.vendor_name || b.vendor_qbo_id), budget:result.budget,
+      remaining:result.remaining, committed:result.committed, time:total(mine.filter(c=>c.txnType==="TimeActivity"),c=>c.paid+c.unpaid),
+      saved:b.p5_split ? JSON.parse(b.p5_split) : null,
+    });
     return {
-      ...result,
+      ...result, p5Labor,
       id: n(b.id), sort: n(b.sort), origin: b.origin ?? "manual", division: b.division ?? "01", costCode: b.cost_code,
       title: b.title ?? "", scope: b.scope, quantity: b.quantity === null ? null : n(b.quantity), unit: b.unit,
-      laborHours: b.labor_hours === null ? null : n(b.labor_hours), internal: b.internal,
+      laborHours: b.labor_hours === null ? null : n(b.labor_hours), internal: p5Labor.internal,
       vendorId: b.vendor_qbo_id, vendorName: b.vendor_name, startsOn: b.starts_on, endsOn: b.ends_on, progress,
       revisedCost: b.revised_cost === null ? null : n(b.revised_cost),
       projectedEntry: b.projected_cost === null ? null : n(b.projected_cost),
@@ -343,7 +353,8 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
     rev.collected=(books.received+books.unapplied)/100;
   }
   const approvedPrice = roundMoney(approved.reduce((a, c) => a + c.price, 0));
-  const allocation = jobAllocation(policy, h.otherCostRate, roundMoney(h.contract + approvedPrice), h.ownerLaborBudget ?? 0);
+  const labor = laborTotals(lines.map(l=>l.p5Labor!),h.ownerLaborBudget);
+  const allocation = jobAllocation(policy, h.otherCostRate, roundMoney(h.contract + approvedPrice), labor.salary);
   const rate = allocation?.rate ?? 0;
   const useImported=!!books?.complete&&!lines.length&&!h.currentBudget&&!h.originalBudget;
   const imported=useImported?books!.budget/100:0;
@@ -399,11 +410,12 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
     entered: nextMs?.expensesToReach ?? null, scheduled,
   });
 
-  const invalidLabor = h.otherCostRate === null && (h.ownerLaborBudget ?? 0) > result.revisedBudget;
+  const invalidLabor = labor.invalid || (h.otherCostRate === null && labor.salary > result.revisedBudget);
   if (invalidLabor) result.projectedNetPct = null;
   const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, result.revisedBudget, result.companyCost);
   const warnings = marginWarnings(result);
   if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:"Review the project overhead rate and owner labor before using net margin."});
+  if (labor.review) warnings.push({level:"watch",text:"Check P5 labor on Costs. Mixed charges or new spending may require a revised split."});
   if (costs.some(c => c.match.how === "QuickBooks division (review)"))
     warnings.push({level:"watch", text:"Check provisional QuickBooks division matches on Costs. Split bills still need a trade breakdown."});
   if (lines.length && unassigned.length) warnings.push({level:"watch", text:"The forecast adds unmatched costs to line estimates. Check for overlap on Costs."});
@@ -420,7 +432,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
     head: h, result, books, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
     warnings, health: healthOf(warnings), laborHours: cost.hours,
     linesWithoutBudget: lines.filter((l) => l.budget === null).length,
-    allocation, plan, companyOverheadRateUsed: invalidLabor ? 0 : rate,
+    allocation, labor, plan, companyOverheadRateUsed: invalidLabor ? 0 : rate,
   };
 }
 
@@ -587,19 +599,29 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
   const assumptions: string[] = [];
   let undatedMilestones = 0;
   let spreadJobs = 0;
+  const weeklyPay = Math.min(position.monthlyBurn,Math.max(inOverhead,monthlyOwnerPay))*12/52;
+  const payroll = Array.from({length:13},(_,w)=>({date:addDays(start,w*7),amount:roundMoney(weeklyPay)}));
+  let salaryIncluded = 0;
   for (const p of projects) {
     for (const m of p.milestones) {
       if (m.invoiceStatus !== "not invoiced" || m.amount <= 0) continue;
       if (!m.expectedOn) { undatedMilestones += 1; continue; }
       inflows.push({ date: m.expectedOn, amount: m.amount, label: `${p.head.name}: ${m.name}`, source: "Planned milestone" });
     }
-    const toCome = p.result.remainingCost;
+    const overlap = drawPayroll(payroll, p.head.plannedStart && p.head.plannedStart>start ? p.head.plannedStart : start,
+      p.head.plannedCompletion || addDays(start,91), Math.min(p.labor.salaryOpen,Math.max(0,p.result.remainingCost-p.result.committed)));
+    salaryIncluded += overlap;
+    let offset=overlap;
+    const toCome = roundMoney(p.result.remainingCost-overlap);
     if (toCome <= 0) continue;
     const dated = p.lines.filter((l) => l.startsOn && l.remaining > 0);
     let placed = 0;
     for (const l of dated) {
-      outflows.push({ date: l.startsOn, amount: l.remaining, label: `${p.head.name}: ${l.title}`, source: "Scheduled work" });
-      placed += l.remaining;
+      const covered = Math.min(offset,l.p5Labor?.salaryOpen??0);
+      offset=roundMoney(offset-covered);
+      const amount=roundMoney(l.remaining-covered);
+      if(amount>0)outflows.push({ date:l.startsOn, amount, label:`${p.head.name}: ${l.title}`, source:"Scheduled work" });
+      placed += amount;
     }
     const rest = roundMoney(toCome - placed);
     if (rest > 0) {
@@ -614,6 +636,7 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
       spreadJobs += 1;
     }
   }
+  if (salaryIncluded>0) assumptions.push("$"+roundMoney(salaryIncluded).toLocaleString("en-US")+" of budgeted P5 labor is included in scheduled owner pay.");
   const weeklyBurn = roundMoney((position.monthlyBurn * 12) / 52);
   if (weeklyBurn > 0) {
     for (let w = 0; w < 13; w++) {

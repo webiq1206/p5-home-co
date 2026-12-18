@@ -1,3 +1,4 @@
+import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
 import {classifyJobs, collectIssues, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
 import { budgetTotal, monthlyBudget, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
@@ -66,6 +67,7 @@ export type Book = {
     budget?: OperatingBudget;
 };
 export type Move = {
+    salaryRemaining?:number; laborRemaining?:number;
     id: string;
     label: string;
     date: string;
@@ -89,6 +91,7 @@ export type Move = {
     invoiceOn?: string;
 };
 export type Job = {
+    salaryRemaining?:number; laborRemaining?:number;
     id: number;
     name: string;
     brand: string;
@@ -322,27 +325,6 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     // spending is always incremental. Re-timing a payment must not recreate its allowance.
     const parked = new Set(pending.map(e => e.id));
     const included = accepted.filter(e => e.included && e.amount < 0 && !e.simulation && !parked.has(e.id));
-    for (const j of jobs) {
-        if (!selected.has(j.id) || !j.remaining)
-            continue;
-        // AP is already actual cost. Orders are part of remaining work. Apply
-        // the explicit cash schedule first, then dated lines, then the residual.
-        let rest = Math.max(0, j.remaining + sum(included.filter(e => e.job === j.id)));
-        const lines = d.moves.filter(e => e.job === j.id && e.source === "Job budget" && e.amount < 0)
-            .sort((a,b) => a.date.localeCompare(b.date));
-        for (const line of lines) {
-            const amount = Math.min(rest, -line.amount);
-            if (amount && line.date) {
-                push({ ...line, amount: -amount });
-                rest -= amount;
-            }
-        }
-        const {begin,finish}=schedule(j);
-        if (rest)
-            for (const [date, amt] of spread(rest, begin, finish))
-                if (amt)
-                    push(fixed(date, -amt, j.name + " · work remaining", "Project cost", "etc:" + j.id + ":" + date, j.id));
-    }
     // An explicit total replaces the automatic breakdown. With the automatic
     // budget an oversized renewal must never consume wages or ad allowances.
     const company = included.filter(e => !e.job);
@@ -430,6 +412,40 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                 if (amt) push(fixed(date, -amt, label, pool.kind, id + date));
         }
         cursor = next;
+    }
+    // Allocate only pay actually represented by this scenario, once across
+    // concurrent projects. A lump sum overhead assumption proves no overlap.
+    const payroll = events.filter(e=>!e.job && e.kind==="Owner pay" && e.amount<0 && !e.simulation &&
+        (e.included || e.id.startsWith("payday:") || e.id.startsWith("allowance:Owner pay:")))
+        .map(e=>({date:e.date, amount:-e.amount})).sort((x,y)=>x.date.localeCompare(y.date));
+    for (const j of jobs) {
+        if (!selected.has(j.id) || !j.remaining) continue;
+        const {begin,finish}=schedule(j);
+        const scheduled = -sum(included.filter(e=>e.job===j.id));
+        let rest = Math.max(0,j.remaining-scheduled);
+        const room = Math.max(0,rest-Math.max(0,j.committed-scheduled));
+        let offset=drawPayroll(payroll,begin,finish,Math.min(room,j.salaryRemaining??0));
+        let labor=Math.min(room,j.laborRemaining??0);
+        const lines=d.moves.filter(e=>e.job===j.id && e.source==="Job budget" && e.amount<0)
+            .sort((x,y)=>x.date.localeCompare(y.date));
+        for(const line of lines) {
+            const amount=Math.min(rest,-line.amount);
+            if(!amount || !line.date)continue;
+            const inHouse=Math.min(labor,line.laborRemaining??0,amount);
+            const covered=Math.min(offset,line.salaryRemaining??0,inHouse);
+            if(amount>covered)push({...line,amount:covered-amount});
+            offset-=covered;
+            labor-=inHouse;
+            rest-=amount;
+        }
+        const own=Math.min(rest,labor);
+        if(own>offset)
+            for(const [date,amt] of spread(own-offset,begin,finish))
+                if(amt)push(fixed(date,-amt,j.name+" · P5 labor","Job labor","p5labor:"+j.id+":"+date,j.id));
+        rest-=own;
+        if(rest)
+            for(const [date,amt] of spread(rest,begin,finish))
+                if(amt)push(fixed(date,-amt,j.name+" · work remaining","Project cost","etc:"+j.id+":"+date,j.id));
     }
     for (const id of adjust.keys())
         if (!seen.has(id))

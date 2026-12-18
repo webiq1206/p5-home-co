@@ -71,7 +71,7 @@ export type BudgetSeed = {
   laborHours: number | null; internal: boolean;
 };
 
-const INTERNAL = /superintend|project manage|administrat|accounting|supervision|general conditions|coordination/i;
+import { ownership, serviceCode } from "./p5-labor.ts";
 
 /** Budget lines from the priced scope a job was sold on. Optional lines were not sold, so they are left out. Pure. */
 export function budgetSeeds(pricing: Pricing | null, doc: ScopeDoc | null): BudgetSeed[] {
@@ -81,10 +81,11 @@ export function budgetSeeds(pricing: Pricing | null, doc: ScopeDoc | null): Budg
     if (line.optional || !line.id) continue;
     const text = (line.description ?? "").trim();
     const title = (line.title ?? text.split("\n")[0] ?? "").trim() || "Scope line";
+    const code = serviceCode(line.sku) ? line.sku! : codes.get(line.taskId ?? "") ?? null;
     out.push({
       scopeLineId: line.id,
       division: /^\d{2}$/.test(line.division ?? "") ? (line.division as string) : "01",
-      costCode: codes.get(line.taskId ?? "") ?? null,
+      costCode: code,
       title: title.slice(0, 200),
       scope: text || null,
       quantity: typeof line.quantity === "number" ? line.quantity : null,
@@ -92,7 +93,7 @@ export function budgetSeeds(pricing: Pricing | null, doc: ScopeDoc | null): Budg
       price: Number(line.price ?? 0),
       originalCost: typeof line.cost === "number" ? line.cost : null,
       laborHours: typeof line.laborHours === "number" ? line.laborHours : null,
-      internal: Boolean(line.sku) || INTERNAL.test(title),
+      internal: ownership(title,code).internal,
     });
   }
   return out;
