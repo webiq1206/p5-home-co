@@ -451,7 +451,7 @@ export function marginWarnings(
       out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, within ${NET_FLOOR_NEAR_POINTS} points of the ${NET_FLOOR_PCT}% floor.` });
     }
     if (p.targetNetPct !== null && p.projectedNetPct < p.targetNetPct && p.projectedNetPct >= NET_FLOOR_PCT) {
-      out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, below the ${one(p.targetNetPct)} this job was priced to make.` });
+      out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, below the internal target of ${one(p.targetNetPct)}.` });
     }
   }
   if (p.projectedGrossPct !== null && p.targetGrossPct !== null && p.projectedGrossPct < p.targetGrossPct) {

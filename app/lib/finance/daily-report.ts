@@ -59,6 +59,7 @@ export type ProjectCard = {
   projectedMarginPct: number | null;
   p5Labor?:number;
   overhead?:number|null;
+  netTarget?:number; costLimit?:number|null; roomAfterForecast?:number|null; targetBasis?:string; excess?:number|null;
   projectedNet?:number|null;
   netMargin?:number|null;
   targetMarginPct: number;
@@ -332,7 +333,10 @@ async function projectCards(settings:FinanceSettings, limitations:string[], sync
       remainingBudget:budget?Math.round((r.budgetRemaining-r.committed)*100)/100:null,
       projectedGrossProfit:r.projectedGrossProfit,dataComplete:ready&&net!==null
     };
-    const status=projectHealth(base,settings);
+    const netTarget=v.target?.pct??20;
+    const status=projectHealth({...base,projectedMarginPct:netMargin,targetMarginPct:netTarget,projectedGrossProfit:net??0},settings);
+    if(v.target?.excess)issues.push("Costs above the "+netTarget+"% target limit by $"+v.target.excess.toFixed(2)+".");
+    if(v.target?.conflict)issues.push("Review the contract against the planning worksheet.");
     const bad=v.warnings.filter(w=>w.level==="bad").map(w=>w.text);
     const health:HealthLabel=bad.length?"ACTION REQUIRED":issues.length&&status.health==="ON TRACK"?"WATCH":status.health;
     const healthReasons=[...bad,...status.reasons.filter(x=>health==="ON TRACK"||x!=="Budget and margin within limits")];
@@ -345,6 +349,7 @@ async function projectCards(settings:FinanceSettings, limitations:string[], sync
       invoiced:r.invoiced,paymentsReceived:r.collected,customerBalance:r.remainingToCollect,
       outstandingInvoices:r.outstanding,outstandingBills:r.unpaidCost,
       ...base,health,healthReasons,problems:issues,p5Labor:v.labor.amount,
+      netTarget,costLimit:v.target?.limit,roomAfterForecast:v.target?.variance,targetBasis:v.target?.basis,excess:v.target?.excess,
       overhead:net===null?null:r.companyCost,projectedNet:net,netMargin
     };
   });

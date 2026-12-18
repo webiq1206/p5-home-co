@@ -136,8 +136,9 @@ export function renderDailyReport(
       `  Collected ${moneyCents(p.paymentsReceived)} | Customer balance ${moneyCents(p.customerBalance)} | Open invoices ${moneyCents(p.outstandingInvoices)} | Open bills ${moneyCents(p.outstandingBills)}`,
     );
     lines.push(
-      `  Projected gross margin ${p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "%"} vs goal ${p.targetMarginPct}% - ${p.healthReasons.join("; ")}`,
+      `  Projected gross margin ${p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "%"} ${p.netTarget==null?"vs goal "+p.targetMarginPct+"%":"· internal net target "+p.netTarget+"%"} - ${p.healthReasons.join("; ")}`,
     );
+    if(p.netTarget!=null)lines.push(`  ${p.targetBasis??"Internal plan"} · Total cost limit ${p.costLimit==null?"pending":moneyCents(p.costLimit)} · Room after forecast ${p.roomAfterForecast==null?"pending":moneyCents(p.roomAfterForecast)}`);
     if(p.p5Labor!==undefined)lines.push(`  P5 labor in budget ${moneyCents(p.p5Labor)} | Additional office and fixed costs ${p.overhead==null?"pending":moneyCents(p.overhead)} | Forecast net ${p.projectedNet==null || p.netMargin==null?"pending":moneyCents(p.projectedNet)+" ("+p.netMargin.toFixed(2)+"%)"}`);
     for (const problem of p.problems) lines.push(`  ! ${problem}`);
   }
@@ -252,7 +253,8 @@ ${kv("Collected", moneyCents(p.paymentsReceived))}${kv("Cust. balance", moneyCen
 </tr><tr>
 ${kv("Open invoices", moneyCents(p.outstandingInvoices))}${kv("Open bills", moneyCents(p.outstandingBills))}
 </tr><tr>
-${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "% (goal " + p.targetMarginPct + "%)")}${kv("Gross profit",p.projectedMarginPct===null?"pending":moneyCents(p.projectedGrossProfit))}
+${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + (p.netTarget==null?"% (goal " + p.targetMarginPct + "%)":"%"))}${kv("Gross profit",p.projectedMarginPct===null?"pending":moneyCents(p.projectedGrossProfit))}
+${p.netTarget==null?"":`</tr><tr>${kv("Internal net target",p.netTarget+"%")}${kv("Total cost limit",p.costLimit==null?"pending":moneyCents(p.costLimit))}</tr><tr>${kv("Basis",p.targetBasis??"Internal plan")}${kv("Room after forecast",p.roomAfterForecast==null?"pending":moneyCents(p.roomAfterForecast))}`}
 ${p.p5Labor===undefined?"":`</tr><tr>${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Additional office and fixed costs",p.overhead==null?"pending":moneyCents(p.overhead))}</tr><tr>${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
 </tr></table>
 <div style="margin:8px 0 0;font-size:12px;color:#343934">${esc(p.healthReasons.join("; "))}</div>

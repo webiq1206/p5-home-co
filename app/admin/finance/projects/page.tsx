@@ -54,6 +54,7 @@ function arrange(list: ProjectView[], s: Search): ProjectView[] {
     if (q && ![p.head.name, p.head.p5Id, p.head.division, p.head.status].some((t) => t.toLowerCase().includes(q))) return false;
     if (s.show === "attention") return p.health !== "good";
     if (s.show === "over") return p.result.revisedBudget > 0 && p.result.budgetVariance < 0;
+    if (s.show === "limit") return !!p.target?.excess;
     if (s.show === "short") return p.coverage.short;
     return true;
   });
@@ -111,6 +112,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <div><dt>Unbilled contracts</dt><dd>{usd(sum(p=>p.result.remainingToBill),true)}</dd></div>
           <div><dt>Cost budgets ready</dt><dd>{verified} of {all.length}</dd></div>
         </dl>
+        <p>Internal profit target · 20% or higher after office costs. <Link className="fd-link" href="?show=limit">{all.filter(p=>p.target?.excess).length} over the cost limit</Link></p>
         <a href="/admin/finance/cash-forecast">Run a what-if forecast</a>
         <div id="intuit-access" style={{scrollMarginTop:120}}>
           {notice&&<p role="status" className="jb-neg">{notice}</p>}
@@ -137,7 +139,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <label className="app-label">Show
             <select className="app-input" name="show" defaultValue={search.show ?? ""}>
               <option value="">Open jobs</option><option value="attention">Needing a look</option>
-              <option value="over">Over budget</option><option value="short">Short of cash</option><option value="all">Finished jobs too</option>
+              <option value="limit">Above target cost limit</option><option value="over">Over budget</option><option value="short">Short of cash</option><option value="all">Finished jobs too</option>
             </select>
           </label>
           <label className="app-label">Order
@@ -156,7 +158,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <h3>No jobs to show</h3>
           <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
-      ) : projects.map(({ head: h, result: r, coverage, health, warnings, linesWithoutBudget }) => {
+      ) : projects.map(({ head: h, result: r, target:t, coverage, health, warnings, linesWithoutBudget }) => {
         const ready=!!r.revisedBudget&&!linesWithoutBudget;
         const over = r.revisedBudget > 0 && r.budgetVariance < 0;
         return (
@@ -171,6 +173,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               <Stat label="Budget" value={!ready ? "Needs review" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
               <Stat label="Cash to next payment" value={!ready?"Unknown":coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
             </div>
+            {t && <p><Link className="fd-link" href={`/admin/finance/projects/${h.id}?tab=costs#target`}>{t.pct}% internal target</Link> · {t.basis}
+              {t.limit!==null && <> · {usd(t.limit,true)} total cost limit{t.excess?" · "+usd(t.excess,true)+" over":t.variance===null?" · Planning only":" · Within target"}</>}</p>}
             {ready&&<Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />}
             <p className="app-muted">{usd(r.collected,true)} received · {usd(r.outstanding,true)} open</p>
             <div className="app-btns">

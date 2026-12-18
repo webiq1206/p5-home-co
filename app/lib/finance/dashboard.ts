@@ -7,6 +7,7 @@ import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
  */
 
 import { budgetMargin } from "./overhead.ts";
+import { costTarget,internalTarget,type CostTarget } from "./cost-target.ts";
 import { readTradePlan, type TradePlan } from "./trade-plan.ts";
 import { officePlan, officeAllocation, type OfficePlan } from "./office-budget.ts";
 import {projectBooks,type SalesDoc} from "./project-books.ts";
@@ -35,7 +36,7 @@ export type ProjectHead = {
   id: number; p5Id: string; name: string; division: string; projectType: string; status: string;
   qboCustomerId: string | null; scopeProjectId: number | null; jobClass: string | null;
   contract: number; originalBudget: number; currentBudget: number; etc: number | null;
-  targetGrossPct: number | null; targetNetPct: number | null;
+  contractType?:string; targetGrossPct: number | null; targetNetPct: number | null;
   ownerLaborBudget?: number; office?:OfficePlan|null; tradeDraft?:TradePlan|null;
   otherCostRate: number | null; otherCostAmount: number | null;
   plannedStart: string | null; plannedCompletion: string | null;
@@ -81,6 +82,7 @@ export type ChangeOrderView = {
 };
 
 export type ProjectView = {
+  target?:CostTarget;
   head: ProjectHead;
   result: ProjectResult;
   lines: BudgetLineView[];
@@ -101,7 +103,7 @@ export type ProjectView = {
   books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
-const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
+const HEAD_COLS = `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
   contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, target_gp_pct, target_net_pct,
   other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.tradeDraft.' || p5_project.id::text) AS trade_draft,
@@ -113,7 +115,7 @@ type HeadRow = Record<string, string | null> & { etc_updated_at: Date | null };
 function head(r: HeadRow): ProjectHead {
   return {
     id: n(r.id), p5Id: r.p5_id ?? "", name: r.name ?? "", division: r.division ?? "",
-    projectType: r.project_type ?? "", status: r.status ?? "",
+    projectType: r.project_type ?? "", contractType:r.contract_type??"", status: r.status ?? "",
     qboCustomerId: r.qbo_customer_id, scopeProjectId: r.scope_project_id === null ? null : n(r.scope_project_id),
     jobClass: r.job_class, contract: n(r.contract_amount), originalBudget: n(r.original_budget),
     currentBudget: n(r.current_budget), etc: r.etc_updated_at ? n(r.etc_amount) : null,
@@ -364,7 +366,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings): P
     estimateToComplete: h.etc??importedRemaining,
     invoiced: rev.invoiced, collected: rev.collected,
     otherCostRate: 0, officeAdjustment: allocation?.adjustment ?? null, otherCostAmount: h.otherCostAmount ?? 0,
-    targetGrossPct: h.targetGrossPct, targetNetPct: h.targetNetPct,
+    targetGrossPct: null, targetNetPct: internalTarget(h.targetNetPct),
   });
 
   if(books)result.outstanding=books.outstanding/100;
@@ -401,7 +403,14 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings): P
   });
 
   const invalidLabor = labor.invalid || labor.salary > result.revisedBudget || (allocation?.credit ?? 0) > result.estimateAtCompletion;
-  if (invalidLabor) result.projectedNetPct = null;
+  const target=costTarget({
+    contract:result.revisedContract,contractType:h.contractType,target:h.targetNetPct,office:h.office,
+    draft:h.tradeDraft,fixed:h.otherCostAmount??0,posted:result.actualCost,committed:result.committed,
+    forecast:invalidLabor||result.projectedNetPct===null||lines.some(l=>l.budget===null)?null:
+      roundMoney(result.estimateAtCompletion+result.companyCost),
+    baseline:roundMoney(result.revisedBudget+result.companyCost)
+  });
+  if (target.forecast===null) result.projectedNetPct = null;
   const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, result.revisedBudget, result.companyCost);
   const warnings = marginWarnings(result);
   if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:h.office?.draft?"Office hours are in draft. Check the three internal lines on Costs.":"Review hours and payroll already in the budget on Costs before using the job margin."});
@@ -415,6 +424,10 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings): P
     warnings.unshift({level:"watch",text:"Cost budget incomplete. Review QuickBooks line items before using margins."});
   }
   if(books?.native&&Date.now()-Date.parse(books.native.updated)>36*3600000)warnings.unshift({level:"watch",text:"QuickBooks project budget is over 36 hours old. Refresh the linked budget."});
+  if (target.conflict) warnings.unshift({level:"watch",text:"Contract and worksheet prices differ. Review approved changes before relying on the margin."});
+  if (target.excess) warnings.unshift({level:target.variance!==null && (result.projectedNetPct??100)<15?"bad":"watch",
+    text:(target.variance!==null?"Forecast costs":"Known costs with planned office hours")+" exceed the "+target.pct+"% target limit by "+
+      target.excess.toLocaleString("en-US",{style:"currency",currency:"USD"})+"."});
   if (coverage.short && result.remainingCost + result.unpaidCost > 0) {
     warnings.push({ level: "watch", text: "This job does not have the cash to reach its next customer payment." });
   }
@@ -422,7 +435,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings): P
     head: h, result, books, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
     warnings, health: healthOf(warnings), laborHours: cost.hours,
     linesWithoutBudget: lines.filter((l) => l.budget === null).length,
-    allocation, labor, plan,
+    target, allocation, labor, plan,
   };
 }
 

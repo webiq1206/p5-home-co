@@ -218,7 +218,7 @@ test("warnings fire below target, near the 15% floor, under it and at a loss", (
   assert.deepEqual(at(20), []);
   assert.equal(healthOf(at(20)), "good");
   assert.match(at(17.5)[0].text, /within 3 points of the 15% floor/);
-  assert.ok(at(17.5).some((w) => /below the 18\.0% this job was priced to/.test(w.text)));
+  assert.ok(at(17.5).some((w) => /below the internal target of 18\.0%/.test(w.text)));
   assert.equal(healthOf(at(17.5)), "watch");
   assert.match(at(14.9)[0].text, /under the 15% floor/);
   assert.equal(healthOf(at(14.9)), "bad");

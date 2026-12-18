@@ -101,6 +101,7 @@ export default async function ProjectPage({ params, searchParams }: {
   const r = v.result;
   const h = v.head;
   const pid = h.id;
+  const t=v.target;
   const review=h.tradeDraft?tradeReview(h.tradeDraft):null;
   const filtered = Boolean(search.q || search.show || search.sort);
   const shown = visible(v.lines, search);
@@ -141,6 +142,24 @@ export default async function ProjectPage({ params, searchParams }: {
         ))}
       </nav>
 
+      {t && (tab==="lines"||tab==="summary"||tab==="costs") && <section className="app-card" id="target" data-keep>
+        <h2>Internal target · {t.pct}% after office costs</h2>
+        {t.price===null?<p>{t.basis}. Set a fixed scope and price before applying a dollar limit. Deposits and spending caps stay out of profit.</p>:<>
+          <p className="app-muted">{t.basis} · {usd(t.price,true)}. This spending limit leaves client pricing and the approved budget intact.</p>
+          <div className="fd-grid fd-grid-3">
+            <Stat label="Target profit" value={usd(t.profit,true)}/>
+            <Stat label="Total cost limit" value={usd(t.limit,true)}/>
+            <Stat label={t.draft?"Draft office recovery":"Office recovery"} value={usd(t.office,true)} note="Payroll and overhead included once"/>
+            <Stat label="Limit for all other work" value={usd(t.other,true)} note={t.fixed?usd(t.fixed,true)+" in fixed costs also reserved":"Includes field labor at its own cost"}/>
+            <Stat label="Posted and committed" value={usd(t.booked,true)}/>
+            <Stat label={t.variance===null?"Room after known costs":"Room after forecast"} value={usd(t.variance??t.remaining,true)} tone={t.excess?"bad":undefined}/>
+          </div>
+          {t.conflict&&<p>Check the difference between the signed contract and the worksheet before using this target.</p>}
+          {t.forecast!==null?<p>All-in forecast {usd(t.forecast,true)}. {t.excess?usd(t.excess,true)+" in cost savings needed.":"Forecast meets target."} Room against the current budget including office costs {usd(t.baseRoom,true)}.</p>:
+            <p>Planning only. {t.missing!=null?t.missing+" unpriced trade lines. ":""}The larger of worksheet costs and booked costs ({usd(t.used,true)}) is counted once. Check for separate charges before committing funds. Remaining room is an upper bound.</p>}
+        </>}
+        <Link className="fd-link" href={here+"?tab=costs#office"}>Review hours and trade costs</Link>
+      </section>}
       {tab === "lines" && <JobBooks view={v} filter={search.show}/>}
       {tab === "summary" && (
         <>
@@ -158,7 +177,7 @@ export default async function ProjectPage({ params, searchParams }: {
             <p className={`fd-hero${r.projectedNetProfit < 0 || (r.projectedNetPct !== null && r.projectedNetPct < 15) ? " fd-hero-bad" : ""}`}>{usd(r.projectedNetProfit,true)}</p>
             <p className="app-muted">
               Expected after office payroll and overhead, {r.projectedNetPct?.toFixed(2)}% of the price.
-              {r.targetNetPct === null ? " The floor is 15%." : ` It was priced to make ${pct(r.targetNetPct)}; the floor is 15%.`}
+              {r.targetNetPct === null ? " The floor is 15%." : ` The internal target is ${pct(r.targetNetPct)}. The floor is 15%.`}
             </p>
             <ul className="fd-fall">
               <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
@@ -619,8 +638,8 @@ export default async function ProjectPage({ params, searchParams }: {
               <Field label="Total budget" name="originalBudget" value={h.currentBudget || h.originalBudget} hint="Only used when there are no budget lines" />
               <Field label="Type of job" name="projectType" value={h.projectType} />
               <Field label="Cost still to come" name="etc" value={h.etc} hint="Only used when there are no budget lines" />
-              <Field label="Profit target before overhead, %" name="targetGrossPct" value={h.targetGrossPct} />
-              <Field label="Profit target after overhead, %" name="targetNetPct" value={h.targetNetPct} />
+              <Field label="Historical gross target, %" name="targetGrossPct" value={h.targetGrossPct} />
+              <Field label="Higher internal target, % (minimum 20%)" name="targetNetPct" value={t?.pct??h.targetNetPct} />
               <input type="hidden" name="otherCostPct" value={h.otherCostRate===null?"":Math.round(h.otherCostRate*10000)/100}/>
               <p className="fd-wide">Use <Link href={here+"?tab=costs#office"}>office hours on Costs</Link> to plan payroll and overhead. Legacy percentages are excluded.</p>
               <Field label="Total salary already in direct costs, $" name="ownerLabor" value={h.ownerLaborBudget || null}

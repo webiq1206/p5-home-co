@@ -22,3 +22,10 @@ test("daily report marks missing net as pending and supports previously saved sn
   assert.match(m.html??"",/pending/);assert.match(m.text??"",/Forecast net pending/);
   assert.doesNotMatch(message({...p,p5Labor:undefined}).text??"",/NaN|undefined/);
 });
+test("daily report compares new jobs to a net target without claiming a gross target",()=>{
+  const m=message({...job,targetMarginPct:45,netTarget:20,costLimit:4000,roomAfterForecast:-652.21,targetBasis:"Net contract"});
+  for(const body of [m.text,m.html]){
+    for(const value of ["20%","$4,000.00","652.21","Net contract"])assert.ok(body?.includes(value),value);
+    assert.doesNotMatch(body??"",/goal 45%/);
+  }
+});
