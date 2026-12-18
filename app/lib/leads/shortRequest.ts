@@ -2,7 +2,7 @@
  * The two shapes of the short quote form, checked the same way by the browser
  * and by /api/leads/short-request.
  *
- * - A request: name, phone and a note about the work. Photos, email, how to
+ * - A request: name, phone and a chosen service or a note about the work. Photos, email, how to
  *   reach them and the type of project are optional.
  * - A callback ("Have us call you"): name and phone, plus an optional best
  *   time to call. It travels the same lead pipeline, marked as a callback in
@@ -15,6 +15,7 @@
  * Pure on purpose: no React, no database, so tests can run it directly.
  */
 
+import { brandForProject } from "../../quote/options.ts";
 import { normalizeEmail, normalizePhone } from "./normalize.ts";
 
 export const CONTACT_PREFERENCES = [
@@ -94,7 +95,7 @@ export function readShortRequest(get: (key: string) => unknown): ShortRequestChe
   if (!phone || !normalizePhone(phone)) return { ok: false, field: "phone", error: SHORT_REQUEST_ERRORS.phone };
   if (email && !normalizeEmail(email)) return { ok: false, field: "email", error: SHORT_REQUEST_ERRORS.emailInvalid };
   if (!email && contactPreference === "email") return { ok: false, field: "email", error: SHORT_REQUEST_ERRORS.emailMissing };
-  if (kind === "request" && !note) return { ok: false, field: "note", error: SHORT_REQUEST_ERRORS.note };
+  if (kind === "request" && !note && brandForProject(project) === "P5 Home Co") return { ok: false, field: "note", error: SHORT_REQUEST_ERRORS.note };
 
   return {
     ok: true,

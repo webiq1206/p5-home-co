@@ -14,8 +14,18 @@ test("the guided list covers every routable quote type, with five matching house
   const pins = GUIDE_WORK.filter(item => item.pin);
   assert.deepEqual(pins.map(item => brandForProject(item.project)), teams);
   assert.deepEqual(pins.map(item => item.pin!.number), ["01", "02", "03", "04", "05"]);
+  assert.deepEqual(pins.map(item => item.label), ["New construction", "Remodeling", "Cabinets & built-ins", "Repairs & installs", "ADUs & conversions"]);
+  for (const { pin, label } of pins) {
+    const title = pin!.number + " · " + label.replaceAll("&", "&amp;");
+    assert.ok(home.content.includes('aria-label="' + title + '" aria-pressed="false"'));
+    assert.ok(home.content.includes(">" + title + "</option>"));
+  }
+  assert.ok(home.content.includes('/quote?service=unsure#request-form'));
+  assert.equal(pins[1].estimate, null);
+  assert.equal(pins[2].estimate, null);
   for (const item of GUIDE_WORK) {
-    assert.ok(BRAND_CONFIGS.p5.projects.includes(item.estimate));
+    if (item.estimate) assert.ok(BRAND_CONFIGS.p5.projects.includes(item.estimate));
+    else assert.ok(["Remodeling", "Cabinets & built-ins"].includes(item.label));
     const scope = quoteScope(item.project);
     assert.equal(scope.team, brandForProject(item.project));
     assert.equal(scope.lead, item);
@@ -53,4 +63,19 @@ test("both kinds of request carry both projects, with one responsible team", () 
   }
   assert.equal(quoteScope("Bathroom vanity", "Kitchen remodel").team, "Boise Remodeling Co");
   assert.equal(quoteScope("Garage conversion", "New custom home").team, "Boise Construction Co");
+});
+
+test("name and phone suffice only when the request already identifies the work", () => {
+  for (const project of [...GUIDE_WORK.map(item => item.project), "", "unknown", "Something else, or I am not sure"]) {
+    const data = new Map(Object.entries({ name: "Fixture", phone: "2085550102", project }));
+    const checked = readShortRequest(key => data.get(key) ?? null);
+    if (brandForProject(project) === "P5 Home Co") {
+      assert.ok(!checked.ok);
+      assert.equal(checked.field, "note");
+    } else {
+      assert.ok(checked.ok);
+      assert.equal(checked.value.note, null);
+      assert.ok(shortRequestSummary(checked.value).includes(project));
+    }
+  }
 });

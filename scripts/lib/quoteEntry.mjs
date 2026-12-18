@@ -6,8 +6,8 @@ export const isPublicQuotePath = path => path === '/estimate' || path === '/quot
 /** Exercise the current public quote form without sending a request. The caller
  * supplies a fresh context with all business/third-party traffic blocked.
  * Owner, 1 November (form v2) and 11 November (clean layout): one short screen
- * that leads the page and shows only what we need to call back: "What can we
- * help with?", name and phone. Project address, email and "How should we reach you?" sit behind
+ * that leads the page and asks for name, phone and an optional note when
+ * the service is known. Project address, email and "How should we reach you?" sit behind
  * one quiet text toggle; a call link and "Have us call you" share one muted
  * line under the send button. No step indicator, tabs or footnote.
  * Files, project type, address and timing are Step 2, after a request is sent. */
@@ -16,7 +16,7 @@ export async function verifyQuoteEntry(page, path) {
   const form = page.locator('form#request-form');
   await form.waitFor();
   await page.locator('form#request-form[data-ready]').waitFor();
-  const note = form.getByLabel('What can we help with?',{exact:true});
+  const note = form.locator('textarea[name=note]');
   // The general P5 entry starts with the house. Service-specific landings
   // still open directly on their form. Check the complete arrival view of each.
   const guided = path === '/quote' || path === '/estimate';
@@ -27,6 +27,7 @@ export async function verifyQuoteEntry(page, path) {
     assert.ok(await guide.locator('img').evaluate(el => el.complete && el.naturalWidth > 0));
     const proceed = guide.locator('a[href="#request-form"]');
     assert.ok(await proceed.evaluate(el => scrollY <= 1 && el.getBoundingClientRect().bottom <= innerHeight));
+    assert.equal(await note.evaluate(el=>el.required),true);
     await pins.first().click();
     assert.equal(await guide.getByLabel('Choose your project', {exact:true}).inputValue(), 'New custom home');
     assert.equal(await form.locator('input[name=project]').inputValue(), 'New custom home');
@@ -34,6 +35,8 @@ export async function verifyQuoteEntry(page, path) {
     await proceed.click();
     await page.waitForFunction(() => location.hash === '#request-form' && document.activeElement?.matches('#request-form h2'));
   }
+  assert.equal(await note.evaluate(el=>el.required),false);
+  assert.equal(await form.getByLabel('Project details (optional)',{exact:true}).count(),1);
   // First field and submit control must fit at the form destination.
   assert.ok(await note.evaluate(el=>{const r=el.getBoundingClientRect(),h=document.querySelector('[data-family-header]')?.getBoundingClientRect().bottom??0,t=el.form.querySelector('h2').getBoundingClientRect();return t.top>=h-1&&r.bottom<=innerHeight;}),'Quote heading and first field must be on the first screen');
   assert.equal(await page.evaluate(()=>document.activeElement?.matches('input,textarea,select')??false),false,'No field takes focus on arrival');
@@ -43,8 +46,8 @@ export async function verifyQuoteEntry(page, path) {
   const send = form.getByRole('button',{name:'Send my request',exact:true});
   // The whole empty form, heading through send button, fits the first screen.
   assert.ok(await send.evaluate((el,hasGuide)=>(hasGuide||scrollY<=1)&&el.getBoundingClientRect().bottom<=innerHeight,guided),'Heading through send button fit the first screen');
-  // Field order on the one screen: what we can help with, name, phone, then the optional address and email. No file field on Step 1.
-  assert.deepEqual(await form.evaluate(f=>[...f.querySelectorAll('textarea[name=note],input[type=file],input[name=name],input[name=phone],input[name=address],input[name=email]')].map(el=>el.name||el.type)),['note','name','phone','address','email']);
+  // Field order on the one screen: name, phone, project details, then the optional address and email. No file field on Step 1.
+  assert.deepEqual(await form.evaluate(f=>[...f.querySelectorAll('textarea[name=note],input[type=file],input[name=name],input[name=phone],input[name=address],input[name=email]')].map(el=>el.name||el.type)),['name','phone','note','address','email']);
   assert.equal(await form.locator('.attach-tile').count(),0,'No attachment tile on Step 1');
   // Clean layout: no step indicator, no tabs and no footnote under the button.
   assert.equal(await form.locator('[data-quote-steps], .quote-form-steps, .quote-form-next, [role=tablist]').count(),0,'No step indicator, tabs or footnote');
@@ -56,13 +59,13 @@ export async function verifyQuoteEntry(page, path) {
   assert.ok(await options.evaluate(el=>[el,el.querySelector('summary')].every(node=>{const c=getComputedStyle(node);return parseFloat(c.borderTopWidth)+parseFloat(c.borderBottomWidth)+parseFloat(c.borderLeftWidth)+parseFloat(c.borderRightWidth)===0&&c.backgroundColor==='rgba(0, 0, 0, 0)'&&c.boxShadow==='none';})),'The optional toggle must not be boxed');
   assert.equal(await email.isVisible(),false,'Email is hidden until the dropdown is opened');
   assert.equal(await form.getByRole('radio',{name:'Text',exact:true}).isVisible(),false,'Reach choices are hidden until the dropdown is opened');
-  assert.deepEqual(await form.evaluate(f=>[...f.querySelectorAll('textarea,input:not([type=hidden]):not([tabindex="-1"]),select')].filter(el=>el.checkVisibility()).map(el=>el.name)),['note','name','phone']);
+  assert.deepEqual(await form.evaluate(f=>[...f.querySelectorAll('textarea,input:not([type=hidden]):not([tabindex="-1"]),select')].filter(el=>el.checkVisibility()).map(el=>el.name)),['name','phone','note']);
   // An empty send names each problem in plain words and focuses the first one; nothing is sent.
   await send.click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'note');
-  assert.equal(await note.getAttribute('aria-invalid'),'true');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'name');
+  assert.equal(await note.getAttribute('aria-invalid'),null);
   const errors = await form.innerText();
-  for (const message of [/Describe the work\./,/Enter your name\./,/Enter a number\./]) assert.match(errors, message);
+  for (const message of [/Enter your name\./,/Enter a number\./]) assert.match(errors, message);
   await note.fill('Synthetic navigation check. '+ 'LongUnbrokenMaterialSpecification'.repeat(20));
   assert.equal(await note.getAttribute('aria-invalid'),null);
   await name.fill('Synthetic Navigation Check');

@@ -257,7 +257,11 @@ test("every public quote option is either a HubSpot value or explicitly omitted"
   const source = readFileSync(new URL("../app/quote/options.ts", import.meta.url), "utf8");
   const block = source.slice(source.indexOf("export const PROJECT_OPTIONS"), source.indexOf("] as const;"));
   const values = [...block.matchAll(/value:\s*"([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(hubspotProjectType("Remodeling"), "remodel");
+  assert.equal(hubspotProjectType("ADUs and conversions"), "adu");
   assert.deepEqual(values, [
+    "Remodeling",
+    "ADUs and conversions",
     "Kitchen remodel",
     "Bathroom remodel",
     "Whole-home remodel",

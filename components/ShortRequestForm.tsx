@@ -13,7 +13,7 @@ import { PROJECT_OPTIONS, brandForProject } from "../app/quote/options.ts";
 import { clearQuoteDraft, readQuoteDraft, saveQuoteDraft } from "../app/quote/draftStorage.ts";
 import { saveQuoteReceipt } from "../app/quote/thanksState.ts";
 import { QuoteGuide } from "../app/quote/QuoteGuide";
-import { quoteScope } from "../app/quote/projectGuide";
+import { quoteScope, serviceById } from "../app/quote/projectGuide";
 import ThanksQuestions from "../app/quote/ThanksQuestions";
 import TrackedPhoneLink from "../app/quote/TrackedPhoneLink";
 import { captureAttribution } from "../lib/p5/browserAttribution.ts";
@@ -68,7 +68,7 @@ type Draft = {
 };
 
 /** Top to bottom, the order errors are checked and focused in. */
-const FIELD_ORDER: readonly Field[] = ["note", "name", "phone", "email"];
+const FIELD_ORDER: readonly Field[] = ["name", "phone", "note", "email"];
 
 type RequestKey = { id: number; token: string };
 
@@ -126,7 +126,7 @@ function readDraft(defaultProject?: string): Draft {
       address: str(saved.address),
       reach: saved.reach ? contactPreferenceFrom(saved.reach) : DEFAULT_REACH,
       project: fresh.project,
-      primary: knownProject(saved.primary),
+      primary: defaultProject ? "" : knownProject(saved.primary),
       additional: knownProject(saved.additional),
       optionsOpen: typeof saved.optionsOpen === "boolean" ? saved.optionsOpen : undefined,
       bestTime: (BEST_TIMES as readonly string[]).includes(str(saved.bestTime)) ? str(saved.bestTime) : BEST_TIMES[0],
@@ -144,7 +144,7 @@ function fieldError(field: Field, draft: Draft): string | null {
     return normalizePhone(draft.phone) ? null : "Enter all 10 digits.";
   }
   if (draft.mode === "callback") return null;
-  if (field === "note") return draft.note.trim() ? null : "Describe the work.";
+  if (field === "note") return draft.note.trim() || brandForProject(draft.primary || draft.project) !== "P5 Home Co" ? null : "Describe the work.";
   if (field === "email") {
     const email = draft.email.trim();
     if (!email) return draft.reach === "email" ? "Enter your email address." : null;
@@ -205,8 +205,8 @@ type Done = {
  * look cluttered. It needs to look very clean."). Nothing sits in the form but
  * fields, one button and one quiet line.
  *
- * Before sending, top to bottom: the heading, "What can we help with?", name
- * and phone (side by side from 640px), one quiet text toggle ("Add address,
+ * Before sending: the heading, name and phone, a note (optional when a service
+ * is selected), one quiet text toggle ("Add address,
  * email or contact preference (optional)") that opens the project address, the
  * email field and "How should we reach you?" inline, the send button, one muted line ("Prefer to talk?
  * Call ... or have us call you.") and "No obligation." with the privacy link.
@@ -274,6 +274,19 @@ export function ShortRequestForm({
   // reading it during render would make the server and client HTML differ.
   useEffect(() => {
     const restored = readDraft(defaultProject);
+    // Only public service identifiers are allowed in the link. The homeowner’s
+    // description stays in this tab and is merged by the planner import below.
+    const incoming = new URL(location.href);
+    const choice = incoming.searchParams.get("service");
+    const service = guided ? serviceById(choice) : undefined;
+    const fromHouse = guided && (Boolean(service) || choice === "unsure");
+    if (fromHouse) {
+      const additional = serviceById(incoming.searchParams.get("also"));
+      restored.primary = service?.project ?? "";
+      restored.additional = service && additional !== service ? additional?.project ?? "" : "";
+      restored.mode = "request";
+      restored.optionsOpen = false;
+    }
     let planImported = false;
     let planError: string | null = null;
     if (location.hash === "#review-plan" && id === "request-form") {
@@ -297,8 +310,10 @@ export function ShortRequestForm({
             restored.mode = "request";
             planImported = true;
             if (guided) {
-              restored.primary = restored.project;
-              restored.additional = "";
+              if (!fromHouse) {
+                restored.primary = restored.project;
+                restored.additional = "";
+              }
               restored.project = "";
             }
             saveQuoteDraft(sessionStorage, restored);
@@ -312,6 +327,16 @@ export function ShortRequestForm({
       } catch { /* Continue with the existing draft when storage is unavailable. */ }
     }
     if (guided) restored.project = "";
+    if (fromHouse) {
+      try {
+        // Consume the choice once, so an edit survives a refresh.
+        saveQuoteDraft(sessionStorage, restored);
+        incoming.searchParams.delete("service");
+        incoming.searchParams.delete("also");
+        incoming.hash = id;
+        history.replaceState(history.state, "", incoming);
+      } catch { /* The URL remains a fallback when tab storage is unavailable. */ }
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from sessionStorage after hydration
     setDraft(restored);
     if (planError) setStatus(planError);
@@ -382,6 +407,7 @@ export function ShortRequestForm({
   const selectedProject = scope?.lead?.project || draft.project;
   const project = selectedProject || FALLBACK_PROJECT;
   const prefix = scope?.prefix ?? "";
+  const needsNote = brandForProject(selectedProject) === "P5 Home Co";
   const callback = draft.mode === "callback";
   const editingContact = hydrated && !callback && !done && optionsOpen;
 
@@ -498,7 +524,7 @@ export function ShortRequestForm({
       if (draft.bestTime !== BEST_TIMES[0]) body.set("best_time", draft.bestTime);
     } else {
       body.set("request_type", "request");
-      body.set("note", prefix + draft.note.trim());
+      if (prefix || draft.note.trim()) body.set("note", (prefix + draft.note.trim()).trim());
       body.set("email", draft.email.trim());
       body.set("address", draft.address.trim());
       body.set("contact_preference", draft.reach);
@@ -912,29 +938,6 @@ export function ShortRequestForm({
               <u>Change</u>
             </a>
           )}
-          {callback ? null : (
-            <>
-              <div className="quote-form-field">
-                <label htmlFor={ids.note}>What can we help with?</label>
-                <textarea
-                  id={ids.note}
-                  name="note"
-                  rows={3}
-                  required
-                  maxLength={4000 - prefix.length}
-                  placeholder={scope?.second ? "What would you like done for each project?" : scope?.first?.example ?? example ?? "What would you like done?"}
-                  value={draft.note}
-                  aria-invalid={errors.note ? true : undefined}
-                  aria-describedby={describe("note")}
-                  onChange={(event) => update({ note: event.target.value })}
-                  onBlur={onBlur("note")}
-                />
-                {error("note")}
-              </div>
-
-            </>
-          )}
-
           <div className="quote-form-pair">
           <div className="quote-form-field">
             <label htmlFor={ids.name}>Name</label>
@@ -974,6 +977,28 @@ export function ShortRequestForm({
             {error("phone")}
           </div>
           </div>
+
+          {!callback && (
+            <div className="quote-form-field">
+              <label htmlFor={ids.note}>
+                {needsNote ? "What can we help with?" : <>Project details <span className="quote-form-optional">(optional)</span></>}
+              </label>
+              <textarea
+                id={ids.note}
+                name="note"
+                rows={3}
+                required={needsNote}
+                maxLength={4000 - prefix.length}
+                placeholder={scope?.second ? "Anything we should know about either project?" : scope?.first?.example ?? example ?? "What would you like done?"}
+                value={draft.note}
+                aria-invalid={errors.note ? true : undefined}
+                aria-describedby={describe("note")}
+                onChange={(event) => update({ note: event.target.value })}
+                onBlur={onBlur("note")}
+              />
+              {error("note")}
+            </div>
+          )}
 
           {callback ? (
             <div className="quote-form-field">

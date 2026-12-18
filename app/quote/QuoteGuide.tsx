@@ -27,7 +27,7 @@ export function QuoteGuide({ scope, onChange, disabled, entryLabel }: Props) {
     <div id="quote-guide" tabIndex={-1} className="quote-guide" data-quote-guide="" data-family-bar-yield="">
       <div className="guide-intro">
         <h1>Where would you <em>start?</em></h1>
-        <p>Tap a number or use the list.</p>
+        <p>Tap a number or choose a service.</p>
       </div>
       <div className="guide-house" role="group" aria-label="Choose a project on the house">
         {/* The pins use the native aspect ratio of the same illustration as the homepage. */}
@@ -46,18 +46,23 @@ export function QuoteGuide({ scope, onChange, disabled, entryLabel }: Props) {
       <div className="guide-decision">
         <select aria-label="Choose your project" disabled={disabled} value={primary}
           onChange={event => choose(event.target.value)}>
-          <option value="">{entryLabel || "Choose your project"}</option>
-          {GUIDE_WORK.map(item => (
-            <option key={item.project} value={item.project}>
-              {item.pin ? item.pin.number + " · " : ""}{item.label}
-            </option>
-          ))}
+          <option value="">{entryLabel || "Choose a service"}</option>
+          <optgroup label="Services">
+            {GUIDE_WORK.filter(item => item.pin).map(item => (
+              <option key={item.project} value={item.project}>{item.pin?.number} · {item.label}</option>
+            ))}
+          </optgroup>
+          <optgroup label="Specific projects">
+            {GUIDE_WORK.filter(item => !item.pin).map(item => (
+              <option key={item.project} value={item.project}>{item.label}</option>
+            ))}
+          </optgroup>
           <option value="unsure">Something else or not sure</option>
         </select>
         <div id="quote-recommendation" role="status" aria-atomic="true">
           <h2>{lead ? team : "Not sure which to pick?"}</h2>
-          <p>{second ? "This team can lead. Include both projects in your note."
-            : lead?.hint ?? "Describe your project and we’ll find the right team."}</p>
+          <p>{second ? "One request covers both projects."
+            : lead?.hint ?? "Tell us what you need. We’ll find the right team."}</p>
         </div>
         <a ref={continueLink} className="button button-dark" href="#request-form"
           onClick={() => track("quote_guide_continue", { project: primary || "unsure", combined: Boolean(second) })}>
@@ -78,7 +83,7 @@ export function QuoteGuide({ scope, onChange, disabled, entryLabel }: Props) {
             </select>
           </details>
         )}
-        <a className="guide-estimate" data-cta="estimator" href={first && !second ? `/estimator?project=${first.estimate}` : "/estimator"}>
+        <a className="guide-estimate" data-cta="estimator" href={first?.estimate && !second ? `/estimator?project=${first.estimate}` : "/estimator"}>
           Get an instant estimate
         </a>
       </div>
