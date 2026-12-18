@@ -4,6 +4,7 @@
  * not left to the rendering layer (S151/S152).
  */
 
+import { invoiceReviewFields, visibleInvoice } from "./invoice-visibility.ts";
 import { query, queryOne } from "../db.ts";
 import {
   clientInvoiceView,
@@ -198,8 +199,9 @@ export async function clientPortalData(
   let invoices: InvoiceRecord[] = [];
   let billingReady = false;
   if (project.qbo_customer_id) {
-    const rows = await query<{
+    const ledger = await query<{
       qbo_id: string;
+      review: unknown;
       online: boolean;
       doc_number: string | null;
       txn_date: string | null;
@@ -207,14 +209,15 @@ export async function clientPortalData(
       total: string | null;
       balance: string | null;
     }>(
-      `SELECT qbo_id, doc_number, txn_date::text, due_date::text, total, balance,
+      `SELECT qbo_id, ${invoiceReviewFields} AS review, doc_number, txn_date::text, due_date::text, total, balance,
         (NULLIF(trim(raw #>> '{BillEmail,Address}'),'') IS NOT NULL AND
          ('true' IN (raw->>'AllowOnlineCreditCardPayment',raw->>'AllowOnlineACHPayment',raw->>'AllowOnlinePayment',raw->>'AllowIPNPayment')
            OR NULLIF(raw->>'InvoiceLink','') IS NOT NULL)) IS TRUE AS online
-       FROM qbo_txn WHERE txn_type = 'Invoice' AND customer_qbo_id = $1
+       FROM qbo_txn t WHERE txn_type = 'Invoice' AND customer_qbo_id = $1
        ORDER BY txn_date DESC`,
       [project.qbo_customer_id],
     );
+    const rows = ledger.filter((row) => visibleInvoice(row.review, row.qbo_id));
     // A missing balance cannot be treated as a paid invoice.
     billingReady =
       rows.length > 0 &&
