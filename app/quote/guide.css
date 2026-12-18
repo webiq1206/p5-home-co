@@ -1,4 +1,5 @@
 /* P5's general quote entry. Service links retain their direct request layout. */
+.quote-request[data-guided] { padding-top: var(--section-y-compact); }
 .quote-request[data-guided] .quote-request-main { display: contents; }
 .quote-request[data-guided] .quote-request-inner { gap: var(--section-y-compact) var(--grid-gap); }
 .quote-request[data-guided] .quote-request-aside { padding: 0; }
@@ -21,7 +22,7 @@
   letter-spacing: -.02em;
   max-width: none;
 }
-.quote-guide h1 em { color: var(--bronze-ink); }
+.quote-guide h1 em { color: var(--color-heading-accent); }
 .quote-guide p { margin: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.5; text-wrap: pretty; }
 .guide-house {
   grid-area: house;
@@ -144,6 +145,7 @@
   padding-block: 8px;
 }
 .quote-guide-edit u { flex-shrink: 0; color: var(--bronze-ink); }
+.quote-request[data-guided] .short-request-status { color: var(--error, #8a3b2f); margin: 0 0 8px; }
 
 @media (min-width: 640px) {
   .quote-guide { grid-template-areas: "intro intro" "house decision"; grid-template-columns: 1.4fr 1fr; column-gap: var(--grid-gap); }
@@ -152,7 +154,6 @@
   .guide-house button span { width: 40px; height: 40px; }
 }
 @media (min-width: 1024px) {
-  .quote-request[data-guided] { padding-top: var(--section-y-compact); }
   .quote-guide { grid-template-areas: "house intro" "house decision"; align-content: center; grid-template-rows: 1fr auto; column-gap: 48px; }
   .guide-intro { align-self: end; }
   .guide-house { align-self: center; }
@@ -167,12 +168,17 @@
   .guide-house button { height: 44px; }
   .guide-house button span { width: 32px; height: 32px; }
 }
-@media (max-width: 639px) and (max-height: 739px) {
+@media (max-width: 639px) and (max-height: 829px) {
   .guide-intro { margin-bottom: 12px; }
   #quote-recommendation { margin-block: 12px; }
   .guide-decision details { margin-top: 8px; }
-  .quote-guide { width: 100%; justify-self: center; max-width: max(264px, calc((100svh - 428px) * 1.5)); }
+  .quote-guide { width: 100%; justify-self: center; max-width: max(264px, calc((100svh - 448px) * 1.5)); }
   .guide-house button { height: 44px; }
+  /* Let the second choice take the hint's place on shorter screens. */
+  .guide-decision:has(details[open]) #quote-recommendation p { display: none; }
+  .guide-decision:has(details[open]) #quote-recommendation { margin-block: 8px; }
+  .guide-decision details { scroll-margin-bottom: 0; }
+  .guide-decision details select { margin-bottom: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .guide-house button span { transition: none; }
@@ -184,7 +190,8 @@
   #quote-recommendation { margin-block: 8px; }
   .guide-decision details { margin-top: 4px; }
   .guide-decision summary { min-height: 44px; }
-  .quote-request[data-guided] { padding-top: 12px; }
+  .guide-decision details select { margin-bottom: 0; }
+  .guide-house { max-width: max(228px, calc((100svh - 416px) * 1.5)); justify-self: center; }
   /* Keep the edit action next to the title when all validation hints are visible. */
   .quote-request[data-guided] .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) {
     display: grid;
@@ -210,7 +217,7 @@
   .quote-request[data-guided] .quote-guide-edit { margin-bottom: 8px; }
 }
 @media (min-width: 640px) and (max-height: 520px) {
-  .quote-request[data-guided] { padding-top: 12px; }
+  .guide-house { max-width: max(240px, calc((100svh - 184px) * 1.5)); justify-self: center; }
   .quote-guide {
     grid-template-areas: "intro decision" "house decision";
     align-items: start;
@@ -220,5 +227,22 @@
   .guide-intro h1 { font-size: var(--fs-h2); margin: 0; }
   .guide-intro p { display: none; }
   #quote-recommendation { margin-block: 8px; }
-  .guide-decision details { margin-top: 8px; }
+  .guide-decision details { margin-top: 8px; scroll-margin-bottom: 0; }
+  .guide-decision:has(details[open]) #quote-recommendation p { display: none; }
+  .guide-decision details select { margin-bottom: 4px; }
+  .quote-request[data-guided] .quote-form:not([data-form-mode="done"]):not([data-contact-edit]),
+  .quote-request[data-guided] [data-contact-edit] .quote-form-toggle-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    column-gap: 16px;
+    align-items: center;
+  }
+  .quote-request[data-guided] .quote-form > h2 { grid-area: 1 / 1; }
+  .quote-request[data-guided] .quote-guide-edit { grid-area: 1 / 2; }
+  .quote-request[data-guided] .quote-form > .quote-form-field { grid-area: 2 / 1; }
+  .quote-request[data-guided] .quote-form-pair { grid-area: 2 / 2; }
+  .quote-request[data-guided] .quote-form:not([data-contact-edit]) > .quote-form-toggle { grid-area: 3 / 1; }
+  .quote-request[data-guided] .short-request-submit { grid-area: 3 / 2; }
+  .quote-request[data-guided] .short-request-status { grid-area: 4 / 1 / auto / -1; }
+  .quote-request[data-guided] .quote-form-line { grid-column: 1 / -1; }
 }

@@ -318,7 +318,7 @@ export function ShortRequestForm({
     // New sessions remember the active view. Older drafts only have the fields.
     if (restored.optionsOpen !== undefined) setOptionsOpen(restored.optionsOpen);
     else if (restored.address.trim() || restored.email.trim() || restored.reach !== DEFAULT_REACH) setOptionsOpen(true);
-    if (planImported || (restored.optionsOpen && restored.mode === "request")) {
+    if (planImported || (guided && location.hash === `#${id}`) || (restored.optionsOpen && restored.mode === "request")) {
       window.requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
       });
@@ -1080,6 +1080,7 @@ export function ShortRequestForm({
           <input type="hidden" name="project" value={project} />
           <input type="hidden" name="request_type" value={callback ? CALLBACK_REQUEST : "request"} />
 
+          {guided && status && <p className="short-request-status" role="alert">{status}</p>}
           <button className="button button-dark short-request-submit" type="submit" disabled={pending} aria-busy={pending}>
             {pending ? "Sending" : callback ? "Request a call" : "Send my request"}
           </button>
@@ -1087,7 +1088,7 @@ export function ShortRequestForm({
           <p className="quote-form-line quote-form-legal">
             No obligation. <Link href="/legal/privacy">Privacy Policy</Link>
           </p>
-          {status && (
+          {!guided && status && (
             <p className="short-request-status" role="alert">
               {status}
             </p>
