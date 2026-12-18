@@ -29,6 +29,8 @@ export interface ProjectOption {
  * alphabetically, because the first few options carry most of the traffic.
  */
 export const PROJECT_OPTIONS: readonly ProjectOption[] = [
+  { value: "Remodeling", brand: "Boise Remodeling Co" },
+  { value: "ADUs and conversions", brand: "Boise ADU Co" },
   { value: "Kitchen remodel", brand: "Boise Remodeling Co" },
   { value: "Bathroom remodel", brand: "Boise Remodeling Co" },
   { value: "Whole-home remodel", brand: "Boise Remodeling Co" },

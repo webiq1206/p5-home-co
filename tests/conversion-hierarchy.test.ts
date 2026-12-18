@@ -107,7 +107,7 @@ test("hub pages keep call and chat, with one request entry below the hero", () =
   const emailAt = form.indexOf('name="email"');
   const reachAt = form.indexOf('name="contact_preference"');
   const submitAt = form.indexOf('type="submit"');
-  assert.ok(noteAt > -1 && nameAt > noteAt && phoneAt > nameAt && optionsAt > phoneAt);
+  assert.ok(nameAt > -1 && phoneAt > nameAt && noteAt > phoneAt && optionsAt > noteAt);
   assert.ok(emailAt > optionsAt && reachAt > emailAt && submitAt > reachAt, "Email and reach sit inside the Step 1 dropdown");
   const options = form.slice(form.lastIndexOf("<details", optionsAt), form.indexOf("</details>", optionsAt));
   assert.match(options, /open=\{optionsOpen\}/);
@@ -139,7 +139,10 @@ test("hub pages keep call and chat, with one request entry below the hero", () =
   assert.match(form, /What can we help with\?/);
   // Name and phone share one row from 640px up.
   const pairAt = form.indexOf('className="quote-form-pair"');
-  assert.ok(pairAt > noteAt && pairAt < nameAt && phoneAt < optionsAt);
+  assert.ok(pairAt > -1 && pairAt < nameAt && phoneAt < noteAt);
+  assert.match(form.slice(noteAt, optionsAt), /required=\{needsNote\}/);
+  assert.match(form.slice(nameAt, phoneAt), /required/);
+  assert.match(form.slice(phoneAt, noteAt), /required/);
   assert.match(css, /@media \(min-width: 640px\) \{\s*\.quote-form-pair \{ display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
   // The hero is sized against the small viewport (family-chrome.css), never 100vh under the header.
   assert.match(readFileSync("styles/family-chrome.css", "utf8"), /--fam-hero-available: calc\(100svh - var\(--header-height\)/);
@@ -177,7 +180,7 @@ test("hub pages keep call and chat, with one request entry below the hero", () =
   assert.match(form, /captureAttribution\(\)/);
 });
 
-test("the short form requires name, phone and a note; email and photos stay optional", () => {
+test("the short form requires name, phone and a service or note; email and photos stay optional", () => {
   // Owner, 1 November: the easiest form there is. The lead pipeline reaches
   // people by phone (validateInboundLead needs an email or a phone), so email
   // is required only when the visitor picks "Email me". The callback shape is
@@ -194,11 +197,12 @@ test("the short form requires name, phone and a note; email and photos stay opti
   // The toggle it sits behind already says "(optional)"; the tile does not repeat it.
   assert.match(tile, /<span className="attach-tile-label">\s*\{label\}\s*<\/span>/);
   assert.doesNotMatch(tile, /\(optional\)<|Optional\./);
-  // Inside the form "(optional)" marks only the three toggle summaries and the visible "Best time to call".
+  // Inside the form "(optional)" marks toggle summaries, the scoped note and best time to call.
   const marked = form.split("\n").filter((line) => /\(optional\)</.test(line)).map((line) => line.trim());
   assert.deepEqual(marked, [
     "<span id={ids.details}>Add photos, plans or details (optional)</span>",
     "<span>Answer two quick questions for us (optional)</span>",
+    '{needsNote ? "What can we help with?" : <>Project details <span className="quote-form-optional">(optional)</span></>}',
     'Best time to call <span className="quote-form-optional">(optional)</span>',
     "<span>Add address, email or contact preference (optional)</span>",
   ]);

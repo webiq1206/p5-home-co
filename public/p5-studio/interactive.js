@@ -220,24 +220,26 @@ function calculate(){
  }
  field('yield').textContent=result;
 }
+const houseServices=JSON.parse(host.dataset.house||'[]');
 function recommend(n){
- const action=['Plan my build','Plan my remodel','Design my kitchen','Build my repair list','Explore an ADU'][n];
- const [name,path]=teams[n];
- const why=['Start with your lot, a wish list and the floor area you have in mind.','For a full bathroom update, compare a hall bath with a primary suite.','If your layout works, begin with door finishes, hardware and the length of your cabinets.','Group a sticking door, loose gate and other small repairs into one visit.','Compare footprints and access for a private living space close to home.'][n];
- one('#why').textContent=why;one('#match').textContent=name;one('#go').textContent=action;
- if(field('room-select'))field('room-select').value=n;for(const b of all('[data-room],[data-pin]'))b.setAttribute('aria-pressed',String(+(b.dataset.room??b.dataset.pin)===n));
- one('#go').href=path+(n===1?'?room=bathroom':'')+'#studio';
- if(plan.room!=null||(!plan.idea&&!plan.fav.length))summary.push(name,why)
+ const service=houseServices[n];
+ const link=field('team-link');
+ link.hidden=!service;
+ if(service)link.href=teams[n][1];
+ one('#recommendation .line-label').hidden=!service;
+ field('match').textContent=service?teams[n][0]:'Not sure which to pick?';
+ field('why').textContent=service?.hint||'Tell us what you need. We’ll find the right team.';
+ field('room-select').value=service?n:-1;
+ for(const b of all('[data-room],[data-pin]'))b.setAttribute('aria-pressed',String(+(b.dataset.room??b.dataset.pin)===n));
+ if(service)summary.push(service.label,teams[n][0]);
 }
-// Handoff stays in this tab. Only bounded numeric options are offered to the
-// estimator. Notes enter a quote draft only on explicit request.
-const scopes = ['New custom home','Bathroom remodel','Custom cabinets or built-ins','Home repairs or handyman work','Accessory dwelling unit (ADU)','Kitchen remodel'];
 const repairs = ['Sticking door','Shelf installation','Faucet replacement','Small drywall patch'];
 function trades(){
- const main=plan.room||0, other=Number(value('second-trade'));
- const ids=other>=0&&other!==main?[main,other]:[main];
- const lead=[0,4,5,1,2,3].find(id=>ids.includes(id));
- return {ids,lead,project:scopes[lead]};
+ const main=plan.room, other=Number(value('second-trade')||-1);
+ const ids=Number.isInteger(main)&&houseServices[main]?[main]:[];
+ if(ids.length&&houseServices[other]&&other!==main)ids.push(other);
+ const lead=[0,4,1,2,3].find(id=>ids.includes(id));
+ return {ids,lead};
 }
 function optionIndex(id){return Number(value(id))||0}
 function transferOptions(project){
@@ -254,23 +256,29 @@ function addDetails(){
  if(brand===0){
   const {ids,lead}=trades();
   const other=field('second-trade');
-  if(other.value===String(ids[0])){other.value='-1';plan['second-trade']='-1'}
+  if(ids.length<2){other.value='-1';plan['second-trade']='-1'}
   for(const opt of other.options)opt.disabled=opt.value===String(ids[0]);
   const multi=ids.length===2;
-  field('go').hidden=multi;
-  const request=one('.study-plan [data-contact]');
-  request.className=multi?'btn dark':'text-link';
-  request.textContent=multi?'Review combined request':'Use plan in quote';
+  optionsPanel.hidden=!ids.length;
+  if(!ids.length)optionsPanel.open=false;
+  other.options[0].textContent=multi?'Remove additional project':'Choose another project';
+  // Only public service identifiers travel in the URL. A note stays in this tab.
+  const url=new URL('/quote',location.origin);
+  url.searchParams.set('service',houseServices[ids[0]]?.id||'unsure');
+  if(multi)url.searchParams.set('also',houseServices[ids[1]].id);
+  url.hash='request-form';
+  field('go').href=url.href;
+  field('go').textContent=multi?'Continue with both':ids.length?'Continue to quote':'Start my quote';
+  field('combined-scope').textContent='';
   if(multi){
-   const work=ids.map(id=>scopes[id]).join(' + ');
-   const reason=lead===0?'The house plans set the scope for the other work.':lead===4?'Start with how the new living space fits on the property.':(lead===1||lead===5)?'Plan the room layout before ordering cabinets or scheduling repairs.':'Confirm the cabinet layout before scheduling the repairs.';
-   const explanation=teams[lead===5?1:lead][0]+' can lead. '+reason;
-   field('match').textContent=teams[lead===5?1:lead][0];
-   field('why').textContent=reason;
+   const work=ids.map(id=>houseServices[id].label).join(' + ');
+   field('match').textContent=teams[lead][0];
+   field('team-link').href=teams[lead][1];
+   field('why').textContent='One request covers both projects.';
    field('combined-scope').textContent=work;
    summary.length=0;
-   summary.push(work,explanation);
-  }else field('combined-scope').textContent=ids[0]===2?'Choose Cabinet for cabinetry alone. Add a kitchen remodel if you need plumbing or layout changes.':'Choose the other work to see which team can lead.';
+   summary.push(work,teams[lead][0]);
+  }
  }else if(brand===1&&optionIndex('lot-status'))summary.push(choice('lot-status'));
  else if(brand===2&&!(plan.space||0)&&optionIndex('kitchen-scope'))summary.push(choice('kitchen-scope'));
  else if(brand===3&&optionIndex('run-size'))summary.push('Base cabinets · '+choice('run-size'));
@@ -298,13 +306,21 @@ function refreshPhotos(){
  }
 }
 function useQuote(){
- const parts=brand===0?['Project · '+trades().ids.map(id=>scopes[id]).join(' + '),plan.idea].filter(Boolean):summary;
+ if(brand===0){
+  const url=new URL(field('go').href);
+  if(plan.idea)try{
+   const project=houseServices[trades().ids[0]]?.project||'Something else, or I am not sure';
+   sessionStorage.setItem('p5:quote-plan',JSON.stringify({at:Date.now(),path:url.pathname,project,summary:plan.idea}));
+   url.hash='review-plan';
+  }catch{}
+  location.assign(url.href);return;
+ }
+ const parts=summary;
  const details=parts.join('\n');
- if(brand===0||brand===5){
-  const slug=brand===5?'adu':['custom-home','bathroom-remodel','custom-cabinets','handyman','adu','kitchen-remodel'][trades().lead];
-  const url=new URL('/quote/'+slug,location.origin);
+ if(brand===5){
+  const url=new URL('/quote/adu',location.origin);
   if(details)try{
-   sessionStorage.setItem('p5:quote-plan',JSON.stringify({at:Date.now(),path:url.pathname,project:brand===5?scopes[4]:trades().project,summary:details}));
+   sessionStorage.setItem('p5:quote-plan',JSON.stringify({at:Date.now(),path:url.pathname,project:'Accessory dwelling unit (ADU)',summary:details}));
    url.hash='review-plan';
   }catch{}
   location.assign(url.href);return;
@@ -360,7 +376,8 @@ function syncPlanLink(){
  if(!brand){
    const selected=trades();params.set("together","yes");
    if(selected.ids.includes(3))params.set("repairs","yes");
-   const entries=[selected.lead,...selected.ids.filter(id=>id!==selected.lead)].map(i=>['custom-home','bathroom-remodel','kitchen-cabinets',null,'adu','kitchen-remodel'][i]).filter(Boolean);
+   if(houseServices[selected.lead]?.estimate)params.set('team',String(selected.lead+1));
+   const entries=[selected.lead,...selected.ids.filter(id=>id!==selected.lead)].map(i=>i===3?null:houseServices[i]?.estimate).filter(Boolean);
    if(entries.length)params.set('compare',JSON.stringify(entries.map(project=>({project,tier:'mid',answers:{}}))));
  }
  if(brand===1)add('custom-home',{sqft:Number(value('sqft'))});
@@ -557,7 +574,7 @@ optionsPanel.addEventListener('change',()=>requestAnimationFrame(alignOptions));
 function renderPlan(){
  summary=[];
  for(const b of all('[data-field]'))plan[b.id]=b.value;
- if(!brand)recommend(plan.room||0);
+ if(!brand)recommend(plan.room??-1);
  if(brand===1)custom();
  if(brand===2)renovation();
  if(brand===3)material();
@@ -587,8 +604,15 @@ function chooseProject(index){
  if(action.getBoundingClientRect().bottom>window.innerHeight-bar-10)
   action.scrollIntoView({block:'nearest',behavior:reduced.matches?'instant':'smooth'});
 }
-if(!brand)field('room-select').onchange=()=>chooseProject(+value('room-select'));
-for(let b of all('[data-room],[data-pin]'))b.onclick=()=>chooseProject(+(b.dataset.room??b.dataset.pin));
+if(!brand){
+ field('room-select').onchange=()=>chooseProject(+value('room-select'));
+ field('go').onclick=event=>{
+  if(plan.idea&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
+   event.preventDefault();useQuote();
+  }
+ };
+}
+for(let b of all('[data-room],[data-pin]'))b.onclick=()=>chooseProject(b.getAttribute('aria-pressed')==='true'?-1:+(b.dataset.room??b.dataset.pin));
 for(let el of all('[data-field]')){
  if(plan[el.id]!=null)el.value=plan[el.id];
  el.oninput=()=>{if(el.id==='layout'||el.id==='sqft')set('View',1);renderPlan()};

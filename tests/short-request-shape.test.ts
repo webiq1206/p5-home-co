@@ -13,7 +13,7 @@ import {
 // "Have us call you" sends name and phone alone through the same route.
 const read = (fields: Record<string, string>) => readShortRequest((key) => fields[key] ?? null);
 
-test("a full request needs a name, a phone and a note, and email is optional", () => {
+test("a request without a service needs a name, a phone and a note, and email is optional", () => {
   const ok = read({ name: "Dana Reyes", phone: "(208) 555-0142", note: "Loose deck boards", project: "Home repairs or handyman work" });
   assert.equal(ok.ok, true);
   if (!ok.ok) return;

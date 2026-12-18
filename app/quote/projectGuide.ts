@@ -1,37 +1,25 @@
+import { HOUSE_SERVICES } from "./house.ts";
 import { brandForProject } from "./options.ts";
 
 type Work = {
   project: string;
   label: string;
-  estimate: string;
+  estimate: string | null;
   hint: string;
   example: string;
   pin?: { number: string; x: number; y: number };
 };
 
-// Pin coordinates in the original 1536 x 1024 P5 cutaway. The list also
-// covers work not depicted in the illustration. Intake owns team routing.
+// The service list is shared with the home planner. Specific project links
+// and previously saved drafts keep their exact scope.
 export const GUIDE_WORK: readonly Work[] = [
-  { project: "New custom home", label: "New construction", estimate: "custom-home",
-    pin: { number: "01", x: 304, y: 229 },
-    hint: "Tell us about your lot, home size and must-haves.",
-    example: "We have a lot in Eagle and want a three-bedroom home." },
+  ...HOUSE_SERVICES,
   { project: "Bathroom remodel", label: "Bathroom remodel", estimate: "bathroom-remodel",
-    pin: { number: "02", x: 387, y: 750 },
-    hint: "Which bath is it? Tell us what stays and what goes.",
+    hint: "Showers, tubs, vanities and full bathroom remodels.",
     example: "Replace the tub in our hall bath with a walk-in shower." },
-  { project: "Custom cabinets or built-ins", label: "Cabinets or built-ins", estimate: "kitchen-cabinets",
-    pin: { number: "03", x: 812, y: 417 },
-    hint: "Name the room and the wall space you have in mind.",
-    example: "We want floor-to-ceiling cabinets on a 10-foot kitchen wall." },
-  { project: "Home repairs or handyman work", label: "Home repairs", estimate: "handyman",
-    pin: { number: "04", x: 1003, y: 779 },
-    hint: "List each repair and where it is in your home.",
-    example: "Our front door sticks and the gate needs a new latch." },
-  { project: "Accessory dwelling unit (ADU)", label: "Backyard cottage (ADU)", estimate: "adu",
-    pin: { number: "05", x: 1284, y: 230 },
-    hint: "Where would it go, and who would use the space?",
-    example: "We’d like a one-bedroom cottage behind our house for family." },
+  { project: "Accessory dwelling unit (ADU)", label: "Backyard cottage", estimate: "adu",
+    hint: "A separate living space on your property.",
+    example: "We’d like a one-bedroom cottage behind our house." },
   { project: "Kitchen remodel", label: "Kitchen remodel", estimate: "kitchen-remodel",
     hint: "What would you change about your kitchen layout?",
     example: "We need more prep space and want to move the sink to an island." },
@@ -54,6 +42,10 @@ export const GUIDE_WORK: readonly Work[] = [
     hint: "Where’s the lot? Mention any plans or utilities.",
     example: "Our lot has utilities. We’d like a single-story home." },
 ];
+
+export function serviceById(id: string | null) {
+  return HOUSE_SERVICES.find(item => item.id === id);
+}
 
 export function guideWork(value: unknown) {
   return GUIDE_WORK.find(item => item.project === value);

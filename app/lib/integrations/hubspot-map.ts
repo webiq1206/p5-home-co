@@ -173,6 +173,8 @@ export const HUBSPOT_PROJECT_TYPES = new Set<string>([
 
 /** Quote labels that are not themselves HubSpot enum values. */
 const PROJECT_TYPE_ALIASES: Record<string, string> = {
+  "Remodeling": "remodel",
+  "ADUs and conversions": "adu",
   "Home addition": "Addition, ADU, or basement",
   "Basement finishing": "Basement or interior unit",
   "New custom home": "Custom home",
