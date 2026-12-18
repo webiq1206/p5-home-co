@@ -22,4 +22,3 @@ export const HOUSE_SERVICES = [
     hint: "Backyard homes, attached suites and garage conversions.",
     example: "Turn our garage into a one-bedroom apartment." },
 ] as const;
-

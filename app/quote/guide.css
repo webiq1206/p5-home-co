@@ -198,6 +198,7 @@
   .guide-decision summary { min-height: 44px; }
   .guide-decision details select { margin-bottom: 0; }
   .guide-house { max-width: max(228px, calc((100svh - 416px) * 1.5)); justify-self: center; }
+  .guide-house button:is(:first-of-type, :last-of-type) { transform: translate(-50%, calc(-100% + 12px)); }
   /* Keep the edit action next to the title when all validation hints are visible. */
   .quote-request[data-guided] .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) {
     display: grid;
