@@ -17,15 +17,32 @@ export async function verifyQuoteEntry(page, path) {
   await form.waitFor();
   await page.locator('form#request-form[data-ready]').waitFor();
   const note = form.getByLabel('What can we help with?',{exact:true});
-  // The form leads the page: its heading and first field are on the first screen, under the sticky header.
-  assert.ok(await note.evaluate(el=>{const r=el.getBoundingClientRect(),h=document.querySelector('[data-family-header]')?.getBoundingClientRect().bottom??0,t=el.form.querySelector('h2').getBoundingClientRect();return scrollY<=1&&t.top>=h-1&&r.bottom<=innerHeight;}),'Quote heading and first field must be on the first screen');
+  // The general P5 entry starts with the house. Service-specific landings
+  // still open directly on their form. Check the complete arrival view of each.
+  const guided = path === '/quote' || path === '/estimate';
+  if (guided) {
+    const guide = page.locator('[data-quote-guide]');
+    const pins = guide.getByRole('button', {pressed:false});
+    assert.equal(await pins.count(), 5);
+    assert.ok(await guide.locator('img').evaluate(el => el.complete && el.naturalWidth > 0));
+    const proceed = guide.locator('a[href="#request-form"]');
+    assert.ok(await proceed.evaluate(el => scrollY <= 1 && el.getBoundingClientRect().bottom <= innerHeight));
+    await pins.first().click();
+    assert.equal(await guide.getByLabel('Choose your project', {exact:true}).inputValue(), 'New custom home');
+    assert.equal(await form.locator('input[name=project]').inputValue(), 'New custom home');
+    assert.equal(await guide.locator('details').evaluate(el => el.open), false);
+    await proceed.click();
+    await page.waitForFunction(() => location.hash === '#request-form' && document.activeElement?.matches('#request-form h2'));
+  }
+  // First field and submit control must fit at the form destination.
+  assert.ok(await note.evaluate(el=>{const r=el.getBoundingClientRect(),h=document.querySelector('[data-family-header]')?.getBoundingClientRect().bottom??0,t=el.form.querySelector('h2').getBoundingClientRect();return t.top>=h-1&&r.bottom<=innerHeight;}),'Quote heading and first field must be on the first screen');
   assert.equal(await page.evaluate(()=>document.activeElement?.matches('input,textarea,select')??false),false,'No field takes focus on arrival');
   const name = form.getByLabel('Name',{exact:true});
   const phone = form.getByLabel('Phone',{exact:true});
   const email = form.locator('input[name="email"]');
   const send = form.getByRole('button',{name:'Send my request',exact:true});
   // The whole empty form, heading through send button, fits the first screen.
-  assert.ok(await send.evaluate(el=>scrollY<=1&&el.getBoundingClientRect().bottom<=innerHeight),'Heading through send button fit the first screen');
+  assert.ok(await send.evaluate((el,hasGuide)=>(hasGuide||scrollY<=1)&&el.getBoundingClientRect().bottom<=innerHeight,guided),'Heading through send button fit the first screen');
   // Field order on the one screen: what we can help with, name, phone, then the optional address and email. No file field on Step 1.
   assert.deepEqual(await form.evaluate(f=>[...f.querySelectorAll('textarea[name=note],input[type=file],input[name=name],input[name=phone],input[name=address],input[name=email]')].map(el=>el.name||el.type)),['note','name','phone','address','email']);
   assert.equal(await form.locator('.attach-tile').count(),0,'No attachment tile on Step 1');
@@ -55,8 +72,8 @@ export async function verifyQuoteEntry(page, path) {
   await phone.fill('2085550102');
   assert.equal(await phone.getAttribute('aria-invalid'),null);
   assert.equal(await phone.getAttribute('type'),'tel');
-  // Name and phone share a row from 640px up and stack below it.
-  assert.equal(await form.evaluate(f=>{const n=f.querySelector('input[name=name]').getBoundingClientRect(),p=f.querySelector('input[name=phone]').getBoundingClientRect();return Math.abs(n.top-p.top)<1&&p.left>=n.right;}),await page.evaluate(()=>innerWidth>=640),'Name and phone side by side from 640px');
+  // Short guided screens also pair the fields to leave room for the selected scope.
+  assert.equal(await form.evaluate(f=>{const n=f.querySelector('input[name=name]').getBoundingClientRect(),p=f.querySelector('input[name=phone]').getBoundingClientRect();return Math.abs(n.top-p.top)<1&&p.left>=n.right;}),await page.evaluate(hasGuide=>innerWidth>=640||(hasGuide&&innerHeight<740),guided),'Name and phone side by side from 640px');
   // The toggle opens from its summary (a 48px target) and shows email and the reach choices inline.
   assert.ok((await options.locator('summary').boundingBox()).height>=47.5,'Toggle summary is 48px tall');
   await options.locator('summary').click();

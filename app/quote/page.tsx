@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 
 import QuoteLanding from "./QuoteLanding";
 import "./quote.css";
+import "./guide.css";
 
 /**
  * The generic quote page.
