@@ -145,6 +145,12 @@
   padding-block: 8px;
 }
 .quote-guide-edit u { flex-shrink: 0; color: var(--bronze-ink); }
+/* Keep the alert by the retry action, without changing the shared form's reading order. */
+.quote-request[data-guided] .quote-form:has(> .short-request-status) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.quote-request[data-guided] .quote-form > :is(.short-request-submit, .quote-form-line) { order: 1; }
 .quote-request[data-guided] .short-request-status { color: var(--error, #8a3b2f); margin: 0 0 8px; }
 
 @media (min-width: 640px) {

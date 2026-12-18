@@ -1080,7 +1080,6 @@ export function ShortRequestForm({
           <input type="hidden" name="project" value={project} />
           <input type="hidden" name="request_type" value={callback ? CALLBACK_REQUEST : "request"} />
 
-          {guided && status && <p className="short-request-status" role="alert">{status}</p>}
           <button className="button button-dark short-request-submit" type="submit" disabled={pending} aria-busy={pending}>
             {pending ? "Sending" : callback ? "Request a call" : "Send my request"}
           </button>
@@ -1088,7 +1087,7 @@ export function ShortRequestForm({
           <p className="quote-form-line quote-form-legal">
             No obligation. <Link href="/legal/privacy">Privacy Policy</Link>
           </p>
-          {!guided && status && (
+          {status && (
             <p className="short-request-status" role="alert">
               {status}
             </p>
