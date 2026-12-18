@@ -72,6 +72,12 @@ export async function GET(request: Request): Promise<Response> {
         l.projectedProfit, l.projectedMarginPct, l.actualProfit, l.vendorName, l.startsOn, l.endsOn, l.flags.join("; "), l.internal ? "yes" : "", l.p5Labor?.amount??0, l.p5Labor?.covered??0, l.p5Labor?.review?"review":"",
       ]),
       [],
+      ...(v.head.tradeDraft?[
+        ["Private worksheet only",v.head.tradeDraft.purpose],
+        ["Code","Trade description","Reference price","Draft cost","Review"],
+        ...v.head.tradeDraft.lines.map(l=>[l.code,l.title,l.sale,l.cost,l.note]),
+        []
+      ]:[]),
       ["Payment", "Amount", "Status", "Invoice", "Invoice date", "Expected", "Received", "Still to come", "Expenses to reach", "Internal labor"],
       ...v.milestones.map((m) => [m.name, m.amount, m.invoiceStatus, m.docNumber, m.invoiceOn, m.expectedOn, m.received, m.open, m.expensesToReach, m.internalLabor]),
       [],

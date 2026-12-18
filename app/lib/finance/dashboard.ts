@@ -7,6 +7,7 @@ import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
  */
 
 import { budgetMargin } from "./overhead.ts";
+import { readTradePlan, type TradePlan } from "./trade-plan.ts";
 import { officePlan, officeAllocation, type OfficePlan } from "./office-budget.ts";
 import {projectBooks,type SalesDoc} from "./project-books.ts";
 import {projectLink,storedBudget} from "./qbo/project-budget.ts";
@@ -35,7 +36,7 @@ export type ProjectHead = {
   qboCustomerId: string | null; scopeProjectId: number | null; jobClass: string | null;
   contract: number; originalBudget: number; currentBudget: number; etc: number | null;
   targetGrossPct: number | null; targetNetPct: number | null;
-  ownerLaborBudget?: number; office?:OfficePlan|null;
+  ownerLaborBudget?: number; office?:OfficePlan|null; tradeDraft?:TradePlan|null;
   otherCostRate: number | null; otherCostAmount: number | null;
   plannedStart: string | null; plannedCompletion: string | null;
 };
@@ -103,6 +104,7 @@ export type ProjectView = {
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
   contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, target_gp_pct, target_net_pct,
   other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
+  (SELECT s.value::text FROM setting s WHERE s.key = 'finance.tradeDraft.' || p5_project.id::text) AS trade_draft,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.officeHours.' || p5_project.id::text) AS office_budget,
   (SELECT s.value->>'amount' FROM setting s WHERE s.key = 'finance.ownerLabor.' || p5_project.id::text) AS owner_labor_budget`;
 
@@ -117,7 +119,7 @@ function head(r: HeadRow): ProjectHead {
     currentBudget: n(r.current_budget), etc: r.etc_updated_at ? n(r.etc_amount) : null,
     targetGrossPct: r.target_gp_pct === null ? null : n(r.target_gp_pct),
     targetNetPct: r.target_net_pct === null ? null : n(r.target_net_pct),
-    ownerLaborBudget: n(r.owner_labor_budget), office:officePlan(r.office_budget),
+    ownerLaborBudget: n(r.owner_labor_budget), office:officePlan(r.office_budget), tradeDraft:readTradePlan(r.trade_draft),
     otherCostRate: r.other_cost_rate === null ? null : n(r.other_cost_rate),
     otherCostAmount: r.other_cost_amount === null ? null : n(r.other_cost_amount),
     plannedStart: r.planned_start, plannedCompletion: r.planned_completion,

@@ -15,12 +15,13 @@ import { notFound } from "next/navigation";
 
 import { checkDatabase, query } from "../../../../lib/db.ts";
 import { loadProject, qboLink, type BudgetLineView, type CostRow } from "../../../../lib/finance/dashboard.ts";
+import { tradeReview, tradeText } from "../../../../lib/finance/trade-plan.ts";
 import { officeRate, officeRoles } from "../../../../lib/finance/office-budget.ts";
 import { loadFinanceSettings } from "../../../../lib/finance/settings.ts";
 import { DIVISIONS, divisionName } from "../../../../lib/scopes/divisions.ts";
 import { day, FlagBadge, HealthBadge, Meter, pct, Stat, usd } from "../../dash-ui.tsx";
 import {
-  saveOfficePlan, saveLabor, addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
+  correctJobTitle, saveTradeDraft, saveOfficePlan, saveLabor, addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
 } from "../actions.ts";
 
 export const dynamic = "force-dynamic";
@@ -84,7 +85,7 @@ function visible(lines: BudgetLineView[], s: Search): BudgetLineView[] {
 export default async function ProjectPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<Search>;
 }) {
-  await requireFinanceViewer();
+  const viewer=await requireFinanceViewer();
   const { id } = await params;
   const search = await searchParams;
   const db = await checkDatabase();
@@ -100,6 +101,7 @@ export default async function ProjectPage({ params, searchParams }: {
   const r = v.result;
   const h = v.head;
   const pid = h.id;
+  const review=h.tradeDraft?tradeReview(h.tradeDraft):null;
   const filtered = Boolean(search.q || search.show || search.sort);
   const shown = visible(v.lines, search);
   const shownIds = new Set(shown.map((l) => l.id));
@@ -404,6 +406,39 @@ export default async function ProjectPage({ params, searchParams }: {
             </form>
           </section>
           <section className="app-card">
+            <h2 id="trade-draft">Private trade worksheet</h2>
+            <p>Review only. These rows stay separate from approved costs, purchases, cash forecasts and client pricing. Blank costs are unknown. Include field costs here and keep office hours above.</p>
+            {h.tradeDraft && review && <>
+              <p>{h.tradeDraft.purpose}</p>
+              <div className="fd-grid fd-grid-3">
+                <Stat label="Draft rows" value={String(h.tradeDraft.lines.length)}/>
+                <Stat label="Costs to confirm" value={String(review.missing)}/>
+                <Stat label="Entered costs" value={usd(review.known,true)} note={review.missing?"Partial only":"Draft only"}/>
+              </div>
+              <details className="app-details">
+                <summary><span>Review trade lines · {h.tradeDraft.lines.length}</span></summary>
+                <ul className="fd-plain">{h.tradeDraft.lines.map((item,i)=><li key={i} style={{paddingBlock:"0.6rem",overflowWrap:"anywhere"}}>
+                  <strong>{item.code} · {item.title}</strong>
+                  <div>{item.sale!==null?"Price reference "+usd(item.sale,true)+" · ":""}{item.cost!==null?"Cost "+usd(item.cost,true):"Cost pending"}</div>
+                  {item.note && <small>{item.note}</small>}
+                </li>)}</ul>
+              </details>
+            </>}
+            <details className="app-details">
+              <summary><span>{h.tradeDraft?"Edit trade worksheet":"Start trade worksheet"}</span></summary>
+              <form action={saveTradeDraft} className="fd-form" key={h.tradeDraft?.version??0}>
+                <input type="hidden" name="projectId" value={pid}/>
+                <input type="hidden" name="tradeVersion" value={h.tradeDraft?.version??0}/>
+                <label className="app-label fd-wide">Source and status
+                  <textarea aria-label="Source and status" className="app-input" name="purpose" required rows={3} maxLength={500} defaultValue={h.tradeDraft?.purpose??""}/></label>
+                <label className="app-label fd-wide">Trade lines
+                  <small>One line per item. Use code | scope | price | cost | note. Enter plain numbers. Leave unknown amounts blank between separators.</small>
+                  <textarea aria-label="Trade lines" className="app-input" name="draftLines" required maxLength={40000} style={{minHeight:"12rem"}} rows={9} placeholder="17 | Supply | 8000 | | Awaiting quote" defaultValue={h.tradeDraft?tradeText(h.tradeDraft):""}/></label>
+                <button className="app-btn app-btn-quiet" type="submit">Save private worksheet</button>
+              </form>
+            </details>
+          </section>
+          <section className="app-card">
             <h2>P5 budget lines</h2>
             {!!v.lines.length && <details className="app-details">
               <summary><span>Allocate P5 labor · {usd(v.labor.amount,true)}{v.labor.review ? " · "+v.labor.review+" to review" : ""}</span></summary>
@@ -559,6 +594,16 @@ export default async function ProjectPage({ params, searchParams }: {
 
           <section className="app-card">
             <h2>Job details</h2>
+            {viewer.role==="administrator" && <details className="app-details">
+              <summary><span>Correct job title</span></summary>
+              <p>This name appears in P5 and the client portal. QuickBooks and the linked record IDs stay unchanged.</p>
+              <form action={correctJobTitle} className="fd-form" key={h.name}>
+                <input type="hidden" name="projectId" value={pid}/>
+                <input type="hidden" name="originalName" value={h.name}/>
+                <label className="app-label fd-wide">P5 job title<input className="app-input" aria-label="P5 job title" name="newName" required maxLength={200} defaultValue={h.name}/></label>
+                <button className="app-btn app-btn-quiet" type="submit">Save corrected title</button>
+              </form>
+            </details>}
             <p className="app-muted">Most of this fills itself in. Change it only when it is wrong.</p>
             <form action={saveProjectBasics} className="fd-form fd-form-flat">
               <input type="hidden" name="projectId" value={pid} />

@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getSessionUser, type SessionUser } from "../../../lib/auth.ts";
+import { parseTradePlan, type TradePlan } from "../../../lib/finance/trade-plan.ts";
 import { validOffice, officeAllocation, type OfficePlan } from "../../../lib/finance/office-budget.ts";
 import { validSplit, type Split } from "../../../lib/finance/p5-labor.ts";
 import { query, queryOne, transaction } from "../../../lib/db.ts";
@@ -348,4 +349,41 @@ export async function saveOfficePlan(f: FormData):Promise<void> {
   });
   done(pid);
   revalidatePath("/admin/finance");
+}
+
+export async function saveTradeDraft(f:FormData):Promise<void> {
+  const u=await user(),pid=projectId(f),key="finance.tradeDraft."+pid;
+  await transaction(async client=>{
+    const job=await client.query("SELECT id FROM p5_project WHERE id=$1 FOR UPDATE",[pid]);
+    if(!job.rowCount)throw new Error("Unknown job.");
+    const prev=await client.query("SELECT value FROM setting WHERE key=$1 FOR UPDATE",[key]);
+    const prior:TradePlan|null=prev.rows[0]?.value??null;
+    const version=prior?.version??0;
+    if(text(f,"tradeVersion")!==String(version))throw new Error("A newer worksheet is available. Refresh this job.");
+    const plan=parseTradePlan(text(f,"draftLines")??"",text(f,"purpose")??"",version+1);
+    await client.query(`INSERT INTO setting (key,value,updated_by) VALUES ($1,$2::jsonb,$3)
+      ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=now()`,[key,JSON.stringify(plan),u.id]);
+    await client.query(`INSERT INTO finance_audit (actor_id,action,object_kind,object_id,previous,next,reason)
+      VALUES ($1,'update','project',$2,$3::jsonb,$4::jsonb,'Private trade worksheet only')`,
+      [u.id,String(pid),JSON.stringify({worksheet:prior}),JSON.stringify({worksheet:plan})]);
+  });
+  done(pid);
+}
+
+// A title correction must retain the same local and external project keys.
+export async function correctJobTitle(f:FormData):Promise<void> {
+  const u=await user(),pid=projectId(f),name=text(f,"newName");
+  if(u.role!=="administrator"||!name||name.length>200||/[\r\n]/.test(name))throw new Error("Check job title and administrator access.");
+  await transaction(async client=>{
+    const current=await client.query("SELECT name FROM p5_project WHERE id=$1 FOR UPDATE",[pid]);
+    const old=current.rows[0]?.name;
+    if(!old||old!==f.get("originalName"))throw new Error("Job title has changed. Refresh this page.");
+    if(old===name)return;
+    await client.query("UPDATE p5_project SET name=$2,updated_at=now() WHERE id=$1",[pid,name]);
+    await client.query(`INSERT INTO finance_audit (actor_id,action,object_kind,object_id,previous,next,reason)
+      VALUES ($1,'update','project',$2,$3::jsonb,$4::jsonb,'Correct project title, retain linked IDs')`,
+      [u.id,String(pid),JSON.stringify({name:old}),JSON.stringify({name})]);
+  });
+  done(pid);
+  revalidatePath("/admin/finance/portal");
 }
