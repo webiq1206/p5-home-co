@@ -1,3 +1,4 @@
+import { invoiceReviewFields, visibleInvoice } from "../../../lib/portal/invoice-visibility.ts";
 import { clientPreview } from "../../../lib/portal/navigation.ts";
 import { downloadScope } from "../../../lib/portal/preview.ts";
 import { queryOne } from "../../../lib/db.ts";
@@ -38,15 +39,17 @@ export async function GET(req: Request) {
       customer_qbo_id: string;
       balance: string;
       total: string;
+      review: unknown;
     }>(
       `
-    SELECT t.customer_qbo_id,t.balance,t.total FROM p5_project p JOIN qbo_txn t ON t.customer_qbo_id=p.qbo_customer_id
+    SELECT t.customer_qbo_id,t.balance,t.total,${invoiceReviewFields} AS review FROM p5_project p JOIN qbo_txn t ON t.customer_qbo_id=p.qbo_customer_id
     WHERE p.id=$1 AND t.qbo_id=$2 AND t.txn_type='Invoice' AND nullif(trim(p.qbo_customer_id),'') IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM p5_project other WHERE other.id<>p.id AND other.qbo_customer_id=p.qbo_customer_id)`,
       [scope.project, ref],
     );
+    if (!row || !visibleInvoice(row.review, ref))
+      return new Response(null, { status: 404, headers });
     if (
-      !row ||
       row.total == null ||
       row.balance == null ||
       (!pdf && Number(row.balance) <= 0)
@@ -72,6 +75,8 @@ export async function GET(req: Request) {
     );
     if (!live.ok) return back("unavailable");
     const { Invoice: i } = await live.json();
+    if (!visibleInvoice(i, ref))
+      return new Response(null, { status: 404, headers });
     if (
       i?.Id !== ref ||
       i.CustomerRef?.value !== row.customer_qbo_id ||
