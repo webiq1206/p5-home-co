@@ -84,7 +84,7 @@ export default function LeadSearch() {
         <span>{r.brand} · {date(r.received)}</span>
         <span>{[r.history ? "History" : "",r.project?.replaceAll("_"," "),r.city,r.status?.replaceAll("_"," ")].filter(Boolean).join(" · ")}</span></>;
       return r.history
-        ? <details key={"saved"+r.id}><summary>{label}</summary><History entry={r}/></details>
+        ? <details className="history-row" key={"saved"+r.id}><summary>{label}</summary><History entry={r}/></details>
         : <a key={r.id} href={`/admin/lead/${r.id}`}>{label}</a>;
     })}
     {matches.length > count && <button type="button" className="lead-action" onClick={() => setCount(count+8)}>Show more</button>}
