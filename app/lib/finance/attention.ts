@@ -428,14 +428,9 @@ async function scanStuckDraws(today: Date): Promise<void> {
   await resolveStale("draw_stuck", keys);
 }
 
-async function scanMissingBudgets(): Promise<void> {
-  // An active project with no budget makes every downstream number
-  // uncomputable - remaining budget, budget used, variance. Surface it as
-  // data hygiene rather than letting the daily report quietly show "n/a".
-  const rows = await query<{ id: string; p5_id: string; name: string }>(
-    `SELECT id, p5_id, name FROM p5_project
-     WHERE status = 'Active' AND current_budget <= 0`,
-  );
+async function scanMissingBudgets(projects:import("./dashboard.ts").ProjectView[]): Promise<void> {
+  const rows=projects.filter(p=>p.head.status==="Active" && (p.result.revisedBudget<=0 || p.linesWithoutBudget))
+    .map(p=>({id:p.head.id,p5_id:p.head.p5Id,name:p.head.name}));
   const keys: string[] = [];
   for (const r of rows) {
     const key = `project:${r.id}:budget`;
@@ -444,9 +439,9 @@ async function scanMissingBudgets(): Promise<void> {
       kind: "project_missing_budget",
       subjectKey: key,
       severity: "warning",
-      title: `No budget set: ${r.p5_id} ${r.name}`,
+      title: `Incomplete budget: ${r.p5_id} ${r.name}`,
       detail:
-        "This active project has no current budget, so remaining budget and budget-used cannot be computed (S46). The daily report shows it as a data problem until fixed.",
+        "This active project has an incomplete cost budget, so remaining budget and budget-used cannot be computed (S46). The daily report shows it as a data problem until fixed.",
       entityUrl: "/admin/finance/projects",
       recommendedAction: "Enter the project's budget on Finance > Projects.",
     });
@@ -467,7 +462,9 @@ async function scanUnassignedBills(): Promise<void> {
     `SELECT t.qbo_id, t.doc_number, t.total, v.display_name
      FROM qbo_txn t LEFT JOIN qbo_vendor v ON v.qbo_id = t.vendor_qbo_id
      WHERE t.txn_type = 'Bill' AND t.customer_qbo_id IS NULL
-       AND COALESCE(t.balance, 0) > 0`,
+       AND COALESCE(t.balance, 0) > 0
+       AND NOT EXISTS (SELECT 1 FROM qbo_txn_line l WHERE l.txn_type=t.txn_type AND l.qbo_id=t.qbo_id
+         GROUP BY l.qbo_id HAVING bool_and(l.customer_qbo_id IS NOT NULL) AND sum(l.amount)=t.total)`,
   );
   const keys: string[] = [];
   for (const r of rows) {
@@ -564,25 +561,26 @@ async function scanAssetsAndDebt(today: Date): Promise<void> {
  * customer payment. Read from the same figures the dashboard shows; a failure
  * here never stops the rest of the scan.
  */
-async function scanProjectMoney(settings: FinanceSettings): Promise<void> {
-  try {
+export async function scanProjectMoney(settings: FinanceSettings): Promise<void> {
     const { loadPortfolio } = await import("./dashboard.ts");
     const projects = await loadPortfolio(settings);
+    await scanMissingBudgets(projects);
+    await scanUnassignedBills();
     const marginKeys: string[] = [];
     const cashKeys: string[] = [];
     for (const p of projects) {
       const key = String(p.head.id);
       const url = `/admin/finance/projects/${p.head.id}`;
-      const bad = p.warnings.filter((w) => w.level === "bad");
+      const bad = p.plan && p.head.qboCustomerId && p.result.revisedBudget>0 && !p.linesWithoutBudget ? p.warnings.filter((w) => w.level === "bad") : [];
       if (bad.length) {
         marginKeys.push(key);
         await upsert({
           kind: "project_margin",
           subjectKey: key,
-          severity: p.result.projectedGrossProfit < 0 ? "critical" : "urgent",
+          severity: p.result.projectedNetProfit < 0 ? "critical" : "urgent",
           title: `${p.head.name}: ${bad[0].text}`,
           detail: bad.map((w) => w.text).join(" "),
-          amount: p.result.projectedGrossProfit,
+          amount: p.result.projectedNetProfit,
           entityUrl: url,
           recommendedAction: "Open the job, find the lines over budget, and decide on a change order or a cost correction.",
         });
@@ -604,9 +602,7 @@ async function scanProjectMoney(settings: FinanceSettings): Promise<void> {
     }
     await resolveStale("project_margin", marginKeys);
     await resolveStale("project_cash_short", cashKeys);
-  } catch {
-    // The dashboard tables may not exist yet (migration 034); nothing to report.
-  }
+
 }
 
 export async function runAttentionScan(settings: FinanceSettings): Promise<number> {
@@ -620,10 +616,8 @@ export async function runAttentionScan(settings: FinanceSettings): Promise<numbe
   await scanPendingDecisions(settings);
   await scanPortalSubmissions();
   await scanStuckDraws(today);
-  await scanMissingBudgets();
-  await scanUnassignedBills();
   await scanAssetsAndDebt(today);
-  await scanProjectMoney(settings);
+  await scanProjectMoney(settings).catch(error=>console.error("Job alert scan failed",error));
   const row = await query<{ n: string }>(
     `SELECT COUNT(*)::text AS n FROM attention_item WHERE resolved_at IS NULL`,
   );

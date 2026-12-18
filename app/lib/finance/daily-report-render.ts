@@ -130,14 +130,15 @@ export function renderDailyReport(
   for (const p of report.projects) {
     lines.push(`${p.p5Id} ${p.name} [${p.health}] - ${p.division}`);
     lines.push(
-      `  Contract ${money(p.contractValue)} | Budget ${money(p.currentBudget)} | Spent ${money(p.actualCost)} | Committed ${money(p.committed)} | Remaining ${p.remainingBudget === null ? "no budget set" : money(p.remainingBudget)}`,
+      `  Contract ${moneyCents(p.contractValue)} | Budget ${p.currentBudget>0?moneyCents(p.currentBudget):"not set"} | Spent ${moneyCents(p.actualCost)} | Committed ${moneyCents(p.committed)} | Remaining ${p.remainingBudget === null ? "no budget set" : moneyCents(p.remainingBudget)}`,
     );
     lines.push(
-      `  Collected ${money(p.paymentsReceived)} | Customer balance ${money(p.customerBalance)} | Open invoices ${money(p.outstandingInvoices)} | Open bills ${money(p.outstandingBills)}`,
+      `  Collected ${moneyCents(p.paymentsReceived)} | Customer balance ${moneyCents(p.customerBalance)} | Open invoices ${moneyCents(p.outstandingInvoices)} | Open bills ${moneyCents(p.outstandingBills)}`,
     );
     lines.push(
-      `  Projected margin ${p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "%"} vs goal ${p.targetMarginPct}% - ${p.healthReasons.join("; ")}`,
+      `  Projected gross margin ${p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "%"} vs goal ${p.targetMarginPct}% - ${p.healthReasons.join("; ")}`,
     );
+    if(p.p5Labor!==undefined)lines.push(`  P5 labor in budget ${moneyCents(p.p5Labor)} | Planned overhead ${p.overhead==null?"pending":moneyCents(p.overhead)} | Forecast net ${p.projectedNet==null || p.netMargin==null?"pending":moneyCents(p.projectedNet)+" ("+p.netMargin.toFixed(2)+"%)"}`);
     for (const problem of p.problems) lines.push(`  ! ${problem}`);
   }
   lines.push("");
@@ -241,17 +242,18 @@ ${stat("Collected", `${money(c.activity.mtd.collected)} MTD`, `today ${money(c.a
 </div>
 <div style="font-size:12px;color:#6c756e;margin:2px 0 8px">${esc(p.division)}${p.customer ? ` · ${esc(p.customer)}` : ""} · ${esc(p.status)}</div>
 <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%"><tr>
-${kv("Contract", money(p.contractValue))}${kv("Budget", p.currentBudget > 0 ? money(p.currentBudget) : "not set")}
+${kv("Contract", moneyCents(p.contractValue))}${kv("Budget", p.currentBudget > 0 ? moneyCents(p.currentBudget) : "not set")}
 </tr><tr>
-${kv("Spent", money(p.actualCost))}${kv("Committed", money(p.committed))}
+${kv("Spent", moneyCents(p.actualCost))}${kv("Committed", moneyCents(p.committed))}
 </tr><tr>
-${kv("Remaining", p.remainingBudget === null ? "n/a" : money(p.remainingBudget))}${kv("Budget used", p.budgetUsedPct === null ? "n/a" : p.budgetUsedPct.toFixed(0) + "%")}
+${kv("Remaining", p.remainingBudget === null ? "n/a" : moneyCents(p.remainingBudget))}${kv("Budget used", p.budgetUsedPct === null ? "n/a" : p.budgetUsedPct.toFixed(0) + "%")}
 </tr><tr>
-${kv("Collected", money(p.paymentsReceived))}${kv("Cust. balance", money(p.customerBalance))}
+${kv("Collected", moneyCents(p.paymentsReceived))}${kv("Cust. balance", moneyCents(p.customerBalance))}
 </tr><tr>
-${kv("Open invoices", money(p.outstandingInvoices))}${kv("Open bills", money(p.outstandingBills))}
+${kv("Open invoices", moneyCents(p.outstandingInvoices))}${kv("Open bills", moneyCents(p.outstandingBills))}
 </tr><tr>
-${kv("Proj. margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "% (goal " + p.targetMarginPct + "%)")}${kv("Proj. profit", money(p.projectedGrossProfit))}
+${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "% (goal " + p.targetMarginPct + "%)")}${kv("Gross profit",p.projectedMarginPct===null?"pending":moneyCents(p.projectedGrossProfit))}
+${p.p5Labor===undefined?"":`</tr><tr>${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Overhead",p.overhead==null?"pending":moneyCents(p.overhead))}</tr><tr>${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
 </tr></table>
 <div style="margin:8px 0 0;font-size:12px;color:#343934">${esc(p.healthReasons.join("; "))}</div>
 ${p.problems.map((problem) => `<div style="margin:4px 0 0;padding:6px 8px;background:#fdf6ee;font-size:12px;color:#8a4a1e"><b>Data:</b> ${esc(problem)}</div>`).join("")}

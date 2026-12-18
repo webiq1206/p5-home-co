@@ -287,6 +287,14 @@ export async function runQboAuditNow(): Promise<void> {
   revalidatePath("/admin/finance/data-quality");
 }
 
+export async function refreshJobAlerts():Promise<void>{
+  const user=await requireFinanceUser();
+  const {scanProjectMoney}=await import("../../lib/finance/attention.ts");
+  await scanProjectMoney(await loadFinanceSettings());
+  await audit(user.id,"refresh_job_alerts","finance_job","projects",null,{source:"dashboard"},null);
+  revalidatePath("/admin/finance");
+}
+
 export async function runDailyNow(): Promise<void> {
   const user = await requireFinanceUser();
   const summary = await runFinanceDaily("manual");

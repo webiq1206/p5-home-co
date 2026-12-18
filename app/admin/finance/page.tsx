@@ -9,7 +9,7 @@ import { requireFinanceViewer } from "../page-access.ts";
 
 import { checkDatabase } from "../../lib/db.ts";
 import { isQboConnected } from "../../lib/finance/qbo/oauth.ts";
-import { resolveAttentionItem, runDailyNow } from "./actions.ts";
+import { resolveAttentionItem, runDailyNow, refreshJobAlerts } from "./actions.ts";
 import { money, openAttention, type AttentionRow } from "./queries.ts";
 
 export const dynamic = "force-dynamic";
@@ -126,9 +126,13 @@ export default async function AttentionPage() {
         </div>
       </div>
 
+      <form action={refreshJobAlerts} style={{marginBottom:12}}>
+        <button type="submit" className="lead-action">Refresh job alerts only</button>
+        <small> Uses saved figures. No emails or QuickBooks changes.</small>
+      </form>
       <form action={runDailyNow} style={{ marginBottom: 22 }}>
         <button className="lead-action" type="submit">
-          Refresh now (sync + rescan)
+          Run daily sync, alerts and notifications
         </button>
       </form>
 

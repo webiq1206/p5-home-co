@@ -16,7 +16,7 @@
  */
 
 import { query, queryOne } from "../db.ts";
-import { forecastToComplete, marginHealth } from "./engines.ts";
+import { marginHealth } from "./engines.ts";
 import { isQboConnected } from "./qbo/oauth.ts";
 import { classifyInflows, openBills, openInvoices, cashPosition } from "./reporting.ts";
 import { buildMoneyRun } from "./money-run.ts";
@@ -57,6 +57,10 @@ export type ProjectCard = {
   outstandingBills: number;     // open AP on the project
   projectedGrossProfit: number;
   projectedMarginPct: number | null;
+  p5Labor?:number;
+  overhead?:number|null;
+  projectedNet?:number|null;
+  netMargin?:number|null;
   targetMarginPct: number;
   health: HealthLabel;
   healthReasons: string[];
@@ -304,127 +308,46 @@ async function recentTxns(sinceDays: number, today: Date): Promise<ReportTxn[]> 
   }));
 }
 
-async function projectCards(
-  settings: FinanceSettings,
-  limitations: string[],
-): Promise<ProjectCard[]> {
-  const projects = await query<{
-    p5_id: string;
-    name: string;
-    division: string;
-    status: string;
-    qbo_customer_id: string | null;
-    contract_amount: string;
-    approved_change_orders: string;
-    original_budget: string;
-    current_budget: string;
-    etc_amount: string;
-    target_gp_pct: string;
-  }>(
-    `SELECT p5_id, name, division, status, qbo_customer_id, contract_amount,
-            approved_change_orders, original_budget, current_budget, etc_amount, target_gp_pct
-     FROM p5_project
-     WHERE status IN ('Active','Ready to Start','On Hold','Substantial Completion','Closeout')
-     ORDER BY p5_id`,
-  );
-
-  const cards: ProjectCard[] = [];
-  for (const p of projects) {
-    const contractValue =
-      Number(p.contract_amount) + Number(p.approved_change_orders);
-    const currentBudget = Number(p.current_budget);
-    const problems: string[] = [];
-
-    let invoiced = 0;
-    let arOpen = 0;
-    let actualCost = 0;
-    let billsOpen = 0;
-    let committed = 0;
-    let customer: string | null = null;
-
-    if (p.qbo_customer_id) {
-      const row = await queryOne<{
-        display_name: string | null;
-        invoiced: string;
-        ar_open: string;
-        cost: string;
-        bills_open: string;
-        open_pos: string;
-      }>(
-        `SELECT
-           (SELECT display_name FROM qbo_customer WHERE qbo_id = $1) AS display_name,
-           COALESCE(SUM(total)   FILTER (WHERE txn_type = 'Invoice'), 0) AS invoiced,
-           COALESCE(SUM(balance) FILTER (WHERE txn_type = 'Invoice'), 0) AS ar_open,
-           COALESCE(SUM(total)   FILTER (WHERE txn_type IN ('Bill','Purchase')), 0) AS cost,
-           COALESCE(SUM(balance) FILTER (WHERE txn_type = 'Bill'), 0)   AS bills_open,
-           COALESCE(SUM(total)   FILTER (WHERE txn_type = 'PurchaseOrder' AND po_status = 'Open'), 0) AS open_pos
-         FROM qbo_txn WHERE customer_qbo_id = $1`,
-        [p.qbo_customer_id],
-      );
-      customer = row?.display_name ?? null;
-      invoiced = Number(row?.invoiced ?? 0);
-      arOpen = Number(row?.ar_open ?? 0);
-      actualCost = Number(row?.cost ?? 0);
-      billsOpen = Number(row?.bills_open ?? 0);
-      committed = Number(row?.open_pos ?? 0);
-    } else {
-      problems.push("Not linked to a QuickBooks customer - money figures unavailable");
-      limitations.push(`${p.p5_id}: not linked to QuickBooks; its card shows registry data only.`);
-    }
-
-    const hasBudget = currentBudget > 0;
-    if (!hasBudget) problems.push("No budget set");
-
-    const forecast = forecastToComplete({
-      revisedContract: contractValue,
-      actualCost,
-      remainingCommitments: committed,
-      additionalEtc: Number(p.etc_amount),
-    });
-
-    // Without a QBO link there is no cost side at all, so a "margin" derived
-    // from zero cost would read as 100% - a confident-looking lie. Suppress
-    // it and let the data problem speak instead.
-    const hasCostBasis = p.qbo_customer_id !== null;
-    const dataComplete = hasCostBasis && hasBudget;
-
-    const base = {
-      projectedMarginPct: hasCostBasis ? forecast.projectedGpPct : null,
-      targetMarginPct: Number(p.target_gp_pct),
-      remainingBudget: hasBudget ? currentBudget - actualCost - committed : null,
-      projectedGrossProfit: forecast.projectedGrossProfit,
-      dataComplete,
+async function projectCards(settings:FinanceSettings, limitations:string[], synced=true): Promise<ProjectCard[]> {
+  const {loadPortfolio}=await import("./dashboard.ts");
+  const projects=(await loadPortfolio(settings)).filter(p=>["Active","Ready to Start","On Hold","Substantial Completion","Closeout"].includes(p.head.status));
+  const customers=await query<{qbo_id:string;display_name:string}>(
+    "SELECT qbo_id, display_name FROM qbo_customer WHERE qbo_id = ANY($1::text[])",
+    [projects.map(v=>v.head.qboCustomerId).filter(Boolean)]);
+  return projects.sort((a,b)=>a.head.p5Id.localeCompare(b.head.p5Id)).map(v=>{
+    const {head:h,result:r}=v;
+    const issues:string[]=[];
+    const budget=r.revisedBudget>0 && v.linesWithoutBudget===0;
+    if(!h.qboCustomerId)issues.push("No QuickBooks project link");
+    if(!synced)issues.push("Cached amounts only. QuickBooks sync unavailable.");
+    if(!budget)issues.push(r.revisedBudget>0?"Budget lines incomplete":"No budget set");
+    if(!v.plan && budget)issues.push("Check the overhead and payroll assumptions.");
+    if(v.labor.review)issues.push("Review P5 labor against posted costs.");
+    if(v.unassigned.length)issues.push("Review unmatched costs in P5.");
+    const ready=!!h.qboCustomerId && synced && budget && r.revisedContract>0;
+    const net=ready && v.plan ? r.projectedNetProfit : null;
+    const netMargin=net===null ? null : Math.round(net*10000/r.revisedContract)/100;
+    const base={
+      projectedMarginPct:ready?r.projectedGrossPct:null,targetMarginPct:h.targetGrossPct??0,
+      remainingBudget:budget?Math.round((r.budgetRemaining-r.committed)*100)/100:null,
+      projectedGrossProfit:r.projectedGrossProfit,dataComplete:ready&&net!==null
     };
-    const { health, reasons } = projectHealth(base, settings);
-
-    cards.push({
-      p5Id: p.p5_id,
-      name: p.name,
-      division: p.division,
-      customer,
-      qboCustomerId: p.qbo_customer_id,
-      status: p.status,
-      contractValue,
-      originalBudget: Number(p.original_budget),
-      currentBudget,
-      committed,
-      actualCost,
-      remainingBudget: base.remainingBudget,
-      budgetUsedPct: hasBudget ? ((actualCost + committed) / currentBudget) * 100 : null,
-      invoiced,
-      paymentsReceived: invoiced - arOpen,
-      customerBalance: contractValue - (invoiced - arOpen),
-      outstandingInvoices: arOpen,
-      outstandingBills: billsOpen,
-      projectedGrossProfit: forecast.projectedGrossProfit,
-      projectedMarginPct: base.projectedMarginPct,
-      targetMarginPct: Number(p.target_gp_pct),
-      health,
-      healthReasons: reasons,
-      problems,
-    });
-  }
-  return cards;
+    const status=projectHealth(base,settings);
+    const bad=v.warnings.filter(w=>w.level==="bad").map(w=>w.text);
+    const health:HealthLabel=bad.length?"ACTION REQUIRED":issues.length&&status.health==="ON TRACK"?"WATCH":status.health;
+    const healthReasons=[...bad,...status.reasons.filter(x=>health==="ON TRACK"||x!=="Budget and margin within limits")];
+    if(issues.length)limitations.push(h.p5Id+" · "+issues.join(". "));
+    return {
+      p5Id:h.p5Id,name:h.name,division:h.division,customer:customers.find(c=>c.qbo_id===h.qboCustomerId)?.display_name??null,
+      qboCustomerId:h.qboCustomerId,status:h.status,contractValue:r.revisedContract,
+      originalBudget:r.originalBudget,currentBudget:r.revisedBudget,committed:r.committed,actualCost:r.actualCost,
+      budgetUsedPct:budget?((r.actualCost+r.committed)/r.revisedBudget)*100:null,
+      invoiced:r.invoiced,paymentsReceived:r.collected,customerBalance:r.remainingToCollect,
+      outstandingInvoices:r.outstanding,outstandingBills:r.unpaidCost,
+      ...base,health,healthReasons,problems:issues,p5Labor:v.labor.amount,
+      overhead:net===null?null:r.companyCost,projectedNet:net,netMargin
+    };
+  });
 }
 
 export async function assembleDailyReport(
@@ -545,7 +468,7 @@ export async function assembleDailyReport(
       );
     }
 
-    projects = await projectCards(settings, limitations);
+    projects = await projectCards(settings, limitations, qboConnected);
 
     const fourteenDays = today.getTime() + 14 * 86_400_000;
     upcoming = [
@@ -572,7 +495,7 @@ export async function assembleDailyReport(
     txns = await recentTxns(45, today);
   } else {
     // Registry-only project list so the report still names active work.
-    projects = await projectCards(settings, limitations).catch(() => []);
+    projects = await projectCards(settings, limitations, false).catch(() => []);
   }
 
   return {
