@@ -24,7 +24,7 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 
 function read(v: CompanyView) {
   const p = v.position;
-  const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.companyOverheadRateUsed>0);
+  const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.result.projectedNetPct!==null);
   const losing = active.filter((x) => x.result.projectedGrossProfit < 0);
   const underFloor = active.filter((x) => x.result.projectedNetPct !== null && x.result.projectedNetPct < 15 && x.result.projectedGrossProfit >= 0);
   const over = active.filter((x) => x.result.revisedBudget > 0 && x.result.budgetVariance < 0);

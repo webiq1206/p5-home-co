@@ -15,11 +15,12 @@ import { notFound } from "next/navigation";
 
 import { checkDatabase, query } from "../../../../lib/db.ts";
 import { loadProject, qboLink, type BudgetLineView, type CostRow } from "../../../../lib/finance/dashboard.ts";
+import { officeRate, officeRoles } from "../../../../lib/finance/office-budget.ts";
 import { loadFinanceSettings } from "../../../../lib/finance/settings.ts";
 import { DIVISIONS, divisionName } from "../../../../lib/scopes/divisions.ts";
 import { day, FlagBadge, HealthBadge, Meter, pct, Stat, usd } from "../../dash-ui.tsx";
 import {
-  saveLabor, addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
+  saveOfficePlan, saveLabor, addBudgetLine, assignCost, removeMilestone, saveBudgetLine, saveChangeOrder, saveMilestone, saveProjectBasics,
 } from "../actions.ts";
 
 export const dynamic = "force-dynamic";
@@ -114,7 +115,7 @@ export default async function ProjectPage({ params, searchParams }: {
     { id: "setup", label: "Setup", href: `${here}?tab=setup` },
   ];
   const hasBudget = r.revisedBudget > 0 && !v.linesWithoutBudget;
-  const marginReady = hasBudget && r.revisedContract>0 && v.companyOverheadRateUsed>0;
+  const marginReady = hasBudget && r.revisedContract>0 && r.projectedNetPct!==null && !!v.allocation;
   const overBudget = hasBudget && r.budgetVariance < 0;
   const paidCount = v.milestones.filter((m) => m.invoiceStatus === "paid").length;
   const provisional = v.costs.filter(c => c.match.how === "QuickBooks division (review)");
@@ -152,30 +153,29 @@ export default async function ProjectPage({ params, searchParams }: {
           <Link className="app-btn app-btn-quiet" href={here+"?tab=lines"}>QuickBooks line items and collections</Link>
           {marginReady?<section className="app-card" data-keep>
             <h2>Projected profit</h2>
-            <p className={`fd-hero${r.projectedNetProfit < 0 || (r.projectedNetPct !== null && r.projectedNetPct < 15) ? " fd-hero-bad" : ""}`}>{usd(r.projectedNetProfit)}</p>
+            <p className={`fd-hero${r.projectedNetProfit < 0 || (r.projectedNetPct !== null && r.projectedNetPct < 15) ? " fd-hero-bad" : ""}`}>{usd(r.projectedNetProfit,true)}</p>
             <p className="app-muted">
-              Profit expected when the job is finished, {pct(r.projectedNetPct)} of the price.
+              Expected after office payroll and overhead, {r.projectedNetPct?.toFixed(2)}% of the price.
               {r.targetNetPct === null ? " The floor is 15%." : ` It was priced to make ${pct(r.targetNetPct)}; the floor is 15%.`}
             </p>
             <ul className="fd-fall">
               <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
-              <li><span>What the job will cost<small>{hasBudget ? `Budget ${usd(hasBudget?r.revisedBudget:null)}: ${overBudget ? `${usd(-r.budgetVariance)} over` : r.budgetVariance===0?"On budget":`${usd(r.budgetVariance)} under`}` : "No budget set"}</small></span><b>-{usd(hasBudget?r.estimateAtCompletion:null)}</b></li>
-              <li><span>P5 internal labor<small>Already included in direct costs · {usd(v.labor.covered,true)} also in payroll</small></span><b>{usd(v.labor.amount,true)}</b></li>
-              <li><span>Planned overhead<small>{v.allocation?.basis} · {(v.companyOverheadRateUsed * 100).toFixed(2)}% of price
-                {!!h.otherCostAmount && <> plus {usd(h.otherCostAmount, true)} fixed costs</>}
-                {!!v.allocation?.credit && <> less {usd(v.allocation.credit, true)} of owner labor in the budget</>}</small></span><b>-{usd(r.companyCost, true)}</b></li>
-              <li className="fd-fall-total"><span>Forecast net profit</span><b>{usd(r.projectedNetProfit, true)}</b></li>
+              <li><span>Other job costs<small>Includes field work at its own cost. Excludes the {usd(v.allocation?.credit??0,true)} office allowance inside the budget.</small></span><b>-{usd(r.estimateAtCompletion-(v.allocation?.credit??0),true)}</b></li>
+              <li><span>Before office payroll and overhead<small>Available for P5 office costs and profit</small></span><b>{usd(r.projectedGrossProfit+(v.allocation?.credit??0),true)}</b></li>
+              <li><span>Office payroll and overhead<small>{v.allocation?.hours} hours × ${officeRate}. No additional percentage.</small></span><b>-{usd(v.allocation?.total??0,true)}</b></li>
+              {!!h.otherCostAmount && <li><span>Other fixed costs</span><b>-{usd(h.otherCostAmount,true)}</b></li>}
+              <li className="fd-fall-total"><span>Forecast job profit</span><b>{usd(r.projectedNetProfit, true)}</b></li>
             </ul>
             {v.plan && <div className="fd-grid fd-grid-3">
               <Stat label="Budgeted gross profit" value={usd(v.plan.gross, true)} note={v.plan.grossPct.toFixed(2)+"%"}/>
               <Stat label="Budgeted net profit" value={usd(v.plan.net, true)} note={v.plan.netPct.toFixed(2)+"%"}/>
               <Stat label="Cost budget" value={usd(r.revisedBudget, true)} note="Before forecast adjustments"/>
             </div>}
-            <p className="app-muted">Overhead is for planning only. Customer payments and past company income do not set this rate.</p>
+            <p className="app-muted">This estimate includes payroll and overhead once. Check actual hours and operating costs separately. Total modeled cost {usd(r.estimateAtCompletion+r.companyCost,true)}. {h.office?.basis}</p>
             {v.lines.length > 0 && v.unassigned.length > 0 && <p>Forecast includes {usd(unassignedTotal, true)} on top of line estimates. Review unmatched costs.</p>}
           </section>:<section data-keep className="app-card">
             <h2>Job financials</h2>
-            <p>Net margin needs a verified price, cost budget and overhead rate.</p>
+            <p>Job margin needs a price, a cost budget and a reviewed office plan. <Link href={here+"?tab=costs#office"}>Review internal hours</Link></p>
             <div className="fd-grid fd-grid-3"><Stat label="Contract" value={usd(r.revisedContract||null,true)}/><Stat label="Billed" value={usd(r.invoiced,true)}/><Stat label="Open balance" value={usd(r.outstanding,true)}/><Stat label="Recorded costs" value={usd(r.actualCost,true)}/><Stat label="Collected" value={usd(r.collected,true)}/><Stat label="Cost budget" value={usd(hasBudget?r.revisedBudget:null,true)}/></div>
           </section>}
 
@@ -222,7 +222,7 @@ export default async function ProjectPage({ params, searchParams }: {
                 <li><span>Spent so far<small>{usd(r.paidCost, true)} paid, {usd(r.unpaidCost, true)} billed and unpaid</small></span><b>{usd(r.actualCost, true)}</b></li>
                 <li><span>Ordered, not billed yet</span><b>{usd(r.committed, true)}</b></li>
                 <li><span>Still to spend</span><b>{usd(hasBudget?r.remainingCost:null, true)}</b></li>
-                <li><span>Profit before overhead<small>{pct(hasBudget?r.projectedGrossPct:null)}{r.targetGrossPct === null ? "" : `, target ${pct(r.targetGrossPct)}`}</small></span><b>{usd(hasBudget?r.projectedGrossProfit:null, true)}</b></li>
+                <li><span>Profit before office adjustment<small>{pct(hasBudget?r.projectedGrossPct:null)}{r.targetGrossPct === null ? "" : `, target ${pct(r.targetGrossPct)}`}</small></span><b>{usd(hasBudget?r.projectedGrossProfit:null, true)}</b></li>
                 <li><span>Work done, at contract value</span><b>{usd(hasBudget?r.earned:null, true)}</b></li>
                 <li><span>{r.overbilled > 0 ? "Paid for ahead of the work" : "Work done ahead of billing"}</span><b>{usd(!hasBudget?null:r.overbilled > 0 ? r.overbilled : r.underbilled, true)}</b></li>
                 <li><span>P5 hours logged<small>{settings.internalLabor.costRatePerHour ? `Costed at ${usd(settings.internalLabor.costRatePerHour)} an hour` : "No hourly cost set on Setup, so they cost nothing here"}</small></span><b>{v.laborHours}</b></li>
@@ -383,6 +383,26 @@ export default async function ProjectPage({ params, searchParams }: {
             </section>
           )}
 
+          <section className="app-card">
+            <h2 id="office">P5 office budget</h2>
+            <p>{!h.office?"Hours needed":h.office.draft?"Draft · excluded from margin":v.allocation?"Forecast":"Review included payroll"} · ${officeRate} per hour for payroll and overhead together. Keep field work at its own cost.</p>
+            <form action={saveOfficePlan} className="fd-form" key={h.office?.version??0}>
+              <input type="hidden" name="projectId" value={pid}/>
+              <input type="hidden" name="officeVersion" value={h.office?.version??0}/>
+              {officeRoles.map(([role,label,code])=><label key={role} className="app-label">{label} hours
+                <input className="app-input" type="number" aria-label={label+" hours"} name={role} step=".01" min="0" required defaultValue={h.office?.[role]??""}/>
+                <small>{code} · {h.office?usd(h.office[role]*officeRate,true):"Pending"}</small></label>)}
+              <label className="app-label">Office cost already budgeted
+                <input className="app-input" aria-label="Office cost already budgeted" type="number" name="included" min="0" max={Math.max(0,v.labor.salary)} step=".01" required defaultValue={h.office?.included??""}/>
+                <small>Only the office portion of {usd(v.labor.salary,true)} identified payroll. Enter 0 if separate.</small></label>
+              <label className="app-label fd-wide">Basis for hours
+                <textarea className="app-input" aria-label="Basis for hours" name="basis" maxLength={600} rows={3} required defaultValue={h.office?.basis??""}/></label>
+              {h.office && <p className="fd-wide">Saved · {usd((h.office.management+h.office.admin+h.office.accounting)*officeRate,true)} for office work. {v.allocation?usd(v.allocation.adjustment,true)+" beyond the cost budget.":"Review the plan before relying on profit."}</p>}
+              <p className="fd-wide">Estimate total hours through completion. Use a draft for unverified time. Saving as draft pauses the job profit forecast. These planning lines never post time, bill a client or change the approved cost budget.</p>
+              <button className="app-btn app-btn-quiet" type="submit" name="officeMode" value="draft">Save draft hours</button>
+              <button className="app-btn app-btn-primary" type="submit" name="officeMode" value="forecast">Use hours in forecast</button>
+            </form>
+          </section>
           <section className="app-card">
             <h2>P5 budget lines</h2>
             {!!v.lines.length && <details className="app-details">
@@ -556,9 +576,10 @@ export default async function ProjectPage({ params, searchParams }: {
               <Field label="Cost still to come" name="etc" value={h.etc} hint="Only used when there are no budget lines" />
               <Field label="Profit target before overhead, %" name="targetGrossPct" value={h.targetGrossPct} />
               <Field label="Profit target after overhead, %" name="targetNetPct" value={h.targetNetPct} />
-              <Field label="Overhead share, % of price" name="otherCostPct" value={h.otherCostRate === null ? null : Math.round(h.otherCostRate * 10000) / 100} hint="Blank uses the P5 pricing policy. A project rate already includes any owner adjustment." />
+              <input type="hidden" name="otherCostPct" value={h.otherCostRate===null?"":Math.round(h.otherCostRate*10000)/100}/>
+              <p className="fd-wide">Use <Link href={here+"?tab=costs#office"}>office hours on Costs</Link> to plan payroll and overhead. Legacy percentages are excluded.</p>
               <Field label="Total salary already in direct costs, $" name="ownerLabor" value={h.ownerLaborBudget || null}
-                hint="Optional inclusive total. Use Costs for individual lines. P5 counts overlapping salary once, capped at the salary share. A project rate already includes any adjustment." />
+                hint="Use Costs for individual lines. The office plan specifies how much is already in the cost budget." />
               <button className="app-btn app-btn-primary" type="submit">Save</button>
             </form>
           </section>

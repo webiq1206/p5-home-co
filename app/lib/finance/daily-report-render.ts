@@ -138,7 +138,7 @@ export function renderDailyReport(
     lines.push(
       `  Projected gross margin ${p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "%"} vs goal ${p.targetMarginPct}% - ${p.healthReasons.join("; ")}`,
     );
-    if(p.p5Labor!==undefined)lines.push(`  P5 labor in budget ${moneyCents(p.p5Labor)} | Planned overhead ${p.overhead==null?"pending":moneyCents(p.overhead)} | Forecast net ${p.projectedNet==null || p.netMargin==null?"pending":moneyCents(p.projectedNet)+" ("+p.netMargin.toFixed(2)+"%)"}`);
+    if(p.p5Labor!==undefined)lines.push(`  P5 labor in budget ${moneyCents(p.p5Labor)} | Additional office and fixed costs ${p.overhead==null?"pending":moneyCents(p.overhead)} | Forecast net ${p.projectedNet==null || p.netMargin==null?"pending":moneyCents(p.projectedNet)+" ("+p.netMargin.toFixed(2)+"%)"}`);
     for (const problem of p.problems) lines.push(`  ! ${problem}`);
   }
   lines.push("");
@@ -253,7 +253,7 @@ ${kv("Collected", moneyCents(p.paymentsReceived))}${kv("Cust. balance", moneyCen
 ${kv("Open invoices", moneyCents(p.outstandingInvoices))}${kv("Open bills", moneyCents(p.outstandingBills))}
 </tr><tr>
 ${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "% (goal " + p.targetMarginPct + "%)")}${kv("Gross profit",p.projectedMarginPct===null?"pending":moneyCents(p.projectedGrossProfit))}
-${p.p5Labor===undefined?"":`</tr><tr>${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Overhead",p.overhead==null?"pending":moneyCents(p.overhead))}</tr><tr>${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
+${p.p5Labor===undefined?"":`</tr><tr>${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Additional office and fixed costs",p.overhead==null?"pending":moneyCents(p.overhead))}</tr><tr>${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
 </tr></table>
 <div style="margin:8px 0 0;font-size:12px;color:#343934">${esc(p.healthReasons.join("; "))}</div>
 ${p.problems.map((problem) => `<div style="margin:4px 0 0;padding:6px 8px;background:#fdf6ee;font-size:12px;color:#8a4a1e"><b>Data:</b> ${esc(problem)}</div>`).join("")}

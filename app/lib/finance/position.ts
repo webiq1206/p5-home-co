@@ -287,6 +287,8 @@ export type ProjectInput = {
   otherCostRate: number;
   otherCostAmount: number;
   ownerCredit?: number;
+  /** The office plan supersedes all percentage allowances. Null means no reviewed plan. */
+  officeAdjustment?: number | null;
   targetGrossPct: number | null;
   targetNetPct: number | null;
 };
@@ -369,7 +371,13 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
   const difference = roundMoney(input.invoiced - earned);
 
   const projectedGrossProfit = roundMoney(revisedContract - estimateAtCompletion);
-  const companyCost = roundMoney(roundMoney(revisedContract * input.otherCostRate) + input.otherCostAmount - (input.ownerCredit ?? 0));
+  const hourly = input.officeAdjustment !== undefined;
+  const validAllocation = hourly
+    ? input.officeAdjustment != null && Number.isFinite(input.officeAdjustment) && input.officeAdjustment >= 0
+    : input.otherCostRate > 0 && input.otherCostRate < 1;
+  const companyCost = roundMoney(input.otherCostAmount + (hourly
+    ? validAllocation ? input.officeAdjustment! : 0
+    : roundMoney(revisedContract * input.otherCostRate) - (input.ownerCredit ?? 0)));
   const projectedNetProfit = roundMoney(projectedGrossProfit - companyCost);
   const grossToDate = roundMoney(earned - actualCost);
   const budgetVariance = roundMoney(revisedBudget - estimateAtCompletion);
@@ -408,8 +416,9 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
     grossToDatePct: pct(grossToDate, earned),
     companyCost,
     projectedNetProfit,
-    projectedNetPct: input.otherCostRate > 0 && input.otherCostRate < 1 && revisedBudget > 0 &&
-      input.lines.every(l => l.budget !== null) ? pct(projectedNetProfit, revisedContract) : null,
+    projectedNetPct: validAllocation && revisedBudget > 0 &&
+      input.lines.every(l => l.budget !== null) && revisedContract > 0
+      ? hourly ? roundMoney(projectedNetProfit * 100 / revisedContract) : pct(projectedNetProfit, revisedContract) : null,
     targetGrossPct: input.targetGrossPct,
     targetNetPct: input.targetNetPct,
     hasBudgetLines: hasLines,

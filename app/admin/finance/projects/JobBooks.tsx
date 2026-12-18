@@ -100,9 +100,10 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
       <Value label="Budgeted net margin" n={v.plan?v.plan.netPct.toFixed(2)+"%":"Unknown"}/>
       <Value label="P5 labor within budget" n={Math.round(v.labor.amount*100)}/>
       <Value label="Payroll within P5 labor" n={Math.round(v.labor.covered*100)}/>
-      <Value label="Planned overhead" n={v.plan?Math.round(r.companyCost*100):null}/>
+      <Value label="Total office recovery" n={v.allocation?Math.round(v.allocation.total*100):null}/>
+      <Value label="Added beyond budget" n={v.plan?Math.round(r.companyCost*100):null}/>
       <Value label="Projected gross margin" n={budget!==null&&contract&&!stale?pct(Math.round(r.projectedGrossProfit*100),contract):"Unknown"}/>
-      <Value label="Projected net margin" n={budget!==null&&contract&&!stale&&v.companyOverheadRateUsed>0?pct(Math.round(r.projectedNetProfit*100),contract):"Unknown"}/>
+      <Value label="Projected net margin" n={budget!==null&&contract&&!stale&&r.projectedNetPct!==null?pct(Math.round(r.projectedNetProfit*100),contract):"Unknown"}/>
     </dl>
     {b.deposits>0&&<p>Collections include {money(b.deposits)} in deposits recorded on invoices.</p>}
     {b.unapplied!==0&&<p>Unapplied receipts · {money(b.unapplied)}</p>}
@@ -116,7 +117,7 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
      {!b.estimates.length&&<p>No accepted estimates returned for this project.</p>}
     </details>
     {b.divisions.length>0&&<details className="jb-native"><summary>Costs by division · {b.divisions.length}</summary>
-     <p>Only matched items appear here. Unassigned costs stay in job totals. Budget margin excludes overhead and uses the budget before actual spending.</p>
+     <p>Only matched items appear here. Unassigned costs stay in job totals. Budgeted net includes office hours once. Line margins use the original cost assignments.</p>
      {b.divisions.map(d=><article key={d.division}><h3>Div {d.division}</h3>
        <dl><Value label="Client price" n={d.price}/><Value label="Cost budget" n={d.cost}/>
        <Value label="Actual cost" n={d.actual}/><Value label="Open orders" n={d.committed}/>

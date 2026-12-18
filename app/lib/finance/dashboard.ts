@@ -6,8 +6,8 @@ import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
  * page can always say where a number came from.
  */
 
-import { planningPolicy, jobAllocation, budgetMargin, type PlanningPolicy } from "./overhead.ts";
-import type { FinancePolicy } from "../../../lib/p5/pricing.ts";
+import { budgetMargin } from "./overhead.ts";
+import { officePlan, officeAllocation, type OfficePlan } from "./office-budget.ts";
 import {projectBooks,type SalesDoc} from "./project-books.ts";
 import {projectLink,storedBudget} from "./qbo/project-budget.ts";
 import { query, queryOne } from "../db.ts";
@@ -35,7 +35,7 @@ export type ProjectHead = {
   qboCustomerId: string | null; scopeProjectId: number | null; jobClass: string | null;
   contract: number; originalBudget: number; currentBudget: number; etc: number | null;
   targetGrossPct: number | null; targetNetPct: number | null;
-  ownerLaborBudget?: number;
+  ownerLaborBudget?: number; office?:OfficePlan|null;
   otherCostRate: number | null; otherCostAmount: number | null;
   plannedStart: string | null; plannedCompletion: string | null;
 };
@@ -94,9 +94,8 @@ export type ProjectView = {
   laborHours: number;
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
-  companyOverheadRateUsed: number;
   labor: ReturnType<typeof laborTotals>;
-  allocation: ReturnType<typeof jobAllocation>;
+  allocation: ReturnType<typeof officeAllocation>;
   plan: ReturnType<typeof budgetMargin> | null;
   books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
@@ -104,6 +103,7 @@ export type ProjectView = {
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
   contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, target_gp_pct, target_net_pct,
   other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
+  (SELECT s.value::text FROM setting s WHERE s.key = 'finance.officeHours.' || p5_project.id::text) AS office_budget,
   (SELECT s.value->>'amount' FROM setting s WHERE s.key = 'finance.ownerLabor.' || p5_project.id::text) AS owner_labor_budget`;
 
 type HeadRow = Record<string, string | null> & { etc_updated_at: Date | null };
@@ -117,7 +117,7 @@ function head(r: HeadRow): ProjectHead {
     currentBudget: n(r.current_budget), etc: r.etc_updated_at ? n(r.etc_amount) : null,
     targetGrossPct: r.target_gp_pct === null ? null : n(r.target_gp_pct),
     targetNetPct: r.target_net_pct === null ? null : n(r.target_net_pct),
-    ownerLaborBudget: n(r.owner_labor_budget),
+    ownerLaborBudget: n(r.owner_labor_budget), office:officePlan(r.office_budget),
     otherCostRate: r.other_cost_rate === null ? null : n(r.other_cost_rate),
     otherCostAmount: r.other_cost_amount === null ? null : n(r.other_cost_amount),
     plannedStart: r.planned_start, plannedCompletion: r.planned_completion,
@@ -217,18 +217,7 @@ async function revenue(customerId: string): Promise<{ invoiced: number; collecte
   return { invoiced, collected };
 }
 
-async function loadPlanningPolicy(): Promise<PlanningPolicy> {
-  try {
-    const row = await queryOne<{finance: FinancePolicy | null}>(
-      "SELECT payload->'finance' AS finance FROM p5_estimator_policy WHERE id = 'current'",
-    );
-    return planningPolicy(row?.finance ?? null);
-  } catch {
-    return null;
-  }
-}
-
-export async function buildProject(h: ProjectHead, settings: FinanceSettings, policy: PlanningPolicy): Promise<ProjectView> {
+export async function buildProject(h: ProjectHead, settings: FinanceSettings): Promise<ProjectView> {
   const laborRate = settings.internalLabor?.costRatePerHour ?? 0;
   const identity=h.qboCustomerId?await projectLink(h.qboCustomerId):null;
   const [budgetRows, assignments, cos, ms, cost, rev] = await Promise.all([
@@ -354,8 +343,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
   }
   const approvedPrice = roundMoney(approved.reduce((a, c) => a + c.price, 0));
   const labor = laborTotals(lines.map(l=>l.p5Labor!),h.ownerLaborBudget);
-  const allocation = jobAllocation(policy, h.otherCostRate, roundMoney(h.contract + approvedPrice), labor.salary);
-  const rate = allocation?.rate ?? 0;
+  const allocation = officeAllocation(h.office,labor.salary);
   const useImported=!!books?.complete&&!lines.length&&!h.currentBudget&&!h.originalBudget;
   const imported=useImported?books!.budget/100:0;
   const importedRemaining=useImported&&books!.projected!==null?
@@ -373,7 +361,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
     },
     estimateToComplete: h.etc??importedRemaining,
     invoiced: rev.invoiced, collected: rev.collected,
-    otherCostRate: rate, ownerCredit: allocation?.credit, otherCostAmount: h.otherCostAmount ?? 0,
+    otherCostRate: 0, officeAdjustment: allocation?.adjustment ?? null, otherCostAmount: h.otherCostAmount ?? 0,
     targetGrossPct: h.targetGrossPct, targetNetPct: h.targetNetPct,
   });
 
@@ -410,11 +398,11 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
     entered: nextMs?.expensesToReach ?? null, scheduled,
   });
 
-  const invalidLabor = labor.invalid || (h.otherCostRate === null && labor.salary > result.revisedBudget);
+  const invalidLabor = labor.invalid || labor.salary > result.revisedBudget || (allocation?.credit ?? 0) > result.estimateAtCompletion;
   if (invalidLabor) result.projectedNetPct = null;
   const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, result.revisedBudget, result.companyCost);
   const warnings = marginWarnings(result);
-  if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:"Review the project overhead rate and owner labor before using net margin."});
+  if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:h.office?.draft?"Office hours are in draft. Check the three internal lines on Costs.":"Review hours and payroll already in the budget on Costs before using the job margin."});
   if (labor.review) warnings.push({level:"watch",text:"Check P5 labor on Costs. Mixed charges or new spending may require a revised split."});
   if (costs.some(c => c.match.how === "QuickBooks division (review)"))
     warnings.push({level:"watch", text:"Check provisional QuickBooks division matches on Costs. Split bills still need a trade breakdown."});
@@ -432,14 +420,14 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, po
     head: h, result, books, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
     warnings, health: healthOf(warnings), laborHours: cost.hours,
     linesWithoutBudget: lines.filter((l) => l.budget === null).length,
-    allocation, labor, plan, companyOverheadRateUsed: invalidLabor ? 0 : rate,
+    allocation, labor, plan,
   };
 }
 
 export async function loadProject(id: number, settings: FinanceSettings): Promise<ProjectView | null> {
   const row = await queryOne<HeadRow>(`SELECT ${HEAD_COLS} FROM p5_project WHERE id = $1`, [id]);
   if (!row) return null;
-  return buildProject(head(row), settings, await loadPlanningPolicy());
+  return buildProject(head(row), settings);
 }
 
 const OPEN_STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending", "Ready to Start", "Active", "On Hold", "Substantial Completion", "Closeout"];
@@ -451,8 +439,7 @@ export async function loadPortfolio(settings: FinanceSettings, opts: { all?: boo
     opts.all ? [] : [OPEN_STATUSES],
   );
   const out: ProjectView[] = [];
-  const policy = await loadPlanningPolicy();
-  for (const r of rows) out.push(await buildProject(head(r), settings, policy));
+  for (const r of rows) out.push(await buildProject(head(r), settings));
   return out;
 }
 

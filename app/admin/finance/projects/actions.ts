@@ -10,6 +10,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getSessionUser, type SessionUser } from "../../../lib/auth.ts";
+import { validOffice, officeAllocation, type OfficePlan } from "../../../lib/finance/office-budget.ts";
 import { validSplit, type Split } from "../../../lib/finance/p5-labor.ts";
 import { query, queryOne, transaction } from "../../../lib/db.ts";
 
@@ -320,4 +321,31 @@ export async function saveLabor(f: FormData): Promise<void> {
       [u.id,String(pid),JSON.stringify({labor:previous}),JSON.stringify({labor:next})]);
   });
   done(pid);
+}
+
+// Private planning assumptions only. Serialize competing edits on the project row.
+export async function saveOfficePlan(f: FormData):Promise<void> {
+  const u=await user(),pid=projectId(f),key="finance.officeHours."+pid;
+  const mode=text(f,"officeMode");
+  if(mode!=="draft" && mode!=="forecast")throw new Error("Choose draft or forecast.");
+  await transaction(async client=>{
+    const locked=await client.query("SELECT id FROM p5_project WHERE id=$1 FOR UPDATE",[pid]);
+    if(!locked.rowCount)throw new Error("Unknown job.");
+    const prev=await client.query("SELECT value FROM setting WHERE key=$1 FOR UPDATE",[key]);
+    const previous:OfficePlan|null=prev.rows[0]?.value??null;
+    const version=previous?.version??0;
+    if(text(f,"officeVersion")!==String(version))throw new Error("Hours changed. Refresh and review the current plan.");
+    const next:OfficePlan={management:num(f,"management")??-1,admin:num(f,"admin")??-1,
+      accounting:num(f,"accounting")??-1,included:num(f,"included")??-1,basis:text(f,"basis")??"",
+      draft:mode==="draft",version:version+1};
+    if(!validOffice(next) || (!next.draft && !officeAllocation(next,next.included)))
+      throw new Error("Check hours, the included allowance and the estimate notes.");
+    await client.query(`INSERT INTO setting (key,value,updated_by) VALUES ($1,$2::jsonb,$3)
+      ON CONFLICT (key) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=now()`,[key,JSON.stringify(next),u.id]);
+    await client.query(`INSERT INTO finance_audit (actor_id,action,object_kind,object_id,previous,next,reason)
+      VALUES ($1,'update','project',$2,$3::jsonb,$4::jsonb,'Internal project management, admin and accounting budget')`,
+      [u.id,String(pid),JSON.stringify({office:previous}),JSON.stringify({office:next})]);
+  });
+  done(pid);
+  revalidatePath("/admin/finance");
 }

@@ -156,7 +156,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <h3>No jobs to show</h3>
           <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
-      ) : projects.map(({ head: h, result: r, coverage, health, warnings, linesWithoutBudget,companyOverheadRateUsed }) => {
+      ) : projects.map(({ head: h, result: r, coverage, health, warnings, linesWithoutBudget }) => {
         const ready=!!r.revisedBudget&&!linesWithoutBudget;
         const over = r.revisedBudget > 0 && r.budgetVariance < 0;
         return (
@@ -167,7 +167,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             </div>
             <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
             <div className="fd-grid fd-grid-3">
-              {!ready||!r.revisedContract||!companyOverheadRateUsed?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}
+              {!ready||!r.revisedContract||r.projectedNetPct===null?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}
               <Stat label="Budget" value={!ready ? "Needs review" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
               <Stat label="Cash to next payment" value={!ready?"Unknown":coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
             </div>

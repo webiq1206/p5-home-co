@@ -321,7 +321,7 @@ async function projectCards(settings:FinanceSettings, limitations:string[], sync
     if(!h.qboCustomerId)issues.push("No QuickBooks project link");
     if(!synced)issues.push("Cached amounts only. QuickBooks sync unavailable.");
     if(!budget)issues.push(r.revisedBudget>0?"Budget lines incomplete":"No budget set");
-    if(!v.plan && budget)issues.push("Check the overhead and payroll assumptions.");
+    if(!v.plan && budget)issues.push("Review the three office hour estimates and included payroll on Costs.");
     if(v.labor.review)issues.push("Review P5 labor against posted costs.");
     if(v.unassigned.length)issues.push("Review unmatched costs in P5.");
     const ready=!!h.qboCustomerId && synced && budget && r.revisedContract>0;

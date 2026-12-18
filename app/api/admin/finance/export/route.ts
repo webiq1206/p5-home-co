@@ -1,3 +1,4 @@
+import { officeRate } from "../../../../lib/finance/office-budget.ts";
 /**
  * Downloads of the financial dashboard as CSV: the company position, or every
  * budget line and cost of one project. Administrators and managers only; the
@@ -48,12 +49,17 @@ export async function GET(request: Request): Promise<Response> {
       ["Projected gross profit", r.projectedGrossProfit, r.projectedGrossPct],
       ["Budgeted gross profit", v.plan?.gross ?? null, v.plan?.grossPct ?? null],
       ["Overhead basis", v.allocation?.basis ?? "Needs review"],
-      ["Overhead rate (%)", v.allocation ? v.allocation.rate * 100 : null],
+      ["Office plan",!v.head.office?"Missing":v.head.office.draft?"Draft":"Forecast"],
+      ["01-31-03 Management hours",v.head.office?.management??null],
+      ["01-31-04 Administration hours",v.head.office?.admin??null],
+      ["01-31-05 Accounting hours",v.head.office?.accounting??null],
+      ["Office recovery per hour",officeRate],
+      ["Forecast office recovery",v.allocation?.total??null],
       ["P5 labor within direct costs",v.labor.amount],
       ["P5 labor also in payroll",v.labor.covered],
       ["Lines to check for labor overlap",v.labor.review],
-      ["Owner labor overlap", v.allocation?.credit ?? null],
-      ["Planned overhead including fixed costs", v.plan ? r.companyCost : null],
+      ["Office recovery already budgeted", v.allocation?.credit ?? null],
+      ["Additional office and fixed costs", v.plan ? r.companyCost : null],
       ["Budgeted net profit", v.plan?.net ?? null, v.plan?.netPct ?? null],
       ["Projected net profit", v.plan ? r.projectedNetProfit : null, r.projectedNetPct],
       [],
