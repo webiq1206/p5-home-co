@@ -1,3 +1,4 @@
+import {OfficeCoverage} from "./OfficeCoverage.tsx";
 import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Projects: every job with its contract, budget, profit and whether its own
@@ -132,6 +133,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>:<a href="/admin/finance/health">Check the connection</a>}
         </details>
       </section>
+      <OfficeCoverage/>
       <details className="app-details">
         <summary><span>Find, filter or sort</span></summary>
         <form method="get" className="fd-filter fd-pad">

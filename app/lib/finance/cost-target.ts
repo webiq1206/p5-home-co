@@ -1,5 +1,5 @@
 import {roundMoney} from "./engines.ts";
-import {officeRate,validOffice,type OfficePlan} from "./office-budget.ts";
+import {officeTotal,validOffice,type OfficePlan} from "./office-budget.ts";
 import {tradeReview,type TradePlan} from "./trade-plan.ts";
 
 export const standardNetTarget = 20;
@@ -35,7 +35,7 @@ export function costTarget(i:TargetInput) {
   const conflict=price!==null && hasContract && worksheet && sales!==price;
   const profit=price===null?null:roundMoney(price*pct/100);
   const limit=price===null||profit===null?null:roundMoney(price-profit);
-  const office=validOffice(i.office)?roundMoney(roundMoney(i.office.management+i.office.admin+i.office.accounting)*officeRate):null;
+  const office=validOffice(i.office)?officeTotal(i.office):null;
   const other=office===null||limit===null?null:roundMoney(limit-office-i.fixed);
   const review=d?tradeReview(d):null;
   const booked=roundMoney(i.posted+i.committed);

@@ -16,7 +16,7 @@ import { notFound } from "next/navigation";
 import { checkDatabase, query } from "../../../../lib/db.ts";
 import { loadProject, qboLink, type BudgetLineView, type CostRow } from "../../../../lib/finance/dashboard.ts";
 import { tradeReview, tradeText } from "../../../../lib/finance/trade-plan.ts";
-import { officeRate, officeRoles } from "../../../../lib/finance/office-budget.ts";
+import { rateFor, officeRoles } from "../../../../lib/finance/office-budget.ts";
 import { loadFinanceSettings } from "../../../../lib/finance/settings.ts";
 import { DIVISIONS, divisionName } from "../../../../lib/scopes/divisions.ts";
 import { day, FlagBadge, HealthBadge, Meter, pct, Stat, usd } from "../../dash-ui.tsx";
@@ -102,6 +102,9 @@ export default async function ProjectPage({ params, searchParams }: {
   const h = v.head;
   const pid = h.id;
   const t=v.target;
+  const officeRate=rateFor(h.office);
+  const officeMonth=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()).slice(0,7);
+  const monthly=h.office?.monthPlan?.month===officeMonth?h.office.monthPlan:null;
   const review=h.tradeDraft?tradeReview(h.tradeDraft):null;
   const filtered = Boolean(search.q || search.show || search.sort);
   const shown = visible(v.lines, search);
@@ -135,7 +138,7 @@ export default async function ProjectPage({ params, searchParams }: {
         <p className="app-lede">{h.division}, {h.status}</p>
       </div>
 
-      {(tab==="lines"||tab==="summary")&&<LiveBooks budgets={!!v.books?.budgetId}/>}
+      {(tab==="lines"||tab==="summary"||tab==="costs")&&<LiveBooks budgets={tab!=="costs"&&!!v.books?.budgetId}/>}
       <nav className="fd-tabs jb-tabs" aria-label="Sections of this job">
         {tabs.map((t) => (
           <Link key={t.id} href={t.href} className={t.id === tab ? "fd-tab fd-tab-on" : "fd-tab"} aria-current={t.id === tab ? "page" : undefined}>{t.label}</Link>
@@ -149,7 +152,7 @@ export default async function ProjectPage({ params, searchParams }: {
           <div className="fd-grid fd-grid-3">
             <Stat label="Target profit" value={usd(t.profit,true)}/>
             <Stat label="Total cost limit" value={usd(t.limit,true)}/>
-            <Stat label={t.draft?"Draft office recovery":"Office recovery"} value={usd(t.office,true)} note="Payroll and overhead included once"/>
+            <Stat label={t.draft?"Draft office recovery":"Internal office labor"} value={usd(t.office,true)} note="Payroll and overhead included once"/>
             <Stat label="Limit for all other work" value={usd(t.other,true)} note={t.fixed?usd(t.fixed,true)+" in fixed costs also reserved":"Includes field labor at its own cost"}/>
             <Stat label="Posted and committed" value={usd(t.booked,true)}/>
             <Stat label={t.variance===null?"Room after known costs":"Room after forecast"} value={usd(t.variance??t.remaining,true)} tone={t.excess?"bad":undefined}/>
@@ -158,7 +161,8 @@ export default async function ProjectPage({ params, searchParams }: {
           {t.forecast!==null?<p>All-in forecast {usd(t.forecast,true)}. {t.excess?usd(t.excess,true)+" in cost savings needed.":"Forecast meets target."} Room against the current budget including office costs {usd(t.baseRoom,true)}.</p>:
             <p>Planning only. {t.missing!=null?t.missing+" unpriced trade lines. ":""}The larger of worksheet costs and booked costs ({usd(t.used,true)}) is counted once. Check for separate charges before committing funds. Remaining room is an upper bound.</p>}
         </>}
-        <Link className="fd-link" href={here+"?tab=costs#office"}>Review hours and trade costs</Link>
+        {h.office?.locked&&<p><strong>Office labor is already included.</strong> {usd(h.office.locked.total,true)} total at {usd(officeRate,true)} per hour. No additional overhead.</p>}
+        <Link className="fd-link" href={here+"?tab=costs#office"}>Review hours and trade costs</Link> · <Link className="fd-link" href="/admin/finance/projects#office-coverage">Shared office costs</Link>
       </section>}
       {tab === "lines" && <JobBooks view={v} filter={search.show}/>}
       {tab === "summary" && (
@@ -183,7 +187,7 @@ export default async function ProjectPage({ params, searchParams }: {
               <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
               <li><span>Other job costs<small>Includes field work at its own cost. Excludes the {usd(v.allocation?.credit??0,true)} office allowance inside the budget.</small></span><b>-{usd(r.estimateAtCompletion-(v.allocation?.credit??0),true)}</b></li>
               <li><span>Before office payroll and overhead<small>Available for P5 office costs and profit</small></span><b>{usd(r.projectedGrossProfit+(v.allocation?.credit??0),true)}</b></li>
-              <li><span>Office payroll and overhead<small>{v.allocation?.hours} hours × ${officeRate}. No additional percentage.</small></span><b>-{usd(v.allocation?.total??0,true)}</b></li>
+              <li><span>Internal office labor<small>{v.allocation?.hours} hours × ${officeRate}. Payroll and overhead included once.</small></span><b>-{usd(v.allocation?.total??0,true)}</b></li>
               {!!h.otherCostAmount && <li><span>Other fixed costs</span><b>-{usd(h.otherCostAmount,true)}</b></li>}
               <li className="fd-fall-total"><span>Forecast job profit</span><b>{usd(r.projectedNetProfit, true)}</b></li>
             </ul>
@@ -405,19 +409,28 @@ export default async function ProjectPage({ params, searchParams }: {
           )}
 
           <section className="app-card">
-            <h2 id="office">P5 office budget</h2>
+            <h2 id="office">Internal labor · office</h2>
             <p>{!h.office?"Hours needed":h.office.draft?"Draft · excluded from margin":v.allocation?"Forecast":"Review included payroll"} · ${officeRate} per hour for payroll and overhead together. Keep field work at its own cost.</p>
-            <form action={saveOfficePlan} className="fd-form" key={h.office?.version??0}>
+            <form action={saveOfficePlan} className="fd-form" key={officeMonth+"-"+(h.office?.version??0)}>
               <input type="hidden" name="projectId" value={pid}/>
               <input type="hidden" name="officeVersion" value={h.office?.version??0}/>
               {officeRoles.map(([role,label,code])=><label key={role} className="app-label">{label} hours
                 <input className="app-input" type="number" aria-label={label+" hours"} name={role} step=".01" min="0" required defaultValue={h.office?.[role]??""}/>
                 <small>{code} · {h.office?usd(h.office[role]*officeRate,true):"Pending"}</small></label>)}
               <label className="app-label">Office cost already budgeted
-                <input className="app-input" aria-label="Office cost already budgeted" type="number" name="included" min="0" max={Math.max(0,v.labor.salary)} step=".01" required defaultValue={h.office?.included??""}/>
+                <input className="app-input" aria-label="Office cost already budgeted" type="number" name="included" readOnly={!!h.office?.locked} min="0" max={Math.max(0,v.labor.salary)} step=".01" required defaultValue={h.office?.included??""}/>
                 <small>Only the office portion of {usd(v.labor.salary,true)} identified payroll. Enter 0 if separate.</small></label>
+              {h.office?.locked?<p className="fd-wide"><strong>Original office allowance locked at {usd(h.office.locked.total,true)}.</strong> Already in the budget. Moving hours between roles must keep the same total.</p>:
+                !!h.office?.included&&<label className="app-label fd-wide"><input type="checkbox" name="preserveOffice"/> Lock the original included amount and hourly rate for this job</label>}
               <label className="app-label fd-wide">Basis for hours
                 <textarea className="app-input" aria-label="Basis for hours" name="basis" maxLength={600} rows={3} required defaultValue={h.office?.basis??""}/></label>
+              <details className="fd-wide">
+                <summary>Office hours this month · {officeMonth} · {monthly?monthly.hours+" h planned":"Automatic"}</summary>
+                <p>Use the portion of the total planned for this month. This affects company coverage only. Leave blank to spread reviewed hours over the job dates. Use zero for no planned work.</p>
+                <input type="hidden" name="officeMonth" value={officeMonth}/>
+                <label className="app-label">Office hours in this month<input className="app-input" aria-label="Office hours in this month" type="number" step=".01" min="0" name="monthlyHours" defaultValue={monthly?.hours??""}/></label>
+                <label className="app-label">Monthly planning source<input className="app-input" aria-label="Monthly planning source" maxLength={350} name="monthlySource" defaultValue={monthly?.source??""}/></label>
+              </details>
               {h.office && <p className="fd-wide">Saved · {usd((h.office.management+h.office.admin+h.office.accounting)*officeRate,true)} for office work. {v.allocation?usd(v.allocation.adjustment,true)+" beyond the cost budget.":"Review the plan before relying on profit."}</p>}
               <p className="fd-wide">Estimate total hours through completion. Use a draft for unverified time. Saving as draft pauses the job profit forecast. These planning lines never post time, bill a client or change the approved cost budget.</p>
               <button className="app-btn app-btn-quiet" type="submit" name="officeMode" value="draft">Save draft hours</button>

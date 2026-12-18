@@ -11,7 +11,7 @@ import { revalidatePath } from "next/cache";
 
 import { getSessionUser, type SessionUser } from "../../../lib/auth.ts";
 import { parseTradePlan, type TradePlan } from "../../../lib/finance/trade-plan.ts";
-import { validOffice, officeAllocation, type OfficePlan } from "../../../lib/finance/office-budget.ts";
+import { preserveAllowance, validOffice, officeAllocation, type OfficePlan } from "../../../lib/finance/office-budget.ts";
 import { validSplit, type Split } from "../../../lib/finance/p5-labor.ts";
 import { query, queryOne, transaction } from "../../../lib/db.ts";
 
@@ -339,6 +339,17 @@ export async function saveOfficePlan(f: FormData):Promise<void> {
     const next:OfficePlan={management:num(f,"management")??-1,admin:num(f,"admin")??-1,
       accounting:num(f,"accounting")??-1,included:num(f,"included")??-1,basis:text(f,"basis")??"",
       draft:mode==="draft",version:version+1};
+    if(previous?.locked)next.locked=previous.locked;
+    else if(f.get("preserveOffice")==="on"){
+      if(!previous || next.included!==previous.included)throw new Error("Check the saved allowance first.");
+      next.locked=preserveAllowance(previous);
+    }
+    const month=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()).slice(0,7);
+    if(f.has("officeMonth")){
+      if(text(f,"officeMonth")!==month)throw new Error("Refresh before changing the new month.");
+      const hours=num(f,"monthlyHours");
+      if(hours!==null)next.monthPlan={month,hours,source:(text(f,"monthlySource")??"").slice(0,350)};
+    }else if(previous?.monthPlan)next.monthPlan=previous.monthPlan;
     if(!validOffice(next) || (!next.draft && !officeAllocation(next,next.included)))
       throw new Error("Check hours, the included allowance and the estimate notes.");
     await client.query(`INSERT INTO setting (key,value,updated_by) VALUES ($1,$2::jsonb,$3)

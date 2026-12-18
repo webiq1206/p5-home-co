@@ -1,4 +1,4 @@
-import { officeRate } from "../../../../lib/finance/office-budget.ts";
+import { rateFor } from "../../../../lib/finance/office-budget.ts";
 /**
  * Downloads of the financial dashboard as CSV: the company position, or every
  * budget line and cost of one project. Administrators and managers only; the
@@ -58,7 +58,8 @@ export async function GET(request: Request): Promise<Response> {
       ["01-31-03 Management hours",v.head.office?.management??null],
       ["01-31-04 Administration hours",v.head.office?.admin??null],
       ["01-31-05 Accounting hours",v.head.office?.accounting??null],
-      ["Office recovery per hour",officeRate],
+      ["Office recovery per hour",rateFor(v.head.office)],
+      ["Original office allowance protected",v.head.office?.locked?.total??null],
       ["Forecast office recovery",v.allocation?.total??null],
       ["P5 labor within direct costs",v.labor.amount],
       ["P5 labor also in payroll",v.labor.covered],
