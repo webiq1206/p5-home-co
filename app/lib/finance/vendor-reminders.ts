@@ -167,7 +167,7 @@ export function renderVendorDocumentReminder(input: VendorReminderInput): Messag
 <p style="margin:0 0 12px;font-size:14px">This is a reminder about the compliance documents we keep on file for ${escapeHtml(vendorName)}.</p>
 <div style="margin:0 0 16px;padding:14px;border-left:3px solid #9a2f2f;background:#f1ede4;font-size:14px">${escapeHtml(ask)}</div>
 <p style="margin:0 0 16px;font-size:14px">${escapeHtml(howTo)}</p>
-${mailButton(mailHref(replyTo),"Email accounting")}
+<div style="margin:0 0 20px">${mailButton(mailHref(replyTo),"Email accounting")}</div>
 <p style="margin:0 0 4px;font-size:14px">Thank you,</p>
 <p style="margin:0 0 18px;font-size:14px">P5 Home Co Accounting</p>
 <p style="margin:0;font-size:12px;color:#555e58">${escapeHtml(footer)}</p>

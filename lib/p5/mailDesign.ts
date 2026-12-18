@@ -43,6 +43,9 @@ export const mobileMailStyles = `
   table { max-width:100%; mso-table-lspace:0pt; mso-table-rspace:0pt; }
   .mail-body a { color:#383837; }
   @media only screen and (max-width:600px) {
+    td.mail-stat { display:block!important; width:auto!important; text-align:left!important; padding:10px 12px!important; }
+    .mail-stat div { display:inline; padding-right:8px; line-height:1.6; }
+    .mail-stat div:nth-child(2) { display:inline-block; word-break:normal; overflow-wrap:normal; }
     .mail-edge { padding:0!important; }
     .mail-pad { padding:20px 16px!important; }
     .mail-body h1 { font-size:26px!important; line-height:1.2!important; }

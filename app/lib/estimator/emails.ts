@@ -226,14 +226,14 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
   const section = (title: string, body: string) =>
     `<h2 style="margin:26px 0 10px;padding-top:16px;border-top:1px solid ${LINE};font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED}">${esc(title)}</h2>${body}`;
   const fact = (label: string, value: string, href?: string) =>
-    `<tr><td style="padding:6px 12px 6px 0;vertical-align:top;color:${MUTED};font-size:13px;overflow-wrap:anywhere">${esc(label)}</td><td style="padding:6px 0;font-size:14px;color:${INK}">${href ? `<a href="${esc(href)}" style="color:${INK}">${esc(value)}</a>` : esc(value)}</td></tr>`;
+    `<tr><td style="padding:6px 12px 6px 0;vertical-align:top;color:${MUTED};font-size:13px;word-break:normal;overflow-wrap:normal;width:36%">${esc(label)}</td><td style="padding:6px 0;font-size:14px;color:${INK}">${href ? `<a href="${esc(href)}" style="color:${INK}">${esc(value)}</a>` : esc(value)}</td></tr>`;
   const facts = (rows: string[]) => `<table role="presentation" style="width:100%;border-collapse:collapse">${rows.join("")}</table>`;
   const bullets = (items: readonly string[]) => `<ul style="font-size:14px;line-height:1.55;margin:0;padding-left:20px;color:${INK}">${items.map((x) => `<li style="margin:0 0 4px">${esc(x)}</li>`).join("")}</ul>`;
   const stat = (label: string, value: string) =>
-    `<td style="padding:10px 6px;text-align:center;vertical-align:top;border:1px solid ${LINE};width:33%"><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${MUTED}">${esc(label)}</div><div style="font-size:16px;font-weight:700;color:${INK};margin-top:4px">${esc(value)}</div></td>`;
+    `<td class="mail-stat" style="padding:10px 6px;text-align:center;vertical-align:top;border:1px solid ${LINE};width:33%"><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${MUTED}">${esc(label)}</div><div style="font-size:16px;font-weight:700;color:${INK};margin-top:4px">${esc(value)}</div></td>`;
   const th = (label: string, right = false) => `<th style="text-align:${right ? "right" : "left"};padding:6px 0 6px ${right ? 10 : 0}px;border-bottom:2px solid #383837;font-size:12px;color:${MUTED};font-weight:700">${esc(label)}</th>`;
   const cell = (body: string, right = false, strong = false) =>
-    `<td style="padding:8px 0 8px ${right ? 10 : 0}px;border-bottom:1px solid ${LINE};font-size:14px;color:${INK};vertical-align:top;${right ? "text-align:right;overflow-wrap:anywhere;" : ""}${strong ? "font-weight:700;" : ""}">${body}</td>`;
+    `<td style="padding:8px 0 8px ${right ? 6 : 0}px;border-bottom:1px solid ${LINE};font-size:14px;color:${INK};vertical-align:top;${right ? "text-align:right;word-break:normal;overflow-wrap:normal;" : ""}${strong ? "font-weight:700;" : ""}">${body}</td>`;
 
   // Records, grouped by the system they live in, so the links read as three
   // short rows rather than a stack of look-alike buttons.

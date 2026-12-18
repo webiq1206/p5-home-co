@@ -72,7 +72,7 @@ export function renderBundle(bundle: Bundle, baseUrl: string, now: Date): Messag
   const lines = bundle.items.map((i) => {
     const link = `${baseUrl}/admin/lead/${i.dealId}`;
     return {
-      title: `${i.clientName} — ${i.brand}`,
+      title: `${i.clientName} · ${i.brand}`,
       reason: i.reason,
       phone:i.phone, email:i.email,
       waiting: waitingFor(i, now),
