@@ -1,3 +1,4 @@
+import { operationalMail } from "./mailDesign.ts";
 import {qaContactRestricted} from './qaProviderPolicy.ts';
 import {isIntakeTransferStatus,TRANSFER_HOLD_MESSAGE} from './intakeTransferGuards.ts';
 import {createHash} from 'node:crypto';
@@ -56,13 +57,15 @@ export function projectReviewHandler(dependencies={readDraft,query,adminRecipien
         try{
           const recipients=await adminRecipients();
           if(!recipients.length)throw new Error('review-notification-unconfigured');
-          for(const to of recipients)await sendEmail({to,subject:`Project review requested: ${reference}`,attachments:[],
-            key:createHash('sha256').update(`review:${id}:${draft.revision}:${to}`).digest('hex'),
-            text:[`${brand.name}: customer requested a project review.`, `Reference: ${reference}`, `Draft ID: ${id}`, `Revision: ${draft.revision}`,
+          const text=[`${brand.name}: customer requested a project review.`, `Reference: ${reference}`, `Draft ID: ${id}`, `Revision: ${draft.revision}`,
               `Name: ${contact.name}`, `Email: ${contact.email||'Not supplied'}`, `Phone: ${contact.phone||'Not supplied'}`,
               '', 'Saved project description:',draft.text,'','Saved details:',JSON.stringify(draft.answers,null,2),
               '',`Files: ${draft.uploads.map(f=>f.name).join(', ')||'None'}`,
-              'Review the saved project in the estimator administration area. This request is not a completed price or contract.'].join('\n')});
+              'Review the saved project in the estimator administration area. This request is not a completed price or contract.'].join('\n');
+          const subject=`Project review requested: ${reference}`;
+          const html=operationalMail(subject,text,contact);
+          for(const to of recipients)await sendEmail({to,subject,text,html,attachments:[],
+            key:createHash('sha256').update(`review:${id}:${draft.revision}:${to}`).digest('hex')});
           await query(`UPDATE p5_estimator_review_requests SET status='sent' WHERE draft_id=$1 AND revision=$2`,[id,draft.revision]);
         }catch{
           await query(`UPDATE p5_estimator_review_requests SET status='needs-review' WHERE draft_id=$1 AND revision=$2`,[id,draft.revision]);

@@ -1,5 +1,7 @@
 "use server";
 
+import { mailButton, mailEscape } from "../../../../lib/p5/mailDesign.ts";
+
 /**
  * Portal administration actions: invite, enable/disable, review submissions.
  * Finance-role gated, audited (S168, S174).
@@ -130,9 +132,9 @@ export async function invitePortalContact(formData: FormData): Promise<void> {
           `Sign in with this one-time link (expires in 15 minutes):\n\n${url}\n\n` +
           `You can request a fresh link any time at ${origin}/portal.`,
         html:
-          `<p>Hello ${contact.fullName},</p>` +
+          `<p>Hello ${mailEscape(contact.fullName)},</p>` +
           `<p>P5 Home Co set up portal access for you. ` +
-          `<a href="${url}">Sign in with this one-time link</a> (expires in 15 minutes).</p>` +
+          `Your link works once and expires in 15 minutes.</p>${mailButton(url,"Sign in with this one-time link")}` +
           `<p>You can request a fresh link any time at <a href="${origin}/portal">${origin}/portal</a>.</p>`,
       });
     }
@@ -298,7 +300,7 @@ export async function manageProject(form: FormData) {
               .send(c.email, {
                 subject: "A new update in your P5 project",
                 text: "Sign in to your P5 portal to view the update. https://p5homeco.com/portal",
-                html: '<p><a href="https://p5homeco.com/portal">Open your P5 portal</a> to view your project update.</p>',
+                html: mailButton("https://p5homeco.com/portal","Open your P5 portal"),
               })
               .catch(() => ({ ok: false })),
           ),

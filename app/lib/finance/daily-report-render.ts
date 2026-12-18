@@ -1,3 +1,4 @@
+import { mailFrame } from "../../../lib/p5/mailDesign.ts";
 /**
  * Render the daily financial report as email (HTML + plain text).
  *
@@ -170,11 +171,11 @@ export function renderDailyReport(
   // ------------------------------------------------------------------- html
   const S = {
     section:
-      "margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#6c756e",
+      "margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#555e58",
     card: "margin:0 0 14px;padding:14px;background:#fbfaf6;border:1px solid rgba(32,35,31,.15)",
     num: "font-variant-numeric:tabular-nums",
     row: "display:block;margin:0 0 4px;font-size:14px;color:#20231f",
-    label: "color:#6c756e;font-size:12px",
+    label: "color:#555e58;font-size:12px",
   };
 
   const chip = (health: ProjectCard["health"]) => {
@@ -203,10 +204,10 @@ ${item.recommendedAction ? `<div style="font-size:13px;color:#343934">${esc(item
           .join("");
 
   const stat = (label: string, value: string, sub?: string) =>
-    `<td style="padding:8px 10px;border:1px solid rgba(32,35,31,.12);background:#fbfaf6;vertical-align:top">
-<div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6c756e">${esc(label)}</div>
+    `<td class="mail-stat" style="padding:8px 10px;border:1px solid rgba(32,35,31,.12);background:#fbfaf6;vertical-align:top">
+<div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#555e58">${esc(label)}</div>
 <div style="font-size:19px;font-weight:650;${S.num}">${esc(value)}</div>
-${sub ? `<div style="font-size:11px;color:#6c756e">${esc(sub)}</div>` : ""}</td>`;
+${sub ? `<div style="font-size:11px;color:#555e58">${esc(sub)}</div>` : ""}</td>`;
 
   const companyHtml = !c
     ? `<div style="${S.card}"><b>${report.qboConnected ? "QuickBooks has not completed a sync yet." : "QuickBooks is not connected."}</b> No financial figures are available - this line will replace itself once data flows.</div>`
@@ -236,27 +237,22 @@ ${stat("Collected", `${money(c.activity.mtd.collected)} MTD`, `today ${money(c.a
     ? report.projects
         .map((p) => {
           const kv = (label: string, value: string) =>
-            `<td style="padding:2px 10px 2px 0;font-size:12px;color:#6c756e;white-space:nowrap">${esc(label)}</td><td style="padding:2px 0;font-size:13px;font-weight:600;${S.num}">${esc(value)}</td>`;
+            `<tr><td style="padding:6px 8px 6px 0;font-size:14px;color:#555e58;border-bottom:1px solid #dedbd4">${esc(label)}</td><td style="text-align:right;padding:6px 0;font-size:14px;font-weight:600;word-break:normal;overflow-wrap:normal;border-bottom:1px solid #dedbd4;${S.num}">${esc(value)}</td></tr>`;
           return `<div style="${S.card}">
 <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:baseline">
 <div style="font-size:15px;font-weight:700">${esc(p.p5Id)} ${esc(p.name)}</div>${chip(p.health)}
 </div>
-<div style="font-size:12px;color:#6c756e;margin:2px 0 8px">${esc(p.division)}${p.customer ? ` · ${esc(p.customer)}` : ""} · ${esc(p.status)}</div>
-<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%"><tr>
+<div style="font-size:12px;color:#555e58;margin:2px 0 8px">${esc(p.division)}${p.customer ? ` · ${esc(p.customer)}` : ""} · ${esc(p.status)}</div>
+<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse">
 ${kv("Contract", moneyCents(p.contractValue))}${kv("Budget", p.currentBudget > 0 ? moneyCents(p.currentBudget) : "not set")}
-</tr><tr>
 ${kv("Spent", moneyCents(p.actualCost))}${kv("Committed", moneyCents(p.committed))}
-</tr><tr>
 ${kv("Remaining", p.remainingBudget === null ? "n/a" : moneyCents(p.remainingBudget))}${kv("Budget used", p.budgetUsedPct === null ? "n/a" : p.budgetUsedPct.toFixed(0) + "%")}
-</tr><tr>
 ${kv("Collected", moneyCents(p.paymentsReceived))}${kv("Cust. balance", moneyCents(p.customerBalance))}
-</tr><tr>
 ${kv("Open invoices", moneyCents(p.outstandingInvoices))}${kv("Open bills", moneyCents(p.outstandingBills))}
-</tr><tr>
 ${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + (p.netTarget==null?"% (goal " + p.targetMarginPct + "%)":"%"))}${kv("Gross profit",p.projectedMarginPct===null?"pending":moneyCents(p.projectedGrossProfit))}
-${p.netTarget==null?"":`</tr><tr>${kv("Internal net target",p.netTarget+"%")}${kv("Total cost limit",p.costLimit==null?"pending":moneyCents(p.costLimit))}</tr><tr>${kv("Basis",p.targetBasis??"Internal plan")}${kv("Room after forecast",p.roomAfterForecast==null?"pending":moneyCents(p.roomAfterForecast))}`}
-${p.p5Labor===undefined?"":`</tr><tr>${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Additional office and fixed costs",p.overhead==null?"pending":moneyCents(p.overhead))}</tr><tr>${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
-</tr></table>
+${p.netTarget==null?"":`${kv("Internal net target",p.netTarget+"%")}${kv("Total cost limit",p.costLimit==null?"pending":moneyCents(p.costLimit))}${kv("Basis",p.targetBasis??"Internal plan")}${kv("Room after forecast",p.roomAfterForecast==null?"pending":moneyCents(p.roomAfterForecast))}`}
+${p.p5Labor===undefined?"":`${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Additional office and fixed costs",p.overhead==null?"pending":moneyCents(p.overhead))}${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
+</table>
 <div style="margin:8px 0 0;font-size:12px;color:#343934">${esc(p.healthReasons.join("; "))}</div>
 ${p.problems.map((problem) => `<div style="margin:4px 0 0;padding:6px 8px;background:#fdf6ee;font-size:12px;color:#8a4a1e"><b>Data:</b> ${esc(problem)}</div>`).join("")}
 </div>`;
@@ -274,11 +270,7 @@ ${p.problems.map((problem) => `<div style="margin:4px 0 0;padding:6px 8px;backgr
         .join("")
     : `<div style="${S.row}">Nothing due in the next 14 days.</div>`;
 
-  const html = `<!doctype html><html><body style="margin:0;padding:16px;background:#f1ede4;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#20231f">
-<div style="max-width:560px;margin:0 auto">
-<p style="margin:0 0 2px;font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#6c756e">P5 Home Co</p>
-<h1 style="margin:0 0 2px;font-size:22px;font-weight:650">Daily Financial Snapshot</h1>
-<p style="margin:0 0 18px;font-size:13px;color:#6c756e">${esc(prettyDate(report.coversDate))}</p>
+  const html = mailFrame({title:"Daily Financial Snapshot",content:`<p style="margin:0 0 18px;font-size:13px;color:#555e58">${esc(prettyDate(report.coversDate))}</p>
 
 <p style="${S.section}">Needs your attention</p>
 ${attentionHtml}
@@ -298,12 +290,12 @@ ${upcomingHtml}
 ${report.limitations.length ? `<p style="${S.section};margin-top:20px">Data notes</p>${report.limitations.map((l) => `<div style="${S.row}">• ${esc(l)}</div>`).join("")}` : ""}
 
 <div style="margin:22px 0 0">
-<a href="${esc(baseUrl)}/admin/finance/daily-report" style="display:inline-block;margin:0 8px 8px 0;padding:10px 16px;background:#383837;color:#fff;text-decoration:none;font-size:13px;font-weight:650">Open in panel</a>
-<a href="${esc(baseUrl)}/admin/finance" style="display:inline-block;margin:0 8px 8px 0;padding:10px 16px;border:1px solid #383837;color:#383837;text-decoration:none;font-size:13px;font-weight:650">Attention queue</a>
-<a href="${QBO_HOME}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 16px;border:1px solid #383837;color:#383837;text-decoration:none;font-size:13px;font-weight:650">QuickBooks</a>
+<a href="${esc(baseUrl)}/admin/finance/daily-report" style="display:inline-block;margin:0 8px 8px 0;padding:14px 16px;background:#383837;color:#fff;text-decoration:none;font-size:13px;font-weight:650">Open in panel</a>
+<a href="${esc(baseUrl)}/admin/finance" style="display:inline-block;margin:0 8px 8px 0;padding:14px 16px;border:1px solid #383837;color:#383837;text-decoration:none;font-size:13px;font-weight:650">Attention queue</a>
+<a href="${QBO_HOME}" style="display:inline-block;margin:0 8px 8px 0;padding:14px 16px;border:1px solid #383837;color:#383837;text-decoration:none;font-size:13px;font-weight:650">QuickBooks</a>
 </div>
-<p style="margin:14px 0 0;font-size:11px;color:#6c756e">${report.lastSyncAt ? `Data last synced ${esc(new Date(report.lastSyncAt).toLocaleString("en-US"))}. ` : ""}Every figure comes from synced QuickBooks data and the P5 project registry; anything that could not be computed is listed under Data notes rather than guessed.</p>
-</div></body></html>`;
+<p style="margin:14px 0 0;font-size:11px;color:#555e58">${report.lastSyncAt ? `Data last synced ${esc(new Date(report.lastSyncAt).toLocaleString("en-US"))}. ` : ""}Every figure comes from synced QuickBooks data and the P5 project registry; anything that could not be computed is listed under Data notes rather than guessed.</p>
+`});
 
   return { subject, text, html };
 }

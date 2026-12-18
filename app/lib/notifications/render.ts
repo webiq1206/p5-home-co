@@ -1,3 +1,4 @@
+import { mailFrame, contactActions } from "../../../lib/p5/mailDesign.ts";
 /**
  * Turn alerts into a message somebody will actually act on.
  *
@@ -71,8 +72,9 @@ export function renderBundle(bundle: Bundle, baseUrl: string, now: Date): Messag
   const lines = bundle.items.map((i) => {
     const link = `${baseUrl}/admin/lead/${i.dealId}`;
     return {
-      title: `${i.clientName} — ${i.brand}`,
+      title: `${i.clientName} · ${i.brand}`,
       reason: i.reason,
+      phone:i.phone, email:i.email,
       waiting: waitingFor(i, now),
       link,
     };
@@ -97,24 +99,19 @@ export function renderBundle(bundle: Bundle, baseUrl: string, now: Date): Messag
     "You are getting this because the lead is assigned to you or you cover escalations.",
   ].join("\n");
 
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f1ede4;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#20231f">
-<div style="max-width:560px;margin:0 auto;background:#fbfaf6;padding:24px;border:1px solid rgba(32,35,31,.15)">
-<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#6c756e">P5 Home Co</p>
-<h1 style="margin:0 0 18px;font-size:20px;font-weight:600">${escapeHtml(
-    bundle.items.length === 1 ? "One lead needs you" : `${bundle.items.length} leads need you`,
-  )}</h1>
-${lines
+  const html = mailFrame({title:bundle.items.length === 1 ? "One lead needs you" : `${bundle.items.length} leads need you`,content:`${lines
   .map(
     (l) => `<div style="margin:0 0 16px;padding:14px;border-left:3px solid #9a2f2f;background:#f1ede4">
 <div style="font-weight:650;font-size:15px">${escapeHtml(l.title)}</div>
 <div style="margin:6px 0;font-size:14px">${escapeHtml(l.reason)}</div>
 <div style="font-size:12px;color:#343934">Waiting ${escapeHtml(l.waiting)}</div>
-<a href="${escapeHtml(l.link)}" style="display:inline-block;margin-top:10px;padding:9px 16px;background:#383837;color:#fff;text-decoration:none;font-size:13px;font-weight:650">Open this lead</a>
+${contactActions(l)}
+<a href="${escapeHtml(l.link)}" style="display:inline-block;margin-top:10px;padding:14px 16px;background:#383837;color:#fff;text-decoration:none;font-size:13px;font-weight:650">Open this lead</a>
 </div>`,
   )
   .join("")}
-<p style="margin:20px 0 0;font-size:12px;color:#6c756e">You are getting this because the lead is assigned to you, or you cover escalations.</p>
-</div></body></html>`;
+<p style="margin:20px 0 0;font-size:12px;color:#555e58">You are getting this because the lead is assigned to you, or you cover escalations.</p>
+`});
 
   return { subject, text, html };
 }

@@ -40,6 +40,8 @@ type AlertRow = {
   received_at: string;
   last_notified_at: string | null;
   client_first: string | null;
+  phone: string | null;
+  email: string | null;
   client_last: string | null;
   brand: string;
   owner_email: string | null;
@@ -77,7 +79,7 @@ export async function dispatchNotifications(now: Date = new Date()): Promise<Dis
   const rows = await query<AlertRow>(
     `SELECT a.id AS alert_id, a.deal_id, a.kind, a.tier, a.reason,
             a.raised_at, a.last_notified_at, d.received_at,
-            c.first_name AS client_first, c.last_name AS client_last,
+            c.first_name AS client_first, c.last_name AS client_last, c.phone, c.email,
             d.brand, u.email AS owner_email, u.full_name AS owner_name,
             d.owner_user_id
        FROM alert a
@@ -110,6 +112,7 @@ export async function dispatchNotifications(now: Date = new Date()): Promise<Dis
       clientName:
         [row.client_first, row.client_last].filter(Boolean).join(" ").trim() || "Unnamed contact",
       brand: row.brand,
+      phone: row.phone, email: row.email,
       raisedAt: new Date(row.raised_at),
       receivedAt: new Date(row.received_at),
       lastNotifiedAt: row.last_notified_at ? new Date(row.last_notified_at) : null,

@@ -1,3 +1,4 @@
+import { mailFrame, contactActions, mailDetails, mailParagraph } from "../../../lib/p5/mailDesign.ts";
 /**
  * Partial-completion tracking for quote and estimator flows: durable sessions
  * and the inactivity sweep. Staff mail for an abandoned session is off
@@ -367,13 +368,10 @@ function render(title: string, intro: string, s: SessionRow): { subject: string;
     ["Selections so far", Object.keys(s.selections ?? {}).length ? Object.entries(s.selections).map(([k, v]) => [k.replace(/_/g, " "), v === null ? "n/a" : String(v)] as [string, string]) : [["Selections", "None recorded"]]],
   ];
   const text = [title, "", intro, "", ...sections.flatMap(([h, rows]) => [h.toUpperCase(), ...rows.map(([k, v]) => `${k}: ${v}`), ""]), "A call or text click shows intent only; it does not confirm a conversation. Exit method is unknown when the browser gave no signal."].join("\n");
-  const html = `<div style="font-family:Manrope,Arial,sans-serif;max-width:600px;margin:0 auto;color:#20231f;">
-    <h1 style="font-family:Georgia,serif;font-weight:400;font-size:24px;margin:0 0 12px;">${esc(title)}</h1>
-    <p style="font-size:14px;line-height:1.6;margin:0 0 20px;">${esc(intro)}</p>
-    ${sections.map(([h, rows]) => `<h2 style="font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin:20px 0 8px;color:#6c756e;">${esc(h)}</h2>
-      <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px;">${rows.map(([k, v]) => `<tr><td style="padding:5px 12px 5px 0;color:#6c756e;vertical-align:top;white-space:nowrap;">${esc(k)}</td><td style="padding:5px 0;">${esc(v)}</td></tr>`).join("")}</table>`).join("")}
-    <p style="font-size:12px;color:#6c756e;margin-top:22px;">A call or text click shows intent only; it does not confirm a conversation. Exit method is unknown when the browser gave no signal.</p>
-  </div>`;
+  const html = mailFrame({title,content:`${mailParagraph(intro)}
+    ${contactActions({phone:s.contact_phone,email:s.contact_email})}
+    ${sections.map(([h, rows]) => `<h2 style="font-size:18px;margin:22px 0 8px">${esc(h)}</h2>${mailDetails(rows)}`).join("")}
+    <p style="font-size:14px;color:#565d58">A call or text click shows intent only. It does not confirm a conversation. Exit method is unknown when the browser gave no signal.</p>`});
   return { subject: title, text, html };
 }
 

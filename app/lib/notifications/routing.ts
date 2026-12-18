@@ -25,6 +25,8 @@ export type Notifiable = {
   tier: EscalationTier;
   reason: string;
   clientName: string;
+  phone?: string | null;
+  email?: string | null;
   brand: string;
   /** When the alert fired. Used for ordering and cooldown. */
   raisedAt: Date;

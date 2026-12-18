@@ -141,7 +141,7 @@ export function reviewRequestEmail(input: ReviewRequestInput): Message {
       paragraph(honest),
       paragraph(contact),
       `<p style="margin:0 0 16px;">${thankYou}<br>${signoff.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</p>`,
-    ].join(""),
+    ].join(""), brand.name, "How did we do?", true,
   );
   return { subject, text, html };
 }
