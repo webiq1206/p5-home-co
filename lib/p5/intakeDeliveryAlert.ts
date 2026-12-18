@@ -1,3 +1,4 @@
+import { operationalMail } from "./mailDesign.ts";
 import {query as liveQuery} from './database.ts';
 import {ESTIMATOR_BRAND} from './brand.ts';
 import {intakeSite,INTAKE_SITES} from './intakePolicy.ts';
@@ -10,7 +11,7 @@ import type {IntakeQuery} from './intakeStore.ts';
 export const TEAM_STALL_AFTER_MS=10*60*1000;
 export const TEAM_STALL_ALERT_TO='hello@p5homeco.com';
 
-export interface TeamStallMessage {to:string;subject:string;text:string}
+export interface TeamStallMessage {to:string;subject:string;text:string;html:string}
 
 /** Internal only: name, contact, reference and site. No price, cost or scope text. */
 export function teamStallMessage(snapshot:IntakeSnapshot,status:string,crm?:{status?:string;reason?:string}):TeamStallMessage|null{
@@ -35,7 +36,8 @@ export function teamStallMessage(snapshot:IntakeSnapshot,status:string,crm?:{sta
  lines.push('', held||crmBlocked
   ? 'Handle it from the saved request. It is not being sent again automatically.'
   : 'The team notification is still waiting after 10 minutes. Handle it from the saved request.');
- return {to:TEAM_STALL_ALERT_TO,subject:`Project request needs attention: ${ref}`,text:lines.join('\n')};
+ return {to:TEAM_STALL_ALERT_TO,subject:`Project request needs attention: ${ref}`,text:lines.join('\n'),
+   html:operationalMail(`Project request needs attention: ${ref}`,lines.join('\n'),snapshot.contact)};
 }
 
 const CANDIDATES=`SELECT w.draft_id,w.work_key,w.payload AS job,s.payload->'snapshot' AS snapshot
@@ -97,7 +99,7 @@ export async function alertStalledTeamNotifications(){
   query:liveQuery,site,
   send:async message=>{
    const {sendEmail}=await import('./deliveryAdapter.ts');
-   return sendEmail({to:message.to,subject:message.subject,text:message.text,html:undefined,attachments:[],key:`p5-intake-stall-${message.subject}`});
+   return sendEmail({to:message.to,subject:message.subject,text:message.text,html:message.html,attachments:[],key:`p5-intake-stall-${message.subject}`});
   },
  });
 }

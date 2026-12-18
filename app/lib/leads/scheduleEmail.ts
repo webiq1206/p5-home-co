@@ -1,3 +1,5 @@
+import { mailFrame } from "../../../lib/p5/mailDesign.ts";
+import { phoneHref } from "../../../lib/p5/phoneHref.ts";
 /**
  * Lead confirmation copy and the Schedule now button.
  *
@@ -137,8 +139,14 @@ export function bulletproofButton(options: {
 }
 
 /** The family email column: Arial, charcoal, 560px. Shared by every customer email built here. */
-export function wrapHtml(inner: string): string {
-  return `<div style="font-family:Arial,Helvetica,sans-serif;color:${BUTTON_CHARCOAL};max-width:560px;font-size:16px;line-height:1.6;">${inner}</div>`;
+export function wrapHtml(inner: string, brand?: string, title?: string, textLogo = false): string {
+  return mailFrame({brand, title, textLogo, content:inner});
+}
+
+function contactParagraph(phone?: string) {
+  const shown = phone?.trim() || LEAD_PHONE_DISPLAY;
+  const href = phoneHref(shown);
+  return href ? paragraph(contactLine(phone)).replace(esc(shown), `<a href="${href}" style="color:#383837;font-weight:bold">${esc(shown)}</a>`) : paragraph(contactLine(phone));
 }
 
 /** One escaped paragraph in that column. */
@@ -201,10 +209,10 @@ export function estimatorConfirmation(input: EstimatorConfirmationInput): Messag
       bulletproofButton({ href: viewUrl, label: "View your estimate", variant: "secondary" }),
       paragraph(ADJUST_NOTE),
       paragraph(ESTIMATE_DISCLAIMER),
-      paragraph(phone),
+      contactParagraph(input.phone),
       paragraph(signoff),
       paragraph(postscript),
-    ].join(""),
+    ].join(""), brandName, "Your estimate is ready",
   );
   return { subject, text, html };
 }
@@ -250,9 +258,9 @@ export function requestConfirmation(input: RequestConfirmationInput): Message {
       bulletproofButton({ href: appointment, label: "Schedule now", variant: "primary", accent: input.accent }),
       `<div style="height:16px;line-height:16px;font-size:0;">&nbsp;</div>`,
       paragraph(SHARED_DISCLAIMER),
-      paragraph(phone),
+      contactParagraph(input.phone),
       paragraph(signoff),
-    ].join(""),
+    ].join(""), brandName, "We received your request",
   );
   return { subject, text, html };
 }

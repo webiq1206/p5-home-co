@@ -1,3 +1,4 @@
+import { mailFrame, contactActions, mailButton, mailParagraph, mailHref } from "../../../lib/p5/mailDesign.ts";
 /**
  * One-shot team notice when a public form or a Meta Instant Form creates a lead.
  *
@@ -187,7 +188,7 @@ export function renderLeadAlert(input: LeadCreatedNotifyInput): LeadAlertMessage
   const button = (href: string, label: string, primary: boolean) =>
     `<a href="${escapeHtml(href)}" style="display:block;margin:0 0 10px;padding:16px 18px;text-align:center;font-size:${primary ? 20 : 16}px;font-weight:700;text-decoration:none;${primary ? "background:#383837;color:#fbfaf6;border-bottom:4px solid #b08a5a" : "background:#fbfaf6;color:#20231f;border:1px solid rgba(32,35,31,.3)"}">${escapeHtml(label)}</a>`;
   const row = (label: string, value: string, href?: string) =>
-    `<tr><td style="padding:6px 10px 6px 0;vertical-align:top;color:#4a4f49;font-size:13px;white-space:nowrap">${escapeHtml(label)}</td><td style="padding:6px 0;font-size:14px;color:#20231f;overflow-wrap:anywhere;word-break:break-word">${href ? `<a href="${escapeHtml(href)}" style="color:#20231f">${escapeHtml(value)}</a>` : escapeHtml(value).replace(/\n/g, "<br>")}</td></tr>`;
+    `<tr><td style="padding:6px 10px 6px 0;vertical-align:top;color:#4a4f49;font-size:13px;width:34%;overflow-wrap:anywhere">${escapeHtml(label)}</td><td style="padding:6px 0;font-size:15px;color:#20231f;overflow-wrap:anywhere;word-break:break-word">${href ? `<a href="${escapeHtml(href)}" style="color:#20231f">${escapeHtml(value)}</a>` : escapeHtml(value).replace(/\n/g, "<br>")}</td></tr>`;
   const linked = (value: string) => (/^https:\/\/\S+$/.test(value) ? value : undefined);
   const fileRow = (field: Field) => {
     const match = /^(.*) (https:\/\/\S+)$/.exec(field.value);
@@ -230,31 +231,43 @@ export function renderLeadAlert(input: LeadCreatedNotifyInput): LeadAlertMessage
     group("P5", "the lead record", [tile(admin, "Lead")], ""),
   ].join("");
 
-  const html = `<!doctype html><html><body style="margin:0;padding:16px;background:#f1ede4;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#20231f">
-<div style="max-width:600px;margin:0 auto;background:#fbfaf6;padding:20px;border:1px solid rgba(32,35,31,.15)">
-<p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#4a4f49">${input.internalNotes?.length ? LEAD_WITH_PRICING_SUBJECT : LEAD_SUBJECT}: ${escapeHtml(brand)}</p>
-<h1 style="margin:0 0 4px;font-size:24px;font-weight:700">${escapeHtml(name)}</h1>
-<p style="margin:0 0 16px;font-size:15px">${escapeHtml(input.projectType ?? "Project not specified")}${input.propertyCity ? ` in ${escapeHtml(input.propertyCity)}` : ""}</p>
+  const priority = (input.extraLines ?? []).map(labelled);
+  const shown = [
+    name, email, phone, input.brand, address, input.propertyAddress, input.projectType,
+    input.summary, ...priority.map(f => f.value), ...attribution.map(f => f.value),
+  ].filter(Boolean);
+  const submitted = fields.filter(f => {
+    if (/^(name|full name|phone|email|address|project|project type|brand|source|form|message|notes?|preferred contact|request|best time to call)$/i.test(f.label)) {
+      if (shown.includes(f.value)) return false;
+      if (/^(message|notes?)$/i.test(f.label) && input.summary?.includes(f.value)) return false;
+      if (/^phone$/i.test(f.label) && tel && phoneHref(f.value,"tel") === tel) return false;
+    }
+    return !attribution.some(a => a.label === f.label && a.value === f.value);
+  });
+  let summary = input.summary || "";
+  // Keep the complete message in plain text. Omit a generated prefix only when its values appear above.
+  for (const field of [{label:"Project",value:input.projectType}, ...priority]) {
+    const prefix = `${field.label}: ${field.value}. `;
+    if (field.value && summary.startsWith(prefix)) summary = summary.slice(prefix.length);
+  }
+  const href = mailHref(email);
+  const html = mailFrame({brand, title:name,
+    label:input.internalNotes?.length ? LEAD_WITH_PRICING_SUBJECT : LEAD_SUBJECT,
+    content:`<p style="margin:0 0 16px;font-size:15px">${escapeHtml(input.projectType ?? "Project not specified")}${input.propertyCity ? ` in ${escapeHtml(input.propertyCity)}` : ""}</p>
+${priority.length ? table(priority) + '<div style="height:12px"></div>' : ""}
 ${tel ? button(tel, `Call ${phone}`, true) : ""}
-${side([sms ? action(sms, "Text") : "", email ? action(`mailto:${email}`, "Email") : ""].filter(Boolean))}
-${email ? `<p style="margin:6px 0 0;font-size:15px"><a href="mailto:${escapeHtml(email)}" style="color:#20231f">${escapeHtml(email)}</a></p>` : ""}
+${side([sms ? action(sms, "Text") : "", href ? action(href, "Email") : ""].filter(Boolean))}
+${email ? `<p style="margin:6px 0 0;font-size:15px">${href ? `<a href="${escapeHtml(href)}" style="color:#20231f">${escapeHtml(email)}</a>` : escapeHtml(email)}</p>` : ""}
+${phone && !tel ? `<p>${escapeHtml(phone)}</p>` : ""}
 ${address ? `<p style="margin:4px 0 0;font-size:15px"><a href="${escapeHtml(maps)}" style="color:#20231f">${escapeHtml(address)}</a> (open in maps)</p>` : ""}
 ${section("Records", records)}
-${input.summary ? section("Message", `<p style="margin:0;font-size:15px;line-height:1.5">${escapeHtml(input.summary).replace(/\n/g, "<br>")}</p>`) : ""}
+${summary ? section("Message", `<p style="margin:0;font-size:15px;line-height:1.5">${escapeHtml(summary).replace(/\n/g, "<br>")}</p>`) : ""}
 ${input.teamNotes?.length ? section("From the website", table(input.teamNotes.map(labelled))) : ""}
 ${input.internalNotes?.length ? section("Internal pricing", `<p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#4a4f49">For the team only. This email is not copied into HubSpot.</p>${table(input.internalNotes.map(labelled))}`) : ""}
-${section("Lead", table([
-  { label: "Brand", value: input.brand },
-  { label: "Project", value: input.projectType ?? "(not specified)" },
-  ...(phone ? [{ label: "Phone", value: phone }] : []),
-  ...(email ? [{ label: "Email", value: email }] : []),
-  ...(address ? [{ label: "Address", value: address }] : []),
-  ...(input.extraLines ?? []).map(labelled),
-  { label: "Deal id", value: String(input.dealId) },
-]))}
-${fields.length ? section("Everything submitted", table(fields)) : ""}
+${submitted.length ? section("Everything submitted", table(submitted)) : ""}
+<p style="margin:18px 0 0;font-size:14px;color:#4a4f49">${escapeHtml(brand)} · Deal id ${input.dealId}</p>
 ${attribution.length ? section("Source and attribution", table(attribution)) : ""}
-</div></body></html>`;
+`});
 
   return { subject, text, html };
 }
@@ -328,7 +341,22 @@ export async function notifyLeadDetailsAdded(
       adminDealUrl(input.dealId),
     ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== ""));
     const text = lines.join("\n");
-    const html = `<pre style="font-family:system-ui,sans-serif;white-space:pre-wrap">${escapeHtml(text)}</pre>`;
+    const detail = (line: string) => {
+      const file = /^(?:File: |- )(.+?):? (https:\/\/\S+)$/.exec(line);
+      if (file) return `<div style="margin:12px 0">${mailButton(file[2],file[1],false)}</div>`;
+      const pair = /^([^:\n]{1,40}): ([\s\S]+)$/.exec(line);
+      if (pair) return `<p style="margin:0 0 12px;white-space:pre-wrap"><strong>${escapeHtml(pair[1])}</strong><br>${escapeHtml(pair[2])}</p>`;
+      return mailParagraph(line);
+    };
+    const html = mailFrame({brand:input.brand,title:name,label:options.subjectPrefix ?? "Details added",
+      content:`${input.reroutedFrom ? mailParagraph(`Routed from ${input.reroutedFrom} to ${input.brand} by the project type.`) : ""}
+        ${contactActions(input)}
+        ${input.email ? mailParagraph(input.email) : ""}
+        ${input.phone && !phoneHref(input.phone) ? mailParagraph(input.phone) : ""}
+        ${input.lines.map(detail).join("")}
+        ${input.teamNotes?.length ? "<h2 style='font-size:18px'>From the website</h2>"+input.teamNotes.map(detail).join("") : ""}
+        ${mailButton(adminDealUrl(input.dealId),`Open P5 lead #${input.dealId}`,false)}`,
+    });
     const transport = options.transport ?? activeTransport();
     const result = await transport.send(PUBLIC_EMAIL, { subject, text, html });
     if (!result.ok) {

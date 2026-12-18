@@ -1,3 +1,4 @@
+import { mailFrame, contactActions } from "../../../lib/p5/mailDesign.ts";
 /**
  * Plans, a written scope or photographs added to an instant estimate by the
  * customer (owner, 29 November 2026: "add an upload option ... it should be
@@ -159,13 +160,14 @@ export function filesAddedEmail(row: GuidedRow, files: readonly CustomerFile[], 
     ...(folderUrl ? [`Client folder in Google Drive: ${folderUrl}`] : []),
     "The customer was told a person reads the files and refines the estimate. Their on-screen range has not changed.",
   ].join("\n");
-  const html = `<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#383837;max-width:560px">
+  const html = mailFrame({brand:brandName,title:project,label:"Files added",content:`<div style="font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5;color:#383837;max-width:560px">
 <p style="margin:0 0 12px"><strong>${escapeHtml(name)}</strong> added ${escapeHtml(count)} to their online estimate.</p>
+${contactActions(row)}
 <ul style="margin:0 0 16px;padding-left:20px">${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>
 <p style="margin:0 0 16px"><a href="${escapeHtml(scopeUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#383837;color:#fbfaf6;text-decoration:none;font-weight:700">Open the project</a></p>${folderUrl ? `
 <p style="margin:0 0 16px"><a href="${escapeHtml(folderUrl)}" style="color:#383837;font-weight:700">Open client folder in Google Drive</a></p>` : ""}
 <p style="margin:0;color:#5a5a58;font-size:14px">The customer was told a person reads the files and refines the estimate. Their on-screen range has not changed.</p>
-</div>`;
+</div>`});
   return { subject, text, html };
 }
 

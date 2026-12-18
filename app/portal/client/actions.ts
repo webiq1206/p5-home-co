@@ -1,4 +1,6 @@
 "use server";
+
+import { mailButton } from "../../../lib/p5/mailDesign.ts";
 import { clientScope } from "../../lib/portal/auth.ts";
 import { changes } from "../../lib/portal/project.ts";
 import { query, transaction } from "../../lib/db.ts";
@@ -57,7 +59,7 @@ export async function clientReply(f: FormData) {
         ? "Client change response in P5"
         : "New client message in P5",
       text: "Open the P5 client queue to review this update. " + link,
-      html: '<p><a href="' + link + '">Review this update in P5</a></p>',
+      html: mailButton(link,"Review this update in P5"),
     })
     .catch(() => null);
   revalidatePath("/admin/finance/portal");

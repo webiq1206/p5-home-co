@@ -1,3 +1,4 @@
+import { mailFrame } from "../../../lib/p5/mailDesign.ts";
 /**
  * How a message actually leaves the building.
  *
@@ -57,7 +58,7 @@ export function smtpTransport(): Transport | null {
           to,
           subject: message.subject,
           text: message.text,
-          html: message.html,
+          html: message.html.includes('data-p5-mail="1"') ? message.html : mailFrame({title:message.subject,content:message.html}),
           ...(message.attachments?.length ? {
             attachments: message.attachments.map(({ filename, contentType, content }) => ({ filename, contentType, content })),
             disableFileAccess: true,

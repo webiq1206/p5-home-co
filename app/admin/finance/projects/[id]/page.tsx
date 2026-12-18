@@ -85,7 +85,7 @@ function visible(lines: BudgetLineView[], s: Search): BudgetLineView[] {
 export default async function ProjectPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<Search>;
 }) {
-  const viewer=await requireFinanceViewer();
+  const viewer = await requireFinanceViewer();
   const { id } = await params;
   const search = await searchParams;
   const db = await checkDatabase();

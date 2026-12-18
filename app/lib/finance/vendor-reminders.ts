@@ -1,3 +1,4 @@
+import { mailFrame, mailHref, mailButton } from "../../../lib/p5/mailDesign.ts";
 /**
  * Automatic subcontractor document reminders (S89).
  *
@@ -162,18 +163,15 @@ export function renderVendorDocumentReminder(input: VendorReminderInput): Messag
     footer,
   ].join("\n");
 
-  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f1ede4;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#20231f">
-<div style="max-width:560px;margin:0 auto;background:#fbfaf6;padding:24px;border:1px solid rgba(32,35,31,.15)">
-<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:#6c756e">P5 Home Co</p>
-<h1 style="margin:0 0 18px;font-size:20px;font-weight:600">${escapeHtml(headline)}</h1>
-<p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(first)},</p>
+  const html = mailFrame({title:headline,content:`<p style="margin:0 0 12px;font-size:15px">Hi ${escapeHtml(first)},</p>
 <p style="margin:0 0 12px;font-size:14px">This is a reminder about the compliance documents we keep on file for ${escapeHtml(vendorName)}.</p>
 <div style="margin:0 0 16px;padding:14px;border-left:3px solid #9a2f2f;background:#f1ede4;font-size:14px">${escapeHtml(ask)}</div>
 <p style="margin:0 0 16px;font-size:14px">${escapeHtml(howTo)}</p>
+${mailButton(mailHref(replyTo),"Email accounting")}
 <p style="margin:0 0 4px;font-size:14px">Thank you,</p>
 <p style="margin:0 0 18px;font-size:14px">P5 Home Co Accounting</p>
-<p style="margin:0;font-size:12px;color:#6c756e">${escapeHtml(footer)}</p>
-</div></body></html>`;
+<p style="margin:0;font-size:12px;color:#555e58">${escapeHtml(footer)}</p>
+`});
 
   return { subject, text, html };
 }

@@ -1,5 +1,7 @@
 "use server";
 
+import { mailButton, mailEscape } from "../../lib/p5/mailDesign.ts";
+
 /**
  * Portal server actions: request a sign-in link, sign out, and vendor
  * submissions. The link request never reveals whether an address exists.
@@ -55,10 +57,10 @@ export async function requestLoginLink(formData: FormData): Promise<void> {
           `It works once and expires in 15 minutes.\n\n${url}\n\n` +
           `If you did not request this, you can ignore this email.`,
         html:
-          `<p>Hello ${contact.fullName},</p>` +
+          `<p>Hello ${mailEscape(contact.fullName)},</p>` +
           `<p>Use this link to sign in to the P5 Home Co ${contact.kind} portal. ` +
           `It works once and expires in 15 minutes.</p>` +
-          `<p><a href="${url}">Sign in to the portal</a></p>` +
+          `${mailButton(url,"Sign in to the portal")}` +
           `<p>If you did not request this, you can ignore this email.</p>`,
       });
     }

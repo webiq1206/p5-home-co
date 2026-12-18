@@ -1,3 +1,4 @@
+import { mailFrame } from "../../../lib/p5/mailDesign.ts";
 /**
  * Email for guided estimates. Pure, so the wording and the disclosure wall
  * are testable.
@@ -225,14 +226,14 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
   const section = (title: string, body: string) =>
     `<h2 style="margin:26px 0 10px;padding-top:16px;border-top:1px solid ${LINE};font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED}">${esc(title)}</h2>${body}`;
   const fact = (label: string, value: string, href?: string) =>
-    `<tr><td style="padding:6px 12px 6px 0;vertical-align:top;color:${MUTED};font-size:13px;white-space:nowrap">${esc(label)}</td><td style="padding:6px 0;font-size:14px;color:${INK}">${href ? `<a href="${esc(href)}" style="color:${INK}">${esc(value)}</a>` : esc(value)}</td></tr>`;
+    `<tr><td style="padding:6px 12px 6px 0;vertical-align:top;color:${MUTED};font-size:13px;overflow-wrap:anywhere">${esc(label)}</td><td style="padding:6px 0;font-size:14px;color:${INK}">${href ? `<a href="${esc(href)}" style="color:${INK}">${esc(value)}</a>` : esc(value)}</td></tr>`;
   const facts = (rows: string[]) => `<table role="presentation" style="width:100%;border-collapse:collapse">${rows.join("")}</table>`;
   const bullets = (items: readonly string[]) => `<ul style="font-size:14px;line-height:1.55;margin:0;padding-left:20px;color:${INK}">${items.map((x) => `<li style="margin:0 0 4px">${esc(x)}</li>`).join("")}</ul>`;
   const stat = (label: string, value: string) =>
     `<td style="padding:10px 6px;text-align:center;vertical-align:top;border:1px solid ${LINE};width:33%"><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:${MUTED}">${esc(label)}</div><div style="font-size:16px;font-weight:700;color:${INK};margin-top:4px">${esc(value)}</div></td>`;
   const th = (label: string, right = false) => `<th style="text-align:${right ? "right" : "left"};padding:6px 0 6px ${right ? 10 : 0}px;border-bottom:2px solid #383837;font-size:12px;color:${MUTED};font-weight:700">${esc(label)}</th>`;
   const cell = (body: string, right = false, strong = false) =>
-    `<td style="padding:8px 0 8px ${right ? 10 : 0}px;border-bottom:1px solid ${LINE};font-size:14px;color:${INK};vertical-align:top;${right ? "text-align:right;white-space:nowrap;" : ""}${strong ? "font-weight:700;" : ""}">${body}</td>`;
+    `<td style="padding:8px 0 8px ${right ? 10 : 0}px;border-bottom:1px solid ${LINE};font-size:14px;color:${INK};vertical-align:top;${right ? "text-align:right;overflow-wrap:anywhere;" : ""}${strong ? "font-weight:700;" : ""}">${body}</td>`;
 
   // Records, grouped by the system they live in, so the links read as three
   // short rows rather than a stack of look-alike buttons.
@@ -290,11 +291,7 @@ export function teamReport(row: GuidedRow, links: TeamReportLinks): Message {
   );
   const open = `${hubspot}${quickbooks}${p5}`;
 
-  const html = `<!doctype html><html><body style="margin:0;padding:16px;background:#f1ede4;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:${INK}">
-<div style="max-width:600px;margin:0 auto;background:#fbfaf6;padding:20px;border:1px solid ${LINE}">
-<p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:${MUTED}">${needsReview ? "Review" : "New"} online estimate: ${esc(brandName)}</p>
-<h1 style="margin:0 0 4px;font-size:24px;font-weight:700;color:${INK}">${esc(name)}</h1>
-<p style="margin:0 0 14px;font-size:15px;color:${INK}">${esc(view.projectName)} &middot; ${esc(view.classLabel)}</p>
+  const html = mailFrame({brand:brandName,title:name,label:`${needsReview?"Review":"New"} online estimate: ${brandName}`,content:`<p style="margin:0 0 14px;font-size:15px;color:${INK}">${esc(view.projectName)} &middot; ${esc(view.classLabel)}</p>
 <p style="margin:0;font-size:30px;font-weight:700;color:${INK}">${esc(money(Number(row.total)))}</p>
 <p style="margin:2px 0 12px;font-size:13px;color:${MUTED}">Base price. ${r.range ? `The customer was shown <strong style="color:${INK}">${esc(money(r.range.low))} to ${esc(money(r.range.high))}</strong>.` : "The customer was not shown a range."}</p>
 <table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 16px"><tr>${stat("Internal cost", money(r.totalCost))}${stat("Gross profit", money(r.grossProfit))}${stat("Gross margin", pct(r.grossMargin))}</tr></table>
@@ -326,7 +323,7 @@ ${section("Assumptions", bullets(view.assumptions))}
 ${section("Not included", bullets(view.exclusions))}
 ${attribution.length ? section("Source and attribution", facts(attribution.map((f) => fact(oneLine(f.label), oneLine(f.value), /^https:\/\/\S+$/.test(oneLine(f.value)) ? oneLine(f.value) : undefined)))) : ""}
 <p style="font-size:12px;color:${MUTED};margin:26px 0 0;padding-top:14px;border-top:1px solid ${LINE}">Confidential. Internal costs and margins are in this message only. Do not forward it to a customer.</p>
-</div></body></html>`;
+`});
   return { subject, text: text.filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n"), html };
 }
 

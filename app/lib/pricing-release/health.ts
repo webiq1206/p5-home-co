@@ -1,3 +1,4 @@
+import { mailFrame, mailButton } from "../../../lib/p5/mailDesign.ts";
 /**
  * Pricing health: is every site pricing from the release p5homeco.com published?
  *
@@ -145,5 +146,5 @@ export function renderHealthAlert(report: HealthReport): { subject: string; text
     "Open Pricing in P5 Admin to see each site and check again: https://p5homeco.com/admin/pricing",
   ];
   const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return { subject, text: lines.join("\n"), html: `<div style="font:15px/1.5 system-ui,sans-serif;color:#222">${lines.map(line => line ? `<p style="margin:0 0 8px">${escape(line)}</p>` : "").join("")}</div>` };
+  return { subject, text: lines.join("\n"), html: mailFrame({title:"Pricing release",content:`<div style="font:15px/1.5 system-ui,sans-serif;color:#222">${lines.map(line => line ? `<p style="margin:0 0 8px">${escape(line)}</p>` : "").join("")}</div>${mailButton("https://p5homeco.com/admin/pricing","Open Pricing")}`}) };
 }
