@@ -37,6 +37,11 @@ function History({entry}: {entry: Entry}) {
   </div>;
 }
 
+function revealControls(element: HTMLElement) {
+  if ((window.visualViewport?.height ?? innerHeight) > 600) return;
+  element.closest(".inquiry-search")?.querySelector(".inquiry-controls")?.scrollIntoView({block:"start",behavior:"instant"});
+}
+
 export default function LeadSearch() {
   const [rows,setRows] = useState<Entry[] | null>(null);
   const [error,setError] = useState(false);
@@ -66,12 +71,14 @@ export default function LeadSearch() {
       && [r.phone,r.history?.secondary_phone].some(p => p?.replace(/\D/g,"").includes(digits)));
   });
   return <details data-keep="" className="inquiry-search" onToggle={e => {
-    if (e.currentTarget.open && !rows) void load();
+    if (!e.currentTarget.open) return;
+    revealControls(e.currentTarget);
+    if (!rows) void load();
   }}>
     <summary>Find a lead</summary>
     <div className="inquiry-controls">
       <label>Search all companies
-        <input type="search" value={term} onChange={e => {setTerm(e.target.value); setCount(8);}}
+        <input type="search" onFocus={e => revealControls(e.currentTarget)} value={term} onChange={e => {setTerm(e.target.value); setCount(8);}}
           placeholder="Name, phone, email or project" autoComplete="off" />
       </label>
       <label><input type="checkbox" checked={archive} onChange={e => {setArchive(e.target.checked);setCount(8);}} /> History only</label>
