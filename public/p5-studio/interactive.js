@@ -563,8 +563,19 @@ mountRoomComparison(brand===3?featured.filter(p=>'kitchen galley bath shower lau
 mountRoomComparison(verifiedPairs);
 
 }
+function alignHouse(){
+ const top=(document.querySelector('[data-family-header]')?.getBoundingClientRect().bottom||0)+8;
+ const bottom=innerHeight-10;
+ const end=Math.max(field('go').getBoundingClientRect().bottom,optionsPanel.getBoundingClientRect().bottom);
+ const first=field('room-select').offsetWidth?field('room-select'):one('[data-room][aria-pressed=true]');
+ const start=[field('studio'),one('.house'),one('.decision'),first,field('go')].filter(Boolean)
+  .map(node=>node.getBoundingClientRect().top).sort((a,b)=>a-b).find(y=>end-y<=bottom-top);
+ const delta=end>bottom?end-bottom:start!=null&&start<top?start-top:0;
+ if(delta)window.scrollBy({top:delta,behavior:'instant'});
+}
 function alignOptions(){
  if(!optionsPanel.open)return;
+ if(!brand){alignHouse();return}
  const box=optionsPanel.getBoundingClientRect();
  if(box.top<88||box.bottom>innerHeight-84)optionsPanel.scrollIntoView({block:'start',behavior:'instant'});
 }
@@ -600,9 +611,7 @@ one('[data-download]').onclick=()=>download(company.replaceAll(' ','-')+'-plan.t
 function chooseProject(index){
  plan.room=index;
  renderPlan();
- const action=field('go'),bar=80;
- if(action.getBoundingClientRect().bottom>window.innerHeight-bar-10)
-  action.scrollIntoView({block:'nearest',behavior:reduced.matches?'instant':'smooth'});
+ alignHouse();
 }
 if(!brand){
  field('room-select').onchange=()=>chooseProject(+value('room-select'));
