@@ -22,11 +22,8 @@ import { cityList } from "../serviceArea";
  * in the HTML the server returns, so AI answer engines and crawlers that never
  * run JavaScript still read them. The form and photo controls are interactive islands.
  *
- * The form comes first. Most local paid-search traffic is on a phone, and a
- * visitor who tapped "Request a quote" should see the heading and the first
- * field without scrolling: the page heading, then the form, then everything
- * that explains it. Nobody should scroll past a hero to reach the field they
- * came to fill in.
+ * Let people choose a project on /quote. Visitors who already chose a
+ * service go straight to the matching request form.
  */
 /** The estimator project that prices each quote page's service. A page with none links to the full list. */
 const ESTIMATOR_PROJECT: Record<string, string> = {
@@ -50,10 +47,11 @@ const EXAMPLES: Record<string, string> = {
   "whole-home": "Update our kitchen and baths.",
 };
 
-export default function QuoteLanding({ service, defaultService }: { service: QuoteService | null; entryLabel?: string; defaultService?: string }) {
+export default function QuoteLanding({ service, defaultService, entryLabel }: { service: QuoteService | null; entryLabel?: string; defaultService?: string }) {
   const project = service?.project ?? (defaultService === "whole-home" ? "Whole-home remodel" : undefined);
   const estimate = service ? ESTIMATOR_PROJECT[service.slug] : defaultService === "whole-home" ? "whole-home" : undefined;
   const example = EXAMPLES[service?.slug ?? defaultService ?? ""];
+  const guided = !service && !project;
   const faqs = faqsFor(service);
   const heroImage = service ? service.image : FEATURED_BOISE_EXTERIOR.src;
   const heroAlt = service ? service.imageAlt : FEATURED_BOISE_EXTERIOR.alt;
@@ -75,25 +73,31 @@ export default function QuoteLanding({ service, defaultService }: { service: Quo
         />
 
         <main className="quote-main">
-          {/* The form leads (owner, 1 November): every "Request a quote" lands
+          {/* For a known service the form leads (owner, 1 November): every "Request a quote" lands
               here with the heading and the first field on the first screen, at
               every width. What the hero used to say sits beside the form on
               wide screens and below it on phones, never in front of it. */}
-          <section className="quote-request quote-request-first">
+          <section className="quote-request quote-request-first" data-guided={guided || undefined}>
             <div className="quote-shell quote-request-inner">
               <div className="quote-request-main">
-                {service ? <h1>{service.h1}</h1> : <h1>A specialist team for your home project</h1>}
-                {/* Owner, 13 November 2026: the estimator is the first offer everywhere. One line, so
-                    the form's first field still sits on the first screen. */}
-                <p className="quote-estimate-link">
-                  <a href={estimate ? `/estimator?project=${estimate}` : "/estimator"} data-cta="estimator">
-                    Get an instant estimate
-                  </a>
-                </p>
+                {!guided && (
+                  <>
+                    {service ? <h1>{service.h1}</h1> : <h1>A specialist team for your home project</h1>}
+                    {/* Owner, 13 November 2026: the estimator is the first offer everywhere. One line, so
+                        the form's first field still sits on the first screen. */}
+                    <p className="quote-estimate-link">
+                      <a href={estimate ? `/estimator?project=${estimate}` : "/estimator"} data-cta="estimator">
+                        Get an instant estimate
+                      </a>
+                    </p>
+                  </>
+                )}
                 <ShortRequestForm
                   id="request-form"
                   formName="Quote Landing Page"
                   key={project ?? "general"}
+                  guided={guided}
+                  entryLabel={entryLabel}
                   defaultProject={project}
                   example={example ? `Example: ${example}` : undefined}
                 />

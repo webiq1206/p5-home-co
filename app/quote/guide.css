@@ -1,0 +1,254 @@
+/* P5's general quote entry. Service links retain their direct request layout. */
+.quote-request[data-guided] { padding-top: var(--section-y-compact); }
+.quote-request[data-guided] .quote-request-main { display: contents; }
+.quote-request[data-guided] .quote-request-inner { gap: var(--section-y-compact) var(--grid-gap); }
+.quote-request[data-guided] .quote-request-aside { padding: 0; }
+.quote-request[data-guided] .quote-form { min-width: 0; }
+.quote-guide {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "intro" "house" "decision";
+  align-items: center;
+  color: var(--ink);
+  padding-bottom: var(--section-y-compact);
+  border-bottom: 1px solid var(--line);
+}
+.guide-intro { grid-area: intro; margin-bottom: 20px; }
+.quote-guide h1 {
+  margin: 0 0 8px;
+  font-size: var(--fs-h1);
+  line-height: 1.1;
+  letter-spacing: -.02em;
+  max-width: none;
+}
+.quote-guide h1 em { color: var(--color-heading-accent); }
+.quote-guide p { margin: 0; color: var(--ink-2); font-size: var(--fs-body); line-height: 1.5; text-wrap: pretty; }
+.guide-house {
+  grid-area: house;
+  position: relative;
+  width: 100%;
+  background: var(--bone);
+  isolation: isolate;
+}
+.guide-house img { width: 100%; height: auto; display: block; }
+.guide-house button {
+  position: absolute;
+  transform: translate(-50%, calc(-100% + 4px));
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: flex;
+  justify-content: center;
+  cursor: pointer;
+  font: 750 var(--fs-small, 14px) var(--font-sans);
+  color: var(--ink);
+}
+.guide-house button::before, .guide-house button::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 2px;
+  height: 20px;
+  background: white;
+  box-shadow: var(--shadow-sm);
+}
+.guide-house button::after {
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--charcoal);
+}
+.guide-house button span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: white;
+  border: 1px solid white;
+  box-shadow: var(--shadow-md);
+  position: relative;
+  transition: background-color var(--motion-fast, 200ms), box-shadow var(--motion-fast, 200ms);
+}
+.guide-house button[aria-pressed="true"] span {
+  color: white;
+  background: var(--bronze-ink);
+  box-shadow: 0 0 0 6px rgb(255 255 255 / .6), var(--shadow-md);
+}
+@media (hover: hover) {
+  .guide-house button:hover span { outline: 2px solid var(--bronze-ink); }
+}
+.quote-guide :focus-visible, .quote-guide-edit:focus-visible {
+  outline: 3px solid var(--bronze-ink);
+  outline-offset: 2px;
+}
+.guide-house button:focus-visible { outline: none; }
+.guide-house button:focus-visible span { outline: 3px solid var(--ink); outline-offset: 2px; }
+.guide-decision { grid-area: decision; min-width: 0; }
+.guide-decision select {
+  width: 100%;
+  min-height: 48px;
+  color: var(--ink);
+  background-color: var(--paper);
+  border: 1px solid var(--ink-2);
+  border-radius: 0;
+  padding: 8px 12px;
+  font: 650 16px/1.4 var(--font-sans);
+  cursor: pointer;
+}
+#quote-recommendation { margin-block: 16px; }
+.quote-guide h2 { margin: 0 0 4px; font-size: var(--fs-h3); line-height: 1.2; }
+.guide-decision .button { width: 100%; min-height: 48px; height: auto; padding-block: 16px; text-align: center; }
+.guide-decision details { border-block: 1px solid var(--line); margin-top: 16px; scroll-margin-bottom: 16px; }
+.guide-decision summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  list-style: none;
+  font-size: var(--fs-button);
+  font-weight: 650;
+  cursor: pointer;
+}
+.guide-decision summary::-webkit-details-marker { display: none; }
+.guide-decision summary::after { content: "+"; font-size: 22px; font-weight: 400; }
+.guide-decision details[open] summary::after { content: "−"; }
+.guide-decision details[open] summary span:last-child,
+.guide-decision details:not([open]) summary span:first-child { display: none; }
+.guide-decision details select { margin-bottom: 12px; }
+.guide-estimate, .quote-guide-edit {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font-size: var(--fs-button);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.guide-estimate { justify-content: center; margin-top: 8px; }
+.guide-estimate:hover, .guide-decision summary:hover, .quote-guide-edit:hover { color: var(--bronze-ink); }
+.quote-guide-edit {
+  margin-bottom: 12px;
+  justify-content: space-between;
+  border-block: 1px solid var(--line);
+  text-decoration: none;
+  line-height: 1.4;
+  font-size: var(--fs-small, 14px);
+  padding-block: 8px;
+}
+.quote-guide-edit u { flex-shrink: 0; color: var(--bronze-ink); }
+/* Keep the alert by the retry action, without changing the shared form's reading order. */
+.quote-request[data-guided] .quote-form:has(> .short-request-status) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.quote-request[data-guided] .quote-form > :is(.short-request-submit, .quote-form-line) { order: 1; }
+.quote-request[data-guided] .short-request-status { color: var(--error, #8a3b2f); margin: 0 0 8px; }
+
+@media (min-width: 640px) {
+  .quote-guide { grid-template-areas: "intro intro" "house decision"; grid-template-columns: 1.4fr 1fr; column-gap: var(--grid-gap); }
+  .guide-intro { margin-bottom: 24px; }
+  .guide-house button { height: 56px; }
+  .guide-house button span { width: 40px; height: 40px; }
+}
+@media (min-width: 1024px) {
+  .quote-guide { grid-template-areas: "house intro" "house decision"; align-content: center; grid-template-rows: 1fr auto; column-gap: 48px; }
+  .guide-intro { align-self: end; }
+  .guide-house { align-self: center; }
+  .guide-decision { align-self: start; }
+  #quote-recommendation { margin-block: 24px; }
+  .guide-decision details { margin-top: 24px; }
+}
+@media (max-width: 1023px) and (min-width: 640px) {
+  .quote-guide { grid-template-columns: minmax(0, 1fr) minmax(264px, 1fr); }
+  .quote-request[data-guided] .quote-request-inner { max-width: 760px; margin-inline: auto; }
+  .quote-request[data-guided] :is(.quote-form, .quote-request-aside) { max-width: 640px; width: 100%; justify-self: center; }
+  .guide-house button { height: 44px; }
+  .guide-house button span { width: 32px; height: 32px; }
+}
+@media (max-width: 639px) and (max-height: 829px) {
+  .guide-intro { margin-bottom: 12px; }
+  #quote-recommendation { margin-block: 12px; }
+  .guide-decision details { margin-top: 8px; }
+  .quote-guide { width: 100%; justify-self: center; max-width: max(264px, calc((100svh - 448px) * 1.5)); }
+  .guide-house button { height: 44px; }
+  /* Let the second choice take the hint's place on shorter screens. */
+  .guide-decision:has(details[open]) #quote-recommendation p { display: none; }
+  .guide-decision:has(details[open]) #quote-recommendation { margin-block: 8px; }
+  .guide-decision details { scroll-margin-bottom: 0; }
+  .guide-decision details select { margin-bottom: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-house button span { transition: none; }
+}
+@media (max-width: 639px) and (max-height: 609px) {
+  .guide-intro p { display: none; }
+  .guide-intro h1 { margin: 0; }
+  .guide-intro { width: calc(100vw - 32px); justify-self: center; text-align: center; margin-bottom: 8px; }
+  #quote-recommendation { margin-block: 8px; }
+  .guide-decision details { margin-top: 4px; }
+  .guide-decision summary { min-height: 44px; }
+  .guide-decision details select { margin-bottom: 0; }
+  .guide-house { max-width: max(228px, calc((100svh - 416px) * 1.5)); justify-self: center; }
+  /* Keep the edit action next to the title when all validation hints are visible. */
+  .quote-request[data-guided] .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) > * { grid-column: 1 / -1; }
+  .quote-form:has(.quote-guide-edit):has([aria-invalid="true"]) > h2 { grid-area: 1 / 1; }
+  .quote-form:has([aria-invalid="true"]) > .quote-guide-edit { grid-area: 1 / 2; border: 0; }
+  .quote-form:has([aria-invalid="true"]) .quote-guide-edit span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}
+@media (max-height: 739px) {
+  .quote-request[data-guided] .quote-form-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(144px, 1fr);
+    gap: 8px;
+  }
+  .quote-request[data-guided] .quote-form-pair :is(input, .quote-form-field) { min-width: 0; }
+  .quote-request[data-guided] .quote-form-pair .quote-form-field { display: block; }
+  .quote-request[data-guided] .quote-form-pair input { padding-inline: 8px; }
+  .quote-request[data-guided] .quote-form-pair .quote-field-error { text-align: left; }
+  .quote-request[data-guided] .quote-form { scroll-margin-top: 0; }
+  .quote-request[data-guided] .quote-guide-edit { margin-bottom: 8px; }
+}
+@media (min-width: 640px) and (max-height: 520px) {
+  .guide-house { max-width: max(240px, calc((100svh - 184px) * 1.5)); justify-self: center; }
+  .quote-guide {
+    grid-template-areas: "intro decision" "house decision";
+    align-items: start;
+    grid-template-rows: auto 1fr;
+  }
+  .guide-intro { margin-bottom: 8px; }
+  .guide-intro h1 { font-size: var(--fs-h2); margin: 0; }
+  .guide-intro p { display: none; }
+  #quote-recommendation { margin-block: 8px; }
+  .guide-decision details { margin-top: 8px; scroll-margin-bottom: 0; }
+  .guide-decision:has(details[open]) #quote-recommendation p { display: none; }
+  .guide-decision details select { margin-bottom: 4px; }
+  .quote-request[data-guided] .quote-form:not([data-form-mode="done"]):not([data-contact-edit]),
+  .quote-request[data-guided] [data-contact-edit] .quote-form-toggle-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    column-gap: 16px;
+    align-items: center;
+  }
+  .quote-request[data-guided] .quote-form > h2 { grid-area: 1 / 1; }
+  .quote-request[data-guided] .quote-guide-edit { grid-area: 1 / 2; }
+  .quote-request[data-guided] .quote-form > .quote-form-field { grid-area: 2 / 1; }
+  .quote-request[data-guided] .quote-form-pair { grid-area: 2 / 2; }
+  .quote-request[data-guided] .quote-form:not([data-contact-edit]) > .quote-form-toggle { grid-area: 3 / 1; }
+  .quote-request[data-guided] .short-request-submit { grid-area: 3 / 2; }
+  .quote-request[data-guided] .short-request-status { grid-area: 4 / 1 / auto / -1; }
+  .quote-request[data-guided] .quote-form-line { grid-column: 1 / -1; }
+}

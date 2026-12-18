@@ -12,6 +12,8 @@ import { isNewAcceptedInquiry } from "../app/quote/conversion.ts";
 import { PROJECT_OPTIONS, brandForProject } from "../app/quote/options.ts";
 import { clearQuoteDraft, readQuoteDraft, saveQuoteDraft } from "../app/quote/draftStorage.ts";
 import { saveQuoteReceipt } from "../app/quote/thanksState.ts";
+import { QuoteGuide } from "../app/quote/QuoteGuide";
+import { quoteScope } from "../app/quote/projectGuide";
 import ThanksQuestions from "../app/quote/ThanksQuestions";
 import TrackedPhoneLink from "../app/quote/TrackedPhoneLink";
 import { captureAttribution } from "../lib/p5/browserAttribution.ts";
@@ -59,6 +61,9 @@ type Draft = {
   address: string;
   reach: ContactPreference;
   project: string;
+  // Guide choices belong to the general draft, never to a service page draft.
+  primary?: string;
+  additional?: string;
   bestTime: string;
 };
 
@@ -121,6 +126,8 @@ function readDraft(defaultProject?: string): Draft {
       address: str(saved.address),
       reach: saved.reach ? contactPreferenceFrom(saved.reach) : DEFAULT_REACH,
       project: fresh.project,
+      primary: knownProject(saved.primary),
+      additional: knownProject(saved.additional),
       optionsOpen: typeof saved.optionsOpen === "boolean" ? saved.optionsOpen : undefined,
       bestTime: (BEST_TIMES as readonly string[]).includes(str(saved.bestTime)) ? str(saved.bestTime) : BEST_TIMES[0],
     };
@@ -218,6 +225,8 @@ export function ShortRequestForm({
   id,
   formName,
   defaultProject,
+  guided = false,
+  entryLabel,
   example,
   plain = false,
   compact = false,
@@ -225,6 +234,8 @@ export function ShortRequestForm({
   id: string;
   formName: string;
   defaultProject?: string;
+  guided?: boolean;
+  entryLabel?: string;
   example?: string;
   plain?: boolean;
   compact?: boolean;
@@ -264,6 +275,7 @@ export function ShortRequestForm({
   useEffect(() => {
     const restored = readDraft(defaultProject);
     let planImported = false;
+    let planError: string | null = null;
     if (location.hash === "#review-plan" && id === "request-form") {
       try {
         const key = "p5:quote-plan";
@@ -284,28 +296,35 @@ export function ShortRequestForm({
             restored.note = note;
             restored.mode = "request";
             planImported = true;
+            if (guided) {
+              restored.primary = restored.project;
+              restored.additional = "";
+              restored.project = "";
+            }
             saveQuoteDraft(sessionStorage, restored);
             sessionStorage.setItem(previousKey, plan.summary);
             sessionStorage.removeItem(key);
           } else {
             restored.mode = "request";
-            setStatus("Your existing draft and plan exceed 4,000 characters. Shorten the draft and reload this page to add the plan. Your full plan is still in the planner.");
+            planError = "Your existing draft and plan exceed 4,000 characters. Shorten the draft and reload this page to add the plan. Your full plan is still in the planner.";
           }
         }
       } catch { /* Continue with the existing draft when storage is unavailable. */ }
     }
+    if (guided) restored.project = "";
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from sessionStorage after hydration
     setDraft(restored);
+    if (planError) setStatus(planError);
     // New sessions remember the active view. Older drafts only have the fields.
     if (restored.optionsOpen !== undefined) setOptionsOpen(restored.optionsOpen);
     else if (restored.address.trim() || restored.email.trim() || restored.reach !== DEFAULT_REACH) setOptionsOpen(true);
-    if (planImported || (restored.optionsOpen && restored.mode === "request")) {
+    if (planImported || (guided && location.hash === `#${id}`) || (restored.optionsOpen && restored.mode === "request")) {
       window.requestAnimationFrame(() => {
         document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
       });
     }
     setHydrated(true);
-  }, [defaultProject, id]);
+  }, [defaultProject, guided, id]);
 
   useEffect(() => {
     if (!hydrated || done) return;
@@ -359,6 +378,10 @@ export function ShortRequestForm({
     document.getElementById(id)?.scrollIntoView({ block: "start" });
   }, [done, id]);
 
+  const scope = guided ? quoteScope(draft.primary, draft.additional) : undefined;
+  const selectedProject = scope?.lead?.project || draft.project;
+  const project = selectedProject || FALLBACK_PROJECT;
+  const prefix = scope?.prefix ?? "";
   const callback = draft.mode === "callback";
   const editingContact = hydrated && !callback && !done && optionsOpen;
 
@@ -457,7 +480,11 @@ export function ShortRequestForm({
       return;
     }
 
-    const project = draft.project || FALLBACK_PROJECT;
+    if (!callback && prefix.length + draft.note.trim().length > 4000) {
+      setErrors({ note: "Shorten your note to make room for both projects." });
+      focusField("note");
+      return;
+    }
     const body = new FormData();
     body.set("name", draft.name.trim());
     body.set("phone", draft.phone.trim());
@@ -466,11 +493,12 @@ export function ShortRequestForm({
     body.set("website_url", "");
     if (callback) {
       body.set("request_type", CALLBACK_REQUEST);
+      if (prefix) body.set("note", prefix.trim());
       body.set("contact_preference", "call");
       if (draft.bestTime !== BEST_TIMES[0]) body.set("best_time", draft.bestTime);
     } else {
       body.set("request_type", "request");
-      body.set("note", draft.note.trim());
+      body.set("note", prefix + draft.note.trim());
       body.set("email", draft.email.trim());
       body.set("address", draft.address.trim());
       body.set("contact_preference", draft.reach);
@@ -511,7 +539,7 @@ export function ShortRequestForm({
       saveQuoteReceipt({ project, team, files: 0, filesAttached: false });
       try {
         clearQuoteDraft(sessionStorage, draft.project);
-        sessionStorage.removeItem("p5:quote-plan:" + draft.project);
+        sessionStorage.removeItem("p5:quote-plan:" + selectedProject);
       } catch {
         /* ignore */
       }
@@ -523,7 +551,7 @@ export function ShortRequestForm({
         request,
         hadEmail: !callback && Boolean(draft.email.trim()),
         hadAddress: !callback && Boolean(draft.address.trim()),
-        projectKnown: Boolean(draft.project),
+        projectKnown: Boolean(selectedProject),
       });
     } catch {
       setStatus(`We could not send that. Call ${PUBLIC_PHONE_DISPLAY}.`);
@@ -617,7 +645,15 @@ export function ShortRequestForm({
         className={active ? "quote-form-mode short-request-sr" : "quote-form-mode quote-form-line-link"}
         aria-pressed={active}
         tabIndex={active ? -1 : undefined}
-        onClick={() => update({ mode })}
+        onClick={() => {
+          update({ mode });
+          // The switch disappears as its panel opens. Keep focus and the
+          // selected projects in view when the taller request panel returns.
+          if (guided) window.requestAnimationFrame(() => {
+            document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "instant" });
+            headingRef.current?.focus({ preventScroll: true });
+          });
+        }}
       >
         {label}
       </button>
@@ -651,7 +687,7 @@ export function ShortRequestForm({
   const sendingUploads = done ? files.filter(({ key }) => uploads[key]?.state === "sending") : [];
   const showDetails = Boolean(done?.request);
 
-  return (
+  const form = (
     <form
       id={id}
       className={`short-request quote-form${plain ? " short-request-plain" : ""}${compact ? " short-request-compact" : ""}`}
@@ -870,6 +906,12 @@ export function ShortRequestForm({
         </div>
       ) : (
         <>
+          {scope?.first && !editingContact && (
+            <a className="quote-guide-edit" href="#quote-guide">
+              <span>{scope.summary}</span>
+              <u>Change</u>
+            </a>
+          )}
           {callback ? null : (
             <>
               <div className="quote-form-field">
@@ -879,8 +921,8 @@ export function ShortRequestForm({
                   name="note"
                   rows={3}
                   required
-                  maxLength={4000}
-                  placeholder={example ?? "What would you like done?"}
+                  maxLength={4000 - prefix.length}
+                  placeholder={scope?.second ? "What would you like done for each project?" : scope?.first?.example ?? example ?? "What would you like done?"}
                   value={draft.note}
                   aria-invalid={errors.note ? true : undefined}
                   aria-describedby={describe("note")}
@@ -1043,7 +1085,7 @@ export function ShortRequestForm({
             <input name="website_url" type="text" tabIndex={-1} autoComplete="off" />
           </label>
           <input type="hidden" name="form" value={formName} />
-          <input type="hidden" name="project" value={draft.project || FALLBACK_PROJECT} />
+          <input type="hidden" name="project" value={project} />
           <input type="hidden" name="request_type" value={callback ? CALLBACK_REQUEST : "request"} />
 
           <button className="button button-dark short-request-submit" type="submit" disabled={pending} aria-busy={pending}>
@@ -1061,5 +1103,16 @@ export function ShortRequestForm({
         </>
       )}
     </form>
+  );
+
+  if (!scope) return form;
+  return (
+    <>
+      {done ? <h1 className="short-request-sr">Quote request received</h1> : (
+        <QuoteGuide scope={scope} entryLabel={entryLabel} disabled={!hydrated || pending}
+          onChange={(primary, additional) => update({ primary, additional })} />
+      )}
+      {form}
+    </>
   );
 }
