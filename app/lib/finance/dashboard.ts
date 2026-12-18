@@ -5,6 +5,8 @@
  * page can always say where a number came from.
  */
 
+import { planningPolicy, jobAllocation, budgetMargin, type PlanningPolicy } from "./overhead.ts";
+import type { FinancePolicy } from "../../../lib/p5/pricing.ts";
 import {projectBooks,type SalesDoc} from "./project-books.ts";
 import {projectLink,storedBudget} from "./qbo/project-budget.ts";
 import { query, queryOne } from "../db.ts";
@@ -32,6 +34,7 @@ export type ProjectHead = {
   qboCustomerId: string | null; scopeProjectId: number | null; jobClass: string | null;
   contract: number; originalBudget: number; currentBudget: number; etc: number | null;
   targetGrossPct: number | null; targetNetPct: number | null;
+  ownerLaborBudget?: number;
   otherCostRate: number | null; otherCostAmount: number | null;
   plannedStart: string | null; plannedCompletion: string | null;
 };
@@ -91,12 +94,15 @@ export type ProjectView = {
   /** Lines the scope priced with no internal cost: their budget is unknown until entered. */
   linesWithoutBudget: number;
   companyOverheadRateUsed: number;
+  allocation: ReturnType<typeof jobAllocation>;
+  plan: ReturnType<typeof budgetMargin> | null;
   books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, status, qbo_customer_id, scope_project_id, job_class,
   contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, target_gp_pct, target_net_pct,
-  other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text`;
+  other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
+  (SELECT s.value->>'amount' FROM setting s WHERE s.key = 'finance.ownerLabor.' || p5_project.id::text) AS owner_labor_budget`;
 
 type HeadRow = Record<string, string | null> & { etc_updated_at: Date | null };
 
@@ -109,6 +115,7 @@ function head(r: HeadRow): ProjectHead {
     currentBudget: n(r.current_budget), etc: r.etc_updated_at ? n(r.etc_amount) : null,
     targetGrossPct: r.target_gp_pct === null ? null : n(r.target_gp_pct),
     targetNetPct: r.target_net_pct === null ? null : n(r.target_net_pct),
+    ownerLaborBudget: n(r.owner_labor_budget),
     otherCostRate: r.other_cost_rate === null ? null : n(r.other_cost_rate),
     otherCostAmount: r.other_cost_amount === null ? null : n(r.other_cost_amount),
     plannedStart: r.planned_start, plannedCompletion: r.planned_completion,
@@ -208,7 +215,18 @@ async function revenue(customerId: string): Promise<{ invoiced: number; collecte
   return { invoiced, collected };
 }
 
-export async function buildProject(h: ProjectHead, settings: FinanceSettings, overheadRate: number): Promise<ProjectView> {
+async function loadPlanningPolicy(): Promise<PlanningPolicy> {
+  try {
+    const row = await queryOne<{finance: FinancePolicy | null}>(
+      "SELECT payload->'finance' AS finance FROM p5_estimator_policy WHERE id = 'current'",
+    );
+    return planningPolicy(row?.finance ?? null);
+  } catch {
+    return null;
+  }
+}
+
+export async function buildProject(h: ProjectHead, settings: FinanceSettings, policy: PlanningPolicy): Promise<ProjectView> {
   const laborRate = settings.internalLabor?.costRatePerHour ?? 0;
   const identity=h.qboCustomerId?await projectLink(h.qboCustomerId):null;
   const [budgetRows, assignments, cos, ms, cost, rev] = await Promise.all([
@@ -234,7 +252,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
   ]);
 
   const matchLines = budgetRows.map((b) => ({
-    id: n(b.id), costCode: b.cost_code, division: b.division ?? "01", vendorId: b.vendor_qbo_id,
+    id: n(b.id), title: b.title, costCode: b.cost_code, division: b.division ?? "01", vendorId: b.vendor_qbo_id,
   }));
   const chosen = new Map(assignments.map((a) => [`${a.txn_type}:${a.qbo_id}:${a.line_no}`, n(a.budget_line_id)]));
   const costs: CostRow[] = cost.rows.map((c) => ({ ...c, match: matchCostToLine(c, matchLines, chosen.get(c.key)) }));
@@ -324,14 +342,16 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;
   }
-  const rate = h.otherCostRate ?? overheadRate;
+  const approvedPrice = roundMoney(approved.reduce((a, c) => a + c.price, 0));
+  const allocation = jobAllocation(policy, h.otherCostRate, roundMoney(h.contract + approvedPrice), h.ownerLaborBudget ?? 0);
+  const rate = allocation?.rate ?? 0;
   const useImported=!!books?.complete&&!lines.length&&!h.currentBudget&&!h.originalBudget;
   const imported=useImported?books!.budget/100:0;
   const importedRemaining=useImported&&books!.projected!==null?
     Math.max(0,roundMoney(books!.projected/100-total(costs,c=>c.paid+c.unpaid+c.committed))):null;
   const result = projectFinancials({
     contract: h.contract,
-    approvedChangePrice: roundMoney(approved.reduce((a, c) => a + c.price, 0)),
+    approvedChangePrice: approvedPrice,
     pendingChangePrice: roundMoney(pending.reduce((a, c) => a + c.price, 0)),
     fallbackOriginalBudget: h.originalBudget||imported,
     // Without budget lines an approved change order's cost still belongs in the budget.
@@ -342,7 +362,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     },
     estimateToComplete: h.etc??importedRemaining,
     invoiced: rev.invoiced, collected: rev.collected,
-    otherCostRate: rate, otherCostAmount: h.otherCostAmount ?? 0,
+    otherCostRate: rate, ownerCredit: allocation?.credit, otherCostAmount: h.otherCostAmount ?? 0,
     targetGrossPct: h.targetGrossPct, targetNetPct: h.targetNetPct,
   });
 
@@ -379,7 +399,14 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     entered: nextMs?.expensesToReach ?? null, scheduled,
   });
 
+  const invalidLabor = h.otherCostRate === null && (h.ownerLaborBudget ?? 0) > result.revisedBudget;
+  if (invalidLabor) result.projectedNetPct = null;
+  const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, result.revisedBudget, result.companyCost);
   const warnings = marginWarnings(result);
+  if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:"Review the project overhead rate and owner labor before using net margin."});
+  if (costs.some(c => c.match.how === "QuickBooks division (review)"))
+    warnings.push({level:"watch", text:"Check provisional QuickBooks division matches on Costs. Split bills still need a trade breakdown."});
+  if (lines.length && unassigned.length) warnings.push({level:"watch", text:"The forecast adds unmatched costs to line estimates. Check for overlap on Costs."});
   if(books?.complete&&!useImported&&result.revisedBudget!==books.budget/100)
     warnings.unshift({level:"watch",text:"P5 budget differs from QuickBooks. Review the job budget before using margins."});
   if(books&&(!result.revisedBudget||lines.some(l=>l.budget===null))){
@@ -393,27 +420,27 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings, ov
     head: h, result, books, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
     warnings, health: healthOf(warnings), laborHours: cost.hours,
     linesWithoutBudget: lines.filter((l) => l.budget === null).length,
-    companyOverheadRateUsed: rate,
+    allocation, plan, companyOverheadRateUsed: invalidLabor ? 0 : rate,
   };
 }
 
 export async function loadProject(id: number, settings: FinanceSettings): Promise<ProjectView | null> {
   const row = await queryOne<HeadRow>(`SELECT ${HEAD_COLS} FROM p5_project WHERE id = $1`, [id]);
   if (!row) return null;
-  const pnl = await loadPnl();
-  return buildProject(head(row), settings, pnl?.summary.overheadRate ?? 0);
+  return buildProject(head(row), settings, await loadPlanningPolicy());
 }
 
 const OPEN_STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending", "Ready to Start", "Active", "On Hold", "Substantial Completion", "Closeout"];
 
-export async function loadPortfolio(settings: FinanceSettings, overheadRate: number, opts: { all?: boolean } = {}): Promise<ProjectView[]> {
+export async function loadPortfolio(settings: FinanceSettings, opts: { all?: boolean } = {}): Promise<ProjectView[]> {
   const rows = await query<HeadRow>(
     `SELECT ${HEAD_COLS} FROM p5_project ${opts.all ? "" : "WHERE status = ANY($1)"}
       ORDER BY (status = 'Active') DESC, p5_id DESC`,
     opts.all ? [] : [OPEN_STATUSES],
   );
   const out: ProjectView[] = [];
-  for (const r of rows) out.push(await buildProject(head(r), settings, overheadRate));
+  const policy = await loadPlanningPolicy();
+  for (const r of rows) out.push(await buildProject(head(r), settings, policy));
   return out;
 }
 
@@ -510,7 +537,7 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
               (SELECT count(*) FROM owner_record WHERE effective_to IS NULL) AS owners`).catch(() => null),
   ]);
 
-  const portfolio = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, {all: options.forecast});
+  const portfolio = await loadPortfolio(settings, {all: options.forecast});
   // Closed jobs retain real payable and receivable attribution. Keep historic
   // budgets out of the existing company position and overhead calculation.
   const projects = options.forecast ? portfolio.filter(p=>OPEN_STATUSES.includes(p.head.status)) : portfolio;

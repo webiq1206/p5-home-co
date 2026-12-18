@@ -117,6 +117,7 @@ export default async function ProjectPage({ params, searchParams }: {
   const marginReady = hasBudget && r.revisedContract>0 && v.companyOverheadRateUsed>0;
   const overBudget = hasBudget && r.budgetVariance < 0;
   const paidCount = v.milestones.filter((m) => m.invoiceStatus === "paid").length;
+  const provisional = v.costs.filter(c => c.match.how === "QuickBooks division (review)");
   const unassignedTotal = v.unassigned.reduce((a, c) => a + c.paid + c.unpaid + c.committed, 0);
 
   return (
@@ -150,7 +151,7 @@ export default async function ProjectPage({ params, searchParams }: {
 
           <Link className="app-btn app-btn-quiet" href={here+"?tab=lines"}>QuickBooks line items and collections</Link>
           {marginReady?<section className="app-card" data-keep>
-            <h2>Will this job make money?</h2>
+            <h2>Projected profit</h2>
             <p className={`fd-hero${r.projectedNetProfit < 0 || (r.projectedNetPct !== null && r.projectedNetPct < 15) ? " fd-hero-bad" : ""}`}>{usd(r.projectedNetProfit)}</p>
             <p className="app-muted">
               Profit expected when the job is finished, {pct(r.projectedNetPct)} of the price.
@@ -159,9 +160,18 @@ export default async function ProjectPage({ params, searchParams }: {
             <ul className="fd-fall">
               <li><span>Price to the customer<small>{r.approvedChanges ? `Includes ${usd(r.approvedChanges)} of approved changes` : "The contract"}</small></span><b>{usd(r.revisedContract)}</b></li>
               <li><span>What the job will cost<small>{hasBudget ? `Budget ${usd(hasBudget?r.revisedBudget:null)}: ${overBudget ? `${usd(-r.budgetVariance)} over` : r.budgetVariance===0?"On budget":`${usd(r.budgetVariance)} under`}` : "No budget set"}</small></span><b>-{usd(hasBudget?r.estimateAtCompletion:null)}</b></li>
-              <li><span>Its share of company overhead<small>{(v.companyOverheadRateUsed * 100).toFixed(1)}% of the price</small></span><b>-{usd(r.companyCost)}</b></li>
-              <li className="fd-fall-total"><span>Profit</span><b>{usd(r.projectedNetProfit)}</b></li>
+              <li><span>Planned overhead<small>{v.allocation?.basis} · {(v.companyOverheadRateUsed * 100).toFixed(2)}% of price
+                {!!h.otherCostAmount && <> plus {usd(h.otherCostAmount, true)} fixed costs</>}
+                {!!v.allocation?.credit && <> less {usd(v.allocation.credit, true)} of owner labor in the budget</>}</small></span><b>-{usd(r.companyCost, true)}</b></li>
+              <li className="fd-fall-total"><span>Forecast net profit</span><b>{usd(r.projectedNetProfit, true)}</b></li>
             </ul>
+            {v.plan && <div className="fd-grid fd-grid-3">
+              <Stat label="Budgeted gross profit" value={usd(v.plan.gross, true)} note={v.plan.grossPct.toFixed(2)+"%"}/>
+              <Stat label="Budgeted net profit" value={usd(v.plan.net, true)} note={v.plan.netPct.toFixed(2)+"%"}/>
+              <Stat label="Cost budget" value={usd(r.revisedBudget, true)} note="Before forecast adjustments"/>
+            </div>}
+            <p className="app-muted">Overhead is for planning only. Customer payments and past company income do not set this rate.</p>
+            {v.lines.length > 0 && v.unassigned.length > 0 && <p>Forecast includes {usd(unassignedTotal, true)} on top of line estimates. Review unmatched costs.</p>}
           </section>:<section data-keep className="app-card">
             <h2>Job financials</h2>
             <p>Net margin needs a verified price, cost budget and overhead rate.</p>
@@ -345,13 +355,15 @@ export default async function ProjectPage({ params, searchParams }: {
             )}
           </section>
 
-          {v.unassigned.length > 0 && (
+          {(v.unassigned.length > 0 || provisional.length > 0) && (
             <section className="app-card">
-              <h2>Costs without a P5 assignment</h2>
-              <p>{usd(unassignedTotal)} is included in job totals. QuickBooks matches appear on Line items.</p>
-              {v.unassigned.map((c) => (
+              <h2>Review cost assignments</h2>
+              {v.unassigned.length > 0 && <p>{usd(unassignedTotal,true)} in unmatched costs is included in job totals.</p>}
+              {provisional.length > 0 && <p>Provisional matches follow the QuickBooks item division. Confirm the trade or correct mixed bills at the source.</p>}
+              {[...v.unassigned, ...provisional].map((c) => (
                 <details className="app-details" key={c.key}>
                   <summary><span>{usd(c.amount, true)} {c.vendor ?? ""}<br /><small>{day(c.date)}, {c.description ?? c.itemName ?? c.accountName ?? "No description"}</small></span></summary>
+                  {c.match.lineId && <p>Provisional · {v.lines.find(l => l.id === c.match.lineId)?.title}</p>}
                   <CostList costs={[c]} />
                   {lineOptions.length > 0 && (
                     <form action={assignCost} className="fd-form">
@@ -523,7 +535,9 @@ export default async function ProjectPage({ params, searchParams }: {
               <Field label="Cost still to come" name="etc" value={h.etc} hint="Only used when there are no budget lines" />
               <Field label="Profit target before overhead, %" name="targetGrossPct" value={h.targetGrossPct} />
               <Field label="Profit target after overhead, %" name="targetNetPct" value={h.targetNetPct} />
-              <Field label="Overhead share, % of price" name="otherCostPct" value={h.otherCostRate === null ? null : Math.round(h.otherCostRate * 10000) / 100} hint="Blank uses the company rate" />
+              <Field label="Overhead share, % of price" name="otherCostPct" value={h.otherCostRate === null ? null : Math.round(h.otherCostRate * 10000) / 100} hint="Blank uses the P5 pricing policy. A project rate already includes any owner adjustment." />
+              <Field label="Owner labor in the direct budget, $" name="ownerLabor" value={h.ownerLaborBudget || null}
+                hint="Enter documented owner work only. P5 deducts the overlap from policy overhead up to its salary share. Ignored with a project rate." />
               <button className="app-btn app-btn-primary" type="submit">Save</button>
             </form>
           </section>
@@ -532,4 +546,3 @@ export default async function ProjectPage({ params, searchParams }: {
     </main>
   );
 }
-

@@ -566,9 +566,8 @@ async function scanAssetsAndDebt(today: Date): Promise<void> {
  */
 async function scanProjectMoney(settings: FinanceSettings): Promise<void> {
   try {
-    const { loadPnl, loadPortfolio } = await import("./dashboard.ts");
-    const pnl = await loadPnl();
-    const projects = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0);
+    const { loadPortfolio } = await import("./dashboard.ts");
+    const projects = await loadPortfolio(settings);
     const marginKeys: string[] = [];
     const cashKeys: string[] = [];
     for (const p of projects) {

@@ -440,7 +440,7 @@ export async function financePulse(): Promise<FinancePulse | Unavailable> {
 
     // The owner view must use the same job-level expenses, approved
     // estimates and verified budgets as Finance, including line-only bills.
-    const projectRows=(await loadPortfolio(settings,0)).filter(x=>IN_FLIGHT_PROJECT_STATUSES.some(status=>status===x.head.status));
+    const projectRows=(await loadPortfolio(settings)).filter(x=>IN_FLIGHT_PROJECT_STATUSES.some(status=>status===x.head.status));
     let green=0,yellow=0,red=0,unmeasurable=0,backlog=0;
     const scored: FinancePulse["projects"]["worst"]=[];
     for(const {head:h,result:r,linesWithoutBudget,books} of projectRows){

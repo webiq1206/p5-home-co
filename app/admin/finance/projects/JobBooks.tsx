@@ -96,6 +96,9 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
       <Value label="Remaining to collect" n={contract?Math.max(0,contract-b.received-b.unapplied):b.outstanding}/>
       <Value label="Cost budget" n={budget}/><Value label="Actual costs" n={cost}/>
       <Value label="Open orders" n={orders}/><Value label="Budget left after orders" n={budget===null?null:budget-cost-orders} alert={budget!==null&&cost+orders>budget}/>
+      <Value label="Budgeted gross margin" n={v.plan?v.plan.grossPct.toFixed(2)+"%":"Unknown"}/>
+      <Value label="Budgeted net margin" n={v.plan?v.plan.netPct.toFixed(2)+"%":"Unknown"}/>
+      <Value label="Planned overhead" n={v.plan?Math.round(r.companyCost*100):null}/>
       <Value label="Projected gross margin" n={budget!==null&&contract&&!stale?pct(Math.round(r.projectedGrossProfit*100),contract):"Unknown"}/>
       <Value label="Projected net margin" n={budget!==null&&contract&&!stale&&v.companyOverheadRateUsed>0?pct(Math.round(r.projectedNetProfit*100),contract):"Unknown"}/>
     </dl>

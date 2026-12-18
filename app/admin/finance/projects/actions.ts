@@ -251,16 +251,18 @@ export async function saveProjectBasics(f: FormData): Promise<void> {
     return v;
   };
   const overhead = pctField("otherCostPct");
+  const ownerLabor = f.has("ownerLabor") ? num(f, "ownerLabor") ?? 0 : null;
+  if (ownerLabor !== null && ownerLabor < 0) throw new Error("Budgeted owner labor must be nonnegative.");
   const etc = num(f, "etc");
   const next = {
     contract: num(f, "contract"), status, division, projectType: text(f, "projectType"),
     plannedStart: date(f, "plannedStart"), plannedCompletion: date(f, "plannedCompletion"),
     targetGrossPct: pctField("targetGrossPct"), targetNetPct: pctField("targetNetPct"),
-    otherCostRate: overhead === null ? null : overhead / 100,
+    otherCostRate: overhead === null ? null : overhead / 100, ownerLabor,
     originalBudget: num(f, "originalBudget"), etc,
   };
   await query(
-    `UPDATE p5_project SET
+    `WITH saved AS (UPDATE p5_project SET
         contract_amount = COALESCE($2, contract_amount),
         status = COALESCE($3, status),
         division = COALESCE($4, division),
@@ -275,9 +277,13 @@ export async function saveProjectBasics(f: FormData): Promise<void> {
         etc_updated_at = CASE WHEN $12::numeric IS NULL THEN NULL ELSE now() END,
         closed_at = CASE WHEN COALESCE($3, status) = 'Closed' THEN COALESCE(closed_at, now()) ELSE closed_at END,
         updated_at = now()
-      WHERE id = $1`,
+      WHERE id = $1 RETURNING id)
+      INSERT INTO setting (key, value, updated_by)
+        SELECT 'finance.ownerLabor.' || id::text, jsonb_build_object('amount', $13::numeric), $14
+        FROM saved WHERE $13::numeric IS NOT NULL
+      ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_by=EXCLUDED.updated_by, updated_at=now()`,
     [pid, next.contract, status, division, next.projectType, next.plannedStart, next.plannedCompletion,
-      next.targetGrossPct, next.targetNetPct, next.otherCostRate, next.originalBudget, etc],
+      next.targetGrossPct, next.targetNetPct, next.otherCostRate, next.originalBudget, etc, ownerLabor, u.id],
   );
   await audit(u.id, "project_update", "p5_project", String(pid), next);
   done(pid);

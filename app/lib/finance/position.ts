@@ -123,7 +123,7 @@ export function liabilityBreakdown(accounts: LiabilityAccount[]): LiabilityBreak
 // Which budget line a QuickBooks cost belongs to
 // ---------------------------------------------------------------------------
 
-export type MatchLine = { id: number; costCode: string | null; division: string; vendorId: string | null };
+export type MatchLine = { id: number; title?: string | null; costCode: string | null; division: string; vendorId: string | null };
 export type MatchCost = {
   description: string | null;
   itemName: string | null;
@@ -134,7 +134,7 @@ export type MatchCost = {
 export type CostMatch = {
   lineId: number | null;
   division: string | null;
-  how: "person" | "cost code" | "vendor" | "division" | "none";
+  how: "person" | "QuickBooks division (review)" | "cost code" | "vendor" | "division" | "none";
 };
 
 const CODE = /\b(\d{2})[-. ](\d{2})[-. ](\d{2})\b/;
@@ -165,6 +165,17 @@ export function matchCostToLine(cost: MatchCost, lines: MatchLine[], chosen?: nu
   if (cost.vendorId) {
     const hits = lines.filter((l) => l.vendorId === cost.vendorId);
     if (hits.length === 1) return { lineId: hits[0].id, division: hits[0].division, how: "vendor" };
+  }
+  // A local trade number and a QuickBooks division may have different meanings.
+  // Only an explicit, unique source prefix on a budget title can bridge the two.
+  const source = /^Div(?:ision)?\.?\s*(\d{2})\b[^|]*\|/i;
+  if (lines.some(l => source.test(l.title?.trim() ?? ""))) {
+    const item = DIVISION.exec(cost.itemName ?? "")?.[1];
+    if (!item) return { lineId: null, division: null, how: "none" };
+    const refs = new Set(Array.from(words.matchAll(new RegExp(DIVISION, "gi")), m => m[1]));
+    const hits = lines.filter(l => source.exec(l.title?.trim() ?? "")?.[1] === item);
+    if (refs.size !== 1 || hits.length !== 1) return { lineId: null, division: null, how: "none" };
+    return { lineId: hits[0].id, division: hits[0].division, how: "QuickBooks division (review)" };
   }
   const named = DIVISION.exec(words);
   if (named) {
@@ -275,6 +286,7 @@ export type ProjectInput = {
   /** Company costs as a fraction of the price (overhead, interest, tax allocation), as priced. */
   otherCostRate: number;
   otherCostAmount: number;
+  ownerCredit?: number;
   targetGrossPct: number | null;
   targetNetPct: number | null;
 };
@@ -357,7 +369,7 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
   const difference = roundMoney(input.invoiced - earned);
 
   const projectedGrossProfit = roundMoney(revisedContract - estimateAtCompletion);
-  const companyCost = roundMoney(revisedContract * input.otherCostRate + input.otherCostAmount);
+  const companyCost = roundMoney(roundMoney(revisedContract * input.otherCostRate) + input.otherCostAmount - (input.ownerCredit ?? 0));
   const projectedNetProfit = roundMoney(projectedGrossProfit - companyCost);
   const grossToDate = roundMoney(earned - actualCost);
   const budgetVariance = roundMoney(revisedBudget - estimateAtCompletion);
@@ -396,7 +408,8 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
     grossToDatePct: pct(grossToDate, earned),
     companyCost,
     projectedNetProfit,
-    projectedNetPct: pct(projectedNetProfit, revisedContract),
+    projectedNetPct: input.otherCostRate > 0 && input.otherCostRate < 1 && revisedBudget > 0 &&
+      input.lines.every(l => l.budget !== null) ? pct(projectedNetProfit, revisedContract) : null,
     targetGrossPct: input.targetGrossPct,
     targetNetPct: input.targetNetPct,
     hasBudgetLines: hasLines,

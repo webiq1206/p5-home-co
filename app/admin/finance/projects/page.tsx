@@ -12,7 +12,7 @@ import {LiveBooks} from "./LiveBooks.tsx";
 import "./job-books.css";
 
 import { checkDatabase } from "../../../lib/db.ts";
-import { loadPnl, loadPortfolio, type ProjectView } from "../../../lib/finance/dashboard.ts";
+import { loadPortfolio, type ProjectView } from "../../../lib/finance/dashboard.ts";
 import { ensureProjectsRegistered } from "../../../lib/finance/project-registry.ts";
 import { backfillLines } from "../../../lib/finance/qbo/lines.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
@@ -80,8 +80,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   await backfillLines().catch(() => 0);
   await ensureProjectsRegistered(5 * 60_000);
   const settings = await loadFinanceSettings();
-  const pnl = await loadPnl();
-  const all = await loadPortfolio(settings, pnl?.summary.overheadRate ?? 0, { all: search.show === "all" });
+  const all = await loadPortfolio(settings, { all: search.show === "all" });
   const projects = arrange(all, search);
   const status = await projectStatus().catch(() => null);
   const notice=callbackNotice(search.access);
