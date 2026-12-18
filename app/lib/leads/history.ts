@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { query, transaction } from "../db.ts";
 
+// 75 saved inquiries plus seven dated, reference-only Facebook events.
 // Whole-file integrity pin for a single approved production export. Never accept
 // a caller-selected hash, a partial batch or even a single changed field.
 export const snapshot = {
-  digest: "e5dabca141ad6afc0195950700ff7c00446df911b5f0352a430cef88992bdc19", bytes: 110383, rows: 75,
+  digest: "8ebeacd41cf1a3b4bc6695c971fd967b72e82f13c2b8b40c1874e139ea4cdd4d", bytes: 112662, rows: 82,
   expires: Date.parse("2026-12-23T00:00:00Z")
 } as const;
 
