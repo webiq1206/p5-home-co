@@ -1,3 +1,4 @@
+import Walkthrough from "../../walkthrough/Walkthrough.tsx";
 /**
  * Lead detail: everything known about one lead, and the actions to move it on.
  *
@@ -176,6 +177,7 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
         <Link href="/admin/lead-manager" className="app-back">Needs your attention</Link>
         <h1 className="admin-h1">{clientName}</h1>
         <p className="admin-sub">{row.name}</p>
+        <Walkthrough origin={{kind:"lead",id:dealId}}/>
 
         {evaluation.headline && (
           <div

@@ -1,3 +1,4 @@
+import Walkthrough from "../../../walkthrough/Walkthrough.tsx";
 import { requireFinanceViewer } from "../../../page-access.ts";
 /**
  * One project, from the contract down to the single QuickBooks line.
@@ -137,6 +138,7 @@ export default async function ProjectPage({ params, searchParams }: {
         </div>
         <p className="app-lede">{h.division}, {h.status}</p>
       </div>
+      {tab==="summary" && <Walkthrough origin={{kind:"job",id:pid}}/>}
 
       {(tab==="lines"||tab==="summary"||tab==="costs")&&<LiveBooks budgets={tab!=="costs"&&!!v.books?.budgetId}/>}
       <nav className="fd-tabs jb-tabs" aria-label="Sections of this job">

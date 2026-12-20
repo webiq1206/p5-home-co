@@ -1,0 +1,17 @@
+.wrap {margin:1rem 0; max-width:46rem; color:#242d2e; background:#fff; border:1px solid #c5c1b8; border-radius:.75rem; overflow-wrap:anywhere}
+.wrap p,.wrap details {margin:.7rem 1rem; font-size:1rem; line-height:1.55}
+.wrap button,.wrap summary,.form select,.form input {min-height:46px; cursor:pointer}
+.wrap button {background:#293337; color:#fff; font:inherit; font-weight:650; padding:.8rem 1rem; border:none; border-radius:.55rem}
+.wrap .toggle {width:100%; display:flex; gap:1rem; align-items:center; justify-content:space-between; text-align:left}
+.form {padding:1rem; display:grid; gap:.9rem; grid-template-columns:minmax(0,1fr); font-size:1rem; line-height:1.5}
+.form label {display:grid; gap:.35rem; font-weight:600}
+.form .check {grid-template-columns:1.6rem minmax(0,1fr); gap:.7rem; align-items:center; min-height:48px; font-weight:400; cursor:pointer}
+.form p {margin:0}
+.form input,.form select,.form textarea {background:white; border:1px solid #78746e; border-radius:.45rem; color:#242d2e; min-width:0; max-width:100%; width:100%; padding:.6rem; font:inherit; font-size:1rem; box-sizing:border-box}
+.form .check input {width:1.4rem; min-height:1.4rem; accent-color:#7a5129}
+.form a {display:flex; align-items:center; min-height:44px; font-weight:650; color:#734623; text-decoration:underline}
+.form button[value="advance"] {background:#784b27}
+.form button:disabled {cursor:default; background:#e3e0db; color:#524c43}
+.wrap :focus-visible {outline:3px solid #ab622a; outline-offset:3px}
+.form [role="alert"] {color:#912e20}
+.form small {font-size:.92rem}
