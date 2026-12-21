@@ -56,3 +56,7 @@
   .growth .growth-money { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .growth .growth-money label:first-child { grid-column:1 / -1; }
 }
+
+.growth .growth-fields { display:grid; min-width:0; gap:10px; border:0; padding:0; margin:0; }
+.growth .growth-editor.growth-editor { padding-block:8px; }
+.growth .growth-fields .growth-step { gap:6px; }

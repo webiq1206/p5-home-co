@@ -32,7 +32,7 @@ const stubs: Record<string,string>={
   "next/navigation":'export const usePathname=()=>"/admin/growth";export function redirect(path){throw Error(path)}',
   "../../lib/auth.ts":'export const getSessionUser=async()=>({role:window.fixtureRole,isActive:true,fullName:"Test user"})',
   "../../lib/leads/settings.ts":'export const loadSettings=async()=>({featureFlags:{hubspotIntegrationEnabled:true},firstResponseTargetMinutes:5})',
-  "./actions.ts":'export async function saveGrowth(data){window.saved=Object.fromEntries(data)};export const logOutcomeAction=()=>null,recordSalesMilestones=()=>null',
+  "./actions.ts":'export async function saveGrowth(data){window.saved=Object.fromEntries(data)};export async function savePlacement(data){window.saved=Object.fromEntries(data);return window.simulateConflict?"conflict":"saved"};export const logOutcomeAction=()=>null,recordSalesMilestones=()=>null',
   "./metrics.ts":`
     const total={source:"Jobsite",code:"ys001",leads:3,qualified:2,booked:1,held:0,won:0,wonValueKnown:0,profitKnown:0,wonValue:null,expectedProfit:null};
     export const growthPeriod=()=>({monday:"2026-12-21",today:"2026-12-22"});
@@ -140,6 +140,23 @@ for(const engine of [chromium,webkit]){
             await fit("schedule","details[open] .growth-editor");
             await add.getByRole("button",{name:"Save link"}).click();
             await page.waitForFunction(()=>window.saved?.kind==="placement"&&window.saved?.code==="YS-002"&&window.saved?.source==="jobsite");
+            await add.locator('[name=code]').waitFor({state:"visible"});
+            assert.equal(await add.locator('[name=code]').inputValue(),"");
+            if(width===390){
+              await add.locator('[name=label]').fill("Second project");
+              await add.locator('[name=code]').fill("YS003");
+              await next.click();
+              await add.locator('[name=source]').selectOption("jobsite");
+              await next.click();
+              await page.evaluate(()=>{window.simulateConflict=true});
+              await add.getByRole("button",{name:"Save link"}).click();
+              await add.locator('[role=alert]').waitFor();
+              assert.equal(await add.locator('[name=code]').inputValue(),"YS003");
+              await page.evaluate(()=>{window.simulateConflict=false});
+              await add.getByRole("button",{name:"Save link"}).click();
+              await add.locator('[name=code]').waitFor({state:"visible"});
+              assert.equal(await page.evaluate(()=>window.saved?.code),"YS003");
+            }
             await page.evaluate(()=>{window.saved=null});
           }
           if(tab==="results"){
@@ -159,6 +176,11 @@ for(const engine of [chromium,webkit]){
             await check("appointment",width);
             await page.locator("details.app-details summary").click();
             await page.locator('[name=nextAction]').fill("Confirm time");
+            assert.equal(await page.locator('[name=nextAction]').inputValue(),"Confirm time");
+            await page.getByRole("button",{name:"Done",exact:true}).waitFor();
+            await fit("notes","form.lead-form");
+            await page.getByRole("button",{name:"Done",exact:true}).click();
+            await page.locator('[name=appointmentAt]').waitFor({state:"visible"});
             assert.equal(await page.locator('[name=nextAction]').inputValue(),"Confirm time");
           }
         }

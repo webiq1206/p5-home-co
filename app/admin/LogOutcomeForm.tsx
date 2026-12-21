@@ -40,8 +40,8 @@ export function LogOutcomeForm({
       if (result.ok) {
         setDraft(emptyDraft);
         setExpanded(false);
-      } else if (result.errors.some(e => ["note", "nextAction", "nextActionAt"].includes(e.field))) {
-        setExpanded(true);
+      } else {
+        setExpanded(result.errors.some(e => ["note", "nextAction", "nextActionAt"].includes(e.field)));
       }
       return result;
     },
@@ -69,15 +69,19 @@ export function LogOutcomeForm({
   const reminder = closing ? "Closed deals need no reminder."
     : manual ? "Custom follow-up. No message sent."
     : effect.requiresAppointment ? "Internal reminder at appointment time."
-    : NO_REPLY_OUTCOMES.some(value => value === outcome) ? "No reply? Check again in 1, 2, then 4 business days. Review after 7."
+    : NO_REPLY_OUTCOMES.some(value => value === outcome) ? "No reply? Check in 1, 2, then 4 business days. Review after 7."
     : "P5 will schedule an internal reminder.";
 
   return (
     <>
-      <form action={formAction} className="lead-form" style={{ gap: 10 }}>
+      <form action={formAction} className="lead-form" style={{ gap: 10 }}
+        onInvalidCapture={event=>{
+          if(!(event.target as HTMLElement).closest("details"))setExpanded(false);
+        }}>
         <input type="hidden" name="dealId" value={dealId} />
         <input type="hidden" name="revision" value={revision} />
 
+        <div hidden={expanded} data-outcome-step="" style={{display:expanded?"none":"grid",gap:10,minWidth:0}}>
         <label className="lead-field">
           <span>What happened?</span>
           <select name="outcome" value={outcome} onChange={e => chooseOutcome(e.target.value as Outcome)}>
@@ -116,11 +120,12 @@ export function LogOutcomeForm({
         )}
 
         <p className="lead-note" style={{ fontSize: 14, lineHeight: 1.4, margin:0 }}>{reminder}</p>
+        </div>
         <details className="app-details" style={{ marginTop: 0 }} open={expanded}
           onToggle={e => setExpanded(e.currentTarget.open)}
           onInvalidCapture={e => { e.currentTarget.open = true; }}>
-          <summary>{closing ? "Notes" : "Notes & follow-up"}</summary>
-          <div className="app-details-body lead-form">
+          <summary>{expanded?"Back to outcome":closing ? "Notes" : "Notes & follow-up"}</summary>
+          <div className="app-details-body lead-form" style={{gap:7}}>
             <label className="lead-field">
               <span>Notes <small>optional</small></span>
               <textarea name="note" rows={2} value={draft.note}
@@ -129,9 +134,8 @@ export function LogOutcomeForm({
             </label>
             {!closing && (
               <>
-                <p className="lead-note">Leave blank for automatic scheduling. Existing commitments take priority. No message is sent.</p>
                 <label className="lead-field">
-                  <span>What happens next?</span>
+                  <span>Next step <small>optional override</small></span>
                   <input type="text" name="nextAction" placeholder="Automatic" value={draft.nextAction}
                     onChange={e => setDraft({ ...draft, nextAction: e.target.value })} />
                   {errorFor("nextAction") && <em role="alert" className="lead-error">{errorFor("nextAction")}</em>}
@@ -150,9 +154,11 @@ export function LogOutcomeForm({
         {errorFor("auth") && <p role="alert" className="lead-error lead-error-block">{errorFor("auth")}</p>}
         {state?.ok && <p role="status" className="lead-ok">{state.message}</p>}
 
-        <button type="submit" className="lead-action lead-action-primary" style={{minHeight:48}} disabled={pending}>
+        {expanded?<button type="button" key="done" className="lead-action lead-action-primary"
+          style={{minHeight:48}} onClick={()=>setExpanded(false)}>Done</button>:
+        <button key="submit" type="submit" className="lead-action lead-action-primary" style={{minHeight:48}} disabled={pending}>
           {pending ? "Saving…" : "Save outcome"}
-        </button>
+        </button>}
       </form>
 
       <form action={submitMilestones} className="lead-form" aria-label="Sales milestones"

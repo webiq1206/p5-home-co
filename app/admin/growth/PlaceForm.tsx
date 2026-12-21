@@ -1,24 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
-import { saveGrowth } from "./actions.ts";
+import { savePlacement } from "./actions.ts";
 import { names, destinations, owners, dayPlus, type Placement } from "./plan.ts";
 import { PLACEMENT_SLUGS, PLACEMENT_SOURCES, normalizePlacementCode, validPair } from "../../lib/growth/placement.ts";
 
 type Starter = readonly [string,string,string,string];
 type Props = {week:string;today:string;p?:Placement;starter?:Starter};
 
-function Save(){
-  const {pending}=useFormStatus();
-  return <button className="app-btn app-btn-primary" type="submit" disabled={pending}>{pending?"Saving…":"Save link"}</button>;
-}
-
 /** Keep each step small. No contact fields, customer notes or server data in the draft. */
 export default function PlaceForm({week,today,p,starter}:Props) {
   const [index,setIndex]=useState(0);
   const [active,setActive]=useState(p?.active??false);
   const [error,setError]=useState("");
+  const [pending,setPending]=useState(false);
+  const [saved,setSaved]=useState(false);
   const form=useRef<HTMLFormElement>(null);
   const heading=useRef<HTMLHeadingElement>(null);
   const steps=p?["Location","Schedule"]:["Location","Destination","Schedule"];
@@ -68,14 +64,32 @@ export default function PlaceForm({week,today,p,starter}:Props) {
     move(index+1);
   }
   const owner=<label>Owner<select name="owner" defaultValue={p?.owner_name??"Jared"}>{owners.map(o=><option key={o}>{o}</option>)}</select></label>;
-  return <form ref={form} action={saveGrowth} className="growth-editor"
-    onChange={()=>{setError("");remember(index)}}
-    onSubmit={event=>{
+  return <form ref={form} method="post" className="growth-editor" aria-busy={pending}
+    onChange={()=>{setSaved(false);setError("");remember(index)}}
+    onSubmit={async event=>{
+      event.preventDefault();
+      if(pending)return;
       if(index!==last){event.preventDefault();forward();return}
       const start=get("started")?.value,review=get("review")?.value;
       if(start&&review&&start>review){event.preventDefault();setError("Choose a review date on or after the start date.");return}
-      try{sessionStorage.removeItem(key)}catch{ /* Storage is optional. */ }
+      const node=event.currentTarget;
+      const data=new FormData(node);
+      setError("");setSaved(false);setPending(true);
+      remember(index);
+      try{
+        const result=await savePlacement(data);
+        if(result!=="saved"){
+          setError(result==="conflict"?"This code is in use or the placement changed. Review it before retrying.":"Check the code, dates and channel.");
+          return;
+        }
+        try{sessionStorage.removeItem(key)}catch{ /* Storage is optional. */ }
+        if(!p){node.reset();setActive(false)}
+        setIndex(0);setSaved(true);
+      }catch{
+        setError("Could not confirm the save. Check the registered list before trying again.");
+      }finally{setPending(false)}
     }}>
+    <fieldset className="growth-fields" disabled={pending}>
     <input type="hidden" name="kind" value="placement"/>
     <input type="hidden" name="week" value={week}/>
     <input type="hidden" name="revision" value={p?.revision??0}/>
@@ -103,9 +117,11 @@ export default function PlaceForm({week,today,p,starter}:Props) {
       <label>Review or remove by<input type="date" name="review" required defaultValue={p?.review_on??dayPlus(today,21)}/></label>
     </div>
     {error&&<span role="alert">{error}</span>}
+    {saved&&<span role="status">Link saved. Check the registered list.</span>}
     <div className="growth-controls">
       {index>0&&<button type="button" className="app-btn app-btn-quiet" onClick={()=>move(index-1)}>Back</button>}
-      {index<last?<button type="button" className="app-btn app-btn-primary" onClick={forward}>Next</button>:<Save/>}
+      {index<last?<button key="next" type="button" className="app-btn app-btn-primary" onClick={forward}>Next</button>:<button key="save" type="submit" className="app-btn app-btn-primary" disabled={pending}>{pending?"Saving…":"Save link"}</button>}
     </div>
+    </fieldset>
   </form>;
 }

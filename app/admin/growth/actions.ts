@@ -12,7 +12,15 @@ import { growthPeriod } from "./metrics.ts";
 const base = "/admin/growth";
 const field = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 
+type Result = "invalid" | "conflict" | "saved";
 export async function saveGrowth(data: FormData): Promise<void> {
+  await persist(data,false);
+}
+export async function savePlacement(data: FormData): Promise<Result> {
+  if(field(data,"kind")!=="placement")return "invalid";
+  return persist(data,true);
+}
+async function persist(data:FormData,inline:boolean):Promise<Result> {
   const user = await getSessionUser();
   if (!user?.isActive) redirect("/admin/login");
   if (!can(user.role,"view_reports") || !can(user.role,"view_all_leads")) redirect("/admin");
@@ -22,7 +30,7 @@ export async function saveGrowth(data: FormData): Promise<void> {
   const tab = kind === "placement" ? "placements" : kind === "effort" ? "results" : "plan";
   const validWeek = isDate(monday) && mondayOf(monday) === monday && monday <= period.monday;
   const path = base + "?tab=" + tab + "&week=" + (validWeek ? monday : period.monday);
-  const invalid = () : never => redirect(path+"&notice=invalid");
+  const invalid = ():Result => inline?"invalid":redirect(path+"&notice=invalid");
   const owner = field(data,"owner");
   const revision = whole(field(data,"revision"),2147483646);
   if (!validWeek || revision === null || (kind !== "effort" && !owners.some(o=>o===owner))) return invalid();
@@ -71,6 +79,7 @@ export async function saveGrowth(data: FormData): Promise<void> {
            updated_by=$7,updated_at=now(),revision=revision+1 WHERE monday=$1 AND channel=$2 AND code=$3 AND revision=$8
            RETURNING revision`,[...args,revision]);
   } else return invalid();
-  revalidatePath(base);
+  if(result) revalidatePath(base);
+  if(inline) return result?"saved":"conflict";
   redirect(path+"&notice="+(result?"saved":"conflict"));
 }
