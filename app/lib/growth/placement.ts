@@ -3,7 +3,7 @@ export { normalizePlacementCode };
 
 export const PLACEMENT_SOURCES = [
   "jobsite", "truck", "trailer", "usps", "north_end",
-  "showroom", "agent", "hoa", "partner", "event",
+  "showroom", "agent", "hoa", "partner", "event", "flyer",
 ] as const;
 export const PLACEMENT_SLUGS = [
   "", "kitchen-remodel", "bathroom-remodel", "home-addition",

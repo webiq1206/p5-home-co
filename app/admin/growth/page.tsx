@@ -155,7 +155,7 @@ export default async function GrowthPage({searchParams}:{searchParams:Promise<Pa
       <details className="app-card growth-help">
         <summary>Connected systems and tasks</summary>
         <p>Lead Manager supplies opportunities, owners and reminders. P5 Finance supplies project figures. Placement opens are counted by the P5 link. Costs and relationship activities are entered by the team.</p>
-        <p>HubSpot sync is {settings.featureFlags.hubspotIntegrationEnabled?"enabled":"disabled"} in settings. Verify delivery in system health. This view does not read unlinked HubSpot deals, send messages, publish posts or buy ads.</p>
+        <p>HubSpot sync is {settings.featureFlags.hubspotIntegrationEnabled?"enabled":"disabled"} in settings. Verify delivery in system health. Totals use P5 records. The HubSpot check lists unlinked deals separately. No messages, posts or ads are sent from this screen.</p>
         <Link className="app-btn app-btn-quiet" href="/admin/finance/health">System health</Link>
       </details>
     </main>

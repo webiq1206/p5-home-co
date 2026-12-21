@@ -14,7 +14,7 @@ test("existing printed artwork and future sign and fleet codes survive the quote
     ["usps", "m01", "USPS"], ["north_end", "n01", "North End News"],
     ["showroom", "f01", "Showroom"], ["agent", "f02", "Agent"],
     ["jobsite", "YS-001", "Jobsite"], ["truck", "TR-001", "Truck"], ["trailer", "TL-001", "Trailer"],
-    ["hoa", "hoa01", "HOA"],
+    ["hoa", "hoa01", "HOA"], ["flyer", "fl01", "Flyer"],
   ]) {
     const touch = print(src, id);
     const utm = collectAttribution({landing_page: "/quote?" + new URLSearchParams(touch) + "&private=skip"});
@@ -91,4 +91,11 @@ test("dashboard groups first-touch channels across placements and never double-c
   assert.deepEqual(summarizeSourceChannels(rows), [
     {source:"Jobsite", count:2}, {source:"USPS", count:2}, {source:"Facebook Lead Ad", count:1},
   ]);
+});
+
+test("manual channels and social links can be reported without creating placements", () => {
+  for (const [src,label] of [["reddit","Reddit"],["facebook_marketplace","Facebook Marketplace"]]) {
+    assert.equal(growthAttribution({utm:{reported_source:label}}).channel,label);
+    assert.equal(growthAttribution({utm:{utm_source:src,utm_medium:"social"}}).channel,label);
+  }
 });

@@ -11,7 +11,7 @@ export const tasks = [
   { key:"showrooms", label:"Meet suppliers and designers", target:3, owner:"Jared", day:3,
     help:"Ask an appliance showroom about a cabinet-fit Q&A. Include a builder, property manager or designer." },
   { key:"local", label:"Answer community requests", target:10, owner:"Jared", day:4,
-    help:"Use P5 where business replies are allowed. Check Nextdoor and Facebook groups. Skip unsolicited messages." },
+    help:"Check Nextdoor, Facebook groups and Reddit where business replies are welcome. Disclose P5. Skip unsolicited messages and service listings on Marketplace." },
   { key:"posts", label:"Verify three original posts", target:3, owner:"Jared", day:4,
     help:"Check the existing social schedule. Count each idea once after Facebook and Instagram are both confirmed. Avoid duplicate posts." },
   { key:"proof", label:"Share one approved project", target:1, owner:"Nick", day:4,
@@ -30,7 +30,7 @@ export const choices = [
 ] as const;
 export const names: Record<string,string> = {
   usps:"USPS", north_end:"North End News", showroom:"Showroom", agent:"Agent", jobsite:"Jobsite",
-  truck:"Truck", trailer:"Trailer", partner:"Partner", event:"Event", hoa:"HOA",
+  truck:"Truck", trailer:"Trailer", partner:"Partner", event:"Event", hoa:"HOA", flyer:"Flyer",
 };
 export const channels = [...new Set([...REPORT_CHANNELS, ...LEAD_SOURCES, ...Object.values(names), "Unknown","Print"])];
 export function dayPlus(iso:string, delta:number) {

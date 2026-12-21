@@ -11,6 +11,7 @@ const sources = new Map<string, string>([
   ["usps", "USPS"], ["north_end", "North End News"], ["showroom", "Showroom"], ["agent", "Agent"],
   ["jobsite", "Jobsite"], ["sign", "Jobsite"], ["yard_sign", "Jobsite"], ["truck", "Truck"],
   ["trailer", "Trailer"], ["hoa", "HOA"], ["nextdoor", "Nextdoor"], ["facebook_group", "Facebook group"],
+  ["reddit", "Reddit"], ["facebook_marketplace", "Facebook Marketplace"], ["flyer", "Flyer"],
   ["facebook_groups", "Facebook group"], ["partner", "Partner"], ["event", "Event"],
   ["gbp", "Google Business Profile"], ["google_business_profile", "Google Business Profile"],
 ]);

@@ -1,10 +1,10 @@
 .admin-body .growth { max-width: 1100px; }
-.growth .growth-cols { display:grid; gap:16px; align-items:start; margin-top:16px; }
+.growth .growth-cols { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; margin-top:16px; }
 .growth .app-card { min-width:0; overflow-wrap:anywhere; }
 .growth .app-card h3 { font-size:clamp(19px,2.2vw,25px); margin:12px 0; letter-spacing:-.025em; }
 .growth .growth-front { border-top:4px solid var(--staff-warm); }
 .growth .growth-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); margin:15px 0; gap:14px; }
-.growth .growth-stats div { display:flex; flex-direction:column-reverse; }
+.growth .growth-stats div { min-width:0; display:flex; flex-direction:column-reverse; }
 .growth .growth-stats dd { margin:0; font-size:clamp(23px,2.4vw,31px); line-height:1.2; font-weight:700; color:var(--staff-sage); }
 .growth .growth-stats dt,.growth small { display:block; font-size:14px; font-weight:500; line-height:1.45; color:#565b56; }
 .growth .growth-week, .growth .growth-line { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; margin:6px 0; flex-wrap:wrap; }
@@ -36,3 +36,6 @@
   .growth .growth-week { font-size:14px; }
   .growth .growth-week b { order:-1; width:100%; text-align:center; }
 }
+.growth :is(form,.growth-pair,label,.app-stack) { min-width:0; }
+.growth .growth-row summary > span { min-width:0; overflow-wrap:anywhere; }
+.growth .growth-row summary > b { flex-shrink:0; }
