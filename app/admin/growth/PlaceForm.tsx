@@ -125,7 +125,7 @@ export default function PlaceForm({week,today,p,starter}:Props) {
   const owner=<label>Owner<select name="owner" defaultValue={p?.owner_name??"Jared"}>{owners.map(o=><option key={o}>{o}</option>)}</select></label>;
   return <form ref={form} method="post" className="growth-editor" aria-busy={pending}
     onChange={()=>{setSaved(false);setError("");remember(index)}}
-    onBlur={e=>{const name=(e.target as HTMLInputElement).name;if(name)setTouched(prev=>prev.includes(name)?prev:[...prev,name])}}
+    onBlur={e=>{const name=e.target.getAttribute("name");if(name)setTouched(prev=>prev.includes(name)?prev:[...prev,name])}}
     onKeyDown={e=>{if(e.key==="Enter" && e.target instanceof HTMLInputElement && e.target.type==="text" && !e.nativeEvent.isComposing){e.preventDefault();forward()}}}
     onSubmit={async event=>{
       event.preventDefault();
