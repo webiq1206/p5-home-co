@@ -80,6 +80,11 @@
 @keyframes growth-appear { from {opacity:.6; transform:translateX(4px)} to {opacity:1; transform:none} }
 @media(prefers-reduced-motion:reduce) { .growth .growth-step[data-current=yes] { animation:none; } }
 @media(max-width:759px) {
-  .growth .growth-editor[data-keyboard] .growth-step:focus-within label:not(:focus-within) { position:absolute; clip-path:inset(50%); pointer-events:none; }
+  .growth .growth-editor[data-keyboard] .growth-fields,
+  .growth .growth-editor[data-keyboard] .growth-step:not([hidden]) { gap:4px; }
+  .growth .growth-editor[data-keyboard] label { gap:2px; margin:0; line-height:1.25; }
+  .growth .growth-editor[data-keyboard] label small[data-hint] { display:none; }
+  .growth .growth-editor[data-keyboard] label small:not([data-hint]) { color:#873222; line-height:1.25; }
+  .growth .growth-editor[data-keyboard] { padding-block:2px; }
   .admin-body:has(.growth-editor[data-keyboard]) :is(.admin-nav,.admin-bar) { visibility:hidden; }
 }

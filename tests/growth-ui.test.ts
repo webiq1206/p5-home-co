@@ -148,7 +148,7 @@ for(const engine of [chromium,webkit]){
             await add.locator('[name=code]').fill("bad code");
             await add.locator('[name=label]').focus();
             assert.equal(await next.isDisabled(),true);
-            await add.getByText("Use letters, digits, _ or a hyphen.").waitFor();
+            await add.getByText("Use letters, numbers, _ or a hyphen.").waitFor();
             await fit("invalid","details[open] .growth-editor");
             await add.locator('[name=code]').fill("YS-002");
             assert.equal(await add.locator('[name=code]').evaluate(el=>el.checkValidity()),true);
@@ -165,6 +165,13 @@ for(const engine of [chromium,webkit]){
             await next.click();
             await add.locator('[name=active]').waitFor({state:"visible"});
             await fit("schedule","details[open] .growth-editor");
+            if(width===320){
+              await add.locator('[name=active]').selectOption("yes");
+              await add.locator('[name=started]').focus();
+              assert.equal(await next.isDisabled(),true);
+              await fit("missing-date","details[open] .growth-editor");
+              await add.locator('[name=active]').selectOption("no");
+            }
             await next.click();
             await add.getByRole("button",{name:"Edit location"}).waitFor();
             await fit("review","details[open] .growth-editor");
@@ -177,7 +184,7 @@ for(const engine of [chromium,webkit]){
             await page.waitForFunction(()=>window.saved?.kind==="placement"&&window.saved?.code==="YS-002"&&window.saved?.source==="jobsite");
             await add.locator('[name=code]').waitFor({state:"visible"});
             assert.equal(await add.locator('[name=code]').inputValue(),"");
-            if(width===390){
+            if(width===320||width===390){
               await add.locator('[name=label]').fill("Second project");
               await add.locator('[name=code]').fill("YS003");
               await next.click();
@@ -187,6 +194,8 @@ for(const engine of [chromium,webkit]){
               await page.evaluate(()=>{window.simulateConflict=true});
               await add.getByRole("button",{name:"Save link"}).click();
               await add.locator('[role=alert]').waitFor();
+              await add.getByRole("button",{name:"Edit location"}).focus();
+              await fit("conflict","details[open] .growth-editor");
               assert.equal(await add.locator('[name=code]').inputValue(),"YS003");
               await page.evaluate(()=>{window.simulateConflict=false});
               await add.getByRole("button",{name:"Save link"}).click();

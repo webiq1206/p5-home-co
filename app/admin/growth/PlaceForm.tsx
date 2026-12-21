@@ -67,6 +67,7 @@ export default function PlaceForm({week,today,p,starter}:Props) {
     return ()=>panel.removeEventListener("toggle",opened);
   },[key]);
   useEffect(()=>{if(position)focusStep()},[position]);
+  useEffect(()=>{if(error)center()},[error]);
   useEffect(()=>{
     const node=form.current,screen=window.visualViewport;
     if(!screen||!node)return;
@@ -81,7 +82,8 @@ export default function PlaceForm({week,today,p,starter}:Props) {
       const bottom=node.querySelector(".growth-controls")?.getBoundingClientRect().bottom;
       if(!rect||!bottom)return;
       const delta=Math.max(0,bottom-screen.offsetTop-screen.height+12);
-      const top=rect.top-screen.offsetTop-8;
+      const formTop=node.querySelector("h3")?.getBoundingClientRect().top??rect.top;
+      const top=(bottom-formTop<=screen.height-20?formTop:rect.top)-screen.offsetTop-8;
       if(delta||top<0)window.scrollBy({top:Math.min(delta,top),behavior:"instant"});
     }
     const update=()=>requestAnimationFrame(adjust);
@@ -138,7 +140,7 @@ export default function PlaceForm({week,today,p,starter}:Props) {
       try{
         const result=await savePlacement(data);
         if(result!=="saved"){
-          setError(result==="conflict"?"This code is in use or the placement changed. Review it before retrying.":"Check the code, dates and channel.");
+          setError(result==="conflict"?"Code in use or record changed.":"Check the code, dates and channel.");
           return;
         }
         try{sessionStorage.removeItem(key)}catch{ /* Storage is optional. */ }
@@ -156,13 +158,13 @@ export default function PlaceForm({week,today,p,starter}:Props) {
       {index>0&&index<last&&<button type="button" onClick={()=>move(last)} aria-label="Review answers">Review</button>}
     </div>
     <div className="growth-step" data-current={index===0?"yes":"no"} hidden={index!==0}>
-      <label>Location or campaign<small aria-live="polite">{touched.includes("label")&&!labelOk?"Enter a location or campaign.":"No client names or addresses"}</small>
+      <label>Location or campaign<small data-hint={!(touched.includes("label")&&!labelOk)?"yes":undefined} aria-live="polite">{touched.includes("label")&&!labelOk?"Add a location.":"No client names or addresses"}</small>
         <input name="label" aria-invalid={touched.includes("label")&&!labelOk} required maxLength={90} defaultValue={p?.label??starter?.[3]} placeholder="Showroom display"/>
       </label>
       {p?<><input type="hidden" name="code" value={p.code}/><input type="hidden" name="source" value={p.source}/>
         <input type="hidden" name="slug" value={p.slug}/>{owner}</>:<label>Tracking code
         <input name="code" aria-invalid={codeIssue} required pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,39}" maxLength={40} defaultValue={starter?.[0]} placeholder="YS002"/>
-        <small aria-live="polite">{codeIssue?"Use letters, digits, _ or a hyphen.":"Use a different code at each location."}</small>
+        <small data-hint={!codeIssue?"yes":undefined} aria-live="polite">{codeIssue?"Use letters, numbers, _ or a hyphen.":"Use a different code at each location."}</small>
       </label>}
     </div>
     {!p&&<div className="growth-step" data-current={index===1?"yes":"no"} hidden={index!==1}>
@@ -174,10 +176,10 @@ export default function PlaceForm({week,today,p,starter}:Props) {
     <div className="growth-step" data-current={index===schedule?"yes":"no"} hidden={index!==schedule}>
       <label>Link status<select name="active" defaultValue={p?.active?"yes":"no"} onChange={e=>setActive(e.target.value==="yes")}>
         <option value="no">Inactive</option><option value="yes">Active</option></select></label>
-      <label>Start date{!active&&" (optional)"}<input type="date" name="started" required={active} defaultValue={p?.started??""} max={today}/></label>
+      <label>Start date{!active?" (optional)":!values.started?" (required)":""}<input type="date" name="started" aria-invalid={active&&!values.started&&touched.includes("started")} required={active} defaultValue={p?.started??""} max={today}/></label>
       <label>Review or remove by<input type="date" name="review" required defaultValue={p?.review_on??dayPlus(today,21)}/></label>
     </div>
-    {index===schedule&&dateIssue&&<small aria-live="polite">{dateIssue}</small>}
+    {index===schedule&&dateIssue&&(!active||values.started)&&<small aria-live="polite">{dateIssue}</small>}
     {index===last&&<div className="growth-step growth-review" data-current="yes">
       {summary.map(([title,detail],i)=><button type="button" key={i} aria-label={"Edit "+steps[i].toLowerCase()} onClick={()=>move(i,true)}>
         <span>{title}<small>{detail}</small></span><b>Edit</b>
