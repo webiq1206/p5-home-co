@@ -165,6 +165,12 @@ for(const engine of [chromium,webkit]){
             await next.click();
             await add.locator('[name=source]').waitFor({state:"visible"});
             await fit("destination","details[open] .growth-editor");
+            // A generic unclassed admin button would put the dark Review text on charcoal.
+            const reviewStyle=await add.getByRole("button",{name:"Review answers"}).evaluate(el=>{
+              const style=getComputedStyle(el);
+              return [style.color,style.backgroundColor];
+            });
+            assert.deepEqual(reviewStyle,["rgb(41, 62, 53)","rgb(255, 255, 255)"]);
             await add.getByRole("button",{name:"Back"}).click();
             assert.equal(await add.locator('[name=code]').inputValue(),"YS-002");
             await next.click();

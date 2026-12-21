@@ -69,12 +69,13 @@
 .growth .growth-fields .growth-step { gap:6px; }
 .growth .growth-progress,.growth .growth-review button { display:flex; justify-content:space-between; align-items:center; gap:6px; }
 .growth .growth-progress button,.growth .growth-review button { min-height:44px; color:var(--staff-sage); font-size:15px; font-weight:650; text-align:left; cursor:pointer; }
-.growth .growth-progress button { text-decoration:underline; padding:0 4px; }
+.growth .growth-progress button { text-decoration:underline; padding:0 6px; background:#fff; border:1px solid var(--staff-border); border-radius:10px; }
 .growth .growth-review button { border:1px solid var(--staff-border); min-width:0; padding:8px 10px; border-radius:10px; background:#fff; }
 .growth .growth-review span { min-width:0; overflow-wrap:anywhere; }
 .growth .growth-review b { text-decoration:underline; }
 .growth .growth-progress:has(button) { margin-block:-6px; }
 .growth .growth-editor button:disabled { cursor:not-allowed; opacity:.65; }
+.admin-body.staff-app main.growth .growth-controls .app-btn-primary:disabled { color:#414942; background:#e7e9e6; border-color:#cbd0cb; opacity:1; transition:none; }
 .growth .growth-editor [aria-invalid=true] { outline:2px solid #873222; }
 .growth .growth-step[data-current=yes] { animation:growth-appear .16s ease-out; }
 @keyframes growth-appear { from {opacity:.6; transform:translateX(4px)} to {opacity:1; transform:none} }
