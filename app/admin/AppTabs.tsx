@@ -12,7 +12,7 @@ export default function AppTabs({ base, tabs, current, label }: { base: string; 
   return (
     <nav className="app-tabs" aria-label={label}>
       {tabs.map((tab, index) => (
-        <Link key={tab.id} href={index === 0 ? base : `${base}?tab=${tab.id}`} className="app-tab" aria-current={tab.id === current ? "page" : undefined}>
+        <Link key={tab.id} href={index === 0 ? base : `${base}${base.includes("?") ? "&" : "?"}tab=${tab.id}`} className="app-tab" aria-current={tab.id === current ? "page" : undefined}>
           {tab.label}{tab.count ? <span className="app-tab-count">{tab.count}</span> : null}
         </Link>
       ))}

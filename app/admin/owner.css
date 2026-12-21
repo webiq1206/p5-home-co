@@ -28,3 +28,10 @@
  .ow-cash small{margin:4px 0 10px}
  .staff-app .ow-grid h2{margin-bottom:6px}
 }
+
+/* Keep the growth shortcut on the same home screen as the four existing tools. */
+.staff-app .staff-quick:has(a:nth-child(5)) a:last-child { grid-column: 1 / -1; }
+@media(min-width:900px) {
+  .admin-body.staff-app .staff-quick:has(a:nth-child(5)) { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .staff-app .staff-quick:has(a:nth-child(5)) a:last-child { grid-column:auto; }
+}

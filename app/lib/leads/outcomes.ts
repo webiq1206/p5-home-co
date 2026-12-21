@@ -187,7 +187,7 @@ export function validateOutcome(
   const errors: OutcomeError[] = [];
   const closing = isClosed(submission.stage);
 
-  if (effect.requiresNextAction && !closing) {
+  if (!closing) {
     if (!submission.nextAction?.trim()) {
       errors.push({ field: "nextAction", message: "Say what happens next." });
     }

@@ -12,10 +12,10 @@ export type IncidentPlan = {
 
 const RANK: Record<string, number> = { none: 0, owner: 1, owner_manager: 2, critical: 3, administrator: 4 };
 
-function condition(f: RuleFinding, d: DealSnapshot): [string, string, string] {
+function condition(f: RuleFinding, d: DealSnapshot, awaitingResponse: boolean): [string, string, string] {
   const received = d.receivedAt.toISOString();
   if (["sla_breach", "response_ceiling_breached"].includes(f.kind) ||
-      (!d.firstAttemptAt && ["next_action_overdue", "stale_deal"].includes(f.kind))) {
+      (awaitingResponse && ["next_action_overdue", "stale_deal"].includes(f.kind))) {
     return ["first_response", received, "Respond to new inquiry"];
   }
   if (f.kind === "client_reply_unanswered") {
@@ -41,7 +41,7 @@ export function planIncidents(e: DealEvaluation, d: DealSnapshot): IncidentPlan[
   const groups = new Map<string, IncidentPlan>();
   for (const f of e.findings) {
     if (/^(handoff|quickbooks)_/.test(f.kind)) continue;
-    const [family, anchor, title] = condition(f, d);
+    const [family, anchor, title] = condition(f, d, !d.firstAttemptAt && !d.firstTwoWayAt && e.slaStatus !== "not_applicable");
     const current = groups.get(family);
     if (current) {
       current.kinds.push(f.kind);

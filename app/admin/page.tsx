@@ -559,6 +559,7 @@ export default async function AdminDashboard() {
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk}/>}
         <nav className="staff-quick" aria-label="Quick access">
           <Link href="/admin/lead-manager">Leads <span>›</span></Link>
+          {finance && <Link href="/admin/growth">Marketing &amp; growth <span>›</span></Link>}
           <Link href="/scopes">Scopes <span>›</span></Link>
           {finance && <><Link href="/admin/finance/projects">Jobs <span>›</span></Link>
           <Link href="/admin/finance/portal">Client portals <span>›</span></Link></>}

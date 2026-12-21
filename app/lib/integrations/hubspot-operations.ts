@@ -1,6 +1,7 @@
 import { HubSpotRemovedError, mirrorRemovedDeal } from "./hubspot-removed.ts";
 /** Read manager actions before evaluating alerts or pushing pending P5 changes. */
 import { query, transaction } from "../db.ts";
+import { ensureFollowUps } from "../leads/follow-up-store.ts";
 import { loadSettings } from "../leads/settings.ts";
 import { STAGE_BY_ID } from "./hubspot-map.ts";
 import { requestHubSpotTaskApi } from "./hubspot-tasks.ts";
@@ -56,10 +57,19 @@ export async function pullHubSpotLeadActions(now = new Date(), limit = 25): Prom
       for (const [remote, local] of Object.entries(fields)) {
         if (!Object.hasOwn(p, remote)) continue;
         patch[local] = remote.endsWith("_at") ? date(p[remote]) : p[remote]?.trim() || null;
+        // Null CRM placeholders cannot erase contact evidence or a promised next step.
+        if (patch[local] == null && ["first_attempt_at", "first_two_way_at", "appointment_at", "next_action", "next_action_at"].includes(local)) {
+          delete patch[local];
+          continue;
+        }
         if (["first_attempt_at", "first_two_way_at"].includes(local) &&
             patch[local] instanceof Date && (patch[local] as Date).getTime() > now.getTime()) {
           throw new HubSpotDiagnosticError("future_action_date");
         }
+      }
+      if (stage === "Closed Won" || stage === "Closed Lost") {
+        patch.next_action = null;
+        patch.next_action_at = null;
       }
       if (Object.hasOwn(p, "hubspot_owner_id")) {
         if (!p.hubspot_owner_id) patch.owner_user_id = null;
@@ -85,6 +95,9 @@ export async function pullHubSpotLeadActions(now = new Date(), limit = 25): Prom
              AND (${changed}) RETURNING id`,
           [...values, stage ? stage === "Closed Won" || stage === "Closed Lost" : null, row.id, row.revision],
         );
+        // Even a no-change read may be an old deal with no date in either system.
+        // Never create a competing deadline before reading its remote commitment.
+        await ensureFollowUps(client, settings, now, Number(row.id));
         if (!result.rowCount) return false;
         await client.query(
           `INSERT INTO audit_log (record_type,record_id,action,action_source,integration_source,new_value)

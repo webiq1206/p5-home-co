@@ -236,6 +236,7 @@ export function attributionFields(input: AttributionInput): SubmittedField[] {
     ...ATTRIBUTION_ORDER.filter((key) => key in utm),
     ...Object.keys(utm).filter((key) => !ATTRIBUTION_ORDER.includes(key)).sort(),
   ];
-  for (const key of keys) push(META_LABELS[key] ?? humanizeKey(key), utm[key]);
+  // Optimistic-lock tokens are internal to the source editor.
+  for (const key of keys) if (key !== "reported_revision") push(META_LABELS[key] ?? humanizeKey(key), utm[key]);
   return out;
 }

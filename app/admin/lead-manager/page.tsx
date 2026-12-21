@@ -95,7 +95,7 @@ function Card({ card, timeZone, now }: { card: LeadCard; timeZone: string; now: 
             : evaluation.slaStatus === "after_hours"
               ? "Arrived after hours"
               : evaluation.slaStatus === "not_applicable"
-                ? "Closed"
+                ? card.stage === "Closed Won" || card.stage === "Closed Lost" ? "Closed" : "Timing unknown"
                 : `Waiting ${evaluation.responseMinutes < 90 ? `${evaluation.responseMinutes} min` : evaluation.responseMinutes < 2880 ? `${Math.round(evaluation.responseMinutes / 60)} hours` : `${Math.round(evaluation.responseMinutes / 1440)} days`}`}
         </div>
         <div>

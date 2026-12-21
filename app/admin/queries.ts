@@ -7,6 +7,7 @@
  */
 
 import { query } from "../lib/db.ts";
+import { growthSourceLabel } from "../lib/leads/growthAttribution.ts";
 import { formatPhone } from "../lib/leads/normalize.ts";
 import {
   evaluateDeal,
@@ -22,7 +23,7 @@ export type LeadCard = {
   clientName: string;
   brand: Brand;
   projectType: string | null;
-  leadSource: LeadSource;
+  leadSource: string;
   propertyCity: string | null;
   receivedAt: Date;
   ownerName: string | null;
@@ -44,9 +45,13 @@ type Row = {
   brand: Brand;
   project_type: string | null;
   lead_source: LeadSource;
+  lead_source_detail: string | null;
+  utm: Record<string, string> | null;
   property_city: string | null;
   owner_user_id: string | null;
   owner_name: string | null;
+  created_at: string;
+  blocked: boolean;
   received_at: string;
   first_attempt_at: string | null;
   first_two_way_at: string | null;
@@ -103,8 +108,9 @@ export async function loadAttentionBoard(
   const settings = await loadSettings();
 
   const rows = await query<Row>(
-    `SELECT d.id, d.stage, d.brand, d.project_type, d.lead_source, d.property_city,
+    `SELECT d.id, d.stage, d.brand, d.project_type, d.lead_source, d.lead_source_detail, d.utm, d.property_city,
             d.owner_user_id, u.full_name AS owner_name,
+            d.created_at, COALESCE(to_jsonb(c)->>'do_not_contact','false') = 'true' AS blocked,
             d.received_at, d.first_attempt_at, d.first_two_way_at,
             d.next_action, d.next_action_at, d.appointment_at, d.snoozed_until,
             d.closed_lost_reason, d.proposal_status,
@@ -112,12 +118,14 @@ export async function loadAttentionBoard(
             (SELECT max(a.occurred_at) FROM activity a WHERE a.deal_id = d.id) AS last_activity_at,
             (SELECT CASE WHEN a.direction = 'inbound' THEN a.occurred_at END
                FROM activity a
-              WHERE a.deal_id = d.id AND a.direction IS NOT NULL
-              ORDER BY a.occurred_at DESC LIMIT 1) AS client_waiting_since
+              WHERE a.deal_id = d.id AND (a.direction IS NOT NULL OR a.is_two_way OR (a.is_human_attempt AND a.outcome IN ('Sent Email','Sent Text')))
+              ORDER BY a.occurred_at DESC, a.id DESC LIMIT 1) AS client_waiting_since
        FROM deal d
        JOIN contact c ON c.id = d.contact_id
        LEFT JOIN app_user u ON u.id = d.owner_user_id
-      WHERE (d.stage NOT IN ('Closed Won','Closed Lost')
+      WHERE d.original_form IS DISTINCT FROM 'p5-estimator-synthetic-qa'
+        AND d.utm->>'meta_test_lead' IS DISTINCT FROM 'true'
+        AND (d.stage NOT IN ('Closed Won','Closed Lost')
              OR d.closed_at > now() - interval '3 days')
         AND ($1::bigint IS NULL OR d.owner_user_id = $1::bigint)
       ORDER BY d.received_at ASC`,
@@ -130,9 +138,11 @@ export async function loadAttentionBoard(
       stage: row.stage,
       ownerUserId: row.owner_user_id === null ? null : Number(row.owner_user_id),
       receivedAt: new Date(row.received_at),
+      createdAt: new Date(row.created_at),
+      blocked: row.blocked,
       firstAttemptAt: d(row.first_attempt_at),
       firstTwoWayAt: d(row.first_two_way_at),
-      nextAction: row.next_action,
+      nextAction: row.blocked ? "Do not contact. Internal review only." : row.next_action,
       nextActionAt: d(row.next_action_at),
       appointmentAt: d(row.appointment_at),
       snoozedUntil: d(row.snoozed_until),
@@ -148,18 +158,18 @@ export async function loadAttentionBoard(
       clientName: name || "Unnamed contact",
       brand: row.brand,
       projectType: row.project_type,
-      leadSource: row.lead_source,
+      leadSource: growthSourceLabel(row),
       propertyCity: row.property_city,
       receivedAt: snapshot.receivedAt,
       ownerName: row.owner_name,
       stage: row.stage,
       lastActivityAt: snapshot.lastActivityAt,
-      nextAction: row.next_action,
+      nextAction: row.blocked ? "Do not contact. Internal review only." : row.next_action,
       nextActionAt: snapshot.nextActionAt,
       appointmentAt: snapshot.appointmentAt,
       proposalStatus: row.proposal_status,
-      email: row.email,
-      phone: row.phone,
+      email: row.blocked ? null : row.email,
+      phone: row.blocked ? null : row.phone,
       phoneDisplay: formatPhone(row.phone),
       evaluation: evaluateDeal(snapshot, settings, now),
     };
