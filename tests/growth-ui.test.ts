@@ -21,7 +21,7 @@ window.showPane=async (tab,role="manager")=>{
     </section></main>:await GrowthPage({searchParams:Promise.resolve({tab})});
   }catch(e){if(e.message==="/admin")return "restricted";throw e}
   flushSync(()=>root.render(node));
-  scrollTo(0,0);
+  scrollTo({top:0,behavior:'instant'});
   return "ok";
 };
 `;
@@ -31,7 +31,7 @@ const stubs: Record<string,string>={
   "next/link":'export default function Link({prefetch,...rest}){return <a {...rest}/>}',
   "next/navigation":'export const usePathname=()=>"/admin/growth";export function redirect(path){throw Error(path)}',
   "../../lib/auth.ts":'export const getSessionUser=async()=>({role:window.fixtureRole,isActive:true,fullName:"Test user"})',
-  "../../lib/leads/settings.ts":'export const loadSettings=async()=>({featureFlags:{hubspotIntegrationEnabled:false},firstResponseTargetMinutes:5})',
+  "../../lib/leads/settings.ts":'export const loadSettings=async()=>({featureFlags:{hubspotIntegrationEnabled:true},firstResponseTargetMinutes:5})',
   "./actions.ts":'export async function saveGrowth(data){window.saved=Object.fromEntries(data)};export const logOutcomeAction=()=>null,recordSalesMilestones=()=>null',
   "./metrics.ts":`
     const total={source:"Jobsite",code:"ys001",leads:3,qualified:2,booked:1,held:0,won:0,wonValueKnown:0,profitKnown:0,wonValue:null,expectedProfit:null};
@@ -49,7 +49,7 @@ const stubs: Record<string,string>={
 
 for(const engine of [chromium,webkit]){
   const supported=!!(process.env.GITHUB_ACTIONS||process.env.P5_GROWTH_BROWSER) && existsSync(engine.executablePath());
-  test("offline growth interactions and responsive layouts in "+engine.name(),{skip:!supported,timeout:100000},async()=>{
+  test("offline growth interactions and responsive layouts in "+engine.name(),{skip:!supported,timeout:160000},async()=>{
     const bundle=await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:"tsx"},jsx:"automatic",bundle:true,
       platform:"browser",define:{"process.env.NODE_ENV":'"production"'},write:false,loader:{".css":"empty"},
       plugins:[{name:"local-fixtures",setup(b){
@@ -59,6 +59,7 @@ for(const engine of [chromium,webkit]){
         b.onLoad({filter:/growth\/Coverage\.tsx$/},async a=>({loader:"tsx",
           contents:(await readFile(a.path,"utf8")).replace("async function Coverage","function Coverage").replace("await checkCoverage()", "checkCoverage()")}));
       }}]});
+    const icon=await readFile("public/brands/p5-home-co-icon-light.svg","base64").catch(()=>"");
     const css=(await Promise.all(["globals.css","admin/staff.css","admin/admin.css","admin/growth/growth.css"]
       .map(f=>readFile("app/"+f,"utf8")))).join("\n");
     const dir="p5-verification/growth/"+engine.name();
@@ -71,22 +72,39 @@ for(const engine of [chromium,webkit]){
       const errors:string[]=[];
       page.on("pageerror",e=>errors.push(e.message));
       await page.setContent('<!doctype html><html lang="en"><body><div id="root" class="admin-body staff-app"></div></body></html>');
-      await page.addStyleTag({content:css});
+      await page.addStyleTag({content:css+
+        ':root{--font-manrope: system-ui; --font-cormorant: Georgia;scroll-behavior:auto !important}' +
+        (icon?'.admin-body.staff-app .admin-mark {background-image:url(data:image/svg+xml;base64,'+icon+')}':'')});
+      // Offline layout check uses explicit system fallbacks, not the production font response.
+      await page.evaluate(()=>document.fonts.ready.then(()=>true));
       await page.addScriptTag({content:bundle.outputFiles[0].text});
       assert.equal(await page.evaluate(()=>window.showPane("today","sales_rep")),"restricted");
       const check=async(name:string,width:number)=>{
         const diff=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
         assert.ok(diff<=1,name+" at "+width+" overflow "+diff);
-        if([320,390,768,1440].includes(width)){
+        if([320,360,390,430,768,1280,1440,1920].includes(width)){
           await page.screenshot({path:dir+"/"+name+"-"+width+".png",fullPage:true});
           if(name==="today") await page.screenshot({path:dir+"/first-"+width+".png"});
         }
       };
-      for(const width of [320,360,375,390,414,768,1024,1440]){
-        await page.setViewportSize({width,height:width<500?844:960});
+      for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[414,896],[430,932],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080]]){
+        await page.setViewportSize({width,height});
+        const fit=async (name:string,selector:string)=>{
+          const box=await page.locator(selector).first().evaluate(el=>{
+            el.scrollIntoView({block:"center",behavior:"instant"});
+            return Math.ceil(el.getBoundingClientRect().height);
+          });
+          console.log("Growth step",engine.name(),width,height,name,box);
+          assert.ok(box<=height-(width<500?115:80),name+" height "+box+" on "+width+"x"+height);
+          if(width===320||width===390) await page.screenshot({path:dir+"/step-"+name+"-"+width+".png"});
+        };
         for(const tab of ["today","plan","placements","results","outcome"]){
           assert.equal(await page.evaluate(t=>window.showPane(t),tab),"ok");
+          await page.waitForFunction(()=>window.scrollY===0);
           await check(tab,width);
+          if(tab==="today"){
+            assert.equal(await page.getByText("Check HubSpot dates").getAttribute("href"),"/admin/growth?check=crm");
+          }
           if(tab!=="outcome"){
             assert.equal(await page.locator(".app-tab").count(),4);
             assert.equal(await page.locator(".app-tab[aria-current=page]").count(),1);
@@ -95,6 +113,7 @@ for(const engine of [chromium,webkit]){
             const first=page.locator("details.growth-row").first();
             await first.locator("summary").click();
             await first.locator('[name=progress]').fill("3");
+            await fit("weekly","details[open] form");
             await check("edit-week",width);
             await first.locator("button").click();
             await page.waitForFunction(()=>window.saved?.item==="agents"&&window.saved?.progress==="3");
@@ -103,14 +122,31 @@ for(const engine of [chromium,webkit]){
           if(tab==="placements"){
             const add=page.locator("details").filter({hasText:"Add a placement"}).first();
             await add.locator("summary").first().click();
+            await add.locator('[name=label]').fill("Local project");
             await add.locator('[name=code]').fill("YS-002");
             assert.equal(await add.locator('[name=code]').evaluate(el=>el.checkValidity()),true);
+            await fit("location","details[open] .growth-editor");
             await check("add-placement",width);
+            const next=add.getByRole("button",{name:"Next"});
+            await next.click();
+            await add.locator('[name=source]').waitFor({state:"visible"});
+            await fit("destination","details[open] .growth-editor");
+            await add.getByRole("button",{name:"Back"}).click();
+            assert.equal(await add.locator('[name=code]').inputValue(),"YS-002");
+            await next.click();
+            await add.locator('[name=source]').selectOption("jobsite");
+            await next.click();
+            await add.locator('[name=active]').waitFor({state:"visible"});
+            await fit("schedule","details[open] .growth-editor");
+            await add.getByRole("button",{name:"Save link"}).click();
+            await page.waitForFunction(()=>window.saved?.kind==="placement"&&window.saved?.code==="YS-002"&&window.saved?.source==="jobsite");
+            await page.evaluate(()=>{window.saved=null});
           }
           if(tab==="results"){
             const cost=page.locator("details.growth-row").filter({hasText:"YS001"}).first();
             await cost.locator("summary").click();
             assert.match(await cost.innerText(),/17\.50/);
+            await fit("cost","details[open] form");
             await check("edit-cost",width);
           }
           if(tab==="outcome"){
@@ -119,7 +155,11 @@ for(const engine of [chromium,webkit]){
             assert.equal(await page.locator("[name=nextActionAt]").inputValue(),"");
             await page.locator("[name=outcome]").selectOption("Appointment Scheduled");
             assert.ok(await page.locator("[name=appointmentAt]").isVisible());
+            await fit("appointment","form.lead-form");
             await check("appointment",width);
+            await page.locator("details.app-details summary").click();
+            await page.locator('[name=nextAction]').fill("Confirm time");
+            assert.equal(await page.locator('[name=nextAction]').inputValue(),"Confirm time");
           }
         }
       }

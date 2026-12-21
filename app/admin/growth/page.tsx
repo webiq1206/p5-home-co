@@ -33,8 +33,8 @@ function Today({m,review,minutes}:{m:GrowthMetrics;review:number|null;minutes:nu
         <h2>Sales priorities</h2>
         <h3>{m.needsReply?"Answer customers first":m.missingDate?"Set missing follow-up dates":m.overdue?"Review overdue follow-ups":"Check today’s commitments"}</h3>
         <Numbers items={[[ "Need a reply",m.needsReply],["Past due",m.overdue],["Due later today",m.dueToday],["Missing dates",m.missingDate]]}/>
-        <p>Of {m.open} open deals, {m.waiting} are waiting on a first reply and {m.unassigned} have no assigned owner. A missing response log does not prove a missed call.</p>
-        <p>{m.estimatesDue} of {m.estimatesSent} sent estimates need a date or are due by today. Check the latest message before contacting anyone.</p>
+        <p>Open deals · {m.open}. Waiting for a first reply · {m.waiting}. Unassigned · {m.unassigned}. Check the last conversation before calling.</p>
+        <p>Sent estimates due by today or missing a date · {m.estimatesDue} of {m.estimatesSent}.</p>
         <Link className="app-btn app-btn-primary" href="/admin/lead-manager">Open Lead Manager</Link>
       </section>
       <section className="app-card">
@@ -55,8 +55,8 @@ function Today({m,review,minutes}:{m:GrowthMetrics;review:number|null;minutes:nu
         </details>
       </section>
       <section className="app-card"><h2>Capacity and pipeline</h2>
-        <p className="app-big">{m.activeProjects===null?"Project count unavailable":m.activeProjects+" active projects"}</p>
-        <p>{dollars(m.openValue)} in estimated open work across {m.openValueKnown} priced deals. Confirm available crew time before expanding.</p>
+        <p className="app-big">{m.activeProjects===null?"Project count unavailable":m.activeProjects+(m.activeProjects===1?" active project":" active projects")}</p>
+        <p>{dollars(m.openValue)} in estimated open work across {m.openValueKnown} priced {m.openValueKnown===1?"deal":"deals"}. Confirm available crew time before expanding.</p>
         <details className="growth-row"><summary>Pipeline stages</summary>
           {m.stages.map(s=><div className="growth-line" key={s.stage}>{s.stage}<b>{s.count}</b></div>)}
         </details>
@@ -85,7 +85,7 @@ function Results({m,week,data}:{m:GrowthMetrics;week:string;data:Records}){
   return <div className="app-stack">
     <section className="app-card">
       <h2>Sales from this week’s inquiries</h2>
-      <p className="app-big">{m.total.leads} new opportunities</p>
+      <p className="app-big">{m.total.leads} new {m.total.leads===1?"opportunity":"opportunities"}</p>
       <Performance v={m.total}/>
       <p>As these opportunities advance, this week updates. Held visits require an explicit log. Contract and profit figures come from linked jobs with usable data. They exclude unlinked wins.</p>
       <details className="growth-row"><summary>Response time</summary>
@@ -100,7 +100,7 @@ function Results({m,week,data}:{m:GrowthMetrics;week:string;data:Records}){
         const cost=e?countedCost(e.spend_cents,e.minutes,e.rate_cents):null;
         const p=code?data.placements.find(x=>x.code===code):undefined;
         return <details className="growth-row" key={key}>
-          <summary><span>{channel}{code?" · "+code.toUpperCase():""}<small>{p?.label??"Original source"} · {cost===null?"No cost entered":dollars(cost/100)+" cost"}</small></span><span>{result?.leads??0} inquiries<small>{result?.won??0} won</small></span></summary>
+          <summary><span>{channel}{code?" · "+code.toUpperCase():""}<small>{p?.label??"Original source"} · {cost===null?"No cost entered":dollars(cost/100)+" cost"}</small></span><span>{result?.leads??0} {(result?.leads??0)===1?"inquiry":"inquiries"}<small>{result?.won??0} won</small></span></summary>
           {result&&<Performance v={result}/>}
           {cost!==null&&result&&<p>Cost per qualified lead <strong>{dollars(unitCost(cost,result.qualified))}</strong> · Cost per win <strong>{dollars(unitCost(cost,result.won))}</strong></p>}
           {p && names[p.source]!==channel ? <p>Channel differs from the registered code. Review the original link before assigning costs.</p> : code&&!p?<p>Register this code in Placements before adding costs.</p>:channels.includes(channel)?
@@ -135,7 +135,7 @@ export default async function GrowthPage({searchParams}:{searchParams:Promise<Pa
   return <>
     <AdminChrome user={user} active="dashboard" subtitle="Marketing & growth"/>
     <main className="admin-main growth" data-keep>
-      <Link className="app-back" href="/admin">‹ Dashboard</Link>
+      <Link className="app-back" href="/admin">Dashboard</Link>
       <h1 className="admin-h1">Marketing &amp; growth</h1>
       <p className="admin-sub">P5 Home Co and all five services · Boise time</p>
       <AppTabs base={"/admin/growth?week="+week} tabs={tabs} current={tab} label="Growth sections"/>

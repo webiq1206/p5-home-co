@@ -59,3 +59,4 @@ export type WeekEntry={ item:string; progress:number; owner_name:string; note:st
 export type Effort={channel:string;code:string;spend_cents:number;minutes:number;rate_cents:number;revision:number};
 export type Placement={code:string; source:string; slug:string; label:string; owner_name:string; active:boolean; started:string|null; review_on:string; revision:number; opens:number};
 export const keyOf=(channel:string,code:string|null)=> JSON.stringify([channel,code||null]);
+export const destinations:Record<string,string>={"":"All services","kitchen-remodel":"Kitchen","bathroom-remodel":"Bathroom","home-addition":"Addition","custom-home":"New home","adu":"ADU","custom-cabinets":"Cabinets","handyman":"Repairs"};

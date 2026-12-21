@@ -1,6 +1,6 @@
 import { saveGrowth } from "./actions.ts";
-import { owners, tasks, choices, channels, names, dayPlus, type Effort, type Placement } from "./plan.ts";
-import { PLACEMENT_SLUGS, PLACEMENT_SOURCES } from "../../lib/growth/placement.ts";
+import { owners, tasks, choices, channels, names, destinations, dayPlus, type Effort } from "./plan.ts";
+import PlaceForm from "./PlaceForm.tsx";
 import type { Records } from "./store.ts";
 
 export const showDay = (date:string) => new Date(date+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"});
@@ -41,7 +41,7 @@ export function WeekPlan({week,today,data}:Context){
             <div className="growth-pair"><Owner selected={row?.owner_name??t.owner}/>
               <label>Weekly total<input name="progress" type="number" min="0" max="9999" required defaultValue={n}/></label>
             </div>
-            <label>{t.key==="review"?"Decision and next step":"Next step or result"}<textarea name="note" rows={2} maxLength={450} defaultValue={row?.note} placeholder="Keep client details in Lead Manager."/></label>
+            <label>{t.key==="review"?"Decision and next step":"Next step or result"}<textarea name="note" rows={2} maxLength={450} defaultValue={row?.note} placeholder="No client details"/></label>
             <Save/>
           </form>
         </details>
@@ -67,34 +67,6 @@ export function WeekPlan({week,today,data}:Context){
   </div>;
 }
 
-const destinations:Record<string,string>={"":"All services","kitchen-remodel":"Kitchen","bathroom-remodel":"Bathroom","home-addition":"Addition","custom-home":"New home","adu":"ADU","custom-cabinets":"Cabinets","handyman":"Repairs"};
-type Starter=readonly [string,string,string,string];
-function PlaceForm({context,p,starter}:{context:Context;p?:Placement;starter?:Starter}){
-  const code=p?.code??starter?.[0];
-  const source=p?.source??starter?.[1];
-  const slug=p?.slug??starter?.[2];
-  const label=p?.label??starter?.[3];
-  return <form action={saveGrowth}>
-    <Hidden kind="placement" week={context.week} revision={p?.revision}/>
-    <label>Location or campaign name<input name="label" required maxLength={90} defaultValue={label} placeholder="Use a neighborhood or partner, no client information"/></label>
-    {p?<><input type="hidden" name="code" value={code}/><input type="hidden" name="source" value={source}/><input type="hidden" name="slug" value={slug}/></>:<>
-      <div className="growth-pair">
-        <label>Tracking code<input name="code" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,39}" maxLength={40} defaultValue={code} placeholder="YS002"/></label>
-        <label>Channel<select name="source" defaultValue={source}>{PLACEMENT_SOURCES.map(s=><option key={s} value={s}>{names[s]}</option>)}</select></label>
-      </div>
-      <label>Quote page<select name="slug" defaultValue={slug}>{PLACEMENT_SLUGS.map(s=><option key={s} value={s}>{destinations[s]}</option>)}</select></label>
-    </>}
-    <div className="growth-pair">
-      <Owner selected={p?.owner_name??"Jared"}/>
-      <label>Link status<select name="active" defaultValue={p?.active?"yes":"no"}><option value="no">Inactive</option><option value="yes">Active</option></select></label>
-      <label>Start date if active<input type="date" name="started" defaultValue={p?.started??""} max={context.today}/></label>
-      <label>Review or remove by<input type="date" name="review" required defaultValue={p?.review_on??dayPlus(context.today,21)}/></label>
-    </div>
-    <p>Use a distinct code per location. The code, channel and destination are permanent. Marking a link active only enables the redirect.</p>
-    <Save/>
-  </form>;
-}
-
 export function Placements({context,leads}:{context:Context;leads:Map<string,number>|null}){
   const {data,today}=context;
   const remaining=choices.filter(([id])=>!data.placements.some(p=>p.code===id));
@@ -107,14 +79,14 @@ export function Placements({context,leads}:{context:Context;leads:Map<string,num
           <span>{p.opens} opens<small>{leads?(leads.get(p.code)??0):"Unknown"} leads</small></span></summary>
         <label>Short link<input readOnly value={"https://p5homeco.com/r/p5/"+p.code}/></label>
         <p>{p.active?"Leads to "+destinations[p.slug]+".":"Inactive links lead to the general quote form without an open count."} Opens are requests, not unique people.</p>
-        <PlaceForm key={p.revision} context={context} p={p}/>
+        <PlaceForm key={p.revision} week={context.week} today={today} p={p}/>
       </details>)}
-      <details className="growth-row"><summary>Add a placement</summary><PlaceForm context={context}/></details>
+      <details className="growth-row"><summary>Add a placement</summary><PlaceForm week={context.week} today={today}/></details>
     </section>
     <aside className="app-card">
       <h2>Suggested codes</h2>
       <p>Confirm site permission and local rules. Test the destination and attribution before ordering. Review mail at 21 and 45 days.</p>
-      {remaining.map(s=><details className="growth-row" key={s[0]}><summary>{s[3]} · {s[0].toUpperCase()}</summary><PlaceForm context={context} starter={s}/></details>)}
+      {remaining.map(s=><details className="growth-row" key={s[0]}><summary>{s[3]} · {s[0].toUpperCase()}</summary><PlaceForm week={context.week} today={today} starter={s}/></details>)}
     </aside>
   </div>;
 }
@@ -124,11 +96,11 @@ export function CostForm({week,channel,code,entry}:{week:string;channel?:string;
     <Hidden kind="effort" week={week} revision={entry?.revision}/>
     {channel?<input type="hidden" name="channel" value={channel}/>:<label>Channel<select name="channel">{channels.map(n=><option key={n}>{n}</option>)}</select></label>}
     <input type="hidden" name="code" value={code??""}/>
-    <div className="growth-pair">
+    <div className="growth-pair growth-money">
       <label>Cash spend ($)<input name="cash" type="number" min="0" step="0.01" max="1000000" required defaultValue={entry?entry.spend_cents/100:undefined}/></label>
-      <label>Marketing minutes<input name="minutes" type="number" min="0" max="10080" required defaultValue={entry?.minutes}/></label>
-      <label>Cost per hour ($)<input name="rate" type="number" min="0" step="0.01" max="10000" required defaultValue={entry?entry.rate_cents/100:125}/></label>
+      <label>Minutes<input name="minutes" type="number" min="0" max="10080" required defaultValue={entry?.minutes}/></label>
+      <label>Hourly cost ($)<input name="rate" type="number" min="0" step="0.01" max="10000" required defaultValue={entry?entry.rate_cents/100:125}/></label>
     </div>
-    <p>Use weekly totals and enter 0 for confirmed zero. The default is P5’s internal office rate. Exclude labor already charged to projects.</p><Save/>
+    <p>Use weekly totals. Exclude time already billed to a project.</p><Save/>
   </form>;
 }

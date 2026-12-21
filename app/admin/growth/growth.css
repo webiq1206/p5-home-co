@@ -39,3 +39,20 @@
 .growth :is(form,.growth-pair,label,.app-stack) { min-width:0; }
 .growth .growth-row summary > span { min-width:0; overflow-wrap:anywhere; }
 .growth .growth-row summary > b { flex-shrink:0; }
+.admin-body.staff-app main.growth .app-btn,
+.admin-body.staff-app main.growth :is(input:not([type="hidden"]),select,textarea,.app-tab) { min-height:48px; }
+.admin-body.staff-app main.growth .growth-editor h3 { margin:0; font-size:17px; line-height:1.3; }
+.growth-step:not([hidden]) { display:grid; gap:10px; min-width:0; }
+.growth-step[hidden] { display:none; }
+.growth .growth-controls { display:flex; gap:8px; }
+.admin-body.staff-app main.growth .growth-controls button { flex:1; margin:0; width:auto; }
+.growth .growth-editor { scroll-margin-block:75px; }
+.growth [role=alert] { color:#873222; }
+@media(max-width:440px) {
+  .admin-body.staff-app main.growth .app-tabs[aria-label] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-body.staff-app main.growth .app-tabs .app-tab { padding-inline:6px; justify-content:center; }
+}
+@media(max-width:549px) {
+  .growth .growth-money { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .growth .growth-money label:first-child { grid-column:1 / -1; }
+}
