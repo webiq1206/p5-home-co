@@ -47,6 +47,13 @@
 .growth .growth-controls { display:flex; gap:8px; }
 .admin-body.staff-app main.growth .growth-controls button { flex:1; margin:0; width:auto; }
 .growth .growth-editor { scroll-margin-block:75px; }
+/* The page already reserves the header above a centered step. On phones,
+   balance that space below for the fixed admin navigation. */
+@media(max-width:759px) {
+  .growth .growth-editor {
+    scroll-margin-block: env(safe-area-inset-top, 0px) calc(var(--header-height, 76px) + env(safe-area-inset-bottom, 0px));
+  }
+}
 .growth [role=alert] { color:#873222; }
 @media(max-width:440px) {
   .admin-body.staff-app main.growth .app-tabs[aria-label] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }

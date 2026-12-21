@@ -96,6 +96,18 @@ for(const engine of [chromium,webkit]){
           });
           console.log("Growth step",engine.name(),width,height,name,box);
           assert.ok(box<=height-(width<500?115:80),name+" height "+box+" on "+width+"x"+height);
+          if(selector.includes("growth-editor")&&width<760){
+            const visible=await page.locator(selector).first().evaluate(form=>{
+              const top=document.querySelector(".admin-bar")!.getBoundingClientRect().bottom;
+              const bottom=document.querySelector(".admin-nav")!.getBoundingClientRect().top;
+              const heading=form.querySelector("h3")!.getBoundingClientRect().top;
+              const buttons=[...form.querySelectorAll(".growth-controls button")].map(el=>el.getBoundingClientRect().bottom);
+              return {top,bottom,heading,buttons};
+            });
+            assert.ok(visible.heading>=visible.top && visible.buttons.length>0 &&
+              visible.buttons.every(y=>y<=visible.bottom),
+              name+" overlaps navigation at "+width+"x"+height+" "+JSON.stringify(visible));
+          }
           if(width===320||width===390) await page.screenshot({path:dir+"/step-"+name+"-"+width+".png"});
         };
         for(const tab of ["today","plan","placements","results","outcome"]){
