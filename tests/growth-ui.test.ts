@@ -90,8 +90,15 @@ for(const engine of [chromium,webkit]){
       for(const [width,height] of [[320,568],[360,640],[375,667],[390,844],[414,896],[430,932],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080]]){
         await page.setViewportSize({width,height});
         const fit=async (name:string,selector:string)=>{
+          if(selector.includes("growth-editor")){
+            await page.waitForFunction(()=>{
+              const fields=document.querySelector("details[open] .growth-editor [data-current='yes']");
+              return fields && fields.contains(document.activeElement);
+            });
+            await page.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>"animationName" in a&&a.animationName==="growth-appear").map(a=>a.finished))});
+          }
           const box=await page.locator(selector).first().evaluate(el=>{
-            el.scrollIntoView({block:"center",behavior:"instant"});
+            if(!el.classList.contains("growth-editor"))el.scrollIntoView({block:"center",behavior:"instant"});
             return Math.ceil(el.getBoundingClientRect().height);
           });
           console.log("Growth step",engine.name(),width,height,name,box);
@@ -134,12 +141,20 @@ for(const engine of [chromium,webkit]){
           if(tab==="placements"){
             const add=page.locator("details").filter({hasText:"Add a placement"}).first();
             await add.locator("summary").first().click();
+            const next=add.getByRole("button",{name:"Next",exact:true});
+            await fit("opening","details[open] .growth-editor");
+            assert.equal(await next.isDisabled(),true);
             await add.locator('[name=label]').fill("Local project");
+            await add.locator('[name=code]').fill("bad code");
+            await add.locator('[name=label]').focus();
+            assert.equal(await next.isDisabled(),true);
+            await add.getByText("Use letters, digits, _ or a hyphen.").waitFor();
+            await fit("invalid","details[open] .growth-editor");
             await add.locator('[name=code]').fill("YS-002");
             assert.equal(await add.locator('[name=code]').evaluate(el=>el.checkValidity()),true);
             await fit("location","details[open] .growth-editor");
             await check("add-placement",width);
-            const next=add.getByRole("button",{name:"Next"});
+            assert.equal(await next.isEnabled(),true);
             await next.click();
             await add.locator('[name=source]').waitFor({state:"visible"});
             await fit("destination","details[open] .growth-editor");
@@ -150,6 +165,14 @@ for(const engine of [chromium,webkit]){
             await next.click();
             await add.locator('[name=active]').waitFor({state:"visible"});
             await fit("schedule","details[open] .growth-editor");
+            await next.click();
+            await add.getByRole("button",{name:"Edit location"}).waitFor();
+            await fit("review","details[open] .growth-editor");
+            await add.getByRole("button",{name:"Edit location"}).click();
+            assert.equal(await add.locator('[name=code]').inputValue(),"YS-002");
+            await add.locator('[name=label]').fill("Local project updated");
+            await add.getByRole("button",{name:"Done",exact:true}).click();
+            await add.locator(".growth-review").getByText("Local project updated",{exact:false}).first().waitFor();
             await add.getByRole("button",{name:"Save link"}).click();
             await page.waitForFunction(()=>window.saved?.kind==="placement"&&window.saved?.code==="YS-002"&&window.saved?.source==="jobsite");
             await add.locator('[name=code]').waitFor({state:"visible"});
@@ -159,6 +182,7 @@ for(const engine of [chromium,webkit]){
               await add.locator('[name=code]').fill("YS003");
               await next.click();
               await add.locator('[name=source]').selectOption("jobsite");
+              await next.click();
               await next.click();
               await page.evaluate(()=>{window.simulateConflict=true});
               await add.getByRole("button",{name:"Save link"}).click();
