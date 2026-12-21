@@ -22,6 +22,8 @@ import type { DealStage } from "../../../lib/leads/types.ts";
 import { clientFolders, type ClientFolder } from "../../../lib/scopes/drive.ts";
 import { boiseTime, timeAgo } from "../../queries.ts";
 import { LogOutcomeForm } from "../../LogOutcomeForm.tsx";
+import { growthSourceLabel } from "../../../lib/leads/growthAttribution.ts";
+import LeadSourcePanel from "./LeadSourcePanel.tsx";
 import AdminChrome from "../../AdminChrome.tsx";
 
 export const dynamic = "force-dynamic";
@@ -29,15 +31,23 @@ export const dynamic = "force-dynamic";
 type Row = {
   id: string;
   name: string;
+  revision: string;
+  milestones: string[];
   brand: string;
   stage: DealStage;
   project_type: string | null;
   lead_source: string;
+  lead_source_detail: string | null;
+  original_form: string | null;
+  original_campaign: string | null;
+  utm: Record<string, string> | null;
   property_address: string | null;
   property_city: string | null;
   summary: string | null;
   owner_user_id: string | null;
   owner_name: string | null;
+  created_at: string;
+  blocked: boolean;
   received_at: string;
   sla_deadline: string | null;
   first_attempt_at: string | null;
@@ -96,13 +106,16 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
   if (!Number.isInteger(dealId) || dealId <= 0) notFound();
 
   const rows = await query<Row>(
-    `SELECT d.*, c.first_name, c.last_name, c.email, c.phone,
+    `SELECT d.*, d.updated_at::text AS revision, COALESCE(to_jsonb(c)->>'do_not_contact','false') = 'true' AS blocked,
+            c.first_name, c.last_name, c.email, c.phone,
             u.full_name AS owner_name,
+            ARRAY(SELECT DISTINCT a.outcome FROM activity a WHERE a.deal_id=d.id
+                    AND a.outcome IN ('Qualified','Appointment Held')) AS milestones,
             (SELECT max(a.occurred_at) FROM activity a WHERE a.deal_id = d.id) AS last_activity_at,
             (SELECT CASE WHEN a.direction = 'inbound' THEN a.occurred_at END
                FROM activity a
-              WHERE a.deal_id = d.id AND a.direction IS NOT NULL
-              ORDER BY a.occurred_at DESC LIMIT 1) AS client_waiting_since
+              WHERE a.deal_id = d.id AND (a.direction IS NOT NULL OR a.is_two_way OR (a.is_human_attempt AND a.outcome IN ('Sent Email','Sent Text')))
+              ORDER BY a.occurred_at DESC, a.id DESC LIMIT 1) AS client_waiting_since
        FROM deal d
        JOIN contact c ON c.id = d.contact_id
        LEFT JOIN app_user u ON u.id = d.owner_user_id
@@ -134,6 +147,8 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
     stage: row.stage,
     ownerUserId: row.owner_user_id === null ? null : Number(row.owner_user_id),
     receivedAt: new Date(row.received_at),
+    createdAt: new Date(row.created_at),
+    blocked: row.blocked,
     firstAttemptAt: d(row.first_attempt_at),
     firstTwoWayAt: d(row.first_two_way_at),
     nextAction: row.next_action,
@@ -186,7 +201,7 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
           </div>
         )}
 
-        <div className="lead-actions">
+        {row.blocked ? <p className="lead-error">Do not contact. Internal review only.</p> : <div className="lead-actions">
           {row.phone && (
             <a className="lead-action lead-action-primary" href={`tel:${row.phone}`}>
               Call {formatPhone(row.phone)}
@@ -198,20 +213,23 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
           {row.email && (
             <a className="lead-action" href={`mailto:${row.email}`}>Email</a>
           )}
-        </div>
+        </div>}
 
         <div className="lead-meta lead-meta-wide">
           <div><b>Brand</b>{row.brand}</div>
           <div><b>Project</b>{row.project_type ?? "Not stated"}</div>
-          <div><b>Source</b>{row.lead_source}</div>
+          <div><b>Source</b>{growthSourceLabel(row)}</div>
           <div><b>Stage</b>{row.stage}</div>
           <div><b>Owner</b>{row.owner_name ?? "Unassigned"}</div>
           <div><b>Inquired</b>{timeAgo(new Date(row.received_at), now)}</div>
           <div>
             <b>Response</b>
-            {row.first_attempt_at
-              ? `Answered in ${evaluation.responseMinutes} business min`
-              : `Waiting ${waited(evaluation.responseMinutes)}`}
+            {row.blocked ? "Do not contact" :
+              evaluation.slaStatus === "not_applicable"
+                ? row.stage === "Closed Won" || row.stage === "Closed Lost" ? "Closed" : "Contact reported, timing unknown"
+                : row.first_attempt_at || row.first_two_way_at
+                  ? `First attempt in ${evaluation.responseMinutes} business min`
+                  : `Waiting ${waited(evaluation.responseMinutes)}`}
           </div>
           <div>
             <b>Next action</b>
@@ -229,6 +247,8 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
             </div>
           )}
         </div>
+
+        <LeadSourcePanel row={row} editable={can(user.role, "log_outcome")} />
 
         {row.summary && (
           <div className="lead-summary">
@@ -294,9 +314,13 @@ export default async function LeadDetail({ params }: { params: Promise<{ id: str
           <section className="lead-panel">
             <h2>Log what happened</h2>
             <LogOutcomeForm
+              key={row.stage}
               dealId={dealId}
               currentStage={row.stage}
               lostReasons={settings.lostReasons}
+              revision={row.revision}
+              timeZone={tz}
+              recorded={row.milestones}
             />
           </section>
         ) : (

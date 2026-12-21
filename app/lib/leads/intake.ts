@@ -30,6 +30,7 @@ import { addBusinessMinutes, isWithinBusinessHours } from "./time.ts";
 import type { Brand, InboundLead, LeadFileLink, RequestKind } from "./types.ts";
 import { detailsBlock, detailsFingerprint, detailLines, hasAnyDetail, isUnsureProject, type LeadDetails } from "./intakeContract.ts";
 import { submittedFieldsFingerprint } from "./submittedFields.ts";
+import { growthAttribution, growthSourceLabel, recentTouch } from "./growthAttribution.ts";
 import { isMetaLead } from "./meta-contact.ts";
 
 class IntakeIdentityReviewError extends Error {}
@@ -249,6 +250,17 @@ export async function ingestLead(
   const errors = validateInboundLead(lead);
   if (errors.length) return { status: "rejected", errors };
 
+  // All paths, including the shared document estimator, converge here.
+  // A phone or referral source remains the recorded contact channel.
+  const attribution = growthAttribution({ utm: lead.utm, lead_source: lead.source });
+  if (attribution.print && (lead.source === "Organic Website" || lead.source === "Other")) {
+    lead = {
+      ...lead, source: "Other",
+      sourceDetail: lead.sourceDetail && lead.sourceDetail !== lead.utm?.utm_campaign
+        ? lead.sourceDetail : growthSourceLabel({ utm: lead.utm }),
+      originalCampaign: attribution.campaign ?? lead.originalCampaign,
+    };
+  }
   const estimator=options.estimatorDeliveryMode!==undefined;
   const synthetic=options.estimatorDeliveryMode==='synthetic_qa';
   if(estimator&&(!lead.externalLeadId||lead.originalForm!=='p5-estimator'))throw Error('Estimator intake requires its durable source identity');
@@ -326,6 +338,19 @@ export async function ingestLead(
         // its Step 2 still finds this deal, and its files are kept, never lost.
         if (brandRef) await recordExternalRef(client, brandRef, existing.id);
         const newSubmission = await recordSubmission(client, existing.id, lead);
+        // Only a distinct submission may supply a new touch. No replays,
+        // no change to original UTMs and no synthetic or closed records.
+        const recent = newSubmission && !synthetic && !isMetaLead(lead) ? recentTouch(lead.utm) : null;
+        if (recent) {
+          await client.query(
+            `UPDATE deal SET utm = (COALESCE(utm, '{}'::jsonb)
+                  - ARRAY['recent_gclid','recent_gbraid','recent_wbraid','recent_fbclid',
+                          'recent_utm_source','recent_utm_medium','recent_utm_campaign',
+                          'recent_utm_content','recent_utm_term']::text[]) || $2::jsonb
+             WHERE id = $1 AND original_form IS DISTINCT FROM $3 AND stage NOT IN ('Closed Won','Closed Lost')`,
+            [existing.id, JSON.stringify(recent), SYNTHETIC_ESTIMATOR_FORM],
+          );
+        }
         if ((await addFileLinks(client, existing.id, lead.files ?? [])) || newSubmission) {
           await client.query(
             "UPDATE deal SET integration_sync_status = 'pending', updated_at = now() WHERE id = $1 AND original_form IS DISTINCT FROM $2",

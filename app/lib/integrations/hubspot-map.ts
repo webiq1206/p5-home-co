@@ -5,6 +5,7 @@
  * network call. The HubSpot client imports this; it holds no logic of its own.
  */
 
+import { hubSpotSourceDetail } from "../leads/growthAttribution.ts";
 import type { Brand, DealStage, LeadSource } from "../leads/types.ts";
 
 /**
@@ -357,7 +358,7 @@ export function dealProperties(
 
     p5_brand: d.brand,
     p5_lead_source: d.leadSource,
-    p5_lead_source_detail: d.leadSourceDetail ?? undefined,
+    p5_lead_source_detail: hubSpotSourceDetail({ lead_source: d.leadSource, lead_source_detail: d.leadSourceDetail, utm: d.attribution }),
     p5_project_type: hubspotProjectType(d.projectType),
     p5_property_address: d.propertyAddress ?? undefined,
     p5_property_city: d.propertyCity ?? undefined,
@@ -409,7 +410,7 @@ export function dealProperties(
     if (value && availableProperties?.has(property)) out[property] = value;
   }
   for (const [key, property] of Object.entries(attributionFields)) {
-    const value = d.attribution?.[key];
+    const value = d.attribution?.["recent_" + key] ?? d.attribution?.[key];
     // Never guess that a custom field exists: an absent/unwritable property
     // would fail the entire CRM sync. A caller may omit the set to map no
     // optional attribution fields at all.

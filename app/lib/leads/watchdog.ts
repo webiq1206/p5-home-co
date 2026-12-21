@@ -21,6 +21,7 @@ import { pullHubSpotLeadActions } from "../integrations/hubspot-operations.ts";
 import { reconcileIncidents } from "../notifications/incidents.ts";
 import { evaluateDeal, type DealEvaluation, type DealSnapshot } from "./rules.ts";
 import { loadSettings, type LeadManagerSettings } from "./settings.ts";
+import { ensureFollowUps } from "./follow-up-store.ts";
 import type { DealStage } from "./types.ts";
 
 export type WatchdogSummary = {
@@ -76,6 +77,8 @@ type DealRow = {
   id: string;
   stage: DealStage;
   owner_user_id: string | null;
+  created_at: string;
+  blocked: boolean;
   received_at: string;
   first_attempt_at: string | null;
   first_two_way_at: string | null;
@@ -97,6 +100,8 @@ function toSnapshot(row: DealRow): DealSnapshot {
     stage: row.stage,
     ownerUserId: row.owner_user_id === null ? null : Number(row.owner_user_id),
     receivedAt: new Date(row.received_at),
+    createdAt: new Date(row.created_at),
+    blocked: row.blocked,
     firstAttemptAt: date(row.first_attempt_at),
     firstTwoWayAt: date(row.first_two_way_at),
     nextAction: row.next_action,
@@ -117,17 +122,19 @@ function toSnapshot(row: DealRow): DealSnapshot {
  */
 async function loadDeals(): Promise<DealRow[]> {
   return query<DealRow>(
-    `SELECT d.id, d.stage, d.owner_user_id, d.received_at, d.first_attempt_at,
+    `SELECT d.id, d.stage, d.owner_user_id, d.created_at, d.received_at,
+            COALESCE(to_jsonb(c)->>'do_not_contact','false') = 'true' AS blocked, d.first_attempt_at,
             d.first_two_way_at, d.next_action, d.next_action_at, d.appointment_at,
             d.snoozed_until, d.closed_lost_reason, d.sla_status, d.escalation_tier,
             GREATEST(d.first_attempt_at,d.first_two_way_at,
               (SELECT max(a.occurred_at) FROM activity a WHERE a.deal_id = d.id)) AS last_activity_at,
             (SELECT CASE WHEN a.direction = 'inbound' THEN a.occurred_at END
                FROM activity a
-              WHERE a.deal_id = d.id AND a.direction IS NOT NULL
-              ORDER BY a.occurred_at DESC LIMIT 1) AS client_waiting_since
-       FROM deal d
+              WHERE a.deal_id = d.id AND (a.direction IS NOT NULL OR a.is_two_way OR (a.is_human_attempt AND a.outcome IN ('Sent Email','Sent Text')))
+              ORDER BY a.occurred_at DESC, a.id DESC LIMIT 1) AS client_waiting_since
+       FROM deal d JOIN contact c ON c.id=d.contact_id
       WHERE d.original_form IS DISTINCT FROM 'p5-estimator-synthetic-qa'
+        AND d.utm->>'meta_test_lead' IS DISTINCT FROM 'true'
         AND (d.stage NOT IN ('Closed Won','Closed Lost')
          OR d.closed_at > now() - interval '7 days')`,
   );
@@ -265,7 +272,12 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogSumma
 
   try {
     const settings = await loadSettings();
-    await pullHubSpotLeadActions(now);
+    try {
+      await pullHubSpotLeadActions(now);
+    } finally {
+      // An unavailable CRM must never leave open deals without a local date.
+      await transaction(client => ensureFollowUps(client, settings, now));
+    }
     const rows = await loadDeals();
 
     for (const row of rows) {

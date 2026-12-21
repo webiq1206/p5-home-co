@@ -42,6 +42,7 @@ export default function StaffFind({
     { href: "/scopes", label: "Scopes", term: "scope of work create project" },
     ...(finance
       ? [
+          { href: "/admin/growth", label: "Marketing & growth", term: "sales leads signs source campaigns ads spend partners weekly goals" },
           {
             href: "/admin/finance/portal",
             label: "Portal access",

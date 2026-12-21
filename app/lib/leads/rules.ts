@@ -18,6 +18,7 @@ import {
   nextBusinessOpening,
   type EscalationTier,
 } from "./time.ts";
+import { priorResponseConfirmed } from "./follow-up.ts";
 import type { LeadManagerSettings } from "./settings.ts";
 import { isClosed, type DealStage, type SlaStatus } from "./types.ts";
 
@@ -27,6 +28,8 @@ export type DealSnapshot = {
   stage: DealStage;
   ownerUserId: number | null;
   receivedAt: Date;
+  createdAt?: Date;
+  blocked?: boolean;
   firstAttemptAt: Date | null;
   firstTwoWayAt: Date | null;
   nextAction: string | null;
@@ -144,13 +147,18 @@ export function evaluateDeal(
 
   // ---- Response SLA ------------------------------------------------------
   const slaDeadline = slaDeadlineFor(deal, settings);
-  const answeredAt = deal.firstAttemptAt;
+  const answeredAt = deal.firstAttemptAt ?? deal.firstTwoWayAt;
+  const alreadyResponded = priorResponseConfirmed(deal, now);
 
   let slaStatus: SlaStatus;
   let responseMinutes: number;
   let escalationTier: EscalationTier = "none";
 
-  if (answeredAt) {
+  if (alreadyResponded || deal.blocked) {
+    // The owners confirmed outreach but its timing is unknown.
+    slaStatus = "not_applicable";
+    responseMinutes = 0;
+  } else if (answeredAt) {
     responseMinutes = businessMinutesBetween(deal.receivedAt, answeredAt, calendar);
     slaStatus = answeredAt.getTime() <= slaDeadline.getTime() ? "met" : "breached";
   } else {
@@ -205,7 +213,7 @@ export function evaluateDeal(
   // Deliberately checked for open deals at any stage, including ones with a
   // perfectly good next action dated next week. That is exactly the case the
   // board otherwise shows as healthy while somebody waits.
-  if (deal.clientWaitingSince) {
+  if (deal.clientWaitingSince && !deal.blocked) {
     const waitedBusiness = businessMinutesBetween(deal.clientWaitingSince, now, calendar);
     const replyTier = escalationTierFor(waitedBusiness, settings.clientReplyEscalation);
 
@@ -252,6 +260,10 @@ export function evaluateDeal(
     });
   }
 
+  const waitingUntil = deal.nextActionAt && deal.nextActionAt > now &&
+    !isSameLocalDay(deal.nextActionAt, now, calendar.timeZone) &&
+    (answeredAt || alreadyResponded || deal.blocked);
+  const paused = isSnoozed(deal, now) && !deal.clientWaitingSince && !!(answeredAt || alreadyResponded || deal.blocked);
   // ---- Next action -------------------------------------------------------
   if (!deal.nextAction || !deal.nextActionAt) {
     findings.push({
@@ -259,7 +271,7 @@ export function evaluateDeal(
       tier: "none",
       reason: "This deal has no next action. Set one.",
     });
-  } else if (deal.nextActionAt.getTime() < now.getTime()) {
+  } else if (!paused && deal.nextActionAt.getTime() < now.getTime()) {
     // How late the promise is, in business minutes -- someone is not at fault
     // for a commitment that came due overnight.
     const lateBy = businessMinutesBetween(deal.nextActionAt, now, calendar);
@@ -289,7 +301,7 @@ export function evaluateDeal(
     });
   }
 
-  if (deal.stage === "Estimate Sent" && deal.lastActivityAt) {
+  if (!waitingUntil && !paused && deal.stage === "Estimate Sent" && deal.lastActivityAt) {
     const idleHours = (now.getTime() - deal.lastActivityAt.getTime()) / HOUR_MS;
     if (idleHours >= settings.staleDealAfterHours) {
       findings.push({
@@ -300,7 +312,7 @@ export function evaluateDeal(
     }
   }
 
-  if (deal.stage === "Decision Pending" && deal.lastActivityAt) {
+  if (!waitingUntil && !paused && deal.stage === "Decision Pending" && deal.lastActivityAt) {
     const idleHours = (now.getTime() - deal.lastActivityAt.getTime()) / HOUR_MS;
     if (idleHours >= settings.staleDealAfterHours) {
       findings.push({
@@ -314,7 +326,7 @@ export function evaluateDeal(
   // ---- Staleness ---------------------------------------------------------
   const referenceActivity = deal.lastActivityAt ?? deal.receivedAt;
   const staleHours = (now.getTime() - referenceActivity.getTime()) / HOUR_MS;
-  if (staleHours >= settings.staleDealAfterHours) {
+  if (!waitingUntil && !paused && staleHours >= settings.staleDealAfterHours) {
     findings.push({
       kind: "stale_deal",
       tier: "none",
@@ -323,6 +335,12 @@ export function evaluateDeal(
   }
 
   // ---- Bucket ------------------------------------------------------------
+  // One due follow-up should yield just one internal reminder, even if it is also stale.
+  if ((answeredAt || alreadyResponded || deal.blocked) && findings.some(f => f.kind === "next_action_overdue")) {
+    for (let i = findings.length - 1; i >= 0; i--) {
+      if (["stale_deal", "estimate_awaiting_followup", "decision_pending_idle"].includes(findings[i].kind)) findings.splice(i, 1);
+    }
+  }
   const bucket = bucketFor(deal, { slaStatus, escalationTier, findings }, settings, now);
 
   return {
@@ -345,7 +363,7 @@ function bucketFor(
 ): AttentionBucket {
   // A snoozed deal is deliberately parked, but a snooze never hides a
   // breached response SLA -- that is the one promise a snooze cannot buy out.
-  if (isSnoozed(deal, now) && state.slaStatus !== "breached") {
+  if (isSnoozed(deal, now) && !deal.clientWaitingSince && state.slaStatus !== "breached") {
     return "upcoming";
   }
 
@@ -371,7 +389,8 @@ function bucketFor(
     return "due_today";
   }
 
-  if (deal.stage === "Estimate Sent" || deal.stage === "Decision Pending") {
+  if (deal.stage === "Estimate Sent" || deal.stage === "Decision Pending" ||
+      (!deal.clientWaitingSince && deal.nextAction === "Check for a reply before following up")) {
     return state.findings.length ? "needs_response" : "waiting_on_customer";
   }
   if (state.findings.length) return "needs_response";
@@ -420,7 +439,7 @@ export function nextEvaluationAt(
 ): Date {
   if (isClosed(deal.stage)) return new Date(now.getTime() + 24 * HOUR_MS);
   if (isSnoozed(deal, now)) return deal.snoozedUntil as Date;
-  if (!deal.firstAttemptAt) return nextBusinessOpening(now, settings.calendar);
+  if (!deal.firstAttemptAt && !deal.firstTwoWayAt && !priorResponseConfirmed(deal, now)) return nextBusinessOpening(now, settings.calendar);
   if (deal.nextActionAt && deal.nextActionAt.getTime() > now.getTime()) return deal.nextActionAt;
   return new Date(now.getTime() + HOUR_MS);
 }

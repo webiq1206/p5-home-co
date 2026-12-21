@@ -14,6 +14,8 @@
  *    instead of taking the whole page down with it.
  */
 
+import { LEGACY_RESPONSE_CUTOFF } from "../lib/leads/follow-up.ts";
+import { summarizeSourceChannels, type SourceRow } from "../lib/leads/growthAttribution.ts";
 import { describeSchemaError, query, queryOne } from "../lib/db.ts";
 import { loadPortfolio } from "../lib/finance/dashboard.ts";
 import { marginHealth, type MarginHealth } from "../lib/finance/engines.ts";
@@ -171,13 +173,16 @@ export async function leadPulse(
       [owner, timeZone],
     );
 
-    const sourceRows = await query<{ lead_source: string; n: number }>(
-      `SELECT lead_source, count(*)::int AS n
+    // Match the growth page's channel mapping and scope. No joins to one-to-many records.
+    const sourceRows = await query<SourceRow>(
+      `SELECT lead_source, lead_source_detail, utm
        FROM deal
-       WHERE received_at > now() - interval '30 days'
+       WHERE received_at > now() - interval '30 days' AND received_at <= now()
          AND ($1::bigint IS NULL OR owner_user_id = $1::bigint)
-       GROUP BY lead_source
-       ORDER BY n DESC`,
+         AND original_form IS DISTINCT FROM 'p5-estimator-synthetic-qa'
+         AND utm->>'meta_test_lead' IS DISTINCT FROM 'true'
+         AND (stage <> 'Closed Lost' OR coalesce(closed_lost_reason, '') NOT IN
+              ('Removed in QuickBooks','Removed in HubSpot','Merged into another deal in HubSpot'))`,
       [owner],
     );
 
@@ -193,11 +198,14 @@ export async function leadPulse(
     }>(
       `WITH answered AS (
          SELECT sla_deadline,
-                COALESCE(first_two_way_at, first_attempt_at) AS answered_at,
+                COALESCE(first_attempt_at, first_two_way_at) AS answered_at,
                 received_at
          FROM deal
          WHERE received_at > now() - interval '30 days'
            AND ($1::bigint IS NULL OR owner_user_id = $1::bigint)
+           AND NOT (received_at <= $2::timestamptz AND created_at <= $2
+             AND (first_attempt_at IS NULL OR first_attempt_at > $2)
+             AND (first_two_way_at IS NULL OR first_two_way_at > $2))
        )
        SELECT
          count(*) FILTER (WHERE sla_deadline IS NOT NULL AND answered_at IS NOT NULL
@@ -210,7 +218,7 @@ export async function leadPulse(
            ORDER BY EXTRACT(EPOCH FROM (answered_at - received_at)) / 60
          ) FILTER (WHERE answered_at IS NOT NULL) AS median_minutes
        FROM answered`,
-      [owner],
+      [owner, LEGACY_RESPONSE_CUTOFF],
     );
 
     const closedRow = await queryOne<{
@@ -262,7 +270,7 @@ export async function leadPulse(
           count: r.n,
         };
       }),
-      sources: sourceRows.map((r) => ({ source: r.lead_source, count: r.n })),
+      sources: summarizeSourceChannels(sourceRows),
       response: {
         answeredInTarget: responseRow?.in_target ?? 0,
         answeredLate: responseRow?.late ?? 0,

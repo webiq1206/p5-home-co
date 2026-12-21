@@ -12,6 +12,8 @@ import {
   sourceFromAttribution as sourceShared,
 } from "../../../lib/p5/leadAttribution.ts";
 
+import { growthAttribution } from "./growthAttribution.ts";
+
 const CLICK_ID = /^[A-Za-z0-9._~:-]{1,300}$/;
 
 function str(value: unknown): string | null {
@@ -37,10 +39,26 @@ export function collectAttribution(body: Record<string, unknown>): Record<string
       // Malformed landing data was already refused by the shared sanitizer.
     }
   }
+  // Some clients forward a sanitized landing path without individual UTM
+  // fields. Only recover missing values from that same touch. Never merge a
+  // different landing campaign into an explicit payload.
+  for (const prefix of ["first_", ""]) {
+    const path = attribution[prefix + "landing_page"];
+    if (!path || !path.includes("?")) continue;
+    const params = new URLSearchParams(path.slice(path.indexOf("?") + 1));
+    const keys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "gclid", "gbraid", "wbraid", "fbclid"];
+    if (keys.some(k => attribution[prefix + k] && params.get(k) !== attribution[prefix + k])) continue;
+    for (const k of keys) {
+      const value = params.get(k);
+      if (value && CLICK_ID.test(value)) attribution[prefix + k] ??= value;
+    }
+  }
   return Object.keys(attribution).length ? attribution : null;
 }
 
-export function sourceFromAttribution(attribution: Record<string, string> | null): ReturnType<typeof sourceShared> {
+export function sourceFromAttribution(attribution: Record<string, string> | null): ReturnType<typeof sourceShared> | "Other" {
+  // P5 reports the precise placement separately. HubSpot rejects unsupported enums.
+  if (growthAttribution({ utm: attribution }).print) return "Other";
   const shared = sourceShared(attribution);
   // A Meta click id without Google click evidence is a Facebook or Instagram click.
   if (shared === "Organic Website" && (attribution?.fbclid || attribution?.first_fbclid)) return "Social Media";

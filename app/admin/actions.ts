@@ -15,7 +15,9 @@ import { revalidatePath } from "next/cache";
 
 import { getSessionUser, type SessionUser } from "../lib/auth.ts";
 import { transaction } from "../lib/db.ts";
-import { can, type Permission } from "../lib/leads/permissions.ts";
+import { NO_REPLY_OUTCOMES, parseBusinessInput, planAfterAttempt } from "../lib/leads/follow-up.ts";
+import { loadSettings } from "../lib/leads/settings.ts";
+import { can, seesAllLeads, type Permission } from "../lib/leads/permissions.ts";
 import {
   effectOf,
   validateOutcome,
@@ -68,11 +70,8 @@ function str(form: FormData, key: string): string | null {
   return trimmed ? trimmed : null;
 }
 
-function date(form: FormData, key: string): Date | null {
-  const raw = str(form, key);
-  if (!raw) return null;
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+function date(form: FormData, key: string, zone: string): Date | null {
+  return parseBusinessInput(str(form, key), zone);
 }
 
 function dealIdFrom(form: FormData): number | null {
@@ -107,32 +106,68 @@ export async function logOutcomeAction(
   const stage = (str(form, "stage") ?? "") as DealStage;
   if (!DEAL_STAGES.includes(stage)) return fail("stage", "Choose a valid stage.");
 
-  const submission = {
-    outcome,
-    note: str(form, "note"),
-    stage,
-    nextAction: str(form, "nextAction"),
-    nextActionAt: date(form, "nextActionAt"),
-    appointmentAt: date(form, "appointmentAt"),
-    closedLostReason: str(form, "closedLostReason"),
-  };
-
+  const { calendar } = await loadSettings();
   const now = new Date();
-  const errors = validateOutcome(submission, now);
-  if (errors.length) return { ok: false, errors };
-
   const effect = effectOf(outcome);
   const closing = isClosed(stage);
-
-  const { activityId, previousStage } = await transaction(async (client) => {
-    const before = await client.query(
-      "SELECT stage, first_attempt_at, first_two_way_at FROM deal WHERE id = $1",
-      [dealId],
+  const requestedAt = date(form, "nextActionAt", calendar.timeZone);
+  if (str(form, "nextActionAt") && !requestedAt) return fail("nextActionAt", "Choose a valid local time.");
+  const appointmentAt = date(form, "appointmentAt", calendar.timeZone);
+  const submission = {
+    outcome, stage, appointmentAt,
+    note: str(form, "note"),
+    nextAction: str(form, "nextAction"),
+    nextActionAt: requestedAt,
+    closedLostReason: str(form, "closedLostReason"),
+  };
+  const result = await transaction<
+    { failure: ActionResult } | { activityId: number | null; previousStage: DealStage }
+  >(async (client) => {
+    const before = await client.query<{
+      stage: DealStage; first_attempt_at: Date | null; next_action: string | null;
+      next_action_at: Date | null; appointment_at: Date | null; snoozed_until: Date | null;
+      revision: string; blocked: boolean;
+    }>(
+      `SELECT d.stage, d.first_attempt_at, d.next_action, d.next_action_at, d.appointment_at,
+              d.snoozed_until, d.updated_at::text AS revision,
+              COALESCE(to_jsonb(c)->>'do_not_contact','false')='true' AS blocked
+         FROM deal d JOIN contact c ON d.contact_id=c.id
+        WHERE d.id=$1 AND ($2::bigint IS NULL OR d.owner_user_id=$2) FOR UPDATE OF d`,
+      [dealId, seesAllLeads(auth.user.role) ? null : auth.user.id],
     );
-    const prev = before.rows[0] as
-      | { stage: string; first_attempt_at: string | null; first_two_way_at: string | null }
-      | undefined;
-    if (!prev) throw new Error(`Deal ${dealId} not found`);
+    const prev = before.rows[0];
+    if (!prev) return { failure: fail("auth", "This lead is unavailable.") };
+    if (str(form, "revision") && str(form, "revision") !== prev.revision) {
+      return { failure: fail("auth", "This lead changed. Refresh to check the latest activity before saving.") };
+    }
+    if (prev.blocked && !closing) {
+      return { failure: fail("auth", "Do not contact. Ask a manager to review this record.") };
+    }
+    if (!closing && (!submission.nextActionAt || !submission.nextAction)) {
+      const { rows: [history] } = await client.query<{ n: number; explicit_date: boolean }>(
+        `SELECT count(*)::int AS n,
+            EXISTS (SELECT 1 FROM audit_log h
+              WHERE h.record_type='deal' AND h.record_id=($1::bigint)::text
+                AND h.new_value->>'nextActionAt'=$3::text
+                AND (h.action IN ('next_action_set','hubspot_actions_read')
+                  OR (h.action='outcome_logged' AND h.new_value->>'dateExplicit'='true'))) AS explicit_date
+           FROM activity a
+          WHERE a.deal_id=$1 AND a.is_human_attempt AND a.outcome=ANY($2::text[])
+            AND a.occurred_at > COALESCE((SELECT max(b.occurred_at) FROM activity b
+              WHERE b.deal_id=$1 AND (b.direction='inbound' OR b.is_two_way)), '-infinity'::timestamptz)`,
+        [dealId, NO_REPLY_OUTCOMES, prev.next_action_at?.toISOString() ?? null],
+      );
+      const plan = planAfterAttempt({
+        outcome, stage, now, calendar, priorUnanswered: history.n,
+        appointment: appointmentAt ?? prev.appointment_at,
+        existingDate: prev.next_action_at, existingAction: prev.next_action, snoozedUntil: prev.snoozed_until,
+        existingDateExplicit: history.explicit_date,
+      });
+      submission.nextActionAt ??= plan?.due ?? null;
+      submission.nextAction ??= plan?.action ?? null;
+    }
+    const errors = validateOutcome(submission, now);
+    if (errors.length) return { failure: { ok: false, errors } as ActionResult };
 
     // hubspot_sync_state 'pending' queues the HubSpot call/text/note push
     // (hubspot-activities.ts, migration 022).
@@ -189,12 +224,17 @@ export async function logOutcomeAction(
         auth.user.id,
         String(dealId),
         JSON.stringify({ stage: prev.stage, firstAttemptAt: prev.first_attempt_at }),
-        JSON.stringify({ outcome, stage, nextAction: submission.nextAction, isTwoWay: effect.isTwoWay }),
+        JSON.stringify({
+          outcome, stage, nextAction: closing ? null : submission.nextAction,
+          nextActionAt: closing ? null : submission.nextActionAt, dateExplicit: !!requestedAt, isTwoWay: effect.isTwoWay,
+        }),
       ],
     );
     return { activityId: Number((inserted.rows[0] as { id: string } | undefined)?.id ?? 0) || null, previousStage: prev.stage };
   });
 
+  if ("failure" in result) return result.failure;
+  const { activityId, previousStage } = result;
   await pushOutcomeNow(dealId, activityId);
   // Closing a lead carries to its QuickBooks estimates (stage-alignment.ts).
   // After the transaction, bounded so the form never hangs on QuickBooks, and
@@ -204,7 +244,11 @@ export async function logOutcomeAction(
   revalidatePath("/admin");
   revalidatePath("/admin/lead-manager");
   revalidatePath(`/admin/lead/${dealId}`);
-  return { ok: true, message: `Logged: ${outcome}.` };
+  revalidatePath("/admin/growth");
+  const scheduled = !closing && submission.nextActionAt
+    ? new Intl.DateTimeFormat("en-US", { timeZone: calendar.timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(submission.nextActionAt)
+    : null;
+  return { ok: true, message: scheduled ? `Saved. Next action on ${scheduled} (${calendar.timeZone}).` : "Saved." };
 }
 
 /** Assign or reassign the lead's owner. */
@@ -263,7 +307,7 @@ export async function setNextActionAction(
   if (!dealId) return fail("dealId", "Missing lead.");
 
   const nextAction = str(form, "nextAction");
-  const nextActionAt = date(form, "nextActionAt");
+  const nextActionAt = date(form, "nextActionAt", (await loadSettings()).calendar.timeZone);
   const now = new Date();
 
   if (!nextAction) return fail("nextAction", "Say what happens next.");
@@ -272,19 +316,23 @@ export async function setNextActionAction(
     return fail("nextActionAt", "The next action has to be in the future.");
   }
 
-  await transaction(async (client) => {
-    await client.query(
+  const changed = await transaction(async (client) => {
+    const updated = await client.query(
       `UPDATE deal SET next_action = $2, next_action_at = $3,
               integration_sync_status = 'pending', updated_at = now()
-        WHERE id = $1`,
-      [dealId, nextAction, nextActionAt],
+        WHERE id = $1 AND ($4::bigint IS NULL OR owner_user_id = $4)
+          AND stage NOT IN ('Closed Won','Closed Lost')`,
+      [dealId, nextAction, nextActionAt, seesAllLeads(auth.user.role) ? null : auth.user.id],
     );
+    if (!updated.rowCount) return false;
     await client.query(
       `INSERT INTO audit_log (user_id, record_type, record_id, action, new_value, action_source)
        VALUES ($1,'deal',$2,'next_action_set',$3::jsonb,'admin_ui')`,
       [auth.user.id, String(dealId), JSON.stringify({ nextAction, nextActionAt })],
     );
+    return true;
   });
+  if (!changed) return fail("auth", "This opportunity is unavailable or closed.");
 
   revalidatePath("/admin");
   revalidatePath("/admin/lead-manager");
@@ -309,24 +357,63 @@ export async function snoozeLeadAction(
   if (!dealId) return fail("dealId", "Missing lead.");
 
   const reason = str(form, "snoozeReason");
-  const until = date(form, "snoozedUntil");
+  const until = date(form, "snoozedUntil", (await loadSettings()).calendar.timeZone);
   const errors = validateSnooze(reason, until, new Date());
   if (errors.length) return { ok: false, errors };
 
-  await transaction(async (client) => {
-    await client.query(
-      "UPDATE deal SET snoozed_until = $2, snooze_reason = $3, updated_at = now() WHERE id = $1",
-      [dealId, until, reason],
+  const changed = await transaction(async (client) => {
+    const updated = await client.query(
+      `UPDATE deal SET snoozed_until = $2, snooze_reason = $3,
+                next_action_at = GREATEST(next_action_at, $2),
+                next_action = COALESCE(NULLIF(btrim(next_action),''), 'Review the paused opportunity'),
+                integration_sync_status='pending', updated_at=now()
+        WHERE id=$1 AND ($4::bigint IS NULL OR owner_user_id=$4)
+          AND stage NOT IN ('Closed Won','Closed Lost')`,
+      [dealId, until, reason, seesAllLeads(auth.user.role) ? null : auth.user.id],
     );
+    if (!updated.rowCount) return false;
     await client.query(
       `INSERT INTO audit_log (user_id, record_type, record_id, action, new_value, action_source)
        VALUES ($1,'deal',$2,'snoozed',$3::jsonb,'admin_ui')`,
       [auth.user.id, String(dealId), JSON.stringify({ until, reason })],
     );
+    return true;
   });
+  if (!changed) return fail("auth", "This opportunity is unavailable or closed.");
 
   revalidatePath("/admin");
   revalidatePath("/admin/lead-manager");
   revalidatePath(`/admin/lead/${dealId}`);
   return { ok: true, message: "Snoozed." };
+}
+
+/** A sales milestone is evidence, not an outbound attempt. One per deal under a row lock. */
+export async function recordSalesMilestones(
+  _prev: ActionResult | null, form: FormData,
+): Promise<ActionResult> {
+  const auth = await authorize("log_outcome");
+  if ("error" in auth) return auth.error;
+  const dealId = dealIdFrom(form);
+  if (!dealId) return fail("dealId", "Missing lead.");
+  const choices = ["Qualified", "Appointment Held"].filter(m => form.getAll("milestone").includes(m));
+  if (!choices.length) return fail("milestone", "Select a milestone to record.");
+  const saved = await transaction(async client => {
+    const row = await client.query(
+      "SELECT id FROM deal WHERE id=$1 AND ($2::bigint IS NULL OR owner_user_id=$2) FOR UPDATE",
+      [dealId, seesAllLeads(auth.user.role) ? null : auth.user.id],
+    );
+    if (!row.rowCount) return false;
+    for (const label of choices) {
+      await client.query(
+        `INSERT INTO activity(deal_id,user_id,kind,outcome,body,is_human_attempt,is_two_way)
+         SELECT $1::bigint,$2::bigint,'note',$3::text,$3::text,false,false
+          WHERE NOT EXISTS (SELECT 1 FROM activity WHERE deal_id=$1 AND outcome=$3)`,
+        [dealId,auth.user.id,label],
+      );
+    }
+    return true;
+  });
+  if (!saved) return fail("auth", "This lead is unavailable.");
+  for (const path of ["/admin", "/admin/growth", "/admin/lead-manager", `/admin/lead/${dealId}`]) revalidatePath(path);
+  return { ok: true, message: "Milestones saved." };
 }
