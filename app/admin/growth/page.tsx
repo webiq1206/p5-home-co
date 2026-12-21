@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Coverage from "./Coverage.tsx";
 import { redirect } from "next/navigation";
 import AdminChrome, { canSeeFinance } from "../AdminChrome.tsx";
 import AppTabs, { pickTab } from "../AppTabs.tsx";
@@ -74,7 +75,7 @@ function Performance({v}:{v:GrowthSource}){
 function Results({m,week,data}:{m:GrowthMetrics;week:string;data:Records}){
   const groups=new Map<string,{channel:string;code:string;result?:GrowthSource}>();
   for(const e of data.efforts) groups.set(keyOf(e.channel,e.code),{channel:e.channel,code:e.code});
-  for(const p of data.placements) if(p.active) groups.set(keyOf("",p.code),{channel:names[p.source],code:p.code});
+  for(const p of data.placements) if(p.active || (p.started && p.started<=dayPlus(week,6))) groups.set(keyOf(names[p.source],p.code),{channel:names[p.source],code:p.code});
   for(const s of m.sources){
     const prev=groups.get(keyOf(s.source,s.code));
     groups.set(keyOf(s.source,s.code),{channel:prev?.channel??s.source,code:s.code??"",result:s});
@@ -102,7 +103,7 @@ function Results({m,week,data}:{m:GrowthMetrics;week:string;data:Records}){
           <summary><span>{channel}{code?" · "+code.toUpperCase():""}<small>{p?.label??"Original source"} · {cost===null?"No cost entered":dollars(cost/100)+" cost"}</small></span><span>{result?.leads??0} inquiries<small>{result?.won??0} won</small></span></summary>
           {result&&<Performance v={result}/>}
           {cost!==null&&result&&<p>Cost per qualified lead <strong>{dollars(unitCost(cost,result.qualified))}</strong> · Cost per win <strong>{dollars(unitCost(cost,result.won))}</strong></p>}
-          {code&&!p?<p>Register this code in Placements before adding costs.</p>:channels.includes(channel)?
+          {p && names[p.source]!==channel ? <p>Channel differs from the registered code. Review the original link before assigning costs.</p> : code&&!p?<p>Register this code in Placements before adding costs.</p>:channels.includes(channel)?
             <CostForm key={e?.revision??0} week={week} channel={channel} code={code} entry={e}/>:<p>No manual cost entry for this source.</p>}
         </details>;
       })}
@@ -147,9 +148,10 @@ export default async function GrowthPage({searchParams}:{searchParams:Promise<Pa
       {!m&&<p role="alert" className="admin-notice">Lead totals unavailable. <Link href="/admin/lead-manager">Check Lead Manager</Link></p>}
       {!data&&<p role="alert" className="admin-notice">Weekly records are unavailable. Check the database migration and retry.</p>}
       {tab==="today"&&m&&<Today m={m} review={review} minutes={settings.firstResponseTargetMinutes}/>}
-      {tab==="plan"&&ctx&&<WeekPlan {...ctx}/>}
-      {tab==="placements"&&ctx&&<Placements context={ctx} leads={m?codes:null}/>}
-      {tab==="results"&&m&&data&&<Results m={m} data={data} week={week}/>}
+      {tab==="today"&&<Coverage run={one(params.check)==="crm"} enabled={settings.featureFlags.hubspotIntegrationEnabled}/>}
+      {tab==="plan"&&ctx&&<WeekPlan key={week} {...ctx}/>}
+      {tab==="placements"&&ctx&&<Placements key={week} context={ctx} leads={m?codes:null}/>}
+      {tab==="results"&&m&&data&&<Results key={week} m={m} data={data} week={week}/>}
       <details className="app-card growth-help">
         <summary>Connected systems and tasks</summary>
         <p>Lead Manager supplies opportunities, owners and reminders. P5 Finance supplies project figures. Placement opens are counted by the P5 link. Costs and relationship activities are entered by the team.</p>

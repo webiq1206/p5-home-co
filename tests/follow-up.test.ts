@@ -86,3 +86,47 @@ test("a historical backfill never manufactures an interaction or changes stage",
   assert.doesNotMatch(writes.join(" "), /INSERT INTO activity|first_attempt_at|SET stage/);
   assert.match(writes.join(" "), /follow_up_repaired/);
 });
+
+test("a second attempt at 8:59 consumes the 9:00 automatic reminder but never a manual date", () => {
+  const first = planAfterAttempt(base)!;
+  const early = {
+    ...base, priorUnanswered: 1, now: new Date(+first.due - 60_000),
+    existingDate: first.due, existingAction: first.action,
+  };
+  assert.equal(planAfterAttempt(early)?.due.toISOString(), "2026-12-24T16:00:00.000Z");
+  assert.equal(planAfterAttempt({ ...early, existingDateExplicit: true })?.due, first.due);
+  assert.equal(planAfterAttempt({ ...early, existingAction: "Return the promised call" })?.due, first.due);
+  const appointment = new Date("2026-12-22T20:00:00.000Z");
+  assert.equal(planAfterAttempt({ ...early, appointment })?.due, appointment);
+});
+
+test("a failed or partial CRM read gets a local date, queued only on verified remote absence", async () => {
+  const row = {
+    id: "23", created_at: now, received_at: now, stage: "New Lead",
+    first_attempt_at: null, first_two_way_at: null, next_action: null as string | null,
+    next_action_at: null as Date | null, appointment_at: null, snoozed_until: null, blocked: false,
+    hubspot_deal_id: "888", integration_sync_status: "synced",
+  };
+  const writes: string[] = [];
+  const client = { query: async (sql: string, args: unknown[]) => {
+    if (sql.includes("SELECT d.id")) return {rows: [row]};
+    writes.push(sql);
+    if (sql.includes("UPDATE deal SET next_action")) {
+      assert.equal(args[3], false);
+      row.next_action = String(args[1]);
+      row.next_action_at = args[2] as Date;
+    }
+    return { rows: [] };
+  }};
+  const settings = { calendar, firstResponseTargetMinutes: 5 } as never;
+  assert.equal(await ensureFollowUps(client as never, settings, now), 1);
+  assert.equal(row.next_action_at?.toISOString(), "2026-12-21T16:05:00.000Z");
+  writes.length = 0;
+  assert.equal(await ensureFollowUps(client as never, settings, now, 23, false), 0);
+  assert.equal(writes.length, 0);
+  assert.equal(await ensureFollowUps(client as never, settings, now, 23, true), 1);
+  assert.match(writes[0], /SET integration_sync_status='pending'/);
+  assert.doesNotMatch(writes[0], /next_action_at/);
+  row.integration_sync_status = "pending";
+  assert.equal(await ensureFollowUps(client as never, settings, now, 23, true), 0);
+});

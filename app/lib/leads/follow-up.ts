@@ -54,11 +54,18 @@ export function nextWorkingDay(now: Date, days: number, calendar: BusinessCalend
 }
 
 export const NO_REPLY_OUTCOMES = ["No Answer", "Left Voicemail", "Sent Email", "Sent Text"] as const;
+const noReplyReminder = "Check for a reply before following up";
+const reviewReminder = "Review whether to pause outreach or close the opportunity";
+const automaticReminders = new Set([
+  "Make first contact", noReplyReminder, reviewReminder,
+  "Review the estimate and check for a reply", "Check for a reply and review the next step",
+]);
 
 export function planAfterAttempt(input: {
   outcome: Outcome; stage: DealStage; now: Date; calendar: BusinessCalendar;
   priorUnanswered: number; appointment: Date | null;
   existingDate: Date | null; existingAction: string | null; snoozedUntil: Date | null;
+  existingDateExplicit?: boolean;
 }): { action: string; due: Date } | null {
   const { now, calendar, outcome, stage, appointment, existingDate, existingAction, snoozedUntil } = input;
   if (isClosed(stage)) return null;
@@ -66,14 +73,17 @@ export function planAfterAttempt(input: {
   const delay = waiting ? [1, 2, 4, 7][Math.min(3, input.priorUnanswered)] : outcome === "Not Ready" ? 14 : 1;
   let due = nextWorkingDay(now, delay, calendar);
   let action = waiting
-    ? input.priorUnanswered >= 3 ? "Review whether to pause outreach or close the opportunity" : "Check for a reply before following up"
+    ? input.priorUnanswered >= 3 ? reviewReminder : noReplyReminder
     : effectOf(outcome).defaultNextAction ?? "Review the next step";
   // A booked appointment is a real commitment. Never synthesize its date.
   if (appointment && appointment > now) {
     due = appointment;
     action = "Attend the scheduled appointment";
   }
-  if (existingDate && existingDate > now && existingAction?.trim() && existingAction !== "Make first contact" &&
+  // A logged attempt fulfills its automatic reminder even if made a little early.
+  // A manually chosen date still wins when the employee kept the suggested text.
+  if (existingDate && existingDate > now && existingAction?.trim() &&
+      (input.existingDateExplicit || !automaticReminders.has(existingAction.trim())) &&
       (!appointment || appointment <= now || existingDate <= appointment) && outcome !== "Appointment Scheduled") {
     due = existingDate;
     action = existingAction;

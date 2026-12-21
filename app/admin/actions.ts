@@ -144,17 +144,24 @@ export async function logOutcomeAction(
       return { failure: fail("auth", "Do not contact. Ask a manager to review this record.") };
     }
     if (!closing && (!submission.nextActionAt || !submission.nextAction)) {
-      const { rows: [history] } = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM activity a
+      const { rows: [history] } = await client.query<{ n: number; explicit_date: boolean }>(
+        `SELECT count(*)::int AS n,
+            EXISTS (SELECT 1 FROM audit_log h
+              WHERE h.record_type='deal' AND h.record_id=($1::bigint)::text
+                AND h.new_value->>'nextActionAt'=$3::text
+                AND (h.action IN ('next_action_set','hubspot_actions_read')
+                  OR (h.action='outcome_logged' AND h.new_value->>'dateExplicit'='true'))) AS explicit_date
+           FROM activity a
           WHERE a.deal_id=$1 AND a.is_human_attempt AND a.outcome=ANY($2::text[])
             AND a.occurred_at > COALESCE((SELECT max(b.occurred_at) FROM activity b
               WHERE b.deal_id=$1 AND (b.direction='inbound' OR b.is_two_way)), '-infinity'::timestamptz)`,
-        [dealId, NO_REPLY_OUTCOMES],
+        [dealId, NO_REPLY_OUTCOMES, prev.next_action_at?.toISOString() ?? null],
       );
       const plan = planAfterAttempt({
         outcome, stage, now, calendar, priorUnanswered: history.n,
         appointment: appointmentAt ?? prev.appointment_at,
         existingDate: prev.next_action_at, existingAction: prev.next_action, snoozedUntil: prev.snoozed_until,
+        existingDateExplicit: history.explicit_date,
       });
       submission.nextActionAt ??= plan?.due ?? null;
       submission.nextAction ??= plan?.action ?? null;
@@ -219,7 +226,7 @@ export async function logOutcomeAction(
         JSON.stringify({ stage: prev.stage, firstAttemptAt: prev.first_attempt_at }),
         JSON.stringify({
           outcome, stage, nextAction: closing ? null : submission.nextAction,
-          nextActionAt: closing ? null : submission.nextActionAt, isTwoWay: effect.isTwoWay,
+          nextActionAt: closing ? null : submission.nextActionAt, dateExplicit: !!requestedAt, isTwoWay: effect.isTwoWay,
         }),
       ],
     );

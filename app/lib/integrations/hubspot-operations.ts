@@ -56,7 +56,7 @@ export async function pullHubSpotLeadActions(now = new Date(), limit = 25): Prom
       };
       for (const [remote, local] of Object.entries(fields)) {
         if (!Object.hasOwn(p, remote)) continue;
-        patch[local] = remote.endsWith("_at") ? date(p[remote]) : p[remote]?.trim() || null;
+        patch[local] = remote.endsWith("_at") ? date(p[remote]?.trim()) : p[remote]?.trim() || null;
         // Null CRM placeholders cannot erase contact evidence or a promised next step.
         if (patch[local] == null && ["first_attempt_at", "first_two_way_at", "appointment_at", "next_action", "next_action_at"].includes(local)) {
           delete patch[local];
@@ -80,6 +80,16 @@ export async function pullHubSpotLeadActions(now = new Date(), limit = 25): Prom
       }
       if (!Object.keys(patch).length) { read++; continue; }
       const applied = await transaction(async (client) => {
+        // A changed revision, owner edit, or relink invalidates the entire read.
+        // Lock even if the remote values match and UPDATE would affect zero rows.
+        const locked = await client.query<{ next_action_at: Date | null }>(
+          `SELECT next_action_at FROM deal WHERE id=$1 AND updated_at=$2::timestamptz
+             AND hubspot_deal_id=$3 AND integration_sync_status='synced' FOR UPDATE`,
+          [row.id, row.revision, row.hubspot_deal_id],
+        );
+        if (!locked.rowCount) return false;
+        const remoteDateBlank = !!stage && stage !== "Closed Won" && stage !== "Closed Lost" &&
+          Object.hasOwn(p, "p5_next_action_at") && (p.p5_next_action_at === null || p.p5_next_action_at?.trim() === "");
         const entries = Object.entries(patch);
         const values = entries.map(([, v]) => v);
         // Column names come exclusively from the fixed map above. Compare the
@@ -97,12 +107,14 @@ export async function pullHubSpotLeadActions(now = new Date(), limit = 25): Prom
         );
         // Even a no-change read may be an old deal with no date in either system.
         // Never create a competing deadline before reading its remote commitment.
-        await ensureFollowUps(client, settings, now, Number(row.id));
+        await ensureFollowUps(client, settings, now, Number(row.id), remoteDateBlank);
         if (!result.rowCount) return false;
+        const nextActionAt = patch.next_action_at instanceof Date &&
+          patch.next_action_at.getTime() !== locked.rows[0].next_action_at?.getTime() ? patch.next_action_at : null;
         await client.query(
           `INSERT INTO audit_log (record_type,record_id,action,action_source,integration_source,new_value)
            VALUES ('deal',$1,'hubspot_actions_read','integration','hubspot',$2::jsonb)`,
-          [row.id, JSON.stringify({ fields: Object.keys(patch) })],
+          [row.id, JSON.stringify({ fields: Object.keys(patch), nextActionAt })],
         );
         return true;
       });

@@ -35,7 +35,7 @@ export function WeekPlan({week,today,data}:Context){
           <summary><span>{t.label}<small>{row?.owner_name??t.owner} · {showDay(due)}{n<t.target&&due<today?" · Past target date":""}</small></span>
             <b className={n>=t.target?"growth-good":undefined}>{n} / {t.target}</b></summary>
           <p>{t.help}</p>
-          <form action={saveGrowth}>
+          <form key={row?.revision??0} action={saveGrowth}>
             <Hidden kind="activity" week={week} revision={row?.revision}/>
             <input type="hidden" name="item" value={t.key}/>
             <div className="growth-pair"><Owner selected={row?.owner_name??t.owner}/>
@@ -107,7 +107,7 @@ export function Placements({context,leads}:{context:Context;leads:Map<string,num
           <span>{p.opens} opens<small>{leads?(leads.get(p.code)??0):"Unknown"} leads</small></span></summary>
         <label>Short link<input readOnly value={"https://p5homeco.com/r/p5/"+p.code}/></label>
         <p>{p.active?"Leads to "+destinations[p.slug]+".":"Inactive links lead to the general quote form without an open count."} Opens are requests, not unique people.</p>
-        <PlaceForm context={context} p={p}/>
+        <PlaceForm key={p.revision} context={context} p={p}/>
       </details>)}
       <details className="growth-row"><summary>Add a placement</summary><PlaceForm context={context}/></details>
     </section>

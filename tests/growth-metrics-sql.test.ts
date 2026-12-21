@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { growthRecords } from "../app/admin/growth/store.ts";
+import { placementRedirect } from "../app/lib/growth/open.ts";
 import { loadGrowthMetrics } from "../app/admin/growth/metrics.ts";
 
 test("growth SQL scopes deals, deduplicates outcomes and separates a reply from a future task", async () => {
@@ -13,7 +15,7 @@ test("growth SQL scopes deals, deduplicates outcomes and separates a reply from 
   const query = (sql: string, params: unknown[] = []) => db.query(sql, params);
   globalThis.__p5Pool = { query } as unknown as NonNullable<typeof globalThis.__p5Pool>;
   try {
-    for (const file of ["001_init.sql", "002_gmail.sql"]) {
+    for (const file of ["001_init.sql", "002_gmail.sql", "039_growth.sql"]) {
       await db.exec(await readFile(new URL("../migrations/" + file, import.meta.url), "utf8"));
     }
     await db.exec(`
@@ -67,6 +69,25 @@ test("growth SQL scopes deals, deduplicates outcomes and separates a reply from 
     const historic = await loadGrowthMetrics({ownerId:null, ...period});
     assert.equal(historic.total.leads, 2);
     assert.equal(historic.monthByBrand.find(row => row.brand === "Boise Cabinet Co")?.qualified, 1);
+    await db.exec(`
+      INSERT INTO growth_week(monday,item,progress,owner_name,updated_by)
+      VALUES ('2024-12-30','agents',2,'Jared',1);
+      INSERT INTO growth_placement(code,source,label,owner_name,active,review_on,updated_by)
+      VALUES ('ys001','jobsite','Boise','Nick',true,'2025-01-06',1);
+      INSERT INTO growth_effort(monday,channel,code,spend_cents,minutes,rate_cents,updated_by)
+      VALUES ('2024-12-30','Jobsite','ys001',0,20,12500,1);
+    `);
+    const req = new Request('https://p5homeco.com/r/p5/ys001',{headers: {'user-agent':'Mobile Safari'}});
+    const response=await placementRedirect(req,'ys001',async (sql,args)=>
+      (await db.query<Record<string,unknown>>(sql,[...args])).rows);
+    assert.match(response.headers.get("location")??"",/utm_content=ys001/);
+    const count=await db.query<{opens:number}>("SELECT opens FROM growth_open WHERE code='ys001'");
+    assert.equal(count.rows[0].opens,1);
+    const saved = await growthRecords("2024-12-30");
+    assert.equal(saved.week[0].progress,2);
+    assert.equal(saved.placements[0].code,"ys001");
+    assert.equal(saved.efforts[0].spend_cents,0);
+    assert.equal((await growthRecords("2025-01-06")).week.length,0);
   } finally {
     globalThis.__p5Pool = oldPool;
     if (oldUrl === undefined) delete process.env.DATABASE_URL;

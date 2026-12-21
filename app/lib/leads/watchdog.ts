@@ -272,8 +272,12 @@ export async function runWatchdog(now: Date = new Date()): Promise<WatchdogSumma
 
   try {
     const settings = await loadSettings();
-    await pullHubSpotLeadActions(now);
-    await transaction(client => ensureFollowUps(client, settings, now));
+    try {
+      await pullHubSpotLeadActions(now);
+    } finally {
+      // An unavailable CRM must never leave open deals without a local date.
+      await transaction(client => ensureFollowUps(client, settings, now));
+    }
     const rows = await loadDeals();
 
     for (const row of rows) {
