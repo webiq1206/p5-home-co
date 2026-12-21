@@ -65,6 +65,8 @@ for(const engine of [chromium,webkit]){
     const dir="p5-verification/growth/"+engine.name();
     await mkdir(dir,{recursive:true});
     const browser=await engine.launch({headless:true});
+    // Keep an interrupted browser from pinning the whole prebuild test process.
+    const shutdown=setTimeout(()=>{void browser.close().catch(()=>{})},145000);
     try{
       const page=await browser.newPage({viewport:{width:390,height:844}});
       page.setDefaultTimeout(4000);
@@ -95,7 +97,12 @@ for(const engine of [chromium,webkit]){
               const fields=document.querySelector("details[open] .growth-editor [data-current='yes']");
               return fields && fields.contains(document.activeElement);
             });
-            await page.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>"animationName" in a&&a.animationName==="growth-appear").map(a=>a.finished))});
+            // A closed details panel can retain a suspended animation in WebKit.
+            // Wait for the visible step only, under the ordinary locator timeout.
+            await page.waitForFunction(()=>{
+              const active=document.querySelector("details[open] .growth-editor [data-current='yes']");
+              return active && active.getBoundingClientRect().height>0 && getComputedStyle(active).opacity==="1";
+            },undefined,{timeout:4000});
           }
           const box=await page.locator(selector).first().evaluate(el=>{
             if(!el.classList.contains("growth-editor"))el.scrollIntoView({block:"center",behavior:"instant"});
@@ -231,6 +238,6 @@ for(const engine of [chromium,webkit]){
         }
       }
       assert.deepEqual(errors,[]);
-    }finally{await browser.close()}
+    }finally{clearTimeout(shutdown);await browser.close()}
   });
 }
