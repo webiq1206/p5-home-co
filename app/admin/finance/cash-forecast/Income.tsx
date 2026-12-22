@@ -8,7 +8,7 @@ import {percent,validDay} from "../margins/model.ts";
 type Props={
   f:Forecast; baseline:Forecast; mode:Mode; rules:Rules; scenario?:Scenario;
   warnings:string[]; sync:string; addJob:(job:TrialJob)=>void; removeJob:(id:string)=>void;
-  full:boolean; quick:()=>void; canAdd:boolean; costs:()=>void; jobs:()=>void;
+  openJob:boolean; showJob:(adding:boolean)=>void; full:boolean; quick:()=>void; canAdd:boolean; costs:()=>void; jobs:()=>void;
   range:[string,string]; select:(range:[string,string])=>void;
 };
 const label=(s:string)=>new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
@@ -52,7 +52,7 @@ const marginHead=["Revenue","All costs","Office","Job profit","Margin","P5 befor
 const marginValues=(r:Row)=>[r.revenue,r.cost,r.office,r.profit,percent(r.profit,r.revenue),r.before,percent(r.before,r.revenue)];
 export function Income(p:Props){
   const {f,baseline,scenario,mode,rules,range,select}=p;
-  const [adding,setAdding]=useState(false);
+  const {openJob:adding,showJob:setAdding}=p;
   const [start,finish]=range;
   const fmt=(s:string)=>s||"Choose a date";
   const choices=units.map(unit=>{

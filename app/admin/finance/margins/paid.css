@@ -6,7 +6,8 @@
 .pm-paid table {width:100%;border-collapse:collapse;font-size:.9rem}
 .pm-paid th,.pm-paid td {text-align:left;vertical-align:top;padding:12px 8px;border-bottom:1px solid #ddd8ce}
 .pm-paid td:last-child,.pm-paid th:last-child {text-align:right;white-space:nowrap}
-.pm-paid th:first-child {white-space:nowrap}
+.pm-paid .pm-paid-job th:first-child {white-space:nowrap}
+.pm-paid>table th,.pm-paid>table td:last-child{white-space:normal}
 .pm-paid td small {display:block;color:#515853;font-size:.85rem}
 .pm-paid a {display:inline-flex;align-items:center;min-height:44px}
 @media screen and (max-width:850px){

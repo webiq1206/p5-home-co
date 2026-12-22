@@ -93,7 +93,7 @@ function QuickWhatIf({data,done,back,trial}:{trial:()=>void;data:Snapshot;done:(
     done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(["Client payment","Other income"].includes(kind)?1:-1),estimated:false,included:false,end:repeat==="Once"?"":end});
    }}>
    <h2 id="cash-test-title" tabIndex={-1}>{extra?"Timing and job":"What-if forecast"}</h2>
-   {!extra&&<small>QuickBooks stays unchanged. Client payments change cash. Other income also changes operating income. <button type="button" onClick={trial}>See job scenarios</button></small>}
+   {!extra&&<small>QuickBooks stays unchanged. Client payments change cash. Other income also changes operating income. <button type="button" onClick={trial}>Model another job</button></small>}
    <div className="cp-quick">
     {!extra?<>
     <label>What changes?<select value={kind} onChange={e=>{select(e.target.value);setRepeat(defaultRepeat(e.target.value))}}>
@@ -136,6 +136,7 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const router=useRouter();
  const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
+ const [openJob,showJob]=useState(false);
  const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,24),-1)]);
  useEffect(()=>{
    const handleHash=()=>{
@@ -295,13 +296,13 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:keyof Rules)=><RuleInput key={field} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
- if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
+ if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{showJob(true);go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
     if(scenario)update({entries:[...scenario.entries,entry]});
     else {
      const next={...blank(entry.label+" · "+date(entry.date),uid()),entries:[entry]};
      apply({...book,cases:[...book.cases,next]});choose(next.id);
     }
-    go(tab==="Income"||entry.kind==="Other income"?"Income":"Overview");setQuick(false);window.scrollTo(0,0);
+    showJob(false);go(tab==="Income"||entry.kind==="Other income"?"Income":"Overview");setQuick(false);window.scrollTo(0,0);
  }}/></main>;
  if(editor)return <main data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Plans");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
@@ -331,13 +332,14 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  </div>
  {f.jobs.some(j=>j.stage==="Potential"&&f.selected.has(j.id)&&j.gross===null)&&<small>Incomplete costs. Check the job budget before relying on this comparison.</small>}
  </div>}
- {tab==="Income"&&<Income f={f} baseline={baseline} scenario={scenario} mode={mode} rules={r} range={range} select={selectRange}
+ {tab==="Income"&&<Income openJob={openJob} showJob={showJob} f={f} baseline={baseline} scenario={scenario} mode={mode} rules={r} range={range} select={selectRange}
     sync={d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":""}
     warnings={[...problems,...f.issues.map(i=>[f.jobs.find(j=>j.id===i.job)?.name,i.title].filter(Boolean).join(" · ")),...(!d.fresh?["Refresh QuickBooks."]:[]),...(!a.burn?["Review missing overhead."]:[])]}
     quick={()=>{setQuick(true);window.scrollTo(0,0)}} costs={()=>go("Costs")} jobs={()=>go("Jobs")}
     canAdd={scenario?scenario.entries.length<300:book.cases.length<24} full={scenario?(scenario.trialJobs?.length??0)>=40:book.cases.length>=24}
     removeJob={id=>{if(scenario)update({trialJobs:scenario.trialJobs?.filter(t=>t.id!==id),changes:scenario.changes.filter(c=>!c.id.startsWith("trial:"+id+":"))})}}
     addJob={job=>{
+      showJob(false);
       if(scenario)update({trialJobs:[...scenario.trialJobs??[],job]});
       else {
         const next={...blank("What if · "+job.name,uid()),trialJobs:[job]};

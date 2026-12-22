@@ -90,7 +90,7 @@ export default async function MarginsPage({searchParams}:{searchParams:Promise<S
       if(earliest?.first)actualIncome=(await postedMargins(eligible,earliest.first,today)).get(eligible[0])?.revenue??null;
     }
     const report:MarginReport={basis,period:start?start+" to "+end:"All dates",
-      subtitle:actual?"QuickBooks accrual activity by job for these dates. Office labor includes only separately posted office expense accounts.":
+      subtitle:actual?"QuickBooks accrual activity for these dates. Includes only separately identified office payroll. Advances, work in progress and unbilled costs can distort interim margins.":
       "Current whole-job budgets by first accepted estimate date, or planned start if undated. Each project counts once.",
       asOf:displayTime(new Date()),sync:"QuickBooks transaction sync "+(ledger?.last?displayTime(new Date(ledger.last)):"unavailable"),
       warning:warnings.join(" "),rows,total:totalFor(rows),omitted};

@@ -73,20 +73,31 @@ export function parsePosted(raw: unknown, id: string, start: string, end: string
   const report = raw as Report | null;
   const h = report?.Header;
   const columns = report?.Columns?.Column;
+  const noData=Array.isArray(h?.Option)&&h.Option.some(o=>o.Name==="NoReportData"&&o.Value==="true");
+  const columnsOK=columns?.[0]?.ColType==="Account"&&
+    ((columns.length===2&&columns[1]?.ColType==="Money")||(columns.length===1&&noData));
   const generated = typeof h?.Time === "string" ? Date.parse(h.Time) : NaN;
   if (!h || !customerId.test(id) || h.Customer !== id || h.ReportName !== "ProfitAndLoss" ||
       h.ReportBasis !== "Accrual" || h.Currency !== "USD" || h.SummarizeColumnsBy !== "Total" ||
       h.StartPeriod !== start || h.EndPeriod !== end || !validDay(start) || !validDay(end) || start > end ||
       ["Vendor", "Class", "Department", "Employee", "Item"].some(k => h[k]) ||
-      columns?.length !== 2 || columns[0]?.ColType !== "Account" || columns[1]?.ColType !== "Money")
+      !columnsOK)
     return missing("QuickBooks did not confirm the job, period and accrual report.");
   if (!Number.isFinite(generated) || generated > now + 300_000 || generated < now - 900_000)
     return missing("QuickBooks did not return a current report.");
   try {
-    const empty = h.Option?.some(o => o.Name === "NoReportData" && o.Value === "true");
+    const empty = noData;
     const rows = report?.Rows?.Row;
     if (empty && !rows?.length && report?.Rows) return { revenue: 0, cost: 0, office: 0, reasons: [] };
     if (!Array.isArray(rows) || !rows.length) throw Error("Missing rows");
+    // With no activity, Intuit can return an account-only skeleton with no
+    // money column. Require the explicit flag AND no detail or amount cells.
+    if(empty&&columns?.length===1){
+      if(!rows.some(r=>r.group==="NetIncome") || rows.some(r=>
+        r.type!=="Section"||r.Rows?.Row?.length||r.ColData||r.Summary?.ColData?.length!==1||
+        (r.Header&&r.Header.ColData?.length!==1)))throw Error("Conflicting empty report");
+      return {revenue:0,cost:0,office:0,reasons:[]};
+    }
     const totals = new Map<string, number>();
     const accounts = new Set<string>();
     let office = 0;
@@ -114,6 +125,11 @@ export function parsePosted(raw: unknown, id: string, start: string, end: string
       // The summary includes both those and the child rows, so never add it twice.
       let sum = row.Header?.ColData?.[1]?.value ? posting(row.Header, expense) : 0;
       for (const child of row.Rows?.Row ?? []) sum = checked(sum + section(child, expense));
+      // Some jobs have activity but no expense or income accounts. A
+      // structural empty section has two explicit blank cells, no detail.
+      if(row.group && statementGroups.has(row.group) && row.Rows===undefined &&
+        row.Header?.ColData?.length===2 && row.Header.ColData[1]?.value==="" &&
+        row.Summary?.ColData?.length===2 && row.Summary.ColData[1]?.value==="")return 0;
       const expected = cents(row.Summary);
       if (sum !== expected) throw Error("Unreconciled section");
       return expected;

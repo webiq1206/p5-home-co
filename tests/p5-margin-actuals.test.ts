@@ -132,3 +132,21 @@ test("Read once per distinct job, bounded concurrency, no unfiltered requests or
   assert.equal(invalidCalls, 0);
   assert.equal((await postedMargins([], start, end)).size, 0);
 });
+
+test("A blank section is structural only when the header and footer are empty and no activity is present",()=>{
+  const none={type:"Section",group:"Expenses",Header:line("","Expenses"),Summary:line("","Total expenses")};
+  assert.equal(parse(statement([sales,none,section("NetIncome","1024.90")])).cost,0);
+  const broken={...none,Rows:{Row:[data("x","Materials","8.99")]}};
+  assert.equal(parse(statement([sales,broken,section("NetIncome","1024.90")])).cost,null);
+  assert.equal(parse(statement([sales,{...none,Header:line("2")},section("NetIncome","1024.90")])).cost,null);
+});
+
+test("Empty account-only report skeletons require Intuit's no-data flag and no detail",()=>{
+  const skeleton={group:"NetIncome",type:"Section",Summary:{ColData:[{value:"Net income"}]}};
+  const report=statement([skeleton],blank);
+  report.Columns.Column.pop();
+  assert.equal(parse(report).revenue,0);
+  assert.equal(parse({...report,Header:statement([]).Header}).revenue,null);
+  assert.equal(parse({...report,Rows:{Row:[skeleton,sales]}}).revenue,null);
+  assert.equal(parse({...report,Rows:{Row:[section("NetIncome","1")]}}).revenue,null);
+});

@@ -58,11 +58,24 @@ export async function PaidCosts({projects,selected,range}:{projects:ProjectView[
   });
   const reviewCount=jobs.reduce((n,j)=>n+j.review.length,0);
   const total=jobs.reduce((n,j)=>n+j.sum,0),count=jobs.reduce((n,j)=>n+j.paid.length,0);
+  const excluded=jobs.reduce((n,j)=>n+j.review.reduce((s,l)=>s+l.amount,0),0);
   return <details className="pm-paid">
     <summary>Paid costs &amp; estimate checks · {jobs.length} projects · {range.start?range.start+" to "+range.end:"through "+today}{reviewCount?" · Review "+reviewCount:""}</summary>
     <p className="pm-paid-summary"><strong>{count&&Number.isSafeInteger(total)?dollars(total):"N/A"}</strong> · {count} recorded lines across {jobs.length} projects</p>
-    {(reviewCount>0||jobs.some(j=>j.issue))&&<p className="pm-note">Partial subtotal · {reviewCount} excluded lines. Check owner payments, journals and other exceptions before comparing to total costs.</p>}
+    {(reviewCount>0||jobs.some(j=>j.issue))&&<p className="pm-note">Partial subtotal · {reviewCount} excluded lines ({dollars(excluded)} net). Check owner payments, journals and other exceptions before comparing to total costs.</p>}
     <p>Gross subtotal of linked bill payments and direct purchases, including card charges. Payment dates reflect QuickBooks records. Bank clearance is unverified. Credits and unresolved amounts are listed separately. The date filter uses the final payment date for fully settled bills, purchase date for direct purchases and posting date for exclusions. Estimates below cover the whole job.</p>
+    <table><thead><tr><th scope="col">Job</th><th scope="col">Matched payments</th><th scope="col">Review separately</th><th scope="col">Priced lines with estimate cost</th></tr></thead>
+      <tbody>{jobs.map(job=>{
+        const docs=byId.get(job.id)?.books?.estimates??[];
+        return <tr key={job.id}>
+          <th scope="row">{job.name}</th>
+          <td data-title="Matched payments">{job.issue?"N/A":dollars(job.sum)}</td>
+          <td data-title="Review separately">{job.issue?"N/A":dollars(job.review.reduce((s,l)=>s+l.amount,0))}</td>
+          <td data-title="Estimate cost coverage">{job.issue?"Check link":docs.length?docs.map(d=>"#"+d.doc+" · "+d.covered+" of "+d.count).join(", "):"No accepted estimate"}</td>
+        </tr>
+      })}</tbody>
+    </table>
+    <p>Coverage counts priced lines with a cost in the sales feed. Compare the QuickBooks export for budget lines supplied separately. A job without an independent budget has no meaningful cost variance.</p>
     {jobs.map(job=><details key={job.id} className="pm-paid-job">
       <summary>{job.name} · {job.paid.length?dollars(job.sum):"No confirmed lines"}{job.review.length?" · Review "+job.review.length:""}</summary>
       {job.issue&&<p role="status">{job.issue}</p>}
