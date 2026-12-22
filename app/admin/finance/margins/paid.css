@@ -1,0 +1,19 @@
+.pm-paid {min-width:0;overflow-wrap:anywhere;line-height:1.55}
+.pm-paid details,.pm-paid a {margin:10px 0}
+.pm-paid summary {font-weight:650;line-height:1.45}
+.pm-paid .pm-paid-summary strong {font-size:1.5rem}
+.pm-paid .pm-paid-review summary {color:#7b3927;background:#fcf6e9}
+.pm-paid table {width:100%;border-collapse:collapse;font-size:.9rem}
+.pm-paid th,.pm-paid td {text-align:left;vertical-align:top;padding:12px 8px;border-bottom:1px solid #ddd8ce}
+.pm-paid td:last-child,.pm-paid th:last-child {text-align:right;white-space:nowrap}
+.pm-paid th:first-child {white-space:nowrap}
+.pm-paid td small {display:block;color:#515853;font-size:.85rem}
+.pm-paid a {display:inline-flex;align-items:center;min-height:44px}
+@media screen and (max-width:850px){
+ .pm-paid :is(table,tbody,tr,th,td) {display:block}
+ .pm-paid thead {display:none}
+ .pm-paid tr {margin:12px 0}
+ .pm-paid tbody th {background:#f1ede4}
+ .pm-paid td:before {content:attr(data-title);display:block;font-weight:650;color:#505952;white-space:normal}
+ .pm-paid td:last-child {text-align:left}
+}

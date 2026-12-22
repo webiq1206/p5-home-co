@@ -11,6 +11,7 @@ import {syncNow} from "../actions.ts";
 import {postedMargins} from "./actuals.ts";
 import {amounts,boiseDate,displayTime,estimateRow,rangeFor,totalFor,toCents,type MarginReport,type MarginRow} from "./model.ts";
 import {Report, Filters} from "./Report.tsx";
+import {PaidCosts} from "./PaidCosts.tsx";
 import CompareExport from "./CompareExport.tsx";
 import "./margins.css";
 
@@ -94,14 +95,15 @@ export default async function MarginsPage({searchParams}:{searchParams:Promise<S
       asOf:displayTime(new Date()),sync:"QuickBooks transaction sync "+(ledger?.last?displayTime(new Date(ledger.last)):"unavailable"),
       warning:warnings.join(" "),rows,total:totalFor(rows),omitted};
     return <main className="admin-main app-stack fd-page pm-root" data-keep>
-      {!actual&&!selected&&<LiveBooks budgets/>}
+      {!actual&&<LiveBooks budgets/>}
       <div className="pm-tools"><h1 className="app-title">Project margins</h1>
         <Link href="/admin/finance/cash-forecast#income">Monthly income &amp; expenses</Link>
         <form action={syncNow}><button className="app-btn app-btn-quiet" type="submit">Sync QuickBooks</button></form>
       </div>
       <Filters key={JSON.stringify(q)} {...{basis,preset,year,today,custom,ids}} jobs={all.map(v=>({id:v.head.id,name:v.head.name}))}/>
       {error?<p role="alert">{error} <Link href="/admin/finance/margins">Reset</Link></p>:<Report report={report}/>}
-      {selected&&!actual&&<CompareExport key={selected.head.id} name={selected.head.name}
+      {!error&&range&&<PaidCosts projects={all} selected={picked.map(v=>v.head.id)} range={range}/>}
+      {selected&&!actual&&<CompareExport key={selected.head.id+"-"+String(ledger?.last)} name={selected.head.name}
         revenue={rows[0].revenue} cost={selected.result.revisedBudget>0&&!selected.linesWithoutBudget?toCents(selected.result.revisedBudget):null}
         actualCost={selected.books?.connected?toCents(selected.result.actualCost):null} actualIncome={actualIncome}/>}
       <p className="pm-help"><Link href="/admin/finance/health">Connection and sync history</Link> · <Link href="/admin/finance/projects?show=all">Budget and labor settings</Link></p>

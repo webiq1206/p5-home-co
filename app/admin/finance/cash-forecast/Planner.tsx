@@ -93,7 +93,7 @@ function QuickWhatIf({data,done,back,trial}:{trial:()=>void;data:Snapshot;done:(
     done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(["Client payment","Other income"].includes(kind)?1:-1),estimated:false,included:false,end:repeat==="Once"?"":end});
    }}>
    <h2 id="cash-test-title" tabIndex={-1}>{extra?"Timing and job":"What-if forecast"}</h2>
-   {!extra&&<small>QuickBooks stays unchanged. Client payments change cash. Other income also changes operating income. <button type="button" onClick={trial}>Model another job</button></small>}
+   {!extra&&<small>QuickBooks stays unchanged. Client payments change cash. Other income also changes operating income. <button type="button" onClick={trial}>See job scenarios</button></small>}
    <div className="cp-quick">
     {!extra?<>
     <label>What changes?<select value={kind} onChange={e=>{select(e.target.value);setRepeat(defaultRepeat(e.target.value))}}>
