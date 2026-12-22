@@ -12,6 +12,7 @@ import {
   PUBLIC_ADDRESS,
   PUBLIC_PHONE_TEL,
 } from "../publicIdentity";
+import { MAILING_STREET } from "../mailingAddress";
 import { serializeJsonLd } from "../structuredData";
 import { ContactChat } from "./ContactChat";
 import {
@@ -110,7 +111,15 @@ export default function ContactPage() {
               <div className="contact-card">
                 <address className="contact-nap">
                   <p className="contact-nap-name">P5 Home Co</p>
-                  <p>{PUBLIC_ADDRESS}</p>
+                  {MAILING_STREET ? (
+                    <p>
+                      <strong>Mailing address</strong><br />
+                      {MAILING_STREET}<br />
+                      {PUBLIC_ADDRESS}
+                    </p>
+                  ) : (
+                    <p>{PUBLIC_ADDRESS}</p>
+                  )}
                   <p>
                     <a href={PUBLIC_PHONE_TEL}>{PUBLIC_PHONE_DISPLAY}</a>
                   </p>
