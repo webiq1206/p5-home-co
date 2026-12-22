@@ -1,3 +1,5 @@
+import {MarginPair} from "../margins/MarginPair.tsx";
+import {sourceInfo,priceCheck} from "../margins/evidence.ts";
 import {OfficeCoverage} from "./OfficeCoverage.tsx";
 import { requireFinanceViewer } from "../../page-access.ts";
 /**
@@ -84,6 +86,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const settings = await loadFinanceSettings();
   const all = await loadPortfolio(settings, { all: search.show === "all" });
   const projects = arrange(all, search);
+  const links=new Map((await sourceInfo().catch(()=>[])).map(row=>[Number(row.id),row] as const));
   const status = await projectStatus().catch(() => null);
   const notice=callbackNotice(search.access);
   const verified=all.filter(p=>p.result.revisedBudget>0&&!p.linesWithoutBudget).length;
@@ -105,6 +108,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </div>
 
       <LiveBooks budgets={!!status?.requested}/>
+      <Link href="/admin/finance/margins" className="fd-link">All job margins, period totals &amp; PDF</Link>
       <section className="app-card jb" data-keep>
         <h2>{search.show==="all"?"All jobs":"Open jobs"}</h2>
         <dl>
@@ -160,7 +164,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <h3>No jobs to show</h3>
           <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
-      ) : projects.map(({ head: h, result: r, target:t, coverage, health, warnings, linesWithoutBudget }) => {
+      ) : projects.map(project => {
+        const {head:h,result:r,target:t,coverage,health,warnings,linesWithoutBudget}=project;
         const ready=!!r.revisedBudget&&!linesWithoutBudget;
         const over = r.revisedBudget > 0 && r.budgetVariance < 0;
         return (
@@ -169,6 +174,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               <h3><Link href={`/admin/finance/projects/${h.id}`}>{h.name}</Link></h3>
               <HealthBadge health={health} />
             </div>
+            <MarginPair project={project} issue={priceCheck(links.get(h.id))}/>
             <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
             <div className="fd-grid fd-grid-3">
               {!ready||!r.revisedContract||r.projectedNetPct===null?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}

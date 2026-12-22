@@ -8,6 +8,8 @@ import { requireFinanceViewer } from "../../../page-access.ts";
  * projected. Each cost links to its QuickBooks transaction.
  */
 
+import {MarginPair} from "../../margins/MarginPair.tsx";
+import {priceCheck,sourceInfo} from "../../margins/evidence.ts";
 import {LiveBooks} from "../LiveBooks.tsx";
 import JobBooks from "../JobBooks.tsx";
 import Link from "next/link";
@@ -113,6 +115,7 @@ export default async function ProjectPage({ params, searchParams }: {
 
   const tab = ["lines", "payments", "costs", "setup"].includes(search.tab ?? "") ? (search.tab as string) : "summary";
   const here = `/admin/finance/projects/${pid}`;
+  const linkInfo=(await sourceInfo().catch(()=>[])).find(row=>Number(row.id)===pid);
   const tabs = [
     { id: "summary", label: "Summary", href: here },
     { id: "lines", label: "Line items", href: `${here}?tab=lines` },
@@ -145,6 +148,7 @@ export default async function ProjectPage({ params, searchParams }: {
         ))}
       </nav>
 
+      {(tab==="summary"||tab==="costs")&&<section className="app-card" data-keep><MarginPair project={v} issue={priceCheck(linkInfo)}/></section>}
       {t && (tab==="lines"||tab==="summary"||tab==="costs") && <section className="app-card" id="target" data-keep>
         <h2>Internal target · {t.pct}% after office costs</h2>
         {t.price===null?<p>{t.basis}. Set a fixed scope and price before applying a dollar limit. Deposits and spending caps stay out of profit.</p>:<>

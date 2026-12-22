@@ -19,6 +19,8 @@ import { summarizeSourceChannels, type SourceRow } from "../lib/leads/growthAttr
 import { describeSchemaError, query, queryOne } from "../lib/db.ts";
 import { loadPortfolio } from "../lib/finance/dashboard.ts";
 import { marginHealth, type MarginHealth } from "../lib/finance/engines.ts";
+import {estimateRow,totalFor,type MarginTotal} from "./finance/margins/model.ts";
+import {sourceInfo,priceCheck} from "./finance/margins/evidence.ts";
 import { loadFinanceSettings } from "../lib/finance/settings.ts";
 import { isQboConnected } from "../lib/finance/qbo/oauth.ts";
 import { DEAL_STAGES, type DealStage } from "../lib/leads/types.ts";
@@ -323,6 +325,7 @@ export type FinancePulse = {
   ap: { total: number; dueIn7: number; dueIn14: number; overdue: number; count: number };
   attention: { critical: number; urgent: number; warning: number; info: number; total: number };
   projects: {
+    margins?: MarginTotal;
     active: number;
     green: number;
     yellow: number;
@@ -449,6 +452,8 @@ export async function financePulse(): Promise<FinancePulse | Unavailable> {
     // The owner view must use the same job-level expenses, approved
     // estimates and verified budgets as Finance, including line-only bills.
     const projectRows=(await loadPortfolio(settings)).filter(x=>IN_FLIGHT_PROJECT_STATUSES.some(status=>status===x.head.status));
+    const links=new Map((await sourceInfo().catch(()=>[])).map(row=>[Number(row.id),row] as const));
+    const margins=totalFor(projectRows.map(v=>estimateRow(v,"",priceCheck(links.get(v.head.id)))));
     let green=0,yellow=0,red=0,unmeasurable=0,backlog=0;
     const scored: FinancePulse["projects"]["worst"]=[];
     for(const {head:h,result:r,linesWithoutBudget,books} of projectRows){
@@ -555,7 +560,7 @@ export async function financePulse(): Promise<FinancePulse | Unavailable> {
         total: attentionRow?.total ?? 0,
       },
       projects: {
-        active: projectRows.length,
+        active: projectRows.length, margins,
         green,
         yellow,
         red,

@@ -260,6 +260,8 @@ export async function syncNow(): Promise<void> {
   const user = await requireFinanceUser();
   const result = await runQboSync("manual");
   await audit(user.id, "qbo_sync_manual", "qbo_sync_run", result.status, null, result.counts, null);
+  revalidatePath("/admin/finance/margins");
+  revalidatePath("/admin/finance/cash-forecast");
   revalidatePath("/admin/finance");
   revalidatePath("/admin/finance/health");
 }

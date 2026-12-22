@@ -45,6 +45,7 @@ export const SECTIONS: Section[] = [
     blurb: "Job health, funding and draws",
     items: [
       { href: "/admin/finance/projects", label: "Jobs" },
+      { href: "/admin/finance/margins", label: "Margins" },
       { href: "/admin/finance/funding", label: "Client funding" },
       { href: "/admin/finance/draws", label: "Lender draws" },
       { href: "/admin/finance/reports", label: "Work in progress and reports" },
