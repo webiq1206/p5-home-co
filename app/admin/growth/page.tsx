@@ -1,4 +1,6 @@
 import Link from "next/link";
+import GroupTracker from "./GroupTracker.tsx";
+import "./groups.css";
 import Coverage from "./Coverage.tsx";
 import { redirect } from "next/navigation";
 import AdminChrome, { canSeeFinance } from "../AdminChrome.tsx";
@@ -13,7 +15,7 @@ import { CostForm, Placements, WeekPlan, dollars, showDay, type Context } from "
 import "./growth.css";
 
 export const dynamic = "force-dynamic";
-const tabs=[{id:"today",label:"Today"},{id:"plan",label:"Weekly plan"},{id:"placements",label:"Placements"},{id:"results",label:"Results"}];
+const tabs=[{id:"today",label:"Today"},{id:"plan",label:"Weekly plan"},{id:"placements",label:"Placements"},{id:"results",label:"Results"},{id:"groups",label:"Facebook groups"}];
 const notices: Record<string,string> = {
   saved:"Saved for the P5 team.",
   invalid:"Check the dates, amounts, code and matching channel. Active links need a start date. Completed reviews need a decision.",
@@ -119,6 +121,16 @@ export default async function GrowthPage({searchParams}:{searchParams:Promise<Pa
   if(!can(user.role,"view_reports") || !can(user.role,"view_all_leads") || !canSeeFinance(user.role))redirect("/admin");
   const params=await searchParams;
   const tab=pickTab(tabs,params.tab);
+  // Group monitoring is current, independent of the selected report week.
+  if(tab==="groups") return <>
+    <AdminChrome user={user} active="dashboard" subtitle="Marketing & growth"/>
+    <main className="admin-main growth" data-keep>
+      <Link className="app-back" href="/admin">Dashboard</Link>
+      <h1 className="admin-h1">Marketing &amp; growth</h1>
+      <AppTabs base="/admin/growth" tabs={tabs} current={tab} label="Growth sections"/>
+      <GroupTracker/>
+    </main>
+  </>;
   const period=growthPeriod({ownerId:null},new Date());
   const asked=one(params.week);
   const week=tab!=="today" && isDate(asked) && asked<=period.monday ? mondayOf(asked) : period.monday;

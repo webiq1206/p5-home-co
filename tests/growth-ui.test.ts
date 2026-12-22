@@ -11,6 +11,16 @@ import {createRoot} from "react-dom/client";
 import {flushSync} from "react-dom";
 import GrowthPage from "./app/admin/growth/page.tsx";
 import {LogOutcomeForm} from "./app/admin/LogOutcomeForm.tsx";
+const originalFetch=window.fetch;
+window.fetch=async (url,init)=>{
+  if(url!=="/api/admin/growth/groups")return originalFetch(url,init);
+  if(init?.method && init.method!=="GET")throw Error("Group monitoring is read only");
+  return Response.json({
+    readAt:"2026-12-21T17:00:00Z",
+    groups:[["Facebook group","Membership","How to participate","Purpose and rules","Page access","Privacy","Members","Posts today","Posts last month","Last checked","Feed review","Promotion limits","Group URL","Other source"],["Example group","Joined","Offer tips","No ads","Allowed"]],
+    activity:[["Facebook group","Boise date","Type","Status","Context or result","P5 wording","Post URL","Replies","Reactions","Lead","HubSpot URL","Owner","Follow-up","Next action"],["Example group","12/21/2026","Comment","Draft","","Sample reply"]],
+  });
+};
 const root=createRoot(document.querySelector("#root"));
 window.showPane=async (tab,role="manager")=>{
   window.fixtureRole=role;
@@ -60,7 +70,7 @@ for(const engine of [chromium,webkit]){
           contents:(await readFile(a.path,"utf8")).replace("async function Coverage","function Coverage").replace("await checkCoverage()", "checkCoverage()")}));
       }}]});
     const icon=await readFile("public/brands/p5-home-co-icon-light.svg","base64").catch(()=>"");
-    const css=(await Promise.all(["globals.css","admin/staff.css","admin/admin.css","admin/growth/growth.css"]
+    const css=(await Promise.all(["globals.css","admin/staff.css","admin/admin.css","admin/growth/growth.css","admin/growth/groups.css"]
       .map(f=>readFile("app/"+f,"utf8")))).join("\n");
     const dir="p5-verification/growth/"+engine.name();
     await mkdir(dir,{recursive:true});
@@ -81,6 +91,7 @@ for(const engine of [chromium,webkit]){
       await page.evaluate(()=>document.fonts.ready.then(()=>true));
       await page.addScriptTag({content:bundle.outputFiles[0].text});
       assert.equal(await page.evaluate(()=>window.showPane("today","sales_rep")),"restricted");
+      assert.equal(await page.evaluate(()=>window.showPane("groups","sales_rep")),"restricted");
       const check=async(name:string,width:number)=>{
         const diff=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
         assert.ok(diff<=1,name+" at "+width+" overflow "+diff);
@@ -124,7 +135,7 @@ for(const engine of [chromium,webkit]){
           }
           if(width===320||width===390) await page.screenshot({path:dir+"/step-"+name+"-"+width+".png"});
         };
-        for(const tab of ["today","plan","placements","results","outcome"]){
+        for(const tab of ["today","plan","placements","results","groups","outcome"]){
           assert.equal(await page.evaluate(t=>window.showPane(t),tab),"ok");
           await page.waitForFunction(()=>window.scrollY===0);
           await check(tab,width);
@@ -132,8 +143,18 @@ for(const engine of [chromium,webkit]){
             assert.equal(await page.getByText("Check HubSpot dates").getAttribute("href"),"/admin/growth?check=crm");
           }
           if(tab!=="outcome"){
-            assert.equal(await page.locator(".app-tab").count(),4);
+            assert.equal(await page.locator(".app-tab").count(),5);
             assert.equal(await page.locator(".app-tab[aria-current=page]").count(),1);
+          }
+          if(tab==="groups"){
+            await page.getByRole("button",{name:"Your approval"}).click();
+            const draft=page.locator(".fg details").filter({hasText:"Needs your approval"});
+            await draft.locator("summary").click();
+            assert.equal(await draft.locator("blockquote").innerText(),"Sample reply");
+            assert.equal(await page.locator(".fg form").count(),0);
+            await page.locator(".fg input[type=search]").fill("No ads");
+            await page.getByText("1 of 1 groups").waitFor();
+            await check("groups-open",width);
           }
           if(tab==="plan"){
             const first=page.locator("details.growth-row").first();
