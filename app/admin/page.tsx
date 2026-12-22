@@ -16,6 +16,7 @@
  */
 
 import Link from "next/link";
+import {dollars as amountText,percent as marginText} from "./finance/margins/model.ts";
 import { LiveBooks } from "./finance/projects/LiveBooks.tsx";
 import "./owner.css";
 import { redirect } from "next/navigation";
@@ -557,6 +558,20 @@ export default async function AdminDashboard() {
         </p>
 
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk}/>}
+        {finance&&<section className="app-card" data-keep>
+          <div className="app-row"><h2>Job margins</h2><Link href="/admin/finance/margins" prefetch={false}>All jobs, dates &amp; PDF</Link></div>
+          {financeOk?.projects.margins&&financeOk.projects.margins.count>0?
+            <div style={{display:"flex",gap:"1rem 2rem",flexWrap:"wrap",fontVariantNumeric:"tabular-nums"}}>
+              {(["profit","before"] as const).map(k=>{
+                const t=financeOk.projects.margins!;
+                return <div key={k}>{k==="profit"?"Estimated job profit":"Before office costs"}<br/>
+                  <strong>{amountText(t[k])} · {marginText(t[k],t.revenue)}</strong></div>;
+              })}
+              <small>In progress · {financeOk.projects.margins.count} of {financeOk.projects.active} jobs with both figures.
+              {" "}{!financeOk.qboConnected||!financeOk.lastSyncAt||Date.now()-Date.parse(financeOk.lastSyncAt)>36*3600000?"Check QuickBooks sync.":"Last sync "+new Date(financeOk.lastSyncAt).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT."}</small>
+            </div>:<p>Confirm contract, cost and office labor before using totals.</p>}
+          <p><a href="/admin/finance/cash-forecast#income">Monthly income &amp; expenses</a> · <a href="/admin/finance/cash-forecast#what-if">Run a what-if</a></p>
+        </section>}
         <nav className="staff-quick" aria-label="Quick access">
           <Link href="/admin/lead-manager">Leads <span>›</span></Link>
           {finance && <Link href="/admin/growth">Marketing &amp; growth <span>›</span></Link>}

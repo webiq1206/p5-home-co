@@ -1,3 +1,5 @@
+import {estimateRow} from "../margins/model.ts";
+import {sourceInfo,priceCheck} from "../margins/evidence.ts";
 import { balanceByAccount } from "../../../lib/finance/qbo/balance.ts";
 import { storedProfitAndLoss,type RawReport } from "../../../lib/finance/qbo/reports.ts";
 import { query } from "../../../lib/db.ts";
@@ -147,7 +149,17 @@ export async function readSources(): Promise<Snapshot> {
         if (!items.length || items.some(a => a.current_balance === null) || items.reduce((s, a) => s + cents(a.current_balance ?? 0), 0) !== expected)
             warnings.push(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
-    const jobs: Job[] = c.projects.map(({ head: h, result: r, linesWithoutBudget, warnings: flags,labor }) => {
+    const links=new Map((await sourceInfo().catch(()=>[])).map(row=>[Number(row.id),row] as const));
+    const jobs: Job[] = c.projects.map(project => {
+        const { head:h, result:r, linesWithoutBudget,warnings:flags,labor }=project;
+        const row=estimateRow(project,"",priceCheck(links.get(h.id)));
+        // Spread just the unearned fraction of the current all-in forecast. The
+        // paid deposit, open invoices and the work schedule are separate facts.
+        const incomePlan=row.revenue!==null && row.office!==null && row.cost!==null &&
+          r.projectedNetPct!==null && r.estimateAtCompletion>0 ? {
+            revenue:row.revenue,cost:cents(r.estimateAtCompletion+r.companyCost),office:row.office
+          } : null;
+        const incomeIssue=incomePlan?"":row.reasons[0]||"Confirm the job forecast on Costs.";
         const source=evidence.find(x=>Number(x.id)===h.id);
         const stage=classify(h.status,source?.origin==="quickbooks",r.revisedContract,h.plannedStart??"",today);
         const signed=confirmed(stage) && r.revisedContract>0;
@@ -159,7 +171,7 @@ export async function readSources(): Promise<Snapshot> {
         if (r.remainingCost > r.committed && !h.plannedCompletion)
             notes.push("Undated costs spread over 13 weeks.");
         if(labor.amount>0) notes.push("P5 labor inside cost budget: $"+labor.amount.toLocaleString("en-US")+". Only scheduled matching salary is counted once.");
-        return { salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";

@@ -12,7 +12,10 @@ const project=z.number().int().nonnegative();
 const timing=z.number().int().min(0).max(730);
 const pct=z.number().min(0).max(100);
 const entry=z.strictObject({id,label:name,date,amount:z.number().int().min(-100_000_000_000).max(100_000_000_000),job:project,kind:z.enum(kinds),repeat:z.enum(cadences),end:z.union([date,z.literal("")]),estimated:z.boolean(),included:z.boolean()}).refine(v=>v.amount!==0&&(!v.end||v.end>=v.date)&&((v.amount>0)===["Client payment","Financing","Other income"].includes(v.kind)));
-const scenario=z.strictObject({id,name,entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
+const trialJob=z.strictObject({id,name,start:date,finish:date,collect:date,
+  revenue:cash.positive(),cost:cash,office:cash
+}).refine(j=>j.finish>=j.start && j.office<=j.cost && Date.parse(j.finish)-Date.parse(j.start)<=731*86400000);
+const scenario=z.strictObject({id,name,trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
 const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
 export const budgetSchema=z.strictObject({
   start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,
@@ -31,7 +34,7 @@ export function configuredBudget(value:string|undefined):OperatingBudget|undefin
 export const schema=z.strictObject({budget:budgetSchema.optional(),
   decisions:z.array(z.strictObject({id:project.positive(),stage:z.enum(stages),basis:z.string().min(1).max(180)})).max(500).optional(),base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
   const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
-  if (b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
+  if (b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
   if(all.some(s=>new Set([...s.cancel,...s.include??[]]).size!==s.cancel.length+(s.include?.length??0)))return false;
   return b.base.id==="base"&&!b.base.cancel.length&&new Set(ids).size===ids.length&&all.every(s=>new Set(s.changes.map(c=>c.id)).size===s.changes.length);
 });

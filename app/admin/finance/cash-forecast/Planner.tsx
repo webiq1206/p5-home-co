@@ -7,9 +7,10 @@ import {savePlan,checkBalanceSheet,checkRecurringCosts} from "./actions.ts";
 import {LiveBooks} from "../projects/LiveBooks.tsx";
 import {Costs,gaps} from "./Costs.tsx";
 import {costName} from "./cost-rules.ts";
+import {Income} from "./Income.tsx";
 import {EntryEditor} from "./EntryEditor.tsx";
 import {cadences,assumptions,blank,day,month,periods,plan,sum,money,cents,views,presets,type Mode,type Scenario,type Snapshot,type Saved,type Book,type Move,type Entry,type Forecast,type Rules} from "./model.ts";
-const tabs=["Overview","Forecast","Calendar","Costs","Jobs","Plans"] as const;
+const tabs=["Overview","Income","Forecast","Calendar","Costs","Jobs","Plans"] as const;
 const uid=()=>crypto.randomUUID();
 const date=(s:string,long=false)=>s?new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",month:"short",day:"numeric",year:long?"numeric":undefined}):"Needs date";
 const percent=(x:number|null,y:number)=>x===null||y<=0?"Unknown":(x*100/y).toFixed(1)+"%";
@@ -80,28 +81,30 @@ function Timing({m,change,job}:{m:Move;job?:string;change:(m:Move,v:string,skip:
 }
 
 const defaultRepeat=(kind:string):Entry["repeat"]=>["Subscription","Advertising","Benefits","Insurance","Facilities"].includes(kind)?"Monthly":["Payroll","Payroll tax","Owner pay"].includes(kind)?"Biweekly":"Once";
-function QuickWhatIf({data,done,back}:{data:Snapshot;done:(e:Entry)=>void;back:()=>void}){
+function QuickWhatIf({data,done,back,trial}:{trial:()=>void;data:Snapshot;done:(e:Entry)=>void;back:()=>void}){
  const [amount,setAmount]=useState(""),[when,setWhen]=useState(data.today),[kind,select]=useState("Contractor"),[repeat,setRepeat]=useState<Entry["repeat"]>("Once");
  const [job,setJob]=useState(0),[label,name]=useState(""),[extra,setExtra]=useState(false);
  useEffect(()=>{window.scrollTo(0,0);document.getElementById("cash-test-title")?.focus({preventScroll:true})},[extra]);
  const ok=/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=100_000_000_000;
- const dates=when>=data.today&&when<month(data.today,24);
+ const [end,stop]=useState("");
+ const dates=when>=data.today&&when<month(data.today,24)&&(repeat==="Once"||!end||(end>=when&&end<month(data.today,24)));
  return <form className="cp-panel cp-sim" onSubmit={e=>{
     e.preventDefault();if(!ok||!dates)return;
-    done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(kind==="Client payment"?1:-1),estimated:false,included:false,end:""});
+    done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(["Client payment","Other income"].includes(kind)?1:-1),estimated:false,included:false,end:repeat==="Once"?"":end});
    }}>
    <h2 id="cash-test-title" tabIndex={-1}>{extra?"Timing and job":"What-if forecast"}</h2>
-   {!extra&&<small>Preview only. QuickBooks stays unchanged.</small>}
+   {!extra&&<small>QuickBooks stays unchanged. Client payments change cash. Other income also changes operating income. <button type="button" onClick={trial}>Model another job</button></small>}
    <div className="cp-quick">
     {!extra?<>
     <label>What changes?<select value={kind} onChange={e=>{select(e.target.value);setRepeat(defaultRepeat(e.target.value))}}>
-     <option value="Contractor">Contractor</option><option value="Client payment">Client payment</option><option value="Subscription">Subscription</option>{["Advertising","Payroll","Payroll tax","Benefits","Owner pay","Materials","Equipment","Job labor","Permits","Freight","Insurance","Debt service","Other expense"].map(k=><option key={k} value={k}>{costName(k)}</option>)}
+     <option value="Contractor">Contractor</option><option value="Client payment">Client payment</option><option value="Subscription">Subscription</option>{["Other income","Accounting","Content","Vehicle","Facilities","Licenses","Advertising","Payroll","Payroll tax","Benefits","Owner pay","Materials","Equipment","Job labor","Permits","Freight","Insurance","Debt service","Other expense"].map(k=><option key={k} value={k}>{costName(k)}</option>)}
     </select></label>
     <label>Amount ($)<input required inputMode="decimal" value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value.replace(/[$,]/g,""))}/></label>
     </>:<>
     <label>First date<input type="date" min={data.today} max={day(month(data.today,24),-1)} value={when} onChange={e=>setWhen(e.target.value)}/></label>
     <label>Repeat<select value={repeat} onChange={e=>setRepeat(e.target.value as Entry["repeat"])}>{cadences.map(c=><option key={c}>{c}</option>)}</select></label>
 
+    {repeat!=="Once"&&<label>Stop after (optional)<input type="date" min={when} max={day(month(data.today,24),-1)} value={end} onChange={e=>stop(e.target.value)}/></label>}
     <label>Label<input maxLength={90} value={label} placeholder={kind} onChange={e=>name(e.target.value)}/></label>
     <label>Job<select value={job} onChange={e=>setJob(Number(e.target.value))}><option value={0}>Company</option>{data.jobs.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
    </>}
@@ -133,10 +136,12 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const router=useRouter();
  const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
+ const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,24),-1)]);
  useEffect(()=>{
    const handleHash=()=>{
-     if(location.hash!=="#what-if")return;
-     setQuick(true);
+     if(location.hash==="#income"){go("Income");setQuick(false)}
+     else if(location.hash==="#what-if")setQuick(true);
+     else return;
      history.replaceState(history.state,"",location.pathname+location.search);
    };
    const frame=requestAnimationFrame(handleHash);
@@ -290,13 +295,13 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:keyof Rules)=><RuleInput key={field} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
- if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} back={()=>setQuick(false)} done={entry=>{
+ if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
     if(scenario)update({entries:[...scenario.entries,entry]});
     else {
      const next={...blank(entry.label+" · "+date(entry.date),uid()),entries:[entry]};
      apply({...book,cases:[...book.cases,next]});choose(next.id);
     }
-    go("Overview");setQuick(false);window.scrollTo(0,0);
+    go(tab==="Income"||entry.kind==="Other income"?"Income":"Overview");setQuick(false);window.scrollTo(0,0);
  }}/></main>;
  if(editor)return <main data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Plans");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
@@ -326,6 +331,19 @@ export default function Planner({data:d,initial}:{data:Snapshot;initial:Saved}){
  </div>
  {f.jobs.some(j=>j.stage==="Potential"&&f.selected.has(j.id)&&j.gross===null)&&<small>Incomplete costs. Check the job budget before relying on this comparison.</small>}
  </div>}
+ {tab==="Income"&&<Income f={f} baseline={baseline} scenario={scenario} mode={mode} rules={r} range={range} select={selectRange}
+    sync={d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":""}
+    warnings={[...problems,...f.issues.map(i=>[f.jobs.find(j=>j.id===i.job)?.name,i.title].filter(Boolean).join(" · ")),...(!d.fresh?["Refresh QuickBooks."]:[]),...(!a.burn?["Review missing overhead."]:[])]}
+    quick={()=>{setQuick(true);window.scrollTo(0,0)}} costs={()=>go("Costs")} jobs={()=>go("Jobs")}
+    canAdd={scenario?scenario.entries.length<300:book.cases.length<24} full={scenario?(scenario.trialJobs?.length??0)>=40:book.cases.length>=24}
+    removeJob={id=>{if(scenario)update({trialJobs:scenario.trialJobs?.filter(t=>t.id!==id),changes:scenario.changes.filter(c=>!c.id.startsWith("trial:"+id+":"))})}}
+    addJob={job=>{
+      if(scenario)update({trialJobs:[...scenario.trialJobs??[],job]});
+      else {
+        const next={...blank("What if · "+job.name,uid()),trialJobs:[job]};
+        apply({...book,cases:[...book.cases,next]});choose(next.id);
+      }
+    }}/>}
  {tab==="Overview"&&<SourceCheck d={d} f={f}/>}
  {tab==="Overview"&&provisional&&<small className="cf-source cp-bad" role="status">{!d.fresh?"QuickBooks needs a refresh. ":"Provisional forecast. "}Spending guidance is paused. <a href="#cf-review">Review checks</a></small>}
  {tab==="Overview"&&<>

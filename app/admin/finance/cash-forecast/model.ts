@@ -38,7 +38,12 @@ export type Change = {
     date: string;
     skip: boolean;
 };
+export type TrialJob = {
+    id:string; name:string; start:string; finish:string; collect:string;
+    revenue:number; cost:number; office:number;
+};
 export type Scenario = {
+    trialJobs?:TrialJob[];
     id: string;
     name: string;
     entries: Entry[];
@@ -91,6 +96,8 @@ export type Move = {
     invoiceOn?: string;
 };
 export type Job = {
+    incomePlan?:{revenue:number;cost:number;office:number}|null;
+    incomeIssue?:string;
     salaryRemaining?:number; laborRemaining?:number;
     id: number;
     name: string;
@@ -257,6 +264,19 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if (item.date >= start && item.date <= end)
             events.push(item);
     };
+    // Additional work affects cash on the chosen receipt date and as the work is
+    // performed. Office recovery uses existing payroll, never a second payment.
+    for (const job of scenario?.trialJobs??[]) {
+        if(job.start<start)errors.push(job.name+" started before today. Update the what-if dates.");
+        const prefix="trial:"+job.id+":";
+        const trial = (date:string, amount:number, kind:string) => {
+            if(!amount || date<start)return;
+            push({...fixed(date,amount,job.name,kind,prefix+kind+":"+date),source:"Scenario job",simulation:true});
+        };
+        trial(job.collect,job.revenue,"Client payment");
+        for(const [date,amount] of spread(job.cost-job.office,job.start,job.finish))
+            trial(date,-amount,"Project cost");
+    }
     const input: Move[] = [...d.moves, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
     // Budget lines are allowances, never evidence of a duplicate payment.
     const eligible = input.filter(e=>{
@@ -496,12 +516,12 @@ export type Day = {
     items: Move[];
 };
 export type Forecast = ReturnType<typeof plan>;
-export const views = ["Day", "Week", "Month", "Quarter", "Year"] as const;
+export const views = ["Day", "Week", "Month", "Quarter", "Half year", "Year"] as const;
 export function periods(days: Day[], unit: typeof views[number]) {
     const groups = new Map<string, Day>();
     for (const v of days) {
         const date = v.date;
-        const key = unit === "Day" ? date : unit === "Week" ? day(date, -((new Date(date).getUTCDay() + 6) % 7)) : unit === "Month" ? date.slice(0, 7) : unit === "Quarter" ? date.slice(0, 4) + " Q" + Math.ceil(+date.slice(5, 7) / 3) : date.slice(0, 4);
+        const key = unit === "Day" ? date : unit === "Week" ? day(date, -((new Date(date).getUTCDay() + 6) % 7)) : unit === "Month" ? date.slice(0, 7) : unit === "Quarter" ? date.slice(0, 4) + " Q" + Math.ceil(+date.slice(5, 7) / 3) : unit==="Half year" ? date.slice(0,4)+" H"+(+date.slice(5,7)<=6?1:2) : date.slice(0, 4);
         const prev = groups.get(key);
         if (prev) {
             prev.cash = v.cash;
