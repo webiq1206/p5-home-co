@@ -1,5 +1,5 @@
 import Link from "next/link";
-import {requireFinanceViewer} from "../../page-access.ts";
+import { requireFinanceViewer } from "../../page-access.ts";
 import {sourceInfo, reviewLink, priceCheck} from "./evidence.ts";
 import {queryOne} from "../../../lib/db.ts";
 import {loadPortfolio} from "../../../lib/finance/dashboard.ts";
@@ -19,18 +19,18 @@ export const dynamic="force-dynamic";
 type Search=Record<string,string|string[]|undefined>;
 async function ledgerState(){
   return queryOne<{last:Date|null;state:string|null;missing:string}>(`
-    SELECT (SELECT max(finished_at) FROM qbo_sync_run
-      WHERE status='succeeded' AND started_at>=cn.connected_at) AS last,
+    SELECT (SELECT max(run.finished_at) FROM qbo_sync_run run
+      WHERE run.status=$1 AND run.started_at>=cn.connected_at) AS last,
     (SELECT status FROM qbo_sync_run WHERE started_at>=cn.connected_at
       ORDER BY started_at DESC,id DESC LIMIT 1) AS state,
     (SELECT count(*) FROM qbo_customer c WHERE (c.is_project OR (c.parent_qbo_id IS NOT NULL AND (
         EXISTS (SELECT 1 FROM qbo_txn_line l WHERE l.customer_qbo_id=c.qbo_id)
         OR EXISTS (SELECT 1 FROM qbo_txn t WHERE t.customer_qbo_id=c.qbo_id))))
       AND NOT EXISTS(SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=c.qbo_id))::text AS missing
-    FROM qbo_connection cn WHERE cn.id=1 AND cn.refresh_expires_at>now()`);
+    FROM qbo_connection cn WHERE cn.id=1 AND cn.refresh_expires_at>now()`, ["succeeded"]);
 }
 
-export default async function MarginsPage({searchParams}:{searchParams:Promise<Search>}){
+export default async function MarginsPage({searchParams}:{searchParams:Promise<Search>}) {
   await requireFinanceViewer();
   const q=await searchParams;
   const param=(key:string,fallback="")=>typeof q[key]==="string"?q[key]:fallback;
