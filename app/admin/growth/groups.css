@@ -18,6 +18,7 @@
 }
 .growth .fg-grid,.growth .fg-filters { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; margin:0 0 16px; align-items:start; }
 .growth .fg-filters { margin-top:12px; gap:10px; }
+.admin-body.staff-app main.growth .fg-filters :is(input,select) { border-color:#8e7553; }
 .growth .fg .growth-row summary { flex-wrap:wrap; gap:6px 12px; }
 .growth .fg .growth-row summary > span:first-child { flex:1 1 min(220px, 80%); min-width:0; }
 .growth .fg .growth-row summary > span + span { color:var(--staff-warm); font-weight:650; font-size:14px; }
