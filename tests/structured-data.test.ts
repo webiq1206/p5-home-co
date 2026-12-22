@@ -32,7 +32,7 @@ test("the root schema contains only site-wide entities", () => {
   assert.ok(!serializeJsonLd(siteSchema).includes("FAQPage"));
 });
 
-test("public schema publishes the locality, rounded geo and the seven service areas", () => {
+test("public schema publishes the locality and service areas without an office pin", () => {
   const organization = siteSchema["@graph"][0];
   assert.ok(types(organization).includes("GeneralContractor"));
   const address = organization.address;
@@ -43,16 +43,13 @@ test("public schema publishes the locality, rounded geo and the seven service ar
   assert.equal(operations.includes(ESTIMATOR_BRAND.phone), true);
   assert.deepEqual(address, {
     "@type": "PostalAddress",
-    addressLocality: "Meridian",
+    addressLocality: "Boise",
     addressRegion: "ID",
-    postalCode: "83646",
+    postalCode: "83702",
     addressCountry: "US",
   });
-  assert.deepEqual(organization.geo, {
-    "@type": "GeoCoordinates",
-    latitude: 43.652,
-    longitude: -116.444,
-  });
+  assert.equal("geo" in organization, false);
+  assert.equal(serializeJsonLd(siteSchema).includes("Main Street"), false);
   assert.equal(organization.legalName, SCHEMA_LEGAL_NAME);
   assert.equal(organization.telephone, SCHEMA_TELEPHONE);
   assert.equal(organization.email, ESTIMATOR_BRAND.email);
@@ -117,8 +114,8 @@ test("public schema publishes the locality, rounded geo and the seven service ar
   assert.equal(elsewhere.includes("streetAddress"), false);
   assert.equal((siteJson + elsewhere).toLowerCase().includes(hiddenStreet.toLowerCase()), false);
   assert.equal((siteJson + elsewhere).toLowerCase().includes("storefront"), false);
-  assert.equal((siteJson + elsewhere).includes('"addressLocality":"Boise"'), false);
-  assert.equal(siteJson.includes('"addressLocality":"Meridian"'), true);
+  assert.equal((siteJson + elsewhere).includes('"addressLocality":"Meridian"'), false);
+  assert.equal(siteJson.includes('"addressLocality":"Boise"'), true);
   assert.equal(records(homePageSchema).some((record) => record["@type"] === "PostalAddress"), false);
   assert.equal(records(schemaFor(null)).some((record) => record["@type"] === "PostalAddress"), false);
 });

@@ -77,12 +77,7 @@ export const siteSchema = {
         postalCode: PUBLIC_POSTAL_CODE,
         addressCountry: "US",
       },
-      // Rounded to 3 decimals so the point names Meridian, not one house.
-      geo: {
-        "@type": "GeoCoordinates",
-        latitude: 43.652,
-        longitude: -116.444,
-      },
+      // A service area has no customer-facing office pin.
       areaServed: [
         { "@type": "AdministrativeArea", name: "Ada County, Idaho" },
         { "@type": "AdministrativeArea", name: "Canyon County, Idaho" },

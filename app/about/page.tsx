@@ -78,12 +78,6 @@ const aboutSchema = {
         url: siteUrl,
       },
       telephone: SCHEMA_TELEPHONE,
-      address: {
-        "@type": "PostalAddress",
-        addressLocality: "Meridian",
-        addressRegion: "ID",
-        addressCountry: "US",
-      },
       description:
         "Founder of P5 Home Co, a construction project manager, husband, and father of five in Meridian, Idaho.",
       image: `${siteUrl}/images/about/perkins-family-meridian-idaho-1x1.webp`,

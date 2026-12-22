@@ -2,7 +2,7 @@ import { BUSINESS_HOURS_LABEL } from "../lib/businessHours.ts";
 
 /** Customer-facing identity for p5homeco.com. Phone stays in local format;
  * schema telephone is E.164. The public address is the city and postal code.
- * There is no street on the site or in schema. Ads stay off the locality.
+ * A separate postal line is for correspondence only, never maps or schema.
  * There is no shop or showroom, so public copy never invites a visit. */
 
 export const PUBLIC_REPRESENTATIVE = "Nick Perkins";
@@ -34,10 +34,10 @@ export const P5_GBP_MAP_EMBED_URL =
   "https://www.google.com/maps/embed?origin=mfe&pb=!1m2!2m1!1splace_id:ChIJzxMoavs6P6IRNc6i9aOvt6Q";
 
 /** Published locality. No street. */
-export const PUBLIC_ADDRESS_LOCALITY = "Meridian";
+export const PUBLIC_ADDRESS_LOCALITY = "Boise";
 export const PUBLIC_ADDRESS_REGION = "ID";
-export const PUBLIC_POSTAL_CODE = "83646";
-export const PUBLIC_ADDRESS = "Meridian, ID 83646";
+export const PUBLIC_POSTAL_CODE = "83702";
+export const PUBLIC_ADDRESS = `${PUBLIC_ADDRESS_LOCALITY}, ${PUBLIC_ADDRESS_REGION} ${PUBLIC_POSTAL_CODE}`;
 
 export const PUBLIC_EMAIL = "hello@p5homeco.com";
 

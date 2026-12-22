@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
+import { MAILING_ADDRESS_ACTIVE, MAILING_STREET } from "../app/mailingAddress.ts";
 import { CONTACT_LEAD, CONTACT_NAP } from "../app/contact/content.ts";
 import {
   PUBLIC_ADDRESS,
@@ -20,7 +21,7 @@ import { ESTIMATOR_BRAND } from "../lib/p5/brand.ts";
 const VISIBLE_PHONE = "(208) 477-1169";
 const SCHEMA_PHONE = "+1-208-477-1169";
 const SCHEMA_EMAIL = "hello@p5homeco.com";
-const PUBLIC_LOCALITY = "Meridian, ID 83646";
+const PUBLIC_LOCALITY = "Boise, ID 83702";
 const VISIBLE_NAME = "P5 Home Co";
 const CONTRACT_ANSWER = "Your contract is with P5 Home Co LLC, Idaho Registered Contractor #8381215. Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co are DBAs of P5 Home Co.";
 const REGISTRATION_LLC = [
@@ -103,7 +104,18 @@ test("the contact page, vCard and llms files use that same citation", () => {
   assert.match(card, /^ORG:P5 Home Co$/m);
   assert.match(card, /^TEL;TYPE=WORK,VOICE:\+12084771169$/m);
   assert.match(card, /^EMAIL;TYPE=WORK:hello@p5homeco\.com$/m);
-  assert.match(card, /^ADR;TYPE=WORK:;;;Meridian;ID;83646;USA$/m);
+  assert.equal(MAILING_STREET, MAILING_ADDRESS_ACTIVE ? "800 W Main Street, Suite 1460" : "");
+  assert.match(page, /\{MAILING_STREET \? \(/);
+  assert.match(page, /<strong>Mailing address<\/strong>/);
+  assert.match(page, /\{MAILING_STREET\}<br \/>/);
+  if (MAILING_ADDRESS_ACTIVE) {
+    assert.match(card, /^ADR;TYPE=POSTAL:;;800 W Main Street, Suite 1460;Boise;ID;83702;USA$/m);
+    assert.ok(card.includes(`For mail only. ${MAILING_STREET}, ${PUBLIC_LOCALITY}.`));
+  } else {
+    assert.match(card, /^ADR;TYPE=WORK:;;;Boise;ID;83702;USA$/m);
+    assert.equal(card.includes("800 W Main Street"), false);
+  }
+  assert.match(readFileSync("public/p5homeco.vcf", "utf8"), /^ADR;TYPE=WORK:;;;Boise;ID;83702;USA$/m);
   assert.equal(card.includes(PUBLIC_LOCALITY), true);
   assert.equal(hasStreet(card), false);
   assert.match(readFileSync("app/contact.vcf/route.ts", "utf8"), /buildBusinessVCard/);
@@ -123,8 +135,8 @@ test("legal, terms and contractor registration lines keep the legal name", () =>
   }
   const about = readFileSync("app/about/AboutClient.tsx", "utf8");
   assert.equal(about.includes("P5 Home Co LLC · Idaho Registered Contractor"), true);
-  assert.equal(about.includes("P5 Home Co, Meridian, Idaho."), true);
-  assert.equal(about.includes("P5 Home Co LLC, Meridian"), false);
+  assert.equal(about.includes("P5 Home Co, Boise, Idaho."), true);
+  assert.equal(about.includes("P5 Home Co LLC, Boise"), false);
   assert.equal(about.includes("are DBAs of P5 Home Co;"), true);
   assert.equal(about.includes("are DBAs of P5 Home Co LLC"), false);
   assert.equal(readFileSync("app/site.ts", "utf8").includes(CONTRACT_ANSWER), true);
@@ -133,7 +145,7 @@ test("legal, terms and contractor registration lines keep the legal name", () =>
   assert.equal(readFileSync("public/llms-full.txt", "utf8").includes("are DBAs of P5 Home Co LLC"), false);
 });
 
-test("rendered pages, schema and emails do not publish a street", () => {
+test("rendered pages, schema and emails keep the residential street private", () => {
   const hits: string[] = [];
   const seen = new Set<string>();
   const check = (label: string, text: string) => {

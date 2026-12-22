@@ -1,10 +1,15 @@
 import {
+  PUBLIC_ADDRESS,
+  PUBLIC_ADDRESS_LOCALITY,
+  PUBLIC_ADDRESS_REGION,
+  PUBLIC_POSTAL_CODE,
   PUBLIC_EMAIL,
   PUBLIC_PHONE_DISPLAY,
   PUBLIC_REPRESENTATIVE,
   SCHEMA_LEGAL_NAME,
   CONTRACTOR_REGISTRATION,
 } from "@/app/publicIdentity";
+import { MAILING_STREET } from "@/app/mailingAddress";
 import { ESTIMATOR_BRAND } from "@/lib/p5/brand";
 
 /** Escape special characters per vCard 3.0 (RFC 2426). */
@@ -56,10 +61,13 @@ function foldLine(line: string, max = 75): string {
 /** Build a vCard 3.0 payload from brand constants (Phase 11). */
 export function buildBusinessVCard(): string {
   const tel = formatTelE164(PUBLIC_PHONE_DISPLAY);
+  const locality = [PUBLIC_ADDRESS_LOCALITY, PUBLIC_ADDRESS_REGION, PUBLIC_POSTAL_CODE, "USA"].join(";");
+  const addressType = MAILING_STREET ? "POSTAL" : "WORK";
   const note = [
     "The parent company behind Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co, Boise Handyman Co and Boise ADU Co.",
     `A P5 Home Co company (${SCHEMA_LEGAL_NAME}, Idaho Registered Contractor #${CONTRACTOR_REGISTRATION}).`,
-    "Serving Boise and the Treasure Valley. Meridian, ID 83646.",
+    "Serving Boise and the Treasure Valley.",
+    MAILING_STREET ? `For mail only. ${MAILING_STREET}, ${PUBLIC_ADDRESS}.` : `${PUBLIC_ADDRESS}.`,
   ].join(" ");
 
   const lines = [
@@ -72,7 +80,7 @@ export function buildBusinessVCard(): string {
     foldLine(`TEL;TYPE=WORK,VOICE:${tel}`),
     foldLine(`EMAIL;TYPE=WORK:${escapeVCard(PUBLIC_EMAIL)}`),
     foldLine(`URL:https://${ESTIMATOR_BRAND.domain}`),
-    foldLine("ADR;TYPE=WORK:;;;Meridian;ID;83646;USA"),
+    foldLine(`ADR;TYPE=${addressType}:;;${escapeVCard(MAILING_STREET)};${locality}`),
     foldLine(`NOTE:${escapeVCard(note)}`),
     "END:VCARD",
   ];
