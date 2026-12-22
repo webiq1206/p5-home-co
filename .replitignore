@@ -10,3 +10,4 @@ p5-verification
 .cache
 test-results
 playwright-report
+.p5-renderer
