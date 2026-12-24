@@ -29,7 +29,7 @@ export type ProjectLink={customer:string;project:string;budget:string;realm:stri
 export async function projectLink(customer:string):Promise<ProjectLink>{
  const row=await queryOne<{project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean}>(`
   SELECT a.raw->>'authorized'='true' AS "projectsEnabled",c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
-  coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project,CASE WHEN source.distinct_projects=0 AND directory.synced_at>now()-interval '36 hours' THEN directory.raw->'pairs'->>c.qbo_id END) AS project,
+  coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project,CASE WHEN source.distinct_projects=0 AND directory.synced_at>=cn.connected_at AND directory.synced_at>now()-interval '36 hours' THEN directory.raw->'pairs'->>c.qbo_id END) AS project,
   coalesce(c.raw#>>'{ProjectBudgetRef,value}',c.raw#>>'{BudgetRef,value}',source.budget) AS budget
   FROM qbo_customer c LEFT JOIN qbo_connection cn ON cn.id=1
   LEFT JOIN qbo_report a ON a.report_key='project-access:'||cn.realm_id
@@ -46,7 +46,7 @@ const key=(link:ProjectLink)=>"project-budget:"+link.realm+":"+link.customer;
 export async function storedBudget(link:ProjectLink){
  if(!link.project||!link.realm)return null;
  const r=await queryOne<{raw:NativeBudget}>(`SELECT raw FROM qbo_report WHERE report_key=$1`,[key(link)]);
- return r?.raw?.project===link.project?r.raw:null;
+ return r?.raw?.project===link.project&&(!link.budget||r.raw.id===link.budget)?r.raw:null;
 }
 export async function downloadBudget(link:ProjectLink,id:string){
  if(!identifier.test(id)||!identifier.test(link.project))throw Error("link");
@@ -73,6 +73,7 @@ export async function downloadBudget(link:ProjectLink,id:string){
    if(i&&version!==b.syncToken)throw Error("changed");
    version=b.syncToken;
    const page:Page["budgetDetailsPaginated"]=b.budgetDetailsPaginated;
+   if(!Array.isArray(page?.edges)||typeof page.pageInfo?.hasNextPage!=="boolean")throw Error("changed");
    for(const {node} of page.edges){
      if(!node.sequenceId||seen.has(node.sequenceId))throw Error("changed");
      seen.add(node.sequenceId);
@@ -98,7 +99,7 @@ export async function refreshBudgets(){
    try{
      const link=await projectLink(j.qbo_customer_id);
      const prior=await storedBudget(link);
-     const id=prior?.id||link.budget;
+     const id=link.budget||prior?.id;
      if(id&&link.connected&&link.project){await downloadBudget(link,id);updated++}
    }catch{failed++}
  }

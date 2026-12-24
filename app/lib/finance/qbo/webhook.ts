@@ -16,9 +16,10 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { query } from "../../db.ts";
+import { query, transaction } from "../../db.ts";
 import { qboRequest } from "./client.ts";
-import { removeLines } from "./lines.ts";
+import { removeTransaction, type Entity } from "./mirror.ts";
+import { estimateDetail } from "./estimate-detail.ts";
 import { ensureProjectsRegistered } from "../project-registry.ts";
 import {
   TXN_ENTITIES,
@@ -154,8 +155,7 @@ async function applyEvent(e: {
   // treated as removed.
   if (operation === "Delete" || operation === "Remove") {
     if (TXN_SET.has(name)) {
-      await query(`DELETE FROM qbo_txn WHERE txn_type = $1 AND qbo_id = $2`, [name, id]);
-      await removeLines(name, id).catch(() => undefined);
+      await transaction(client=>removeTransaction(client,{txn_type:name as Entity,qbo_id:id}));
       // The scope platform notes an estimate deleted in QuickBooks. Loaded on
       // demand, and a failure there never fails the webhook.
       if (name === "Estimate") {
@@ -194,7 +194,7 @@ async function applyEvent(e: {
   else if (name === "Class") await upsertClass(row);
   else if (name === "Customer") await upsertCustomer(row);
   else if (name === "Vendor") await upsertVendor(row);
-  else await upsertTxn(name as (typeof TXN_ENTITIES)[number], row);
+  else await upsertTxn(name as Entity, name==="Estimate"?await estimateDetail(row):row);
 }
 
 export type WebhookProcessSummary = {
@@ -216,8 +216,9 @@ export async function processPendingWebhookEvents(
     entity_name: string;
     entity_id: string;
     operation: string;
+    stamp: string;
   }>(
-    `SELECT id, entity_name, entity_id, operation
+    `SELECT id, entity_name, entity_id, operation, received_at::text AS stamp
      FROM qbo_webhook_event
      WHERE processed_at IS NULL AND realm_id=(SELECT realm_id FROM qbo_connection WHERE id=1)
      ORDER BY received_at
@@ -230,16 +231,19 @@ export async function processPendingWebhookEvents(
   for (const e of pending) {
     try {
       await applyEvent(e);
-      await query(
-        `UPDATE qbo_webhook_event SET processed_at = now(), error = NULL WHERE id = $1`,
-        [e.id],
+      // An event arriving during a provider call refreshes the same queue
+      // row. Acknowledge only the exact revision we actually processed.
+      const ack=await query(
+        `UPDATE qbo_webhook_event SET processed_at = now(), error = NULL
+         WHERE id=$1 AND processed_at IS NULL AND received_at=$2::timestamptz RETURNING id`,
+        [e.id,e.stamp],
       );
-      processed++;
+      processed+=ack.length;
     } catch (error) {
       failed++;
       await query(
-        `UPDATE qbo_webhook_event SET error = $2 WHERE id = $1`,
-        [e.id, (error as Error).message],
+        `UPDATE qbo_webhook_event SET error = $2 WHERE id = $1 AND processed_at IS NULL AND received_at=$3::timestamptz`,
+        [e.id, (error as Error).message,e.stamp],
       );
     }
   }

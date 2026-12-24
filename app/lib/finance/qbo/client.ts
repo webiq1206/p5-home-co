@@ -20,11 +20,13 @@ async function sleep(ms: number): Promise<void> {
 export async function qboRequest<T>(
   path: string,
   init: RequestInit = {},
+  expectedRealm?: string,
 ): Promise<T> {
   let conn = await getFreshAccessToken();
   let renewed=false;
   if (!conn) throw new Error("QuickBooks is not connected.");
 
+  if(expectedRealm && conn.realmId!==expectedRealm) throw Error("QuickBooks company changed.");
   const url = `${qboApiHost()}/v3/company/${conn.realmId}${path}${
     path.includes("?") ? "&" : "?"
   }minorversion=${MINOR_VERSION}`;
@@ -58,7 +60,7 @@ export async function qboRequest<T>(
     const trace = tid ? ` [intuit_tid ${tid}]` : "";
 
     // 429 and 5xx are retryable; anything else is a real error to surface.
-    if (res.status === 429 || res.status >= 500) {
+    if ((!expectedRealm || (init.method??"GET")==="GET") && (res.status === 429 || res.status >= 500)) {
       lastError = new Error(`QBO ${res.status}${trace}: ${body.slice(0, 200)}`);
       await sleep(500 * 2 ** attempt);
       continue;
@@ -82,8 +84,12 @@ export async function qboQueryAll<T>(
     const sql = `SELECT * FROM ${entity}${where ? ` WHERE ${where}` : ""} STARTPOSITION ${start} MAXRESULTS ${pageSize}`;
     const data = await qboRequest<{
       QueryResponse: Record<string, unknown> & { maxResults?: number };
-    }>(`/query?query=${encodeURIComponent(sql)}`);
+    }>(`/query?query=${encodeURIComponent(sql)}`,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(30000)});
     const rows = (data.QueryResponse[entity] as T[] | undefined) ?? [];
+    if (!Array.isArray(rows) || rows.length>pageSize ||
+        (data.QueryResponse.startPosition!=null && data.QueryResponse.startPosition!==start && rows.length) ||
+        (data.QueryResponse.maxResults!=null && data.QueryResponse.maxResults!==rows.length))
+      throw Error("Incomplete QuickBooks page.");
     out.push(...rows);
     if (rows.length < pageSize) return out;
   }

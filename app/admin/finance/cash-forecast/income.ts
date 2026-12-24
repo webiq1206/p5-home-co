@@ -25,8 +25,16 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     throw new RangeError("Choose dates within the forecast.");
   const jobs:Earnings[]=[];
   const issues=new Set(f.errors);
-  const rate=mode==="Conservative" ? rules.overrun : mode==="Optimistic" ? -rules.savings : 0;
-  function project(key:string,name:string,start:string,finish:string,plan:Budget|null|undefined,earned:number,problem?:string) {
+  const rate=(mode==="Conservative" ? rules.overrun : mode==="Optimistic" ? -rules.savings : 0)+(f.projectOverrun??0);
+  // Count outstanding commitments once across the whole schedule, independent
+  // of the reporting window. A bill only settles a cost already recognized.
+  const fixedByJob = new Map<number,number>();
+  for (const m of f.events) {
+    if (!m.job || m.amount >= 0 || m.simulation || !m.included || settlements.has(m.kind)) continue;
+    if (m.committed || !m.estimated)
+      fixedByJob.set(m.job, (fixedByJob.get(m.job) ?? 0) - m.amount);
+  }
+  function project(key:string,name:string,start:string,finish:string,plan:Budget|null|undefined,earned:number,problem?:string,fixed=0) {
     if (validDay(start) && start>through) return;
     if (validDay(finish) && finish>=f.start && finish<from) return;
     if (plan && plan.revenue>0 && earned===plan.revenue) return;
@@ -49,7 +57,10 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     const revenue=portion(unearned);
     const office=portion(remaining(plan.office));
     const direct=remaining(plan.cost-plan.office);
-    const cost=office+portion(Math.round(direct*(100+rate)/100));
+    if (fixed > direct)
+      issues.add(name+" · Fixed commitments exceed the estimated direct cost remaining. Check the job budget.");
+    const variable=Math.max(0,direct-fixed);
+    const cost=office+portion(fixed+Math.round(variable*(100+rate)/100));
     const profit=revenue-cost;
     jobs.push({key,name,revenue,cost,office,profit,before:profit+office});
   }
@@ -58,7 +69,8 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     if (j.stale) issues.add(j.name+" · Project details changed. Review its status.");
     if (j.capped) issues.add(j.name+" · Scheduled receipts exceed the contract balance. Excess cash excluded.");
     if (j.stage==="Potential") issues.add(j.name+" · Potential work is conditional.");
-    project("job:"+j.id,j.name,j.start,j.finish,j.incomePlan,j.earned,j.incomeIssue);
+    project("job:"+j.id,j.name,j.start,j.finish,j.incomePlan,j.earned,j.incomeIssue,
+      Math.max(j.committed || 0, fixedByJob.get(j.id) ?? 0));
   }
   for (const j of scenario?.trialJobs??[])
     project("trial:"+j.id,j.name,j.start,j.finish,j,0);

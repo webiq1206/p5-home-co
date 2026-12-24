@@ -7,6 +7,7 @@ import { requireFinanceViewer } from "../page-access.ts";
  * note so the audit trail says what was actually done (S174).
  */
 
+import Link from "next/link";
 import { checkDatabase } from "../../lib/db.ts";
 import { isQboConnected } from "../../lib/finance/qbo/oauth.ts";
 import { resolveAttentionItem, runDailyNow, refreshJobAlerts } from "./actions.ts";
@@ -94,8 +95,8 @@ export default async function AttentionPage() {
       </p>
 
       <nav className="staff-quick" aria-label="Finance shortcuts">
-        <a href="/admin/finance/cash-forecast">Cash forecast</a>
-        <a href="/admin/finance/projects">Jobs</a>
+        <a href="/admin/finance/cash-forecast">Financial dashboard</a>
+        <Link href="/admin/finance/projects" prefetch={false}>Jobs</Link>
         <a href="/admin/finance/customers">Collections</a>
         <a href="/admin/finance/bills">Bills</a>
       </nav>

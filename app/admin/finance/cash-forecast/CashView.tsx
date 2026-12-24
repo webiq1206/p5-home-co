@@ -1,5 +1,6 @@
 "use client";
 import {useRef,useState, type ReactNode} from "react";
+import {stamp} from "./FlowChart.tsx";
 import {money,periods,sum,type Forecast,type Move,type Snapshot} from "./model.ts";
 import {projectUrl,stages,type ForecastJob,type Stage} from "./projects.ts";
 
@@ -27,7 +28,7 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
  const group=months.slice(start,start+6);
  const max=Math.max(1,...group.flatMap(m=>[m.incoming,m.outgoing]));
  const row=months[active], delta=row.cash-periods(base.days,"Month")[active].cash;
- const low=f.days.filter(d=>d.date.startsWith(row.label)).reduce((a,b)=>b.cash<a.cash?b:a);
+ const low=f.days.filter(d=>d.date.startsWith(row.label)).reduce((a,b)=>b.low<a.low?b:a);
  const known=row.items.filter(m=>m.source==="QuickBooks"||m.committed);
  return <section className="cp-panel cp-monthly" aria-label="Monthly cash flow">
   <div className="cp-line"><h2>Monthly cash flow</h2>
@@ -37,11 +38,11 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
   <div className="cf-key"><span>Money in</span><span>Money out</span><small>Scale to {short(max)}</small></div>
   <div className="cf-bars" role="group" aria-label="Select a month to see its payments">
    {group.map((m,i)=><button key={m.label} aria-pressed={m===row} onClick={()=>viewMonth(start+i)}
-    aria-label={label(m.label)+", money in "+money(m.incoming)+", money out "+money(m.outgoing)+", net "+money(m.incoming-m.outgoing)+", closing "+money(m.cash)}>
+    aria-label={label(m.label)+", money in "+money(m.incoming)+", money out "+money(m.outgoing)+", change "+money(m.incoming-m.outgoing)+", left at the end "+money(m.cash)}>
     <span>{label(m.label,"short")}</span>
     <span className="cf-tracks" aria-hidden="true"><i style={{width:100*m.incoming/max+"%"}}/><i style={{width:100*m.outgoing/max+"%"}}/></span>
     <span>{short(m.incoming)}<br/>{short(m.outgoing)}</span>
-    <span className={m.cash<f.floor?"cp-bad":""}><small>Closing</small>{money(m.cash)}</span>
+    <span className={m.cash<f.floor?"cp-bad":""}><small>At the end</small>{money(m.cash)}</span>
    </button>)}
   </div>
   <div className="cp-line"><button aria-label="Previous six months" disabled={!start} onClick={()=>select(start-6)}>Earlier</button>
@@ -49,13 +50,13 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
    <button aria-label="Next six months" disabled={start+6>=months.length} onClick={()=>select(start+6)}>Later</button></div>
   <div ref={summary} tabIndex={-1} className="cf-target" aria-live="polite" aria-atomic="true">
    <h3>{label(row.label)}{active===0?" from today":active===months.length-1?" through "+f.end:""}</h3>
-   <div className="cf-totals">{[["Money in",row.incoming],["Money out",row.outgoing],["Net change",row.incoming-row.outgoing],["Closing cash",row.cash]].map(([title,n])=>
+   <div className="cf-totals">{[["Money in",row.incoming],["Money out",row.outgoing],["In minus out",row.incoming-row.outgoing],["Left at the end",row.cash]].map(([title,n])=>
     <div key={title}><small>{title}</small><b className={Number(n)<0?"cp-bad":""}>{money(Number(n))}</b></div>)}</div>
-   <p className={low.cash<f.floor?"cp-bad":""}>Opens at {money(row.opening)}. Lowest close <span className="cf-amount">{money(low.cash)}</span> on {low.date}.{low.cash<f.floor?" Below reserve by "+money(f.floor-low.cash)+".":""}</p>
-   {base!==f&&<p>Change in closing cash vs. operating plan <b className="cf-amount">{money(delta)}</b></p>}
+   <p className={low.low<f.floor?"cp-bad":""}>We start with {money(row.opening)}. On {stamp(low.date)}, before deposits, we may {low.low<0?"be short by ":"have as little as "}<span className="cf-amount">{money(Math.abs(low.low))}</span>.{low.low<f.floor?" That’s "+money(f.floor-low.low)+" below our savings and tax goal.":""}</p>
+   {base!==f&&<p>Change in money left vs. the original plan <b className="cf-amount">{money(delta)}</b></p>}
   </div>
   <details className="cp-detail" key={row.label}><summary>View {row.items.length} scheduled items</summary>
-   <p>Open documents and commitments account for {money(sum(known.filter(m=>m.amount>0)))} in and {money(-sum(known.filter(m=>m.amount<0)))} out. Dates are forecasts until payment posts.</p>
+   <p>Open bills, invoices and firm plans account for {money(sum(known.filter(m=>m.amount>0)))} in and {money(-sum(known.filter(m=>m.amount<0)))} out. Dates are estimates until the payments go through.</p>
    {items(row.items)}
   </details>
  </section>
@@ -84,7 +85,7 @@ export function JobSelection({job:j,selected,change,toggle,reset,disabled}:{
 }){
  const locked=j.stage==="Cancelled"||j.stage==="Completed";
  return <div className="cf-job">
-  <div className="cp-line"><span><b>{selected?"Included":locked?"Open obligations only":"Future work excluded"}</b>
+  <div className="cp-line"><span><b>{selected?"Included":locked?"Only open bills and payments":"Future work excluded"}</b>
    <small>P5 status · {j.status}{j.accepted?" · Estimate accepted":""}{j.reviewed?" · Finance reviewed":""}</small></span>
    {!locked&&<button disabled={disabled} onClick={toggle}>{selected?"Exclude in scenario":"Include in scenario"}</button>}
   </div>
@@ -103,5 +104,5 @@ export function JobSelection({job:j,selected,change,toggle,reset,disabled}:{
 export function SourceCheck({d,f}:{d:Snapshot;f:Forecast}){
  const held=sum(f.pending.filter(m=>m.kind==="Invoice"&&m.source==="QuickBooks"));
  return <small className="cf-source">{f.selected.size} of {d.jobs.length} projects included.
-  {held>0?" "+money(held)+" awaiting collection dates.":""}</small>
+  {held>0?" "+money(held)+" still needs a date for when we’ll get paid.":""}</small>
 }

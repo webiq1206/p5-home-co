@@ -15,6 +15,7 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  const canInclude=!simulation&&!plus&&!["Card payment","Tax","Distribution"].includes(e.kind);
  const update=(part:Partial<Entry>)=>set({...e,...part});
  useEffect(()=>{
+   const frame=requestAnimationFrame(()=>{
    try{
      const cached=JSON.parse(sessionStorage.getItem(key)??"null");
      if(cached&&Date.now()-cached.time<1800000&&cached.id===value.id){
@@ -22,6 +23,8 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
      }
    }catch{}
    ready(true);
+   });
+   return ()=>cancelAnimationFrame(frame);
  },[key,value.id]);
  useEffect(()=>{
    if(!loaded)return;

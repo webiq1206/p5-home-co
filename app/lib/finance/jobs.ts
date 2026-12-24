@@ -80,6 +80,16 @@ export async function runFinanceDaily(
     steps.push({ name: "webhook_backlog", ok: false, detail: (error as Error).message });
   }
 
+  if(trigger==="daily" && steps.some(s=>s.name==="qbo_sync"&&s.ok&&s.detail.startsWith("Synced "))){
+    try{
+      const {monitorForecast}=await import("./forecast-watch.ts");
+      await monitorForecast();
+      steps.push({name:"forecast_watch",ok:true,detail:"Dashboard forecast checked."});
+    }catch{
+      steps.push({name:"forecast_watch",ok:false,detail:"Forecast unavailable. Review the private finance dashboard."});
+    }
+  }
+
   // 2. Attention scan.
   try {
     const open = await runAttentionScan(settings);
