@@ -40,18 +40,21 @@ export function LensDetails({d,f,detail,inspect,exportReport,marginTarget}:{d:Sn
  const flags=(detail?.jobs??[]).filter(j=>!job||j.id===+job).flatMap(j=>j.flags.map(note=>({...j,note})));
  const warnings=over.length+below.length+flags.length+Number(!!slipping);
  const upcoming=d.moves.filter(m=>m.source==="QuickBooks"&&m.amount<0&&m.date&&m.date<=day(d.today,7));
+ const cashDates=new Map(f.events.map(m=>[m.id,m.date]));
  const kinds=[...new Set([...d.actuals,...(detail?.documents??[])].map(r=>r.kind))].sort();
  const sections=[
    {title:"Project costs by line",headers:["Project","Code / scope","Vendor","Client","Budget","Actual","Budget left"],rows:selected.map(l=>[l.job,l.division+" "+l.label,l.vendor,l.price,l.budget,l.actual,l.budget===null?null:l.budget-l.actual])},
-   {title:"Sales records (do not sum)",headers:["Date","Type","Number","Customer","Status","Amount","Open"],rows:docs.map(l=>[l.date,l.kind,l.number,l.customer,l.status,l.amount,l.open])},
+   {title:"Sales records (do not sum)",headers:["Record date","Due date","Type","Number","Customer","Status","Amount","Open"],rows:docs.map(l=>[l.date,l.due,l.kind,l.number,l.customer,l.status,l.amount,l.open])},
    {title:"Posted activity (do not sum)",headers:["Date","Type","Description","Amount","Review"],rows:posted.map(l=>[l.date,l.kind,l.label,l.amount,duplicate.has(l.id)?"Possible repeat":""])},
    {title:"Company results",headers:["Month","Revenue","Gross","Net","Net margin"],rows:months.map(m=>[m.month,m.income,m.gross,m.net,percent(m.net,m.income??0)])}
  ];
  return <>
   {!detail&&<p role="alert" className="cp-bad">QuickBooks line detail and income history are unavailable. Check the connection.</p>}
-  <details className="fl-expand"><summary>What needs attention <span>{money(d.overdue)} overdue · {upcoming.length} payments due soon</span></summary>
+  <details className="fl-expand"><summary>What needs attention <span>{money(d.overdue)} overdue · {upcoming.length} payments to check</span></summary>
     {d.overdue>0&&<a href="/admin/finance/customers">Check overdue invoices and when we expect payment</a>}
-    {upcoming.map(m=><p key={m.id}>{m.date} · {m.label} · {money(-m.amount)} {m.date<d.today?"past due":"due within seven days"}</p>)}
+    {upcoming.map(m=><p key={m.id}>{m.label} · {money(-m.amount)}
+      <small>{m.needsDate?"QuickBooks due date missing":"QuickBooks due date "+m.date+(m.date<d.today?" · past due":"")}
+        {" · "}{cashDates.has(m.id)?"Estimated payment "+cashDates.get(m.id):"Check payment timing"}</small></p>)}
     {slipping&&<p className="cp-bad">We kept less profit per dollar of sales than last month. Check if this month is still in progress.</p>}
     {!!duplicate.size&&<p>{duplicate.size} entries have the same name, date, amount and type. Check for repeats in the list below before making changes.</p>}
     {over.map(j=><button key={j.id} onClick={()=>inspect(j.id)}>{j.name} · {money(j.actual+j.committed-j.budget)} over budget after counting costs we agreed to pay</button>)}
@@ -99,7 +102,7 @@ export function LensDetails({d,f,detail,inspect,exportReport,marginTarget}:{d:Sn
       <label>Posted from<input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Through<input type="date" value={end} min={start} onChange={e=>through(e.target.value)}/></label>
     </div>
     {end&&end<start&&<p role="alert">Choose an end date on or after the start.</p>}
-    <small>Dates and types narrow the records below. A quote, invoice, payment and deposit may all show the same money. Count it once.</small>
+    <small>Dates and types narrow the records below. Due dates tell us when payment is owed. We use the posted payment to see when it happened. A quote, invoice, payment and deposit may all show the same money. Count it once.</small>
     <details className="cp-detail"><summary>Sales records · {docs.length}</summary>
      {docs.slice(0,limit).map(t=><div className="cp-line" key={t.id}><span>{t.customer} · {t.kind} {t.number} · {t.status}<small>{t.date} {t.due?" · Due "+t.due:""}{t.job?"":" · Check assignment"}</small>{t.link&&<a href={t.link} rel="noreferrer" target="_blank">QuickBooks</a>}</span><strong>{money(t.amount)}{t.open!==null&&<small>{money(t.open)} open</small>}</strong></div>)}
      {docs.length>limit&&<button onClick={()=>more(limit+30)}>More records</button>}

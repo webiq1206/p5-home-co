@@ -200,7 +200,17 @@ export async function readSources(): Promise<Snapshot> {
         const estimates=links.get(h.id)?.unique_job?(source?.estimates??[]).map(e=>({
             url:qboLink("Estimate",e.id)!,number:e.number??"",amount:cents(e.amount),status:e.status
         })):undefined;
-        return { estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        // Use one source of line status. A populated budget is not proof
+        // that the work is done. Local completion is an explicit job decision.
+        const localCosts=project.lines.map(l=>({
+            division:l.division,price:cents(l.price),budget:l.budget===null?null:cents(l.budget),
+            actual:cents(l.actual),committed:cents(l.committed),complete:l.progress==="complete"
+        }));
+        const costLines=project.books?.lines.filter(l=>l.docId&&l.lineId).map(l=>({
+            docId:l.docId,lineId:l.lineId,
+            division:l.division,price:l.price,budget:l.cost,actual:l.actual,committed:l.committed,complete:l.complete
+        }));
+        return { costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";

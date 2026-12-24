@@ -4,7 +4,7 @@ import {useEffect,useState} from "react";
 import {assumptions,day,money,month,views,type Book,type Forecast,type Move,type Snapshot,type Mode,type Scenario} from "./model.ts";
 import {cashWindow,percent,revenueGoal,type WindowUnit,type Tracker} from "./insights.ts";
 import {compareTracker} from "./actions.ts";
-import {incomeFor,receiptChecks} from "./income.ts";
+import {forecastAmountBasis,incomeFor,receiptChecks} from "./income.ts";
 import {FlowChart,stamp} from "./FlowChart.tsx";
 import {LensDetails,Stat,show} from "./LensDetails.tsx";
 import type {FinancialDetails} from "./sources.ts";
@@ -69,7 +69,11 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
    try{
     const {exportFinance}=await import("./reports.ts");
     await exportFinance(format,{name:sections[0]?.title==="Cash outlook"?name:"Financial detail",period:note,notes:[
-      "QuickBooks sync "+niceTime(d.sync)+". "+(provisional?"Some numbers still need a check.":"Forecast figures are estimates."),
+      "QuickBooks sync "+niceTime(d.sync)+"."+(provisional?" Some numbers still need a check.":""),
+      ...(sections[0]?.title==="Cash outlook"?[
+        "All cash dates are estimates, including dates based on QuickBooks due dates. Only payments posted in QuickBooks count as actual.",
+        "Contract prices can be fixed while individual lender draws and future costs are estimates. Open invoices and bills show outstanding amounts."
+      ]:[]),
       "Money in and out tracks cash. Profit depends on the work earned. We count bills before deposits each day. A negative balance means we need more cash.",
       ...(sheet&&sections[0]?.title==="Cash outlook"?["Tracker read "+niceTime(sheet.readAt)+". Money left includes changes in how much we set aside."]:[]),
       ...d.warnings,...f.errors,...f.issues.map(x=>x.title+" · "+x.detail)
@@ -80,8 +84,8 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
  function exportWindow(format:"pdf"|"xlsx"){
    if(!view)return;
    void exportReport(format,[
-    {title:"Cash outlook",headers:["From","Start","Money in","Money out","Set aside (+)","Tightest day","Least left","End"],rows:view.rows.map(r=>[r.date,r.opening,r.incoming,r.outgoing,r.opening+r.incoming-r.outgoing-r.cash,r.lowDate,r.low,r.cash])},
-    {title:"Schedule",headers:["Date","Project","Item","Category","Source","Status","Amount"],rows:view.rows.flatMap(r=>r.items.map(m=>[m.date,f.jobs.find(j=>j.id===m.job)?.name??"",m.label,m.kind,m.source,m.simulation?"What if":m.estimated?"Estimate":"Scheduled",m.amount]))}
+    {title:"Cash outlook",headers:["From","Start","Money in","Money out","Set aside (+)","Est. day with least cash","Least left","End"],rows:view.rows.map(r=>[r.date,r.opening,r.incoming,r.outgoing,r.opening+r.incoming-r.outgoing-r.cash,r.lowDate,r.low,r.cash])},
+    {title:"Schedule",headers:["Estimated cash date","Project","Item","Category","Source","Amount based on","Amount"],rows:view.rows.flatMap(r=>r.items.map(m=>[m.date,m.source==="Scenario job"?m.label:f.jobs.find(j=>j.id===m.job)?.name??"",m.label,m.kind,m.source,forecastAmountBasis(m),m.amount]))}
    ],unit+" · "+a+" to "+b);
  }
  const lowIndex=view?.rows.findIndex(r=>r.lowDate===view.low.date)??0;
@@ -93,6 +97,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
      <span><b>{name}</b><small>{stamp(a)} to {stamp(b)} · {sheet?"Left after set-asides":"Expected bank balance"}</small></span>
      <select aria-label="Group cash flow" value={unit} onChange={e=>{setUnit(e.target.value as WindowUnit);select(0)}}>{views.map(v=><option key={v}>{v}</option>)}</select>
    </div>
+   <small>Payment dates are estimates, even when a contract sets the price or QuickBooks shows a due date. Actual payments appear in posted QuickBooks activity.</small>
    {span==="Custom"&&<div className="fl-fields"><label>From<input type="date" min={first} max={last} value={start} onChange={e=>{from(e.target.value);select(0)}}/></label>
     <label>Through<input type="date" min={first} max={last} value={finish} onChange={e=>{until(e.target.value);select(0)}}/></label></div>}
    {sheet&&<div className="fl-alert"><b>Tracker only · read {niceTime(sheet.readAt)}</b>
@@ -103,7 +108,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
      <Stat title="Money in" n={view.incoming}/><Stat title="Money out" n={view.outgoing}/><Stat title="Money in minus out" n={view.net}/><Stat title="Left at the end" n={view.close}/>
     </div>
     <button className={"fl-low "+(view.low.low<(sheet?0:f.floor)?"fl-risk":"")} onClick={()=>select(lowIndex)}>
-     <span>{view.low.low<0?"Most extra cash needed":"Least money we’ll have"} · {stamp(view.low.date)}</span><strong>{money(Math.abs(view.low.low))} ›</strong>
+     <span>{view.low.low<0?"Most extra cash we may need":"Least money we may have"} · {stamp(view.low.date)}</span><strong>{money(Math.abs(view.low.low))} ›</strong>
     </button>
     <small>We count bills before deposits each day. {firstShort?
       "We may first run short on "+stamp(firstShort.date)+". We’d need "+money(-firstShort.low)+" more that day to cover bills.":
@@ -116,7 +121,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
       <div className="fl-stats"><Stat title="Money in" n={row.incoming}/><Stat title="Money out" n={row.outgoing}/><Stat title={row.low<0?"Most extra cash needed":"Least money left"} n={Math.abs(row.low)} note={stamp(row.lowDate)+" before deposits"}/><Stat title="Left at the end" n={row.cash}/></div>
       {sheet&&<small>Change in money set aside · {money(row.opening+row.incoming-row.outgoing-row.cash)}. A minus sign here means we freed up money.</small>}
       <details className="cp-detail" key={name+row.date+unit}><summary>{sheet?"See daily totals":"Review payments and move dates"} · {row.items.length}</summary>
-      {sheet?row.items.map(m=><div className="cp-line" key={m.id}><span>{m.date} · {m.label}</span><b>{money(m.amount)}</b></div>):items(row.items)}
+      {sheet?row.items.map(m=><div className="cp-line" key={m.id}><span>Estimated {m.date} · {m.label}</span><b>{money(m.amount)}</b></div>):items(row.items)}
       </details>
     </div>
     <details className="fl-expand"><summary>How much are we spending? <span>{money(view.week)} per week</span></summary>
@@ -127,9 +132,9 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
     {plan&&<details className="fl-expand"><summary>How much work do we need? <span>{goal?money(goal.breakEven)+" to cover costs":"Check the plan"}</span></summary>
       <p>This plan assumes our regular costs stay the same. {params.gross?"For every $100 in new work, we expect to keep "+money(Math.round(params.gross*100))+" after job costs.":"Check how much we keep after job costs."} Clients may pay later.</p>
       <div className="fl-stats"><Stat title="Expected client payments" n={plan.clientCash} note="Included in money in"/>
-        <Stat title="Earned sales" n={plan.earningsComplete?plan.revenue:null}/>
+        <Stat title="Estimated sales" n={plan.earningsComplete?plan.revenue:null}/>
         <Stat title="Gross profit" n={plan.earningsComplete?plan.profit:null} note={plan.earningsComplete?percent(plan.profit,plan.revenue):undefined}/>
-        <Stat title="Operating costs" n={plan.expenses}/>
+        <Stat title="Estimated operating costs" n={plan.expenses}/>
         <Stat title="Net profit" n={plan.earningsComplete?plan.net:null} note={plan.earningsComplete?percent(plan.net,plan.revenue):undefined}/></div>
       {!plan.earningsComplete&&<p className="cp-bad">We can show payments before we know the profit. Check job amounts and dates in <a href="#income">Income</a>.</p>}
       {checks.conditional>0&&<p>Across the full plan, {money(checks.conditional)} depends on work or payments you still need to confirm.</p>}

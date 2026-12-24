@@ -8,6 +8,8 @@ const cents=z.number().int().nonnegative().safe();
 const date=z.iso.date();
 const phase=z.enum(["base","lender","invoice","garage","house","change","planning"]);
 const row=z.strictObject({
+  issued:z.tuple([date,z.string().min(1),cents.positive()]).optional(),
+  lines:z.array(z.tuple([z.string(),cents,cents,cents,z.array(cents).min(1),z.string(),z.string()])).optional(),
   guide:z.strictObject({
     terms:z.string(),notes:z.array(z.string()),agreement:z.string().regex(/^[a-zA-Z0-9_-]*$/),
     labor:z.array(z.tuple([phase,cents])),
@@ -34,6 +36,9 @@ export function openSchedule(material:string,bytes=sealed):ProgressPlan{
   const data=schedule.parse(JSON.parse(gunzipSync(body,{maxOutputLength:500000}).toString("utf8")));
   if(new Set(data.jobs.map(j=>j.key)).size!==data.jobs.length)throw Error("Repeated project");
   for(const j of data.jobs){
+    const indices=(j.lines??[]).flatMap(l=>l[4]);
+    if(indices.some(i=>i>=j.costs.length)||indices.length!==new Set(indices).size)
+      throw Error("Check cost lines against the payment plan");
     const gross=j.draws.reduce((n,d)=>n+(d[4]==="change"?0:d[3]),0);
     const costs=j.costs.reduce((n,c)=>n+c[2],0);
     const credit=j.draws.reduce((n,d)=>n+d[3]-d[2],0);
@@ -191,27 +196,82 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   j.plannedReserve={start:p.held,entries:p.holds.map(([date,amount])=>({date,amount}))};
   const other=d.moves.filter(m=>m.job===job&&m.included&&m.amount<0&&m.kind!=="Bill"&&m.source!=="Job budget");
   const committed=Math.max(j.committed,-other.reduce((n,m)=>n+m.amount,0));
-  let absorbed=Math.max(0,j.actual-p.spent)+committed;
+  let baseline=p.spent;
+  if(p.issued){
+    const [when,vendor,amount]=p.issued;
+    const matches=[...d.actuals,...d.moves].filter(m=>m.job===job&&m.source==="QuickBooks"&&
+      ["BillPayment","Bill","Purchase"].includes(m.kind)&&m.date>=when&&m.amount===-amount&&
+      (m.party||m.label).toLowerCase().includes(vendor.toLowerCase()));
+    if(!matches.length){
+      // Already issued and included in the private cost baseline. A later
+      // unrelated charge must reduce its own allowance immediately.
+      baseline-=amount;
+      d.warnings.push(j.name+" · Check the "+vendor+" payment from "+when+" against the bank. Do not pay it again.");
+    }
+    if(matches.length>1)flag(j.name+" · Several possible matches for "+vendor+". Review the bank record.");
+  }
+  let absorbed=Math.max(0,j.actual-baseline)+committed;
   // A newly recorded vendor bill replaces the same future expense, even
   // when it belongs to a later stage. Never consume its bank payment twice.
   const matched=new Set<number>();
+  const residual=new Map<number,number>();
+  const cleared=new Set<number>();
+  const checked=new Set<number>();
+  // One budget line can cover several installments. Require a unique match
+  // in both directions, within this job, before releasing a completed line.
+  // A posted invoice, a date passing or reaching budget never closes a line.
+  const allocations=(p.lines??[]).map(([division,price,budget,spent,indices,docId,lineId])=>{
+    const direct=(j.costLines??[]).filter(l=>docId&&l.docId===docId&&l.lineId===lineId);
+    const local=(j.costLines??[]).filter(l=>!l.docId&&l.division===division&&l.budget===budget&&l.price===price);
+    const source=direct.length===1?direct[0]:undefined;
+    if(source&&(source.price!==price||source.budget!==null&&source.budget!==budget)){
+      flag(j.name+" · A QuickBooks estimate line changed. Check its price and remaining cost.");
+      return {indices,spent,line:undefined};
+    }
+    // The local budget controls completion. If the approved row has an
+    // explicit link to costs, use it only once, never add it to the local row.
+    const line=local.length===1?local[0]:source;
+    return {indices,spent,line};
+  });
+  for(const {indices,spent,line} of allocations){
+    if(!line||allocations.filter(a=>a.line===line).length!==1)continue;
+    const increase=Math.max(0,line.actual+line.committed-spent);
+    // A real overrun belongs to this line. Never use it to shrink a
+    // different trade's estimate. Outstanding bills remain in d.moves.
+    let reduction=Math.min(absorbed,increase);
+    absorbed-=reduction;
+    for(const i of [...indices].sort((a,b)=>p.costs[a][0].localeCompare(p.costs[b][0]))){
+      checked.add(i);
+      if(line.complete)cleared.add(i);
+      const planned=p.costs[i][2];
+      const debit=Math.min(planned,reduction);
+      reduction-=debit;
+      if(line.complete||planned===debit)matched.add(i);
+      else if(debit)residual.set(i,planned-debit);
+    }
+  }
+  if(j.costLines?.some(line=>line.complete&&!line.docId&&!allocations.some(a=>a.line===line)))
+    flag(j.name+" · Check completed lines without a matching payment schedule.");
+
+  if(cleared.size)j.notes.push("Completed work no longer uses a budget allowance. Unpaid bills and commitments remain.");
   const proofs=[...d.moves,...d.actuals].filter(m=>m.job===job&&m.source==="QuickBooks"&&m.amount<0&&
     (m.kind==="Bill"||m.kind==="Purchase order"||m.date>=asOf));
   for(const m of proofs){
     const value=-(m.faceAmount??m.amount);
     if(value>absorbed||value<=0)continue;
-    const candidates=p.costs.flatMap((c,i)=>c[2]===value&&!matched.has(i)?[i]:[]);
+    const candidates=p.costs.flatMap((c,i)=>c[2]===value&&!matched.has(i)&&!checked.has(i)?[i]:[]);
     const doc=m.document;
     const exact=doc?candidates.filter(i=>p.costs[i][1].split(/[^a-zA-Z0-9]+/).includes(doc)):[];
     const index=exact.length===1?exact[0]:candidates.length===1?candidates[0]:undefined;
     if(index!==undefined){matched.add(index);absorbed-=value}
   }
-  if(absorbed)flag(j.name+" · New costs reduce the earliest allowances. Check which work the payments covered.");
+  if(absorbed)d.warnings.push(j.name+" · New costs reduce the earliest allowances. Check which work the payments covered.");
   for(const [index,[date,label,amount,phase,ref]] of [...p.costs.entries()].sort((a,b)=>a[1][0].localeCompare(b[1][0]))){
     if(matched.has(index))continue;
-    const covered=Math.min(amount,absorbed);absorbed-=covered;
-    if(covered===amount)continue;
-    d.moves.push({id:"work:"+job+":"+ref.replace("!",":")+":"+index,job,label,date,amount:covered-amount,projection:projected(phase),
+    const estimate=residual.get(index)??amount;
+    const covered=Math.min(estimate,absorbed);absorbed-=covered;
+    if(covered===estimate)continue;
+    d.moves.push({id:"work:"+job+":"+ref.replace("!",":")+":"+index,job,label,date,amount:covered-estimate,projection:projected(phase),
       kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:phase});
   }
   if(absorbed>0)flag(j.name+" · Recorded costs exceed the remaining cost plan.");

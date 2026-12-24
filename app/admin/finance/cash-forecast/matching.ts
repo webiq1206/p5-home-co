@@ -8,6 +8,12 @@ export type CashMatch = {
 };
 export const protectedMove = (m: Move) => !!m.committed || m.source === "QuickBooks" || m.source === "Reserve hold";
 
+// A forecast can move a payment without rewriting the signed price.
+// Cost-plus work, proposals and hypothetical additions have no fixed draw.
+export const contractReceipt = (m: Move) => m.amount>0 && !m.optionalScope && !m.simulation &&
+    ((m.source==="Progress plan" && (m.progress?.phase==="base" || m.progress?.phase==="lender")) ||
+    (m.source==="Milestone" && m.kind==="Client payment"));
+
 const key = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const daysApart = (a: Move, b: Move) => Math.abs(Date.parse(a.date) - Date.parse(b.date)) / 86400000;
 const referencePattern = /(?:^|\s)(?:invoice|inv|bill)\b\.?\s*(?:no\.?\s*)?#?\s*([\w-]*\d[\w-]*)\s*$/i;

@@ -107,3 +107,38 @@ test("trial payments and costs have one project key, with overhead kept out and 
  assert.equal(full.pending.length,1);
  assert.equal(cashAmounts(full.rows).outgoing,50000);
 });
+
+test("moving a signed draw never changes its price in the operating plan",()=>{
+ const b=defaults(),d=progressSnapshot(snap,{asOf:today,jobs:[row]});
+ b.base.changes=[{id:"stage:1:1",date:"2031-03-24",skip:false,amount:20000}];
+ const f=plan(d,b,"Expected");
+ const cash=f.events.find(m=>m.id==="stage:1:1")!;
+ assert.equal(cash.date,"2031-03-24");
+ assert.equal(cash.amount,40000);
+ assert.ok(f.errors.some(e=>e.includes("contract amount")));
+ const whatIf=plan(d,b,"Expected",{...b.base,id:"price-test"});
+ assert.equal(whatIf.events.find(m=>m.id===cash.id)?.amount,20000);
+ assert.equal(d.moves.find(m=>m.id===cash.id)?.amount,40000);
+});
+test("a paid installment reduces its own cost line, completion retires that line and preserves the open bill",()=>{
+ const r:typeof row={...row,lines:[["03",24000,20000,0,[0],"91","2"],["03",36000,30000,0,[1],"91","3"]]};
+ const cost={division:"03",price:36000,budget:30000,actual:12000,committed:0,docId:"91",lineId:"3"};
+ const bill={...invoice,id:"bill:2",kind:"Bill",amount:-4000,faceAmount:-12000};
+ const step=(complete:boolean,actual=12000)=>run({...snap,moves:[bill],jobs:[{...job,actual,costLines:[{...cost,actual,complete}]}]},r);
+ const open=step(false);
+ assert.equal(open.events.find(e=>e.label==="Part 2")?.amount,-18000);
+ assert.equal(open.events.find(e=>e.label==="Part 1")?.amount,-20000);
+ const done=step(true);
+ assert.equal(done.events.some(e=>e.label==="Part 2"),false);
+ assert.equal(cashAmounts(done.events).outgoing,24000);
+ assert.equal(cashAmounts(step(false,45000).events).outgoing,24000);
+ assert.equal(cashAmounts(step(true,45000).events).outgoing,24000);
+});
+test("a reported payment still waiting for the bank never hides a separate new cost",()=>{
+ const r:typeof row={...row,issued:[today,"Vendor",15000],spent:25000};
+ const s={...snap,jobs:[{...job,actual:15000}]};
+ const open=run(s,r);
+ assert.equal(cashAmounts(open.events).outgoing,45000);
+ const posted=run({...s,jobs:[{...job,actual:30000}],actuals:[{...invoice,kind:"Purchase",party:"Vendor",amount:-15000}]},r);
+ assert.equal(cashAmounts(posted.events).outgoing,45000);
+});
