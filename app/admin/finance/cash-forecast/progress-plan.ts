@@ -105,6 +105,9 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   j.signed=true;
   j.progressBasis=p.mode;
   j.guide=p.guide;
+  if((p.mode==="bank"||p.mode==="advance")&&j.estimates&&
+      !j.estimates.some(e=>e.status!=="Pending"&&e.amount===p.contract))
+    flag(j.name+" · Check the accepted QuickBooks amount against this schedule.");
   // Progress billing consumes the gross draw. Cash is the smaller amount
   // due to P5 after prior credits or the lender's direct payments to trades.
   const billed=Math.max(0,j.contract+j.approved-j.unbilled,j.collected+Math.max(0,j.open,open));

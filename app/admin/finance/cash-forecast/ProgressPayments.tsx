@@ -56,6 +56,11 @@ function Terms({job}:{job:Job}){
     <div><dt>Invoiced and still owed</dt><dd>{money(job.open)}</dd></div>
     <div><dt>Still to bill on this contract</dt><dd>{money(job.unbilled)}</dd></div>
   </dl>
+  <div className="cp-actions">
+   {job.estimates?.map(e=><a key={e.url} href={e.url} target="_blank" rel="noreferrer">QuickBooks estimate {e.number&&"#"+e.number} · {e.status} · {money(e.amount)}</a>)}
+   <a href={"/admin/finance/projects/"+job.id+"?tab=lines"}>Review budget lines</a>
+   <a href={"/admin/finance/projects/"+job.id+"?tab=payments"}>Review invoices and milestones</a>
+  </div>
   {advance&&g&&<details>
    <summary>How the advance pays for planning</summary>
    <p>We already received this money. The estimated monthly statements use the advance without adding another deposit.</p>
@@ -109,6 +114,7 @@ export function ProgressPayments({f,items,goJobs}:{f:Forecast;items:(rows:Move[]
  const [all,setAll]=useState(true);
  const end=all?f.end:day(f.start,90);
  const {rows,jobs,pending,removed}=projectCash(f,end);
+ const outside=f.jobs.filter(j=>!jobs.some(g=>g.job?.id===j.id));
  const payments=rows.filter(m=>m.amount>0);
  const {conditional,difference}=breakdown(payments);
  return <section className="cp-panel pp" aria-labelledby="pp-title">
@@ -147,6 +153,10 @@ export function ProgressPayments({f,items,goJobs}:{f:Forecast;items:(rows:Move[]
     </details>;
    })}
   {!jobs.length&&<p>No scheduled project payments or costs. Review jobs and missing dates.</p>}
+  {!!outside.length&&<details className="pp-rest"><summary>Other jobs with no cash in this view · {outside.length}</summary>
+   <small>These jobs have no dated cash here. Open a job to check its status, costs and payment schedule.</small>
+   {outside.map(j=><div key={j.id}><a href={"/admin/finance/projects/"+j.id+"?tab=payments"}>{j.name} · {j.stage}</a></div>)}
+  </details>}
   <details className="pp-other"><summary>What counts in these totals?</summary>
    <p>Only money expected to enter or leave the P5 account for jobs. Check unlinked receipts before using these numbers. Company payroll, cards and overhead appear in the cash flow chart.</p>
    <Split rows={payments}/>

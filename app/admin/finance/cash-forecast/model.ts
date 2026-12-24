@@ -114,6 +114,7 @@ export type ProjectGuide = {
 };
 export type Job = {
     guide?:ProjectGuide;advanceBalance?:number;
+    estimates?:{url:string;number:string;amount:number;status:string}[];
     registryKey?:string; uniqueCustomer?:boolean;
     progressBasis?:"bank"|"advance"|"fixed"|"invoice";
     plannedReserve?:{start:number;entries:{date:string;amount:number}[]};

@@ -57,3 +57,11 @@
  .cp .pp .pp-total .pp-values b{font-size:1.12rem}
  .cp .pp .pp-basis{padding:12px}
 }
+.cp .pp .pp-basis details>summary::after{border:0;transform:none;width:auto;height:auto}
+.cp .pp .pp-basis details>summary{padding:10px}
+.cp .pp .pp-basis details[open]{padding:0 10px 10px}
+.cp .pp .pp-basis details[open]>summary{padding-inline:0}
+@media(min-width:541px) and (max-width:960px){
+ .cp .pp .pp-row>.pp-values,.cp .pp .pp-phases .pp-values{flex-basis:100%;text-align:left}
+ .cp .pp .pp-row>span:first-child{flex-basis:100%}
+}
