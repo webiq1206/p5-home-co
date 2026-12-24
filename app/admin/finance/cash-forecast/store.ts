@@ -1,6 +1,6 @@
 import {startingValues,startingPlan} from "./starting-plan.ts";
 import {stages} from "./projects.ts";
-import {budgetKinds,type OperatingBudget} from "./cost-rules.ts";
+import {budgetKinds,validPayday,type OperatingBudget} from "./cost-rules.ts";
 import {z} from "zod";
 import {query,transaction} from "../../../lib/db.ts";
 import {cadences,defaults,kinds,type Book,type Saved} from "./model.ts";
@@ -23,10 +23,10 @@ const scenario=z.strictObject({id,name,
   trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean(),amount:z.number().int().min(-100_000_000_000).max(100_000_000_000).refine(v=>v!==0).optional()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
 const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
 export const budgetSchema=z.strictObject({
-  annualFuel:cash.optional(),payFrequency:z.enum(["Weekly","Monthly"]).optional(),
+  annualFuel:cash.optional(),payFrequency:z.enum(["Weekly","Monthly","Semimonthly"]).optional(),
   start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,
   monthly:z.array(z.strictObject({kind:z.enum(budgetKinds),amount:cash})).length(budgetKinds.length-1)
-}).refine(v=>v.payday>=v.start && v.advertising>=v.start && v.monthly.every((m,i)=>m.kind===budgetKinds[i+1]));
+}).refine(v=>validPayday(v) && v.payday>=v.start && v.advertising>=v.start && v.monthly.every((m,i)=>m.kind===budgetKinds[i+1]));
 
 // An optional server-only starting plan. A saved P5 revision always wins.
 export function configuredBudget(value:string|undefined):OperatingBudget|undefined{
