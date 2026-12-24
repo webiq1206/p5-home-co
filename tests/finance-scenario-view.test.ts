@@ -23,3 +23,18 @@ test("Do not duplicate a draw or silently skip a project change when comparing",
  assert.equal(combinedView([draw,{...cost,overrun:10}]),undefined);
  assert.equal(canCombine({...cost,cancel:[1]}),false);
 });
+
+const entry={id:"part",label:"First half",kind:"Client payment",date:"2030-02-01",amount:50000,job:1,repeat:"Once" as const,end:"",estimated:true,included:false};
+const split={...draw,entries:[entry]};
+test("a split draw stays in the preview exactly once when another cost changes",()=>{
+ const mix=combinedView([cost,split]);
+ assert.deepEqual(mix?.changes,[...cost.changes,...split.changes]);
+ assert.deepEqual(mix?.entries,[entry]);
+ assert.notEqual(mix?.entries[0],entry);
+});
+test("overlapping payment dates, repeated entries and duplicate splits stay separate",()=>{
+ assert.equal(combinedView([split,draw]),undefined);
+ assert.equal(combinedView([split,{...cost,entries:[{...entry,id:"copy"}]}]),undefined);
+ assert.equal(combinedView([split,{...cost,changes:[{id:"part",skip:true,date:""}]}]),undefined);
+ assert.equal(combinedView([cost,{...draw,entries:[{...entry,repeat:"Monthly"}]}]),undefined);
+});
