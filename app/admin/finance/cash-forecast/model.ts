@@ -3,7 +3,7 @@ import { contractReceipt, protectedMove, reconcileMoves } from "./matching.ts";
 import {validDay} from "../margins/model.ts";
 import {classifyJobs, collectIssues, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
-import { budgetTotal, monthlyBudget, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
+import { budgetTotal, monthlyBudget, twiceMonthlyPay, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
 export const cents = (dollars: number | string) => Math.round(Number(dollars) * 100);
 export const money = (value: number) => ((value===0?0:value) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 export const day = (s: string, n = 0) => new Date(Date.parse(s + "T00:00:00Z") + 86400000 * n).toISOString().slice(0, 10);
@@ -521,6 +521,17 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                 // owner bank note. The opening balance includes posted withdrawals.
                 const paid=(d.ownerPayPosted??[]).filter(x=>x.date.slice(0,7)===key && x.date<=start && x.date>=active.start);
                 let scheduled=covered+(active.payFrequency==="Monthly"?paid.reduce((n,x)=>n+x.amount,0):0);
+                if(active.payFrequency==="Semimonthly"){
+                    for(const {date,amount} of twiceMonthlyPay(active,key)){
+                        if(date<cursor||date>finish)continue;
+                        const posted=paid.filter(x=>x.date===date).reduce((n,x)=>n+x.amount,0);
+                        const unpaid=Math.max(0,amount-posted);
+                        const due=Math.max(0,unpaid-scheduled);
+                        scheduled=Math.max(0,scheduled-unpaid);
+                        if(due)push(fixed(date,-due,"Owner pay · 1st and 15th · combined","Owner pay","payday:"+date));
+                    }
+                    continue;
+                }
                 const monthly = active.payFrequency === "Monthly";
                 const periods = monthly ? 12 : 52;
                 const first = monthly ? Math.floor(monthsUntil(active.payday, cursor)) : Math.ceil(between(active.payday, cursor) / 7);

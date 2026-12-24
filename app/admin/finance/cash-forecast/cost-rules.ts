@@ -62,7 +62,7 @@ export function splitExpenses(accounts:{group:string;name:string;monthly:number}
 export const budgetKinds=["Owner pay","Payroll tax","Advertising","Content","Debt service","Vehicle","Insurance","Subscription","Accounting","Licenses","Contingency"] as const;
 export type OperatingBudget={
   annualFuel?:number;
-  payFrequency?:"Weekly"|"Monthly";
+  payFrequency?:"Weekly"|"Monthly"|"Semimonthly";
   start:string;
   payday:string;
   advertising:string;
@@ -70,6 +70,20 @@ export type OperatingBudget={
   monthly:Allowance[];
 };
 export type ActualMonth={month:string;lines:{kind:string;name:string;amount:number}[]};
+export const validPayday=(b:Pick<OperatingBudget,"payFrequency"|"payday">)=>
+  b.payFrequency!=="Semimonthly" || /-(01|15)$/.test(b.payday);
+
+// Count from the actual first payday so the 24th check always completes a
+// full year, even on a partial forecast or across a calendar year boundary.
+export function twiceMonthlyPay(b:OperatingBudget,key:string) {
+  const index=(Number(key.slice(0,4))-Number(b.payday.slice(0,4)))*12+Number(key.slice(5,7))-Number(b.payday.slice(5,7));
+  const first=index*2-(b.payday.endsWith("-15")?1:0);
+  const paid=(n:number)=>Math.round(b.annual*n/24);
+  return ["01","15"].flatMap((suffix,slot)=>{
+    const i=first+slot;
+    return i<0?[]:[{date:key+"-"+suffix,amount:paid(i+1)-paid(i)}];
+  });
+}
 export function monthlyBudget(b:OperatingBudget,key=b.start.slice(0,7)) {
   const index=(Number(key.slice(0,4))-Number(b.start.slice(0,4)))*12+Number(key.slice(5,7))-Number(b.start.slice(5,7));
   const share=(n:number)=>Math.round((index+1)*n/12)-Math.round(index*n/12);
