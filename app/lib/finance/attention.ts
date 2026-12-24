@@ -605,7 +605,10 @@ export async function scanProjectMoney(settings: FinanceSettings): Promise<void>
 
 }
 
-export async function runAttentionScan(settings: FinanceSettings): Promise<number> {
+export async function runAttentionScan(
+  settings: FinanceSettings,
+  projectScan: "best-effort" | "required" | "skip" = "best-effort",
+): Promise<number> {
   const today = new Date();
   await scanVendorDocuments(today, settings);
   await scanLienWaivers();
@@ -617,7 +620,10 @@ export async function runAttentionScan(settings: FinanceSettings): Promise<numbe
   await scanPortalSubmissions();
   await scanStuckDraws(today);
   await scanAssetsAndDebt(today);
-  await scanProjectMoney(settings).catch(error=>console.error("Job alert scan failed",error));
+  if (projectScan === "required") await scanProjectMoney(settings);
+  if (projectScan === "best-effort") {
+    await scanProjectMoney(settings).catch(error=>console.error("Job alert scan failed",error));
+  }
   const row = await query<{ n: string }>(
     `SELECT COUNT(*)::text AS n FROM attention_item WHERE resolved_at IS NULL`,
   );

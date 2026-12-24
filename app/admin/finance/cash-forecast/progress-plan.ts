@@ -1,0 +1,180 @@
+import {createDecipheriv,hkdfSync} from "node:crypto";
+import {gunzipSync} from "node:zlib";
+import {z} from "zod";
+import {sealed} from "./progress-sealed.ts";
+import type {Job,Snapshot} from "./model.ts";
+
+const cents=z.number().int().nonnegative().safe();
+const date=z.iso.date();
+const phase=z.enum(["base","lender","invoice","garage","house","change","planning"]);
+const row=z.strictObject({
+  key:z.string().min(1),mode:z.enum(["fixed","bank","advance","invoice"]),invoice:z.string(),
+  contract:cents.positive(),received:cents,budget:cents,spent:cents,held:cents,
+  draws:z.array(z.tuple([date,z.string(),cents.positive(),cents.positive(),phase,z.string(),z.string()])).min(1),
+  costs:z.array(z.tuple([date,z.string(),cents.positive(),phase,z.string()])),
+  holds:z.array(z.tuple([date,z.number().int(),z.string()]))
+});
+const schedule=z.strictObject({asOf:date,jobs:z.array(row).min(1)});
+export type ProgressPlan=z.infer<typeof schedule>;
+type ScheduleRow=z.infer<typeof row>;
+
+// The deployment bundle has no plaintext business data. Use the private
+// starting file's random material only on the server, never in a client prop.
+export function openSchedule(material:string,bytes=sealed):ProgressPlan{
+  const encrypted=Buffer.from(bytes,"base64");
+  const key=hkdfSync("sha256",Buffer.from(material,"hex"),encrypted.subarray(0,32),"P5 project cash schedule v1",32);
+  const decode=createDecipheriv("aes-256-gcm",Buffer.from(key),encrypted.subarray(32,44));
+  decode.setAuthTag(encrypted.subarray(-16));
+  const body=Buffer.concat([decode.update(encrypted.subarray(44,-16)),decode.final()]);
+  const data=schedule.parse(JSON.parse(gunzipSync(body,{maxOutputLength:500000}).toString("utf8")));
+  if(new Set(data.jobs.map(j=>j.key)).size!==data.jobs.length)throw Error("Repeated project");
+  for(const j of data.jobs){
+    const gross=j.draws.reduce((n,d)=>n+(d[4]==="change"?0:d[3]),0);
+    if(j.draws.some(d=>d[2]>d[3])||new Set(j.draws.map(d=>d[5])).size!==j.draws.length||
+        (j.mode!=="advance"&&gross!==j.contract-j.received)||
+        (j.mode==="bank"&&j.contract-j.draws.reduce((n,d)=>n+d[2],0)+j.holds.reduce((n,h)=>n+h[1],0)!==j.budget))
+        throw Error("Check project draw totals");
+  }
+  return data;
+}
+
+const projected=(phase:string)=>phase==="invoice"?"Expected invoice date":phase==="change"?"Pending approval":
+  phase==="lender"?"Estimated timing":phase==="garage"||phase==="house"?"Estimated construction":"Expected";
+const numberOf=(ref:string)=>ref.split("!").at(-1)!;
+export function progressSnapshot(input:Snapshot,plan:ProgressPlan):Snapshot{
+  const d={...input,jobs:input.jobs.map(j=>({...j,notes:[...j.notes]})),moves:input.moves.map(m=>({...m})),warnings:[...input.warnings],progressDate:plan.asOf,progressFailed:false};
+  const flag=(s:string)=>{d.progressFailed=true;d.warnings.push(s)};
+  for(const p of plan.jobs){
+    const rows=d.jobs.filter(j=>j.registryKey===p.key);
+    if(rows.length!==1){flag(p.key+" · Match this payment schedule to one project.");continue}
+    const j:Job=rows[0];
+    if(["Closed","Warranty","Cancelled"].includes(j.status))continue;
+    if(j.status!=="Active"||j.contract!==p.contract||j.uniqueCustomer===false){
+      flag(j.name+" · Project status, price or customer link changed. Review the payment plan.");continue
+    }
+    const job=j.id;
+    const invoices=d.moves.filter(m=>m.job===job&&m.source==="QuickBooks"&&m.kind==="Invoice"&&m.amount>0);
+    const invoiceTotal=invoices.reduce((s,m)=>s+m.amount,0);
+    if(p.mode==="invoice"){
+      const exact=invoices.filter(m=>m.document===p.invoice);
+      if(exact.length===1){
+        const m=exact[0], draw=p.draws[0];
+        if(m.amount>draw[2])flag(j.name+" · Invoice amount changed. Check the collection date.");
+        if(!m.date||m.date<=plan.asOf)m.date=draw[0];
+        m.projection=projected("invoice");
+        m.progress={gross:m.amount,direct:0,credit:0,condition:draw[6],phase:"invoice",ref:draw[5]};
+      }else if(j.collected<p.contract)flag(j.name+" · Check the open invoice and customer link.");
+      // Invoiced jobs never get a second placeholder receipt.
+      if(!exact.length&&j.collected>=p.contract&&!p.costs.length)continue;
+    }
+    applyProject(d,j,p,plan.asOf,invoiceTotal,flag);
+  }
+  return d;
+}
+
+function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,flag:(s:string)=>void){
+  const job=j.id;
+  const additions=p.draws.filter(a=>a[4]==="change").reduce((n,a)=>n+a[3],0);
+  const changed=!!j.approved && j.approved!==additions;
+  if(changed)flag(j.name+" · Approved changes differ from the plan. Check the new amounts.");
+  const old=d.moves.filter(m=>m.job===job&&(m.kind==="Lender draw"||["Milestone","Invoice note","Job budget"].includes(m.source)));
+  // Replace a provisional schedule, never a posted invoice, bill or payment.
+  d.moves=d.moves.filter(m=>!old.includes(m)||m.committed||m.source==="QuickBooks");
+  j.capped=0;
+  j.notes=j.notes.filter(t=>t!=="Undated costs spread over 13 weeks.");
+  const start=p.mode==="advance"?p.draws[0][0]:p.mode==="bank"?p.draws[0][0]:asOf;
+  const finish=[...p.draws,...p.costs].map(a=>a[0]).sort().at(-1)!;
+  j.start=j.start||start;j.finish=j.finish||finish;
+  j.stage=j.start>d.today?"Upcoming":"Active";
+  j.signed=true;
+  j.progressBasis=p.mode;
+  // Progress billing consumes the gross draw. Cash is the smaller amount
+  // due to P5 after prior credits or the lender's direct payments to trades.
+  const billed=Math.max(0,j.contract+j.approved-j.unbilled,j.collected+Math.max(0,j.open,open));
+  if(billed<p.received)flag(j.name+" · Check the payments already received against QuickBooks.");
+  let used=Math.max(0,billed-p.received);
+  // If a later draw gets invoiced out of order, use the invoice identity
+  // and a unique face value before reducing any earlier draw. Do not assign
+  // an ambiguous partial bill to a specific stage without a warning.
+  const openDraws=new Set<string>();
+  for(const item of d.moves.filter(m=>m.job===job&&m.source==="QuickBooks"&&m.kind==="Invoice"&&!!m.faceAmount)){
+    const exact=p.draws.filter(a=>a[2]===item.faceAmount||a[3]===item.faceAmount);
+    if(exact.length!==1||openDraws.has(exact[0][5])||used<item.faceAmount!)continue;
+    const [date,,cash,gross,phase,ref,condition]=exact[0];
+    if(p.mode==="invoice")continue;
+    openDraws.add(ref);
+    used-=item.faceAmount!;
+    if(!item.date)item.date=date;
+    item.projection="Expected invoice date";
+    // Keep the open invoice face amount in the ledger. Its forecast share
+    // may be lower if a lender is paying vendors or a credit is outstanding.
+    const net=Math.min(item.amount,cash);
+    if(item.amount>net){
+      flag(j.name+" · Confirm the cash due on this split invoice. The plan includes only P5’s share.");
+      item.amount=net;
+    }
+    item.progress={phase:"invoice",gross:net,direct:0,credit:0,ref,condition};
+    if(gross!==cash)item.progress.condition="Verify lender payments and credits. "+condition;
+    if(phase==="change"&&!j.approved)flag(j.name+" · Check the invoiced change against the contract.");
+  }
+  const advance=p.mode==="advance";
+  const bank=p.mode==="bank";
+  const published=new Set<string>();
+  if(p.mode!=="invoice")for(const [date,label,cash,gross,phase,ref,condition] of p.draws){
+    const proposal=phase==="change"&&(!j.approved||changed);
+    const separate=advance||proposal;
+    // A new invoice may cover a proposed change before the written approval
+    // reaches the project registry. Suppress overlapping cash until checked.
+    if(openDraws.has(ref)||(proposal&&changed))continue;
+    const progressAmount=advance?cash:gross;
+    const consumed=Math.min(used,progressAmount);
+    used-=consumed;
+    if(consumed===progressAmount)continue;
+    // Without a remittance breakdown assume P5's share was billed first.
+    const amount=Math.max(0,cash-consumed);
+    if(consumed&&cash!==gross)flag(j.name+" · Check the split of the partially billed draw.");
+    if(!amount)continue;
+    const grossLeft=gross-consumed;
+    const direct=bank?grossLeft-amount:0, credit=advance?grossLeft-amount:0;
+    const candidates=old.filter(m=>m.amount===gross&&m.source==="Milestone"&&m.date>asOf);
+    const override=candidates.length===1&&p.draws.filter(a=>a[3]===gross).length===1?candidates[0]:undefined;
+    if(override)published.add(override.id);
+    const mode=phase==="change"&&!proposal?"base":phase;
+    d.moves.push({id:"stage:"+job+":"+numberOf(ref),label,amount,job,kind:"Client payment",source:"Progress plan",
+      estimated:true,date:override?.date||date,projection:projected(mode),optionalScope:separate,
+      progress:{phase:mode,ref,condition,gross:grossLeft,direct,credit}});
+  }
+  if(p.mode!=="invoice"&&used>0)flag(j.name+" · Billing exceeds planned draws. Check any extras.");
+  if(old.some(m=>m.source==="Milestone"&&m.date>asOf&&m.amount>0&&!published.has(m.id)&&
+    !p.draws.some(a=>a[3]===m.amount||a[2]===m.amount)))
+    flag(j.name+" · A saved milestone differs from the draw plan. Review the calendar before relying on it.");
+  if(bank){
+    // The loan comes through in stages. A payment to a subcontractor never
+    // enters the builder's checking account and never leaves it again.
+    j.notes.push("The lender is expected to pay trades directly. Confirm the split with the bank.");
+    if(!j.incomePlan&&j.actual===0&&j.earned===0&&(!j.budget||j.budget===p.budget)){
+      j.incomePlan={revenue:p.contract,cost:p.budget,office:0};
+      j.incomeIssue="Estimated using the project tracker. Confirm the bank draw schedule and office costs.";
+    }
+    if(j.budget&&j.budget!==p.budget)flag(j.name+" · Cost budget changed. Review lender payments.");
+  }
+  if(advance){
+    j.incomePlan=null;j.incomeIssue="Preconstruction is billed at cost plus a fee. Future construction prices still need approval.";
+    j.notes.push("The advance was received earlier. Its remaining credit reduces the opening construction payment once.");
+  }
+  if(p.mode==="invoice"&&j.budget&&j.budget!==p.budget)flag(j.name+" · Cost totals differ from the planning allowance.");
+  // Gross budget and open bank disbursements are different. Funds retained
+  // for a job are tracked separately from draws and vendor payments.
+  j.plannedReserve={start:p.held,entries:p.holds.map(([date,amount])=>({date,amount}))};
+  const other=d.moves.filter(m=>m.job===job&&m.included&&m.amount<0&&m.kind!=="Bill"&&m.source!=="Job budget");
+  const committed=Math.max(j.committed,-other.reduce((n,m)=>n+m.amount,0));
+  let absorbed=Math.max(0,j.actual-p.spent)+committed;
+  if(bank&&absorbed)flag(j.name+" · Check whether reported costs were paid by P5 or the lender.");
+  for(const [index,[date,label,amount,phase,ref]] of p.costs.entries()){
+    const covered=Math.min(amount,absorbed);absorbed-=covered;
+    if(covered===amount)continue;
+    d.moves.push({id:"work:"+job+":"+ref.replace("!",":")+":"+index,job,label,date,amount:covered-amount,projection:projected(phase),
+      kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:phase});
+  }
+  if(absorbed>0&&!bank)flag(j.name+" · Recorded costs exceed the remaining cost plan.");
+}

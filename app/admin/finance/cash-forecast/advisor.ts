@@ -1,6 +1,6 @@
 import {validDay} from "../margins/model.ts";
 import {assumptions, day, money, month, plan, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
-import {incomeFor} from "./income.ts";
+import {incomeFor,receiptChecks} from "./income.ts";
 import {revenueGoal} from "./insights.ts";
 import {protectedMove} from "./matching.ts";
 
@@ -39,6 +39,8 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     const kind=input.kind,start=input.start??d.today;
     const checks=new Set<string>(),calculations:string[]=[],actions:string[]=[];
     const warn=(s:string)=>checks.add(s);
+    if(expected.incompleteReceipts)warn("Some payments are missing. Check the project schedule before relying on these numbers.");
+    if(expected.conditionalReceipts)warn("Some payments depend on approvals or bank draws. Confirm them before committing money.");
     const amount=input.amount??0;
     const today=d.today;
     const duration=input.days??0;
@@ -164,13 +166,22 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
 
     const projected=incomeFor(expected,scenario,today,firstYear,"Expected",book.rules);
     for(const issue of projected.issues)warn(issue);
+    const coverage=receiptChecks(expected);
+    if(coverage.incomplete)warn("Some project payments are missing or need a date. Check Income.");
+    if(coverage.conditional)warn(fmt(coverage.conditional)+" of the full forecast depends on work or payments still to be confirmed.");
+    const missingWork=projected.missingEarnings.length>0||coverage.incomplete||coverage.conditional>0;
+    const incomplete=missingWork||!projected.earningsComplete;
+    if(incomplete){
+        warn("Check the job schedule and costs before relying on profit or extra spending.");
+        actions.push("Open Income to check job payments, dates and missing costs before setting a sales goal.");
+    }
     const overheadDelta=kind==="hire"||kind==="marketing"||kind==="overhead"?yearChange:0;
     const expenses=Math.max(0,projected.expenses+overheadDelta);
     const net=projected.net-overheadDelta;
     const margin=parameters.gross>0&&parameters.gross<=100?parameters.gross:null;
-    const goal=margin?revenueGoal(expenses,margin,targetPct,projected.revenue,net):null;
+    const goal=margin&&!missingWork?revenueGoal(expenses,margin,targetPct,projected.revenue,net):null;
     const annualTarget=!problem&&amount>0&&(kind==="profit"||kind==="revenue");
-    const additionalSales=annualTarget?
+    const additionalSales=missingWork?null:annualTarget?
         kind==="revenue"?Math.max(0,amount-projected.revenue):
         margin?Math.ceil(Math.max(0,amount-net)*100/margin):null:goal?.additional??null;
     const annualAds=book.budget?.monthly.find(r=>r.kind==="Advertising")?.amount??d.overhead?.find(r=>r.kind==="Advertising")?.amount??Math.round(baseAds/12);
@@ -182,12 +193,12 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         if(kind==="hire"){
             calculations.push(fmt(amount)+" in pay plus "+burden+"% employer costs gives "+fmt(annual)+" a year. Set aside about "+fmt(Math.round(annual/12))+" monthly from "+start+".");
             if(input.burden===undefined)warn("Only base pay is included. Confirm payroll taxes, benefits and other employer costs.");
-            if(margin)calculations.push("Covering this hire requires about "+fmt(Math.ceil(annual*100/margin))+" in extra sales a year if we keep "+margin+"% after job costs.");
+            if(margin&&!incomplete)calculations.push("Covering this hire requires about "+fmt(Math.ceil(annual*100/margin))+" in extra sales a year if we keep "+margin+"% after job costs.");
             actions.push("Verify payroll dates, benefits and new signed work before making an offer.");
         }else if(kind==="marketing"){
             calculations.push("Replace planned company advertising with "+fmt(amount)+" every month from "+start+". Existing commitments stay. No new leads or sales are assumed.");
             if(book.rules.burn!==null||!book.budget&&!d.overhead?.length)warn("Check if ads are already part of the monthly budget.");
-            if(margin&&amount>annualAds)calculations.push("The increase needs "+fmt(Math.ceil((amount-annualAds)*100/margin))+" in extra sales a month if we keep "+margin+"% after job costs.");
+            if(margin&&!incomplete&&amount>annualAds)calculations.push("The increase needs "+fmt(Math.ceil((amount-annualAds)*100/margin))+" in extra sales a month if we keep "+margin+"% after job costs.");
             actions.push("Check the profit on signed jobs that came from these ads before spending more.");
         }else if(kind==="overhead")calculations.push("Add "+fmt(amount)+" monthly from "+start+". No existing bill is removed.");
         else if(kind==="delay"){
@@ -217,12 +228,15 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     calculations.push("In the next 90 days, "+tightest(near)+". If things go worse over 24 months, "+tightest(stress)+".");
     if(due.length||kind==="vendors")calculations.push(fmt(dueAmount)+" in bills and orders is due by "+day(today,6)+", including past due balances. Open bills total "+fmt(d.ap)+".");
     if(kind==="revenue"||kind==="profit"||kind==="priorities"){
-        calculations.push("Over the next 12 months, we expect sales of "+fmt(projected.revenue)+", operating expenses "+fmt(expenses)+" and net income "+fmt(net)+".");
-        if(margin&&goal){
+        if(incomplete){
+            calculations.push("The next 12 months include "+fmt(projected.projectCash)+" in scheduled job payments and "+fmt(expenses)+" in operating costs. We need more details to estimate sales and profit.");
+            if(projected.unassignedCash)calculations.push(fmt(projected.unassignedCash)+" in other customer payments still needs a job. This is included in money in.");
+        }else calculations.push("Over the next 12 months, we expect sales of "+fmt(projected.revenue)+", operating expenses "+fmt(expenses)+" and net income "+fmt(net)+".");
+        if(!incomplete&&margin&&goal){
             calculations.push("To cover our regular costs, divide "+fmt(expenses)+" by the "+margin+"% we keep after job costs. This assumes our regular costs stay the same.");
             const objective=annualTarget?fmt(amount)+" annual "+(kind==="profit"?"net income":"revenue"):targetPct+"% net margin";
             calculations.push(additionalSales===null?"We’d have to keep more after job costs to reach "+objective+".":fmt(additionalSales)+" additional sales to reach "+objective+". Clients may pay after we finish the work.");
-        }else warn("Check how much we keep after job costs before setting a sales goal.");
+        }else if(!incomplete)warn("Check how much we keep after job costs before setting a sales goal.");
     }
     if(due.length)actions.push("Check "+due.length+(due.length===1?" payment totaling ":" payments totaling ")+fmt(dueAmount)+" through "+day(today,6)+" against due dates and amounts already paid.");
     if(kind==="vendors"){
@@ -247,7 +261,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
             const increase=[...changes].filter(([,amount])=>amount>0).sort((a,b)=>b[1]-a[1])[0];
             if(increase)actions.push("Inspect "+increase[0]+" first among operating costs. It rose "+fmt(increase[1])+" in "+latest.month+". Separate one-time charges from recurring increases.");
         }
-        if(kind==="profit"&&additionalSales&&net<0)actions.push("Check the "+fmt(-net)+" projected operating loss against unpriced work and cash-only payments before setting a sales target.");
+        if(!incomplete&&kind==="profit"&&additionalSales&&net<0)actions.push("Check the "+fmt(-net)+" projected operating loss against unpriced work and cash-only payments before setting a sales target.");
     }
     if(d.overdue)actions.push("Follow up on "+fmt(d.overdue)+" of overdue invoices. Confirm when funds will clear.");
     if(expected.pending.length)actions.push("Resolve "+expected.pending.length+" undated or potentially duplicated entries before relying on future receipts.");
@@ -265,6 +279,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     if((kind==="spend"||kind==="distribute")&&safeSpend!==null)
         calculations.push("We check what’s free to spend today. Then we check what stays above our goal over 24 months, even if things go worse. We use the smaller amount.");
     const recommendation=problem||(
+        incomplete?"Wait before committing extra money. Check the payments and job costs in Income. These cash figures are estimates.":
         full.low<0?"Hold off on extra spending. Over the next 24 months, "+tightest(full)+" before deposits.":
         full.gap>0?"We could pay the bills in this plan but fall "+fmt(full.gap)+" below our savings and tax goal on "+full.lowDate+". Hold off on extra spending.":
         stress.low<0?"Keep money available. If things go worse, "+tightest(stress)+" before deposits.":

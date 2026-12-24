@@ -8,6 +8,7 @@ import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
+import {ProgressPayments} from "./ProgressPayments.tsx";
 import {protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
 import {savePlan,checkBalanceSheet,checkRecurringCosts,restoreRevision,refreshBooks} from "./actions.ts";
@@ -87,6 +88,7 @@ function Timing({m,change,job,previous}:{m:Move;previous?:number;job?:string;cha
  return <details className="cp-detail"><summary><span className="cp-line"><span>{m.label}<small>{date(m.date,true)} · {m.source}{m.retimed?" · date edited":m.needsDate?" · check date":m.estimated?" · estimate":m.source==="QuickBooks"?" · open balance":""}{job?" · "+job:""}</small></span><b>{money(m.amount)}</b></span></summary>
  {m.source==="Invoice note"&&<a href={"/admin/finance/projects/"+m.job+"?tab=payments"}>Record signed milestones</a>}
  {m.link&&<a href={m.link} target="_blank" rel="noreferrer">View in QuickBooks</a>}
+ {m.progress&&<p>{m.progress.condition} · {m.progress.ref}</p>}
  <p>{m.kind} · {m.invoiceOn?"Invoice "+date(m.invoiceOn,true)+" · ":""}{m.original?"Source date "+date(m.original,true):"No source date"}. Timing edits affect this plan only.</p>
  <label>Planned date<input type="date" value={v} min="2000-01-01" max="2100-12-31" onChange={a=>set(a.target.value)}/></label>
  {!fixed&&<label>Override amount for this occurrence ($)<input inputMode="decimal" value={amount} placeholder={String(Math.abs(previous??m.baseAmount??m.amount)/100)} onChange={e=>adjust(e.target.value)}/></label>}
@@ -213,6 +215,8 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  const r=book.rules,a=assumptions(d,r,book.budget,book.decisions);
  const checks=useMemo(()=>gaps(f),[f]);
  const problems=[...d.warnings,...f.errors,...checks];
+ if(f.incompleteReceipts)problems.push("Some customer payments are missing dates or need a check. The cash forecast is partial.");
+ if(f.conditionalReceipts)problems.push("Some draws depend on permits, a lender or unsigned work. Check each stage before committing funds.");
  if(!detail?.months.length)problems.push("Check QuickBooks profit and loss history.");
  if(detail?.jobs.some(j=>j.flags.length>0))problems.push("Review differences in Projects and QuickBooks detail.");
  if(!book.budget)problems.push("No monthly operating plan is loaded. Set the budget in Costs.");
@@ -380,13 +384,14 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  {tab==="Overview"&&<SourceCheck d={d} f={f}/>}
  {tab==="Overview"&&provisional&&<small className="cf-source cp-bad" role="status">{!d.fresh?"QuickBooks needs a refresh. ":"Some numbers need a check. "}Wait before spending extra money. <a href="#cf-review">Review checks</a></small>}
  {tab==="Overview"&&<>
+ <ProgressPayments f={f} items={items} goJobs={()=>{go("Jobs");window.scrollTo(0,0)}}/>
  <section className="cp-hero"><div><small>Money in the bank</small><strong>{d.sync&&d.accounts.length?money(d.bank):"Unavailable"}</strong><small>Based on QuickBooks</small></div>
  <div><small>Left after money set aside</small><strong>{d.sync&&d.accounts.length?money(f.free):"Unavailable"}</strong><small>More job costs may come later</small></div>
- <div><small>How long cash lasts</small><strong>{!d.fresh||!a.burn?"Incomplete":runway(f)}</strong><small>{provisional?"Estimate · known items only":f.zero?"Depleted "+date(f.zero,true):"Through "+date(f.end,true)}</small></div>
- <div><small>First day below our goal</small><strong>{f.breach?date(f.breach,true):"None in view"}</strong><small>{money(f.floor)} savings and taxes</small></div></section>
+ <div><small>How long cash lasts</small><strong>{!d.fresh||!a.burn||f.incompleteReceipts?"Check payments":runway(f)}</strong><small>{provisional?"Estimate · known items only":f.zero?"Depleted "+date(f.zero,true):"Through "+date(f.end,true)}</small></div>
+ <div><small>First day below our goal</small><strong>{f.incompleteReceipts?"Check payments":f.breach?date(f.breach,true):"None in view"}</strong><small>{money(f.floor)} savings and taxes</small></div></section>
  {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#book-review">See details</a></p>}
  <BookReview data={reviews} d={d} locked={!!scenario||dirty||checking||busy||!!editor||mode!=="Expected"}/>
- <p className="cp-line"><b>First day we may be short on bills</b><span>{d.sync&&d.accounts.length?(shortDay?date(shortDay.date,true)+" · "+money(-shortDay.low)+" short before deposits":"None in this plan"):"Check bank balances first"}</span></p>
+ <p className="cp-line"><b>First day we may be short on bills</b><span>{f.incompleteReceipts?"Check payment dates first":d.sync&&d.accounts.length?(shortDay?date(shortDay.date,true)+" · "+money(-shortDay.low)+" short before deposits":"None in this plan"):"Check bank balances first"}</span></p>
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={provisional} />
  <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={provisional}/>
  <div id="cf-review" className="cf-target">
@@ -398,6 +403,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  </div>
  <button className="cp-line cp-cost-link" onClick={()=>go("Costs")}><span>Review costs · 30 days<small>{checks.length?"Check missing schedules and budgets":"Company and job expenses"}</small></span><b>{money(-sum(f.events.filter(m=>m.date<=day(d.today,29)&&m.amount<0)))} ›</b></button>
  <section className="cp-panel"><h2>{!d.fresh?"Check QuickBooks first":shortDay?"When could we run short?":"Can we pay the bills?"}</h2>
+ {f.incompleteReceipts?<p>Check missing payments before using these dates. The chart only includes dated payments.</p>:<>
  <p>{shortDay?<>We could be <b className="cp-bad">{money(-shortDay.low)} short on {date(shortDay.date,true)}</b> if bills clear before deposits. This is the first day we may need more money.</>:"We have enough for the bills in this plan through "+date(f.end,true)+"."}</p>
  <p>{f.low<0?"The most we could be short is ":"The least we expect to have is "}<b className="cf-amount">{money(Math.abs(f.low))}</b> on {date(f.lowDate,true)}, before deposits arrive.</p>
  {f.breach&&<p className="cp-run">We fall below our {money(f.floor)} savings and tax goal on {date(f.breach,true)}. To keep that money set aside, we would need up to {money(f.gap)} extra. {f.lead<d.today?"Check payment dates now.":"Start looking for new work by "+date(f.lead,true)+"."}</p>}
@@ -410,6 +416,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  {f.sign&&<><Line label="Target signing date" value={date(f.sign,true)}/><Line label="Start generating leads" value={date(f.lead,true)}/>{f.lead<d.today&&<p className="cp-bad">The sales window has passed. Check collections and near-term payments now.</p>}</>}
  <p>We divide the extra money needed by the share of each sale left after job costs. Then we round up to whole jobs. Assumes contribution arrives {r.start+r.collection} days after signing and {r.sales} days to close. New jobs can require cash first. Model their actual draws and costs under Plans.</p>
  <button onClick={()=>go("Plans")}>Adjust assumptions</button>{first&&items(first.items)}</details>
+ </>}
  <details className="cp-detail"><summary>What is this money set aside for?</summary>
  <p>Balance sheet {d.balanceSync?"checked "+new Date(d.balanceSync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+" MT":"pending"}. This check refreshes balances only. Invoices and bills use the regular QuickBooks sync.</p>
  <button disabled={checking||!d.connected} onClick={refreshBalance}>Check QuickBooks balances</button>

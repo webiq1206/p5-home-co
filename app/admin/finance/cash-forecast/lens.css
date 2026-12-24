@@ -1,4 +1,4 @@
-.cp .fl { container-type:inline-size; background:#fffefa; color:#1a2420; overflow-wrap:anywhere }
+.cp .fl {  background:#fffefa; color:#1a2420; overflow-wrap:anywhere }
 .cp .fl h2 {margin:0; letter-spacing:-.035em}
 .cp .fl :is(input,select) { background:#fff; font-size:1rem }
 .cp .fl :is(button,summary){line-height:1.35}
@@ -10,9 +10,9 @@
 .cp .fl .fl-top select{width:auto;min-width:8.4rem}
 .cp .fl-fields{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));margin:14px 0}
 .cp .fl-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:14px 18px;margin:16px 0}
-.cp .fl-stats b{font-size:clamp(.98rem,2.2cqi,1.25rem);font-weight:700;letter-spacing:-.025em;overflow-wrap:anywhere}
+.cp .fl-stats b{font-size:clamp(.98rem,2.2vw,1.25rem);font-weight:700;letter-spacing:-.025em;overflow-wrap:anywhere}
 .cp .fl-stats small,.cp .fl-top small{color:#505951}
-.cp .fl-stats.fl-head b{font-size:clamp(1.04rem,2.5cqi,1.6rem)}
+.cp .fl-stats.fl-head b{font-size:clamp(1.04rem,2.5vw,1.6rem)}
 .cp :is(.fl-head,.fl-focus .fl-stats)>div:first-child b {color:#007664}
 .cp :is(.fl-head,.fl-focus .fl-stats)>div:nth-child(2) b {color:#a7421d}
 .cp .fl :is(.fl-low,.fl-alert){width:100%;background:#e8f1ec;color:#205440;border:0;padding:12px 16px;text-align:left;border-radius:10px}
@@ -39,13 +39,13 @@
 .cp .fl .fl-expand label{display:block;font-weight:550;font-size:.94rem}
 .cp .fl :is(.fl-head,.fl-focus .fl-stats){grid-template-columns:repeat(4,minmax(0,1fr))}
 .cp .fl .fl-expand p {max-width:78ch}
-@container (max-width:710px) {
+@media (max-width:810px) {
  .cp .fl :is(.fl-stats,.fl-head,.fl-focus .fl-stats){grid-template-columns:repeat(2,minmax(0,1fr))}
  .cp .fl .fl-expand>summary span{width:100%;margin-left:20px}
  .cp .fl .fl-quick{width:100%}
  .cp .fl .fl-quick button{padding:6px 9px}
 }
-@container (max-width:420px){
+@media (max-width:495px){
  .cp .fl .fl-top select{width:100%}
  .cp .fl-focus{padding:8px}
  .cp .fl .fl-legend button{padding:4px;font-size:.86rem}
@@ -53,7 +53,7 @@
  .cp .fl .fl-quick{display:grid;grid-template-columns:1fr 1fr}
  .cp .fl-stats{column-gap:8px}
 }
-@container (max-width:260px){
+@media (max-width:330px){
  .cp .fl :is(.fl-stats,.fl-head,.fl-focus .fl-stats){grid-template-columns:1fr}
 }
 .cp .fl .fl-expand>summary::after{content:none}
@@ -74,7 +74,7 @@
 .cp .fa [role=status]{margin-top:16px}
 .cp .fl .fl-expand>summary{position:relative;padding-left:24px}
 .cp .fl .fl-expand>summary::before{position:absolute;left:3px;top:11px}
-@container (max-width:710px){.cp .fl .fl-expand>summary span{margin-left:0}}
+@media (max-width:810px){.cp .fl .fl-expand>summary span{margin-left:0}}
 .br {background:white; padding:14px 20px; border:1px solid #d7d6ce; border-radius:14px; margin:16px 0; overflow-wrap:anywhere}
 .br summary {cursor:pointer}
 .br small {display:block; font-weight:400;line-height:1.5;margin:4px 0}

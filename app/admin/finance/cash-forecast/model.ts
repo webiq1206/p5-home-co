@@ -78,6 +78,8 @@ export type Book = {
     budget?: OperatingBudget;
 };
 export type Move = {
+    progress?:{gross:number;direct:number;credit:number;phase:string;condition:string;ref:string};
+    projection?:string; optionalScope?:boolean; planPhase?:string;
     salaryRemaining?:number; laborRemaining?:number;
     id: string;
     label: string;
@@ -107,6 +109,9 @@ export type Move = {
     invoiceOn?: string;
 };
 export type Job = {
+    registryKey?:string; uniqueCustomer?:boolean;
+    progressBasis?:"bank"|"advance"|"fixed"|"invoice";
+    plannedReserve?:{start:number;entries:{date:string;amount:number}[]};
     incomePlan?:{revenue:number;cost:number;office:number}|null;
     incomeIssue?:string;
     salaryRemaining?:number; laborRemaining?:number;
@@ -140,6 +145,8 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    progressDate?:string;progressFailed?:boolean;
+    ownerPayPosted?:{date:string;amount:number}[];
     today: string;
     /** Issued draws. Remaining is unposted to the opening QuickBooks balance.
      * Bank clearance is separate and must not reduce that amount a second time. */
@@ -295,7 +302,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             errors.push("An amount edit has the wrong payment direction or precision. The source amount is retained.");
             return m;
         }
-        return {...m, amount};
+        return {...m, amount, progress:m.progress?{...m.progress,gross:amount+m.progress.direct+m.progress.credit}:undefined};
     };
     const estimatedCosts = new Map<string, number>();
     const push = (m: Move) => {
@@ -344,13 +351,14 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         }
         if (item.date < start || item.date > end) return;
         const available = room.get(item.job);
-        if (available !== undefined && item.amount > 0 && !item.simulation && item.source !== "QuickBooks") {
-            if (item.amount > available) {
+        if (available !== undefined && item.amount > 0 && !item.simulation && !item.optionalScope && item.source !== "QuickBooks") {
+            const applied=item.progress?.gross??item.amount;
+            if (applied > available) {
                 pending.push({...item, source:"Possible duplicate"});
                 errors.push(item.label+" exceeds the unbilled contract balance of "+money(available)+". Review the receipt before including it.");
                 return;
             }
-            room.set(item.job, available - item.amount);
+            room.set(item.job, available - applied);
         }
         events.push(item);
     };
@@ -367,13 +375,24 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         for(const [date,amount] of spread(job.cost-job.office,job.start,job.finish))
             trial(date,-amount,"Project cost");
     }
-    const input: Move[] = [...d.moves, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
+    // Project timing edits move the planning milestones and their costs together.
+    // Posted documents and individual date overrides retain their own dates.
+    const shifted=d.moves.map(m=>{
+        if(m.source!=="Progress plan"||!m.date||!windows.has(m.job)||adjust.get(m.id)?.date)return m;
+        const old=originalJobs.find(x=>x.id===m.job);
+        const window=windows.get(m.job)!;
+        if(!old?.start||!old.finish||m.date<old.start||m.date>old.finish)return m;
+        const span=between(old.start,old.finish);
+        if(span<=0)return m;
+        return {...m,date:day(window.start,Math.round(between(old.start,m.date)*between(window.start,window.finish)/span))};
+    });
+    const input: Move[] = [...shifted, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
     // Budget lines are allowances, never evidence of a duplicate payment.
     const eligible = input.filter(e=>{
         if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
         if (e.source==="QuickBooks" || e.committed) return true;
         if (e.simulation && !scenario?.cancel.includes(e.job)) return true;
-        if(e.source==="Operating plan") removed.push(e);
+        if(e.source==="Operating plan"||e.source==="Progress plan") removed.push(e);
         return false;
     });
     const schedule=(j:typeof jobs[number], rescheduled = windows.has(j.id))=>{
@@ -487,7 +506,10 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             if(active && pool.kind==="Owner pay"){
                 // Round cumulative pay to preserve the annual amount to
                 // the cent. An explicit included amount covers that much pay.
-                let scheduled=covered;
+                // Use verified withdrawals on this period, not accrued wages or an
+                // owner bank note. The opening balance includes posted withdrawals.
+                const paid=(d.ownerPayPosted??[]).filter(x=>x.date.slice(0,7)===key && x.date<=start && x.date>=active.start);
+                let scheduled=covered+(active.payFrequency==="Monthly"?paid.reduce((n,x)=>n+x.amount,0):0);
                 const monthly = active.payFrequency === "Monthly";
                 const periods = monthly ? 12 : 52;
                 const first = monthly ? Math.floor(monthsUntil(active.payday, cursor)) : Math.ceil(between(active.payday, cursor) / 7);
@@ -496,7 +518,8 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                     if(date>finish)break;
                     if(date<cursor)continue;
                     const pay=Math.round((i+1)*active.annual/periods)-Math.round(i*active.annual/periods);
-                    const due=Math.max(0,pay-scheduled);
+                    const exact=monthly?0:paid.filter(x=>x.date===date).reduce((n,x)=>n+x.amount,0);
+                    const due=Math.max(0,pay-scheduled-exact);
                     scheduled=Math.max(0,scheduled-pay);
                     if(due)push(fixed(date,-due,(monthly ? "Monthly" : "Weekly")+" owner pay · combined","Owner pay","payday:"+date));
                 }
@@ -523,7 +546,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         (e.included || e.id.startsWith("payday:") || e.id.startsWith("allowance:Owner pay:")))
         .map(e=>({date:e.date, amount:-e.amount})).sort((x,y)=>x.date.localeCompare(y.date));
     for (const j of jobs) {
-        if (!selected.has(j.id) || !j.remaining) continue;
+        // Dated disbursements for reviewed plans replace the generic cost
+        // spread. Neither lender-direct costs nor recovered salaries leave twice.
+        if (!selected.has(j.id) || !j.remaining || j.progressBasis) continue;
         const {begin,finish}=schedule(j);
         const original = windows.has(j.id) ? schedule(originalJobs.find(x => x.id === j.id)!, false) : undefined;
         const scheduled = -sum(included.filter(e=>e.job===j.id));
@@ -623,9 +648,13 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             issues.push({job:0,title:"Check the combined overhead allowance",amount:0,
                 detail:"Owner pay cannot be separated from a single monthly total. Check this month’s total for overlap with the issued draws."});
     }
-    return { start, end, jobs, selected, issues, plannedHolds, events, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    const conditionalReceipts=sum(events.filter(m=>m.amount>0&&m.progress&&["change","garage","house","lender"].includes(m.progress.phase)));
+    const incompleteReceipts=!!d.progressFailed||pending.some(m=>m.amount>0)||issues.some(i=>
+        ["Missing payment schedule","Check milestone amounts","Project details changed","Check signed scope","Contract amount missing"].includes(i.title))
+        ||jobs.some(j=>selected.has(j.id)&&j.unbilled>0&&!events.some(e=>e.job===j.id&&e.amount>0)&&j.progressBasis!=="advance");
+    return { start, end, jobs, selected, issues, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
-        safe: Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
+        safe: incompleteReceipts||conditionalReceipts?0:Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
 }
 export type Day = {
     date: string;

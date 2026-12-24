@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { buildSnapshot } from "../app/lib/finance/qbo/audit-scan.ts";
+import { DEFAULT_FINANCE_SETTINGS } from "../app/lib/finance/settings.ts";
 
 import {
   allRules,
@@ -174,6 +177,18 @@ test("a job set to bill with its parent is caught", () => {
     }),
   );
   assert.ok(found.includes("project_bills_with_parent"));
+});
+
+test("billing configuration is informational, and a native project is checked on actual invoices", () => {
+  const child = customer({ qboId: "c2", parentQboId: "c1", billWithParent: true });
+  const snap = snapshot({ customers: [customer(), child], projects: [project()] });
+  assert.equal(auditQbo(snap).find(f => f.rule.code === "project_bills_with_parent")?.rule.severity, "info");
+  child.isProject = true;
+  snap.invoices = [txn({ customerQboId: "c2" })];
+  assert.ok(!codes(snap).includes("project_bills_with_parent"));
+  assert.ok(!codes(snap).includes("invoice_on_parent_customer"));
+  snap.invoices = [txn({ customerQboId: "c1" })];
+  assert.ok(codes(snap).includes("invoice_on_parent_customer"));
 });
 
 test("a project with no QuickBooks record at all is reported once, not repeatedly", () => {
@@ -356,6 +371,56 @@ test("a job cost marked billable is critical, because the customer pays twice", 
 test("a bill with no job on it is caught", () => {
   const found = codes(snapshot({ bills: [txn({ qboId: "b1", customerQboId: null })] }));
   assert.ok(found.includes("bill_no_project"));
+});
+
+test("paid and open bills split across jobs clear only with a complete line tie-out", async () => {
+  const db = new PGlite();
+  const previous = globalThis.__p5Pool;
+  const url = process.env.DATABASE_URL;
+  try {
+    process.env.DATABASE_URL = "postgres://isolated";
+    // Run the real snapshot transaction query. Leave other audit sources empty.
+    globalThis.__p5Pool = {
+      query: (sql: string, args: unknown[]) => sql.includes("AS all_bill_lines_assigned")
+        ? db.query(sql, args) : Promise.resolve({rows: []}),
+    } as unknown as typeof previous;
+    await db.exec(`
+      CREATE TABLE qbo_txn (txn_type text, qbo_id text, doc_number text, txn_date date, due_date date,
+        total numeric, balance numeric, customer_qbo_id text, vendor_qbo_id text, po_status text, raw jsonb);
+      CREATE TABLE qbo_txn_line (txn_type text, qbo_id text, customer_qbo_id text, amount numeric);
+      INSERT INTO qbo_txn(txn_type,qbo_id,total,balance,raw) VALUES
+        ('Bill','1',100.08,0,'{}'),('Bill','2',100.08,100.08,'{}'),
+        ('Bill','3',100.08,0,'{}'),('Bill','4',100.08,100.08,'{}'),('Bill','5',100.08,0,'{}');
+      INSERT INTO qbo_txn_line VALUES
+        ('Bill','1','job1',41.03),('Bill','1','job2',59.05),('Bill','2','job3',100.08),
+        ('Bill','3','job1',100.07),('Bill','4','job1',40),('Bill','4',NULL,60.08),
+        ('Purchase','5','job4',100.08);`);
+    const snap = await buildSnapshot(DEFAULT_FINANCE_SETTINGS);
+    const missing = auditQbo(snap).filter(f => f.rule.code === "bill_no_project");
+    assert.deepEqual(missing.map(f => f.entityId).sort(), ["3", "4", "5"]);
+    assert.equal(missing.find(f => f.entityId === "3")?.rule.severity, "warning");
+    assert.equal(missing.find(f => f.entityId === "4")?.rule.severity, "urgent");
+    await db.exec("UPDATE qbo_txn_line SET customer_qbo_id='job2' WHERE qbo_id='4' AND customer_qbo_id IS NULL");
+    const corrected = await buildSnapshot(DEFAULT_FINANCE_SETTINGS);
+    assert.ok(!auditQbo(corrected).some(f => f.rule.code === "bill_no_project" && f.entityId === "4"));
+  } finally {
+    globalThis.__p5Pool = previous;
+    if (url === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = url;
+    await db.close();
+  }
+});
+
+test("Today has a separate administrator-only refresh and an informational count", () => {
+  const read = (name:string) => readFileSync(new URL("../app/admin/finance/" + name, import.meta.url), "utf8");
+  const page = read("page.tsx");
+  const body = read("actions.ts").split("export async function refreshFinanceAlerts()")[1].split("export async function")[0];
+  assert.match(page, /counts\.info/);
+  assert.match(page, /Close in P5 only/);
+  assert.match(page, /user\.role === "administrator" \? <RefreshAlerts/);
+  assert.match(body, /!user\?\.isActive \|\| user\.role !== "administrator"/);
+  assert.match(body, /await refreshForecastMirror\(\)[\s\S]*sync\.status !== "succeeded"[\s\S]*return "[^"]+";[\s\S]*await runQboAudit[\s\S]*await runAttentionScan/);
+  assert.doesNotMatch(body, /runFinanceDaily|runQboSync|processPendingWebhook|sendDueVendor|sendMail|qboRequest/);
 });
 
 test("a large bill with no commitment behind it is flagged, a small one is not", () => {

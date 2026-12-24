@@ -40,7 +40,7 @@ export function AdvisorPanel({d,book,scenario,provisional}:{d:Snapshot;book:Book
    }finally{wait(false)}
  }
  return <details className="fa" id="advisor">
-  <summary><span>Ask the financial advisor<small>{last?.text??(near?"Next 90 days · "+least(near.low)+" on "+stamp(near.lowDate)+" before deposits":"Review your next 90 days")}</small></span></summary>
+  <summary><span>Ask the financial advisor<small>{last?.text??(blocked?"Review the plan before spending":near?"Next 90 days · "+least(near.low)+" on "+stamp(near.lowDate)+" before deposits":"Review your next 90 days")}</small></span></summary>
   <p>Using {scenario?.name??book.base.name}. Each answer uses the latest data on this page. Asking a question never saves a change, updates QuickBooks or sends money.</p>
   <details className="cp-detail"><summary>Questions you can ask</summary><div className="fa-examples">{examples.map(q=><button key={q} disabled={pending} onClick={()=>ask(q)}>{q}</button>)}</div></details>
   <form className="fa-ask" onSubmit={e=>{e.preventDefault();void ask(text)}}>
@@ -55,7 +55,7 @@ export function AdvisorPanel({d,book,scenario,provisional}:{d:Snapshot;book:Book
   <div role="status">{last&&<p><strong>{last.text}</strong><small>{last.engine}</small></p>}
     {last?.clarify?<p>{last.clarify}</p>:<>
      <h3>{result.title}</h3>
-     {blocked&&<p className="cp-bad">We still need to check a few numbers.</p>}
+     {blocked&&<p className="cp-bad">Spending and sales targets are on hold. <a href="#income">Review payments and job costs</a>.</p>}
      <p>{provisional&&!result.provisional?"Check the flagged items before deciding how much to spend.":dates(result.recommendation)}</p>
     </>}
   </div>
@@ -63,8 +63,8 @@ export function AdvisorPanel({d,book,scenario,provisional}:{d:Snapshot;book:Book
    <div className="fl-stats">
     <Stat title="Savings and tax goal" n={result.targets.reserve}/>
     <Stat title="Extra we can spend" n={blocked?null:result.targets.safeSpend} note={blocked?"Checks pending":"Even if things go worse"}/>
-    <Stat title="Yearly sales to cover costs" n={result.targets.breakEven}/>
-    <Stat title="Extra yearly sales needed" n={result.targets.additionalSales} note={decision.amount&&["profit","revenue"].includes(decision.kind)?"For the requested target":"To keep $18 of each $100"}/>
+    <Stat title="Yearly sales to cover costs" n={blocked?null:result.targets.breakEven}/>
+    <Stat title="Extra yearly sales needed" n={blocked?null:result.targets.additionalSales} note={blocked?"Checks pending":decision.amount&&["profit","revenue"].includes(decision.kind)?"For the requested target":"To keep $18 of each $100"}/>
    </div>
    <h3>What to do now</h3>
    <ol>{result.actions.map((s,i)=><li key={i}>{dates(s)}</li>)}</ol>
@@ -72,7 +72,7 @@ export function AdvisorPanel({d,book,scenario,provisional}:{d:Snapshot;book:Book
    <div className="fa-cases">{result.horizons.filter(r=>r.label===horizon).map(r=><div key={r.mode}>
      <b>{labels[r.mode]}</b><small>Before this change · {least(r.baselineLow)}</small>
      <strong className={r.gap?"cp-bad":""}>{least(r.low)}</strong><small>Before deposits on {stamp(r.lowDate)}</small>
-     <small>{r.gap?money(r.gap)+" below our savings and tax goal":"Meets our savings and tax goal"}</small><small>Money in · {money(r.incoming)}</small><small>Money out · {money(r.outgoing)}</small>
+     <small>{r.gap?money(r.gap)+" below our savings and tax goal":blocked?"Check amounts and dates":"Meets our savings and tax goal"}</small><small>Money in · {money(r.incoming)}</small><small>Money out · {money(r.outgoing)}</small>
      <small>Left at the end · {money(r.close)}</small></div>)}</div>
    <small>We count bills before deposits. If things go worse, payments come {book.rules.late} days later and costs that can change go up {book.rules.overrun}%. If things go better, some payments come {book.rules.early} days early and those costs drop {book.rules.savings}%. The actual results could fall outside this range.</small>
    <details className="cp-detail" open={!!last}><summary>How we got these numbers</summary>

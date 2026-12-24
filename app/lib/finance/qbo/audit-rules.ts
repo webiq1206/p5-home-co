@@ -103,15 +103,15 @@ export const RULES = {
   },
   project_bills_with_parent: {
     code: "project_bills_with_parent",
-    label: "Job is set to bill the parent customer",
+    label: "Shared customer billing",
     entity: "project",
-    severity: "urgent",
+    severity: "info",
     enforcement: "p5_only",
     plain:
-      "This job is set to send its bills up to the customer above it instead of keeping them on the job. The money still arrives - it just stops being attached to this job.",
+      "The job and the main customer share a billing setting in QuickBooks.",
     consequence:
-      "Invoices and payments land on the customer, not the job, so the job shows income of zero and every profit number for it is wrong.",
-    fix: "Edit the job in QuickBooks and change billing from 'Bill with parent' to 'Bill this customer'.",
+      "This setting alone cannot tell us which job received the income.",
+    fix: "Check the job on the invoice. Keep the setting if the billing is intentional.",
   },
   customer_missing_email: {
     code: "customer_missing_email",
@@ -277,15 +277,15 @@ export const RULES = {
   },
   invoice_on_parent_customer: {
     code: "invoice_on_parent_customer",
-    label: "Invoice went to the customer instead of the job",
+    label: "Check which job this invoice belongs to",
     entity: "invoice",
     severity: "urgent",
     enforcement: "p5_only",
     plain:
-      "The invoice is attached to the customer's main record rather than to the specific job. Right drawer, no folder.",
+      "The invoice names a customer who also has jobs in QuickBooks.",
     consequence:
-      "The customer's balance is right but the job's income is zero, so the job reads as a loss and every work-in-progress number for it is wrong.",
-    fix: "Edit the invoice and change the customer to the job underneath them.",
+      "If this invoice covers job work, its income may be missing from that job.",
+    fix: "Check the invoice against the agreement. Change the job only if the invoice was assigned incorrectly.",
   },
   invoice_no_due_date: {
     code: "invoice_no_due_date",
@@ -330,15 +330,15 @@ export const RULES = {
   // -------------------------------------------------------------------------
   bill_no_project: {
     code: "bill_no_project",
-    label: "Bill is not attached to a job",
+    label: "Check where this bill belongs",
     entity: "bill",
     severity: "urgent",
     enforcement: "qbo_setting",
     qboSetting: "Settings > Expenses > Bills and expenses > Track expenses and items by customer",
-    plain: "We owe somebody money and the bill does not say which job it was for.",
+    plain: "We could not match the full bill to jobs from the information on its lines.",
     consequence:
-      "The cost lands on the company instead of the job. The job looks cheaper than it was, we under-bill the customer for it, and the gap comes straight out of profit.",
-    fix: "Edit the bill and put the job in the Customer/Project column on every line.",
+      "A missing job can make that job look more profitable than it is.",
+    fix: "Check each line in QuickBooks. Assign job costs to the right job. Leave company expenses separate.",
   },
   bill_marked_billable: {
     code: "bill_marked_billable",

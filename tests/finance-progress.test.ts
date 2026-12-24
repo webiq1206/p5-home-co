@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {openSchedule,progressSnapshot,type ProgressPlan} from "../app/admin/finance/cash-forecast/progress-plan.ts";
+import {defaults,plan,sum,type Job,type Move,type Snapshot} from "../app/admin/finance/cash-forecast/model.ts";
+import {startingPlan} from "../app/admin/finance/cash-forecast/starting-plan.ts";
+
+const today="2031-03-01";
+const job:Job={id:1,registryKey:"job",name:"Test",status:"Active",stage:"Potential",signed:false,brand:"Test",
+  start:"",finish:"",contract:100000,approved:0,pending:0,collected:30000,open:0,unbilled:70000,
+  budget:0,actual:0,paid:0,committed:0,remaining:55555,net:null,gross:null,earned:0,held:0,notes:[],incomePlan:null};
+const snap:Snapshot={today,sync:"",connected:true,fresh:true,warnings:[],bank:50000,operating:50000,
+  savings:0,undeposited:0,held:0,tax:0,reserve:0,cards:0,taxDue:0,burn:0,ar:0,ap:0,overdue:0,ytd:null,
+  jobs:[job],moves:[],pipeline:[],accounts:[],actuals:[]};
+const invoice:Move={job:1,source:"QuickBooks",document:"123",id:"inv:1",amount:10000,faceAmount:40000,kind:"Invoice",date:today,estimated:false,label:"Invoice"};
+const row:ProgressPlan["jobs"][number]={key:"job",invoice:"",mode:"fixed",contract:100000,received:30000,held:0,budget:50000,spent:0,
+  draws:[["2031-03-10","Framing",40000,40000,"base","Sheet!1",""],["2031-04-10","Final",30000,30000,"base","Sheet!2",""]],
+  costs:[["2031-03-08","Part 1",20000,"base","Costs!4"],["2031-03-09","Part 2",30000,"base","Costs!4"]],holds:[]};
+function run(s=snap,r=row){
+ return plan(progressSnapshot(s,{asOf:today,jobs:[r]}),defaults(),"Expected");
+}
+test("draws replace undated copies, all split costs survive and totals reconcile daily",()=>{
+ const f=run({...snap,moves:[{...invoice,source:"Milestone",kind:"Client payment",date:""}]});
+ assert.equal(f.selected.size,1);assert.equal(f.events.length,4);
+ assert.equal(f.cash,70000);assert.equal(f.incompleteReceipts,false);
+ for(const day of f.days)assert.equal(day.opening+day.incoming-day.outgoing,day.cash);
+ assert.equal(snap.jobs[0].stage,"Potential");
+});
+test("partial progress invoice replaces draw, preserving only the open portion, then disappears when paid",()=>{
+ const s={...snap,jobs:[{...job,open:10000,collected:60000,unbilled:30000}],moves:[invoice]};
+ assert.equal(sum(run(s).events.filter(m=>m.amount>0)),40000);
+ assert.equal(sum(run({...s,moves:[],jobs:[{...s.jobs[0],open:0,collected:70000}]}).events.filter(m=>m.amount>0)),30000);
+});
+test("open progress invoices for a later stage do not remove a different draw",()=>{
+ const f=run({...snap,jobs:[{...job,open:30000,unbilled:40000}],moves:[{...invoice,amount:30000,faceAmount:30000}]});
+ assert.deepEqual(f.events.filter(m=>m.amount>0).map(m=>m.amount),[30000,40000]);
+});
+test("the bank directly pays trades and prior credit is applied once",()=>{
+ for(const mode of ["advance","bank"] as const){
+  const f=run(snap,{...row,mode,draws:[["2031-04-01","Stage",10000,70000,mode==="bank"?"lender":"garage","X!4",""]],costs:[]});
+  assert.equal(f.events.length,1);assert.equal(f.cash,60000);assert.equal(f.conditionalReceipts,10000);
+  assert.equal(f.events[0].progress?.[mode==="bank"?"direct":"credit"],60000);
+  assert.equal(f.safe,0);
+ }
+});
+test("job and price mismatch, missing private file, overdue and paid cash never silently create deposits",()=>{
+ assert.throws(()=>openSchedule("00".repeat(20)));
+ assert.ok(run(snap,{...row,contract:999}).incompleteReceipts);
+ assert.ok(run(snap,{...row,key:"different"}).incompleteReceipts);
+ const r={...row,mode:"invoice" as const,invoice:"123",costs:[]};
+ const s={...snap,jobs:[{...job,open:10000,collected:90000,unbilled:0}],moves:[{...invoice,date:"2031-02-02"}]};
+ const f=run(s,r);assert.equal(f.events.length,1);assert.equal(f.events[0].date,"2031-03-10");
+ assert.equal(run({...s,today:"2031-03-12"},r).pending.length,1);
+ assert.equal(run({...s,jobs:[{...job,collected:100000,unbilled:0}],moves:[]},r).events.length,0);
+});
+test("edited date changes forecast, and distinct posted costs replace projected outflows",()=>{
+ const d=progressSnapshot({...snap,jobs:[{...job,actual:15000}]},{asOf:today,jobs:[row]});
+ const b=defaults();b.base.changes=[{id:"stage:1:1",date:"2031-05-15",skip:false}];
+ const f=plan(d,b,"Expected");
+ assert.equal(f.days.filter(x=>x.date<"2031-04-01").reduce((n,d)=>n+d.incoming,0),0);
+ assert.equal(sum(f.events.filter(m=>m.amount<0)),-35000);
+ assert.equal(f.cash,85000);
+});
+test("recorded monthly owner compensation is not forecast again on payday",()=>{
+ const start="2031-04-01",date="2031-04-30";
+ const b=startingPlan({salt:"",asOf:today,issued:today,paid:2,cleared:2,each:1,start,annual:1200000,employer:0,ads:0,social:0,fuel:0,insurance:0,subscriptions:0,accounting:0,vehicleStart:start,trucks:0,commercial:0,renewalStart:start,renewal:0,goal:0,contribution:20});
+ for(const n of [0,1,2]){
+  const f=plan({...snap,today:date,jobs:[],ownerPayPosted:Array.from({length:n},()=>({amount:50000,date}))},b,"Expected");
+  assert.equal(f.days[0].outgoing,100000-n*50000);
+ }
+});
