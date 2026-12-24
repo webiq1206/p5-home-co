@@ -85,13 +85,17 @@ export async function readSources(): Promise<Snapshot> {
             NOT EXISTS(SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=a.qbo_id)) AS unregistered
           FROM qbo_connection c LEFT JOIN LATERAL
             (SELECT started_at,entities FROM qbo_sync_run ORDER BY started_at DESC,id DESC LIMIT 1) s ON true WHERE c.id=1`),
-        query<{id:string;origin:string|null;accepted:boolean;offer:string|null}>(`
+        query<{id:string;origin:string|null;accepted:boolean;offer:string|null;advance:string|null}>(`
           SELECT p.id,p.origin,
+            (SELECT sum(l.amount) FROM qbo_txn_line l
+              JOIN qbo_txn v ON v.txn_type=l.txn_type AND v.qbo_id=l.qbo_id
+              WHERE l.txn_type='Invoice' AND coalesce(l.customer_qbo_id,v.customer_qbo_id)=p.qbo_customer_id
+              AND lower(l.item_name)='customer preconstruction advance') AS advance,
             bool_or(t.raw->>'TxnStatus' IN ('Accepted','Closed')) AS accepted,
             CASE WHEN count(*) FILTER (WHERE t.raw->>'TxnStatus'='Pending')=1
               THEN max(t.total) FILTER (WHERE t.raw->>'TxnStatus'='Pending') END AS offer
           FROM p5_project p LEFT JOIN qbo_txn t ON t.txn_type='Estimate' AND t.customer_qbo_id=p.qbo_customer_id
-          GROUP BY p.id,p.origin`),
+          GROUP BY p.id,p.origin,p.qbo_customer_id`),
         query<{qbo_id:string;line_no:number|null;amount:string;due:string|null;vendor:string|null;doc_number:string|null;description:string|null;customer:string|null}>(`
           SELECT t.qbo_id,l.line_no,coalesce(l.amount,t.total) AS amount,t.due_date::text AS due,v.display_name AS vendor,t.doc_number,
            coalesce(l.description,l.item_name) AS description,coalesce(l.customer_qbo_id,t.customer_qbo_id) AS customer
@@ -190,7 +194,7 @@ export async function readSources(): Promise<Snapshot> {
         if (r.remainingCost > r.committed && !h.plannedCompletion)
             notes.push("Undated costs spread over 13 weeks.");
         if(labor.amount>0) notes.push("P5 labor inside cost budget: $"+labor.amount.toLocaleString("en-US")+". Only scheduled matching salary is counted once.");
-        return { registryKey:h.p5Id,uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";

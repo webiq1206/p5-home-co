@@ -8,6 +8,11 @@ const cents=z.number().int().nonnegative().safe();
 const date=z.iso.date();
 const phase=z.enum(["base","lender","invoice","garage","house","change","planning"]);
 const row=z.strictObject({
+  guide:z.strictObject({
+    terms:z.string(),notes:z.array(z.string()),agreement:z.string().regex(/^[a-zA-Z0-9_-]*$/),
+    labor:z.array(z.tuple([phase,cents])),
+    statements:z.array(z.tuple([date,cents,cents,cents]))
+  }).optional(),
   key:z.string().min(1),mode:z.enum(["fixed","bank","advance","invoice"]),invoice:z.string(),
   contract:cents.positive(),received:cents,budget:cents,spent:cents,held:cents,
   draws:z.array(z.tuple([date,z.string(),cents.positive(),cents.positive(),phase,z.string(),z.string()])).min(1),
@@ -30,9 +35,20 @@ export function openSchedule(material:string,bytes=sealed):ProgressPlan{
   if(new Set(data.jobs.map(j=>j.key)).size!==data.jobs.length)throw Error("Repeated project");
   for(const j of data.jobs){
     const gross=j.draws.reduce((n,d)=>n+(d[4]==="change"?0:d[3]),0);
+    const costs=j.costs.reduce((n,c)=>n+c[2],0);
+    const credit=j.draws.reduce((n,d)=>n+d[3]-d[2],0);
+    if(j.mode==="advance"&&j.guide){
+      const statements=j.guide.statements;
+      const expenses=statements.reduce((n,t)=>n+t[1],0);
+      const applied=statements.reduce((n,t)=>n+t[1]+t[2]+t[3],0);
+      if(expenses!==j.costs.filter(t=>t[3]==="planning").reduce((n,t)=>n+t[2],0)||
+        applied+credit!==j.held||j.held>j.received||
+        j.spent+costs+j.guide.labor.reduce((n,t)=>n+t[1],0)!==j.budget)
+        throw Error("Check advance, construction credit and job costs");
+    }
     if(j.draws.some(d=>d[2]>d[3])||new Set(j.draws.map(d=>d[5])).size!==j.draws.length||
         (j.mode!=="advance"&&gross!==j.contract-j.received)||
-        (j.mode==="bank"&&j.contract-j.draws.reduce((n,d)=>n+d[2],0)+j.holds.reduce((n,h)=>n+h[1],0)!==j.budget))
+        (j.mode==="bank"&&j.spent+costs+credit+j.holds.reduce((n,h)=>n+h[1],0)!==j.budget))
         throw Error("Check project draw totals");
   }
   return data;
@@ -88,6 +104,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   j.stage=j.start>d.today?"Upcoming":"Active";
   j.signed=true;
   j.progressBasis=p.mode;
+  j.guide=p.guide;
   // Progress billing consumes the gross draw. Cash is the smaller amount
   // due to P5 after prior credits or the lender's direct payments to trades.
   const billed=Math.max(0,j.contract+j.approved-j.unbilled,j.collected+Math.max(0,j.open,open));
@@ -151,7 +168,9 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   if(bank){
     // The loan comes through in stages. A payment to a subcontractor never
     // enters the builder's checking account and never leaves it again.
-    j.notes.push("The lender is expected to pay trades directly. Confirm the split with the bank.");
+    j.notes.push(p.draws.some(a=>a[2]!==a[3])?
+      "The bank pays some trades directly. Verify the split.":
+      "Full draws and costs are included. Confirm who receives each lender check before spending.");
     if(!j.incomePlan&&j.actual===0&&j.earned===0&&(!j.budget||j.budget===p.budget)){
       j.incomePlan={revenue:p.contract,cost:p.budget,office:0};
       j.incomeIssue="Estimated using the project tracker. Confirm the bank draw schedule and office costs.";
@@ -159,6 +178,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
     if(j.budget&&j.budget!==p.budget)flag(j.name+" · Cost budget changed. Review lender payments.");
   }
   if(advance){
+    if(j.advanceBalance!==p.held)flag(j.name+" · QuickBooks and the plan show different unused advances. Check the first construction credit.");
     j.incomePlan=null;j.incomeIssue="Preconstruction is billed at cost plus a fee. Future construction prices still need approval.";
     j.notes.push("The advance was received earlier. Its remaining credit reduces the opening construction payment once.");
   }
@@ -169,12 +189,27 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   const other=d.moves.filter(m=>m.job===job&&m.included&&m.amount<0&&m.kind!=="Bill"&&m.source!=="Job budget");
   const committed=Math.max(j.committed,-other.reduce((n,m)=>n+m.amount,0));
   let absorbed=Math.max(0,j.actual-p.spent)+committed;
-  if(bank&&absorbed)flag(j.name+" · Check whether reported costs were paid by P5 or the lender.");
-  for(const [index,[date,label,amount,phase,ref]] of p.costs.entries()){
+  // A newly recorded vendor bill replaces the same future expense, even
+  // when it belongs to a later stage. Never consume its bank payment twice.
+  const matched=new Set<number>();
+  const proofs=[...d.moves,...d.actuals].filter(m=>m.job===job&&m.source==="QuickBooks"&&m.amount<0&&
+    (m.kind==="Bill"||m.kind==="Purchase order"||m.date>=asOf));
+  for(const m of proofs){
+    const value=-(m.faceAmount??m.amount);
+    if(value>absorbed||value<=0)continue;
+    const candidates=p.costs.flatMap((c,i)=>c[2]===value&&!matched.has(i)?[i]:[]);
+    const doc=m.document;
+    const exact=doc?candidates.filter(i=>p.costs[i][1].split(/[^a-zA-Z0-9]+/).includes(doc)):[];
+    const index=exact.length===1?exact[0]:candidates.length===1?candidates[0]:undefined;
+    if(index!==undefined){matched.add(index);absorbed-=value}
+  }
+  if(absorbed)flag(j.name+" · New costs reduce the earliest allowances. Check which work the payments covered.");
+  for(const [index,[date,label,amount,phase,ref]] of [...p.costs.entries()].sort((a,b)=>a[1][0].localeCompare(b[1][0]))){
+    if(matched.has(index))continue;
     const covered=Math.min(amount,absorbed);absorbed-=covered;
     if(covered===amount)continue;
     d.moves.push({id:"work:"+job+":"+ref.replace("!",":")+":"+index,job,label,date,amount:covered-amount,projection:projected(phase),
       kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:phase});
   }
-  if(absorbed>0&&!bank)flag(j.name+" · Recorded costs exceed the remaining cost plan.");
+  if(absorbed>0)flag(j.name+" · Recorded costs exceed the remaining cost plan.");
 }

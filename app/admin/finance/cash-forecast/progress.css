@@ -29,3 +29,31 @@
  .cp .pp-row>b{font-size:1.08rem}
  .cp .pp-split>div{column-gap:8px}
 }
+.cp .pp-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;flex:1.55 1 24rem;font-size:.82rem;font-weight:500;text-align:right;color:#525c56}
+.cp .pp-values b{display:block;font-size:1rem;font-weight:670;color:#1d3029}
+.cp .pp-values>span:first-child b{color:#076552}
+.cp .pp-values>span:nth-child(2) b,.cp .pp-values b.pp-caution{color:#933b19}
+.cp .pp-total .pp-values{flex-basis:100%;text-align:left;font-size:.94rem;gap:12px}
+.cp .pp-total .pp-values b{font-size:clamp(1.12rem,2.25vw,1.65rem);letter-spacing:-.03em}
+.cp .pp-total small{margin-top:9px}
+.cp .pp-basis{padding:16px;background:#f6f4ee;border-radius:12px;margin:4px 0 14px}
+.cp .pp .pp-basis p{max-width:none}
+.cp .pp-phases{margin-bottom:14px}
+.cp .pp-phases>div{display:flex;flex-wrap:wrap;align-items:center;gap:5px 10px;padding:8px 0}
+.cp .pp-phases>div>b{flex:1 1 9rem;font-size:.94rem}
+.cp .pp .pp-month{padding-inline:10px}
+.cp .pp .pp-month>summary{font-size:1rem}
+.cp .pp-job[open]{padding-bottom:16px}
+.cp .pp .pp-basis .pp-split dt{flex:1 1 12rem}
+@media(max-width:760px){
+ .cp .pp .pp-values{flex-basis:100%;text-align:left}
+ .cp .pp .pp-month{padding-inline:0}
+ .cp .pp .pp-row>span:first-child{flex-basis:100%}
+}
+@media(max-width:540px){
+ .cp .pp .pp-values{display:flex;flex-direction:column;gap:2px}
+ .cp .pp .pp-values>span{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 5px}
+ .cp .pp .pp-values b{font-size:.97rem}
+ .cp .pp .pp-total .pp-values b{font-size:1.12rem}
+ .cp .pp .pp-basis{padding:12px}
+}
