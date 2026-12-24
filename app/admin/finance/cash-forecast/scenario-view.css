@@ -21,3 +21,9 @@
  .cp .sv-grid strong {margin:0}
  .cp .sv-tools>button {flex:1 1 120px;font-size:.92rem}
 }
+
+.cp .sv-now {margin:10px 0 12px;padding:10px 14px;border-radius:10px;background:#edf2ed}
+.cp .sv-now.sv-warn {color:#773511;background:#fff0df;border-left:4px solid #a7501b}
+.cp .sv-now small {display:block;margin-top:3px;color:inherit}
+.cp .sv-now .sv-today summary {padding:7px 0 0;font-size:.9rem}
+.cp .sv-proposed {margin-bottom:6px}

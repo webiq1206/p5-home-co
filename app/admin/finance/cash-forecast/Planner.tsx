@@ -344,7 +344,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
     return <main data-keep className="admin-main cp">
      <header className="cp-line"><h1>Combined preview</h1><button onClick={()=>choose("base")}>Return to operating plan</button></header>
      <small>Read only · {mode} · {d.sync?"QuickBooks checked "+new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":"Check QuickBooks"}. Turn off a scenario to see its effect. Return to one plan to edit it.</small>
-     <ScenarioView f={comparison} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>
+     <ScenarioView snapshot={d} f={comparison} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>
      <FinanceLens d={d} f={comparison} detail={detail} book={book} mode={mode} scenario={combined} viewer={initial.viewer} inspect={id=>{choose("base");inspect(id)}} items={readOnly} provisional={provisional||!!comparison.errors.length}/>
      <ProgressPayments f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
     </main>;
@@ -375,7 +375,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></div>
- {tab==="Overview"&&<ScenarioView f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>}
+ {tab==="Overview"&&<ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>}
  {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target">
  <b>{scenario.name}</b><small>{dirty?"Unsaved what-if":"Saved what-if"} · QuickBooks unchanged</small>
  <div className="cp-actions">
