@@ -1,0 +1,23 @@
+.cp .sv {overflow-wrap:anywhere}
+.cp .sv h2 {margin:0}
+.cp .sv-term {flex:none!important;font-size:.9rem;color:#514e46}
+.cp .sv-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.cp .sv-grid>div {background:#edf2ed;border-radius:10px;padding:14px}
+.cp .sv-grid strong {font-size:clamp(1.1rem,2.2vw,1.6rem);display:block;line-height:1.4;margin:4px 0}
+.cp .sv-grid .sv-warn {background:#fcf1e2;color:#73361d}
+.cp .sv-tools {display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.cp .sv-row {margin-top:8px}
+.cp .sv-row>button {display:flex;text-align:left;gap:10px;align-items:center;width:100%;font-size:.96rem}
+.cp .sv-chip {border:1px solid currentColor;border-radius:18px;font-size:.82rem;padding:2px 9px;flex:none;min-width:48px;text-align:center}
+.cp .sv summary {padding:12px 0}
+.cp .sv-switches {border-block:1px solid #d9ded9}
+.cp .sv-switches[open] {padding-bottom:12px}
+.cp .sv-caption {margin:12px 0 0;font-size:.94rem;font-weight:650}
+.cp .sv small {line-height:1.45}
+@media(max-width:720px){
+ .cp .sv-grid {grid-template-columns:1fr;gap:6px}
+ .cp .sv-grid>div {padding:10px 12px;display:flex;gap:4px 8px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+ .cp .sv-grid>div>small:last-child {flex-basis:100%}
+ .cp .sv-grid strong {margin:0}
+ .cp .sv-tools>button {flex:1 1 120px;font-size:.92rem}
+}

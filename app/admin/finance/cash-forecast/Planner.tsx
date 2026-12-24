@@ -8,6 +8,8 @@ import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
+import {ScenarioView} from "./ScenarioView.tsx";
+import {firstView,combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
 import {contractReceipt,protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
@@ -177,7 +179,9 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    window.addEventListener("hashchange",handleHash);
    return ()=>{cancelAnimationFrame(frame);window.removeEventListener("hashchange",handleHash)};
  },[]);
- const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,choose]=useState("base");
+ const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState(()=>firstView(initial.book.cases));
+ const [mix,setMix]=useState<string[]>([]);
+ const choose=(id:string)=>{setMix([]);setCurrent(id)};
  const [checking,check]=useState(false),[report,reportStatus]=useState("");
  const [busy,wait]=useState(false),[message,say]=useState(""),[editor,edit]=useState<Entry|null>(null);
  const [statusFilter,setStatusFilter]=useState(""),[target,setTarget]=useState(0);
@@ -210,10 +214,17 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    }catch{}
  },[cacheKey,dirty,editor,tab,current,book,ready]);
  if(!prompt&&!dirty&&!editor&&!busy&&ready===cacheKey&&Number(initial.version)>Number(saved.version)){
-   setSaved(initial);setBook(initial.book);choose("base");
+   setSaved(initial);setBook(initial.book);choose(firstView(initial.book.cases));
  }
+ const parts=useMemo(()=>mix.length>1?book.cases.filter(s=>mix.includes(s.id)):scenario?[scenario]:[],[mix,book.cases,scenario]);
+ const combined=useMemo(()=>parts.length>1?combinedView(parts):undefined,[parts]);
+ const switchCases=(next:Scenario[])=>{
+   if(next.length>1)setMix(next.map(s=>s.id));
+   else choose(next[0]?.id??"base");
+ };
  const f=useMemo(()=>plan(d,book,mode,scenario),[d,book,mode,scenario]);
  const baseline=useMemo(()=>scenario?plan(d,book,mode):f,[scenario,d,book,mode,f]);
+ const comparison=useMemo(()=>combined?plan(d,book,mode,combined):null,[combined,d,book,mode]);
  const r=book.rules,a=assumptions(d,r,book.budget,book.decisions);
  const checks=useMemo(()=>gaps(f),[f]);
  const problems=[...d.warnings,...f.errors,...checks];
@@ -328,6 +339,16 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:keyof Rules)=><RuleInput key={field} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
+ if(comparison&&combined&&tab==="Overview"){
+    const readOnly=(list:Move[])=><Rows list={list} render={m=><div className="cp-line"><span>{m.label}<small>{date(m.date,true)}</small></span><b>{money(m.amount)}</b></div>}/>;
+    return <main data-keep className="admin-main cp">
+     <header className="cp-line"><h1>Combined preview</h1><button onClick={()=>choose("base")}>Return to operating plan</button></header>
+     <small>Read only · {mode} · {d.sync?"QuickBooks checked "+new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":"Check QuickBooks"}. Turn off a scenario to see its effect. Return to one plan to edit it.</small>
+     <ScenarioView f={comparison} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>
+     <FinanceLens d={d} f={comparison} detail={detail} book={book} mode={mode} scenario={combined} viewer={initial.viewer} inspect={id=>{choose("base");inspect(id)}} items={readOnly} provisional={provisional||!!comparison.errors.length}/>
+     <ProgressPayments f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
+    </main>;
+ }
  if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{showJob(true);go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
     if(scenario)update({entries:[...scenario.entries,entry]});
     else {
@@ -354,18 +375,20 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></div>
+ {tab==="Overview"&&<ScenarioView f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>}
  {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target">
  <b>{scenario.name}</b><small>{dirty?"Unsaved what-if":"Saved what-if"} · QuickBooks unchanged</small>
  <div className="cp-actions">
  {dirty&&<button className="cp-primary" onClick={save} aria-label="Save scenario">Save</button>}
  <button aria-label="Return to baseline" onClick={()=>choose("base")}>Baseline</button></div>
+ <details className="sv-comparison"><summary>Compare both plans over 24 months</summary>
  <div className="cp-compare">
  <Line label="Least cash in our usual plan" value={money(baseline.low)}/>
  <Line label="Least cash with this change" value={money(f.low)}/>
  <Line label="24-month change" value={money(f.cash-baseline.cash)}/>
  <Line label="First day below our savings goal" value={(baseline.breach?date(baseline.breach,true):"None")+" → "+(f.breach?date(f.breach,true):"None")}/>
  <Line label="How long cash lasts" value={d.fresh&&a.burn?runway(baseline)+" → "+runway(f):"Incomplete"}/>
- </div>
+ </div></details>
  <ScenarioCosts f={f} scenario={scenario} update={update}/>
  {f.jobs.some(j=>j.stage==="Potential"&&f.selected.has(j.id)&&j.gross===null)&&<small>Incomplete costs. Check the job budget before relying on this comparison.</small>}
  </div>}
@@ -472,6 +495,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <button disabled={!name.trim()||book.cases.length>=24} className="cp-primary" onClick={()=>newCase()}>Create scenario</button></div>
  {scenario&&<div className="cp-actions"><button disabled={!name.trim()} onClick={()=>{update({name:name.trim()});setName("")}}>Rename</button><button disabled={book.cases.length>=24} onClick={()=>newCase(true)}>Duplicate</button>
  <button onClick={()=>ask({title:"Remove scenario?",message:scenario.name+" will be removed when you save the plan.",action:"Remove scenario",run:()=>{apply({...book,cases:book.cases.filter(s=>s.id!==current)});choose("base")}})}>Remove scenario</button></div>}
+ <small>To open a scenario by default, start its name with “{bestPrefix.trim()}” followed by a space and a short description. If more than one matches, the operating plan opens.</small>
  <details className="cp-detail"><summary>Compare scenarios</summary>{[book.base,...book.cases].map(s=>{
    const comparison=plan(d,book,mode,s.id==="base"?undefined:s);
    return <div key={s.id}><button onClick={()=>choose(s.id)}>{s.name}</button><Line label="Closing cash" value={comparison.cash}/><Line label="Least cash we expect" value={comparison.low}/><Line label="How long cash lasts" value={d.fresh&&a.burn?runway(comparison):"Incomplete"}/><Line label="First day below our savings goal" value={comparison.breach?date(comparison.breach,true):"None in view"}/></div>
