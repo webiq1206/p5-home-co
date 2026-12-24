@@ -68,3 +68,42 @@ test("recorded monthly owner compensation is not forecast again on payday",()=>{
   assert.equal(f.days[0].outgoing,100000-n*50000);
  }
 });
+
+import {projectCash,cashAmounts} from "../app/admin/finance/cash-forecast/project-cash.ts";
+
+test("full funded work has both its progress receipts and disbursements, even when the period has only expenses",()=>{
+ const f=run(snap,{...row,mode:"bank",draws:[["2031-04-01","Funding",70000,70000,"lender","X!1",""]],budget:50000});
+ const march=projectCash(f,"2031-03-31");
+ assert.equal(march.jobs.length,1);
+ assert.deepEqual(cashAmounts(march.jobs[0].rows),{incoming:0,outgoing:50000,net:-50000});
+ const full=projectCash(f,f.end);
+ assert.deepEqual(cashAmounts(full.rows),{incoming:70000,outgoing:50000,net:20000});
+ assert.equal(f.cash-snap.bank,20000);
+ assert.equal(f.conditionalReceipts,70000);
+});
+test("a unique later vendor bill takes the place of that installment, with only its balance still due",()=>{
+ const move:Move={...invoice,id:"bill:1",kind:"Bill",date:"2031-03-12",amount:-12000,faceAmount:-30000};
+ const f=run({...snap,moves:[move],jobs:[{...job,actual:30000,paid:18000}]});
+ assert.deepEqual(f.events.filter(m=>m.amount<0).map(m=>m.label).sort(),["Invoice","Part 1"]);
+ assert.equal(cashAmounts(projectCash(f,f.end).rows).outgoing,32000);
+});
+test("a paid planning advance covers the first build credit once while external costs still leave cash",()=>{
+ const input={...snap,jobs:[{...job,contract:30000,unbilled:0,advanceBalance:30000}]};
+ const f=run(input,{...row,contract:30000,mode:"advance",held:30000,draws:[["2031-04-20","Start",80000,90000,"garage","X!8",""]],
+  costs:[["2031-03-18","Plans",20000,"planning","Y!9"]]});
+ assert.equal(f.events.find(m=>m.amount>0)?.progress?.credit,10000);
+ assert.deepEqual(cashAmounts(projectCash(f,f.end).rows),{incoming:80000,outgoing:20000,net:60000});
+ assert.equal(f.cash,110000);
+ assert.equal(f.incompleteReceipts,false);
+});
+test("trial payments and costs have one project key, with overhead kept out and past dates flagged",()=>{
+ const book=defaults();
+ const trial={...book.base,trialJobs:[{id:"a",name:"Trial",start:today,finish:"2031-04-10",collect:"2031-04-18",revenue:100000,cost:60000,office:10000}]};
+ const f=plan({...snap,moves:[{...invoice,amount:-1234,job:0,kind:"Bill"},{...invoice,date:"2031-02-25",id:"old"}]},book,"Expected",trial);
+ const full=projectCash(f,f.end);
+ const trialJob=full.jobs.find(j=>j.key==="trial:a");
+ assert.ok(trialJob);
+ assert.deepEqual(cashAmounts(trialJob.rows),{incoming:100000,outgoing:50000,net:50000});
+ assert.equal(full.pending.length,1);
+ assert.equal(cashAmounts(full.rows).outgoing,50000);
+});

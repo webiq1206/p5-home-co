@@ -108,7 +108,13 @@ export type Move = {
     retimed?: boolean;
     invoiceOn?: string;
 };
+export type ProjectGuide = {
+    terms:string;notes:string[];agreement:string;labor:[string,number][];
+    statements:[string,number,number,number][];
+};
 export type Job = {
+    guide?:ProjectGuide;advanceBalance?:number;
+    estimates?:{url:string;number:string;amount:number;status:string}[];
     registryKey?:string; uniqueCustomer?:boolean;
     progressBasis?:"bank"|"advance"|"fixed"|"invoice";
     plannedReserve?:{start:number;entries:{date:string;amount:number}[]};

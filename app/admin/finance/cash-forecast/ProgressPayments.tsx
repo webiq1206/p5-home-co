@@ -1,15 +1,12 @@
 "use client";
 
 import {useState, type ReactNode} from "react";
-import {day, money, type Forecast, type Move} from "./model.ts";
+import {day, money, type Forecast, type Move, type Job} from "./model.ts";
+import {cashAmounts,projectCash} from "./project-cash.ts";
 import {stamp} from "./FlowChart.tsx";
 import "./progress.css";
 
-const kinds=new Set(["Client payment","Invoice","Lender draw"]);
 const uncertain=new Set(["change","garage","house","lender"]);
-const isPayment=(m:Move)=>m.amount>0 && kinds.has(m.kind);
-const byDate=(a:Move,b:Move)=>a.date.localeCompare(b.date);
-
 function breakdown(rows:Move[]){
  let gross=0,direct=0,credit=0,cash=0,conditional=0;
  for(const m of rows){
@@ -35,70 +32,141 @@ function Split({rows}:{rows:Move[]}){
  </dl>;
 }
 
-export function ProgressPayments({f,items,goJobs}:{f:Forecast;items:(rows:Move[])=>ReactNode;goJobs:()=>void}){
- const [all,setAll]=useState(false);
- const end=all?f.end:day(f.start,90);
- const payments=f.events.filter(m=>isPayment(m)&&m.date>=f.start&&m.date<=end).sort(byDate);
- const pending=f.pending.filter(isPayment);
- const removed=f.removed.filter(isPayment);
- const {cash,conditional,difference}=breakdown(payments);
- const names=new Map(f.jobs.map(j=>[j.id,j.name]));
- const jobs=new Map<string,Move[]>();
- for(const m of payments){
-  const key=m.source==="Scenario job"?m.id:String(m.job);
-  const rows=jobs.get(key)??[];
-  rows.push(m);
-  jobs.set(key,rows);
+const phases:Record<string,string>={planning:"Planning",garage:"Garage and studio",house:"House",lender:"Lender draws",base:"Original work",invoice:"Invoice",change:"Proposed change"};
+function Amounts({rows}:{rows:Move[]}){
+ const {incoming,outgoing,net}=cashAmounts(rows);
+ return <span className="pp-values">
+  <span>Money in<b>{money(incoming)}</b></span>
+  <span>Money out<b>{money(outgoing)}</b></span>
+  <span>In minus out<b className={net<0?"pp-caution":""}>{money(net)}</b></span>
+ </span>;
+}
+
+function Terms({job}:{job:Job}){
+ const g=job.guide;
+ const advance=job.progressBasis==="advance";
+ const payroll=g?.labor.reduce((n,t)=>n+t[1],0)??0;
+ const initial=job.plannedReserve?.start??0;
+ const credit=initial-(g?.statements.reduce((n,t)=>n+t[1]+t[2]+t[3],0)??0);
+ return <div className="pp-basis">
+  {g&&<p>{g.terms}</p>}
+  <dl className="pp-split">
+    <div><dt>{advance?"Planning cap":"Contract with approved changes"}</dt><dd>{money(job.contract+job.approved)}</dd></div>
+    <div><dt>Collected</dt><dd>{money(job.collected)}</dd></div>
+    <div><dt>Invoiced and still owed</dt><dd>{money(job.open)}</dd></div>
+    <div><dt>Still to bill on this contract</dt><dd>{money(job.unbilled)}</dd></div>
+  </dl>
+  <div className="cp-actions">
+   {job.estimates?.map(e=><a key={e.url} href={e.url} target="_blank" rel="noreferrer">QuickBooks estimate {e.number&&"#"+e.number} · {e.status} · {money(e.amount)}</a>)}
+   <a href={"/admin/finance/projects/"+job.id+"?tab=lines"}>Review budget lines</a>
+   <a href={"/admin/finance/projects/"+job.id+"?tab=payments"}>Review invoices and milestones</a>
+  </div>
+  {advance&&g&&<details>
+   <summary>How the advance pays for planning</summary>
+   <p>We already received this money. The estimated monthly statements use the advance without adding another deposit.</p>
+   <dl className="pp-split">
+    <div><dt>Left at the start of the plan</dt><dd>{money(initial)}</dd></div>
+    {g.statements.map(([date,cost,fee,pay])=><div key={date}>
+     <dt>{stamp(date)}<small>Outside costs {money(cost)} · Fee {money(fee)} · Labor {money(pay)}</small></dt>
+     <dd>{money(-cost-fee-pay)}</dd>
+    </div>)}
+    <div><dt>Planned credit on first build payment</dt><dd>{money(credit)}</dd></div>
+   </dl>
+   <p>Unused advance in QuickBooks today · {job.advanceBalance===undefined?"Check invoice lines":money(job.advanceBalance)}</p>
+   <small>The credit uses the original cost plan. Recheck statements and costs before billing.</small>
+  </details>}
+  {g&&<details><summary>What the plan assumes</summary>
+    {!!payroll&&<p>{money(payroll)} of owner time is in the job budget. Owner pay is in company costs, so it does not leave the bank twice.</p>}
+    <ul>{g.notes.map(note=><li key={note}>{note}</li>)}</ul>
+    {g.agreement&&<a href={"https://drive.google.com/file/d/"+g.agreement+"/view"} target="_blank" rel="noreferrer">Read the agreement</a>}
+  </details>}
+ </div>;
+}
+
+function Schedule({rows,items}:{rows:Move[];items:(rows:Move[])=>ReactNode}){
+ const months=new Map<string,Move[]>();
+ const segments=new Map<string,Move[]>();
+ for(const m of rows){
+  const key=m.date.slice(0,7);
+  const phase=m.planPhase||m.progress?.phase||"other";
+  months.set(key,[...(months.get(key)??[]),m]);
+  segments.set(phase,[...(segments.get(phase)??[]),m]);
  }
+ return <>
+  {segments.size>1&&<div className="pp-phases">{[...segments].map(([key,part])=>
+    <div key={key}><b>{phases[key]??"Other items"}</b><Amounts rows={part}/></div>)}</div>}
+  {rows.length>0&&<small className="pp-guide">Open a month, then a payment or cost to change the plan. Edits here stay out of QuickBooks.</small>}
+  {[...months].map(([key,part])=><details key={key} className="pp-month">
+    <summary><span className="pp-row"><span>{new Date(key+"-01T12:00:00Z").toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"})}
+      <small>{part.length} {part.length===1?"item":"items"}</small></span><Amounts rows={part}/></span></summary>
+    {part.map(m=><div key={m.id} className="pp-payment">
+     <small>{m.amount>0?"In":"Out"} · {m.simulation?"What if":m.projection||(m.source==="QuickBooks"?"QuickBooks":m.estimated?"Estimated":"Scheduled")}
+      {m.planPhase&&" · "+phases[m.planPhase]}{m.progress?.ref?" · "+m.progress.ref:""}</small>
+     {m.progress?.condition&&<p>{m.progress.condition}</p>}
+     {m.amount>0&&<Split rows={[m]}/>}
+     {items([m])}
+    </div>)}
+  </details>)}
+ </>;
+}
+
+export function ProgressPayments({f,items,goJobs}:{f:Forecast;items:(rows:Move[])=>ReactNode;goJobs:()=>void}){
+ const [all,setAll]=useState(true);
+ const end=all?f.end:day(f.start,90);
+ const {rows,jobs,pending,removed}=projectCash(f,end);
+ const outside=f.jobs.filter(j=>!jobs.some(g=>g.job?.id===j.id));
+ const payments=rows.filter(m=>m.amount>0);
+ const {conditional,difference}=breakdown(payments);
  return <section className="cp-panel pp" aria-labelledby="pp-title">
   <div className="pp-heading">
-   <h2 id="pp-title">Progress payments</h2>
+   <h2 id="pp-title">Project payments and costs</h2>
    <div className="pp-switch" role="group" aria-label="Payment dates">
     <button type="button" aria-pressed={!all} onClick={()=>setAll(false)}>Next 13 weeks</button>
     <button type="button" aria-pressed={all} onClick={()=>setAll(true)}>All dates</button>
    </div>
   </div>
   <div className="pp-total" aria-live="polite">
-   <span>Money coming to P5<strong>{!cash&&f.incompleteReceipts?"Check dates":money(cash)}</strong></span>
-   <small>{stamp(f.start)} to {stamp(end)}<br/>{payments.length} {payments.length===1?"payment":"payments"} in this plan</small>
+   <Amounts rows={rows}/>
+   <small>{stamp(f.start)} to {stamp(end)} · {payments.length} payments in · {rows.length-payments.length} costs · Before company overhead</small>
   </div>
-  {!!conditional&&<p className="pp-caution">{money(conditional)} of this amount depends on a new agreement, approval or lender payment. Check before spending it.</p>}
-  {(f.incompleteReceipts||difference!==0)&&<p className="pp-caution">{difference?"Some amounts differ from the payment schedule. Check changes in this plan.":"Some payments still need a check. This total may be incomplete."}</p>}
-  <Split rows={payments}/>
-  {f.jobs.some(j=>j.plannedReserve&&f.selected.has(j.id))&&<details className="pp-other"><summary>How much belongs to these jobs?</summary>
-    <p>These amounts are part of the bank balance. Setting money aside and using it later do not create extra payments. The amounts below use the original draw dates.</p>
-    {f.jobs.map(j=>{
-      const reserve=j.plannedReserve;
-      if(!reserve||!f.selected.has(j.id)||(!reserve.start&&!reserve.entries.length))return null;
-      const total=reserve.entries.filter(x=>x.date<=end).reduce((n,x)=>n+x.amount,reserve.start);
-      return <p key={j.id}>{j.name} · {money(Math.max(0,total))} set aside by {stamp(end)}</p>
-    })}
-    <small>Confirm restricted funds after any date or price change before using this money.</small>
-  </details>}
-  {payments.length?<small className="pp-guide">Open a job to see each payment and change the date in this plan. See Income for earnings.</small>:
-   <p>No client payments are scheduled in this period.</p>}
-  {[...jobs].map(([key,rows])=>{
-    const first=rows[0];
-    const name=first.source==="Scenario job"?first.label:names.get(first.job)??"No job linked";
+  {!!conditional&&<p className="pp-caution">{money(conditional)} depends on approvals, future agreements or lender funding. Check before spending it.</p>}
+  {(f.incompleteReceipts||difference!==0)&&<p className="pp-caution">{difference?"Check payment splits.":"Some amounts need review. The totals may be incomplete."}</p>}
+  <small className="pp-guide">Open a job for monthly payments, bills and dates. The difference shows cash movement. See Income for profit.</small>
+  {jobs.map(({job,key,name,rows:part,pending:waiting,removed:off})=>{
+    const next=part.find(m=>m.amount>0);
+    const expense=part.find(m=>m.amount<0);
     return <details key={key} className="pp-job">
      <summary><span className="pp-row">
-      <span>{name}<small>Next · {stamp(first.date)}{rows.length>1?" · "+money(first.amount):""}</small></span>
-      <b>{money(breakdown(rows).cash)}</b>
+      <span>{name}
+       {next&&<small>Next in · {stamp(next.date)} · {money(next.amount)}</small>}
+       {expense&&<small>Next out · {stamp(expense.date)} · {money(-expense.amount)}</small>}
+       {!part.length&&<small>No scheduled cash in this period</small>}
+       {!!(waiting.length+off.length)&&<small className="pp-caution">{waiting.length+off.length} left out of this plan</small>}
+      </span>
+      <Amounts rows={part}/>
      </span></summary>
-     {rows.map(m=><div key={m.id} className="pp-payment">
-      <small>{m.simulation?"What if":m.projection||(m.kind==="Invoice"?"Open invoice":m.estimated?"Estimated":"Scheduled")}{m.progress?.ref?" · "+m.progress.ref:""}</small>
-      {m.progress?.condition&&<p>{m.progress.condition}</p>}
-      <Split rows={[m]}/>
-      {items([m])}
-     </div>)}
+     {job&&<Terms job={job}/>}
+     <Split rows={part.filter(m=>m.amount>0)}/>
+     <Schedule rows={part} items={items}/>
+     {!!waiting.length&&<details><summary>Missing a date or possible duplicate · {waiting.length}</summary>{items(waiting)}</details>}
+     {!!off.length&&<details><summary>Switched off · {off.length}</summary>{items(off)}</details>}
     </details>;
    })}
-  {!!(pending.length+removed.length)&&<details className="pp-other">
-   <summary>Left out of the total · All dates ({pending.length+removed.length})</summary>
-   {!!pending.length&&<><h3>Needs a date or a check</h3>
-    <p>Check for a matching payment before adding one to the plan.</p>{items(pending)}</>}
-   {!!removed.length&&<><h3>Switched off in this plan</h3>{items(removed)}</>}
+  {!jobs.length&&<p>No scheduled project payments or costs. Review jobs and missing dates.</p>}
+  {!!outside.length&&<details className="pp-rest"><summary>Other jobs with no cash in this view · {outside.length}</summary>
+   <small>These jobs have no dated cash here. Open a job to check its status, costs and payment schedule.</small>
+   {outside.map(j=><div key={j.id}><a href={"/admin/finance/projects/"+j.id+"?tab=payments"}>{j.name} · {j.stage}</a></div>)}
   </details>}
+  <details className="pp-other"><summary>What counts in these totals?</summary>
+   <p>Only money expected to enter or leave the P5 account for jobs. Check unlinked receipts before using these numbers. Company payroll, cards and overhead appear in the cash flow chart.</p>
+   <Split rows={payments}/>
+   <p>Left out across all dates · {pending.length} to check · {removed.length} switched off</p>
+   {f.jobs.filter(j=>f.selected.has(j.id)&&j.plannedReserve&&(j.plannedReserve.start||j.plannedReserve.entries.length)).map(j=>{
+      const reserve=j.plannedReserve!;
+      const total=reserve.entries.filter(x=>x.date<=end).reduce((n,x)=>n+x.amount,reserve.start);
+      return <p key={j.id}>{j.name} · {money(Math.max(0,total))} set aside by {stamp(end)} using the original plan. Check after changing dates.</p>
+   })}
+  </details>
   <button type="button" className="pp-jobs" onClick={goJobs}>Review jobs</button>
  </section>;
 }
