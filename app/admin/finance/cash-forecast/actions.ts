@@ -43,3 +43,32 @@ export async function checkRecurringCosts(){
     const {syncRecurring}=await import("../../../lib/finance/qbo/recurring.ts");
     return syncRecurring().catch(()=>false);
 }
+
+export async function restoreRevision(id:string){
+    const user=await getSessionUser();
+    if(!authorized(user) || typeof id!=="string")return null;
+    try{
+        const {planAtRevision}=await import("./store.ts");
+        return await planAtRevision(id);
+    }catch{return null}
+}
+
+export async function refreshBooks(){
+    const user=await getSessionUser();
+    if(!authorized(user))return {ok:false,message:"Finance access required."};
+    try{
+        const {refreshForecastMirror}=await import("../../../lib/finance/qbo/sync.ts");
+        const result=await refreshForecastMirror();
+        if(result.status==="succeeded")return {ok:true,message:"QuickBooks refresh complete. Review the report dates and exceptions below."};
+    }catch{}
+    return {ok:false,message:"QuickBooks refresh incomplete. Check sync health before using these figures."};
+}
+
+export async function compareTracker(){
+    const user=await getSessionUser();
+    if(!authorized(user))return null;
+    try{
+        const {readTracker}=await import("./tracker.ts");
+        return await readTracker();
+    }catch{return null}
+}

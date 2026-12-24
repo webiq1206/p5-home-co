@@ -8,7 +8,7 @@ const format=(n:number)=>String(n/100);
 function BudgetEditor({initial,today,done,close}:{initial?:OperatingBudget;today:string;done:(b:OperatingBudget)=>void;close:()=>void}){
  const form=useRef<HTMLFormElement>(null);
  const [step,go]=useState(initial?3:0);
- const titles=["Start month","First weekly payday","Paid ads start","Combined annual owner pay",...budgetKinds.slice(1).map(k=>costName(k)+" per month")];
+ const titles=["Start month","First payday","Paid ads start","Combined annual owner pay",...budgetKinds.slice(1).map(k=>costName(k)+" per month")];
  useEffect(()=>{
     form.current?.scrollIntoView({block:"start"});
     form.current?.querySelector("input")?.focus({preventScroll:true});
@@ -18,7 +18,8 @@ function BudgetEditor({initial,today,done,close}:{initial?:OperatingBudget;today
  const [ads,setAds]=useState(initial?.advertising??"");
  const [amounts,change]=useState(initial?[format(initial.annual),...initial.monthly.map(v=>format(v.amount))]:budgetKinds.map(()=>"0"));
  const valid=amounts.every(n=>/^\d+(\.\d{1,2})?$/.test(n)&&cents(n)<=100_000_000_000);
- const proposed={start:start+"-01",advertising:ads,payday,annual:cents(amounts[0]),
+ const [payFrequency,setFrequency]=useState<"Monthly"|"Weekly">(initial ? initial.payFrequency??"Weekly" : "Monthly");
+ const proposed={payFrequency,start:start+"-01",advertising:ads,payday,annual:cents(amounts[0]),
    monthly:budgetKinds.slice(1).map((kind,i)=>({kind,amount:cents(amounts[i+1])}))};
  const ready=valid && /^20\d\d-(0[1-9]|1[0-2])$/.test(start)&&payday>=proposed.start&&ads>=proposed.start;
  const field=step-3;
@@ -28,6 +29,7 @@ function BudgetEditor({initial,today,done,close}:{initial?:OperatingBudget;today
     if(ready)done(proposed);
  }}>
    <label>Budget item<select value={step} onChange={e=>go(Number(e.target.value))}>{titles.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></label>
+   {step===1&&<label>Owner pay schedule<select value={payFrequency} onChange={e=>setFrequency(e.target.value==="Weekly"?"Weekly":"Monthly")}><option>Monthly</option><option>Weekly</option></select></label>}
    <label key={step}>{titles[step]}{field>=0?" ($)":""}
     {step===0?<input type="month" required min="2000-01" max="2099-12" value={start} onChange={e=>setStart(e.target.value)}/>:
      step===1?<input type="date" required min={proposed.start} max="2100-12-31" value={payday} onChange={e=>setPayday(e.target.value)}/>:
@@ -58,7 +60,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
  return <section className="cp-panel cp-expenses">
    <h2>Budget vs. actual</h2>
    {budget?<><div className="cp-line"><span>Monthly plan · from {monthLabel(budget.start.slice(0,7))}</span><b>{money(budgetTotal(budget))}</b></div>
-     <small>Weekly owner pay starts {budget.payday}. Paid ads start {budget.advertising}. Both are estimates. Monthly payroll varies with the number of paydays.</small>
+     <small>{budget.payFrequency??"Weekly"} owner pay starts {budget.payday}. Paid ads start {budget.advertising}. Both are estimates.</small>
      {override&&<p className="cp-bad">A total spending override in Plans replaces these amounts in the cash forecast.</p>}</>:<p>No monthly plan saved. Cash uses historical allowances and scheduled payments.</p>}
    {!scenario&&!editing&&<button onClick={()=>set(true)}>{budget?"Edit monthly plan":"Set monthly plan"}</button>}
    {editing&&<BudgetEditor initial={budget} today={d.today} close={()=>set(false)} done={b=>{update(b);set(false)}}/>}
@@ -67,7 +69,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
    <small>QuickBooks profit and loss, accrual basis. Loan principal is outside this report. Categories use account names. {d.actualSync?"Report checked "+new Date(d.actualSync).toLocaleDateString("en-US",{timeZone:"America/Boise"})+" MT.":""}</small>
    {budget&&!active&&<p>This month predates the plan. The amounts below are for comparison only.</p>}
    {budget&&<details className="cp-detail"><summary>Owner payroll and reserves</summary>
-    <p>{money(budget.annual)} combined annual owner pay, about {money(Math.round(budget.annual/52))} per week. Employer payroll taxes are a separate estimate. Regular wages in QuickBooks stay separate unless the account identifies owner pay.</p>
+    <p>{money(budget.annual)} combined annual owner pay, about {money(Math.round(budget.annual/(budget.payFrequency==="Monthly"?12:52)))} per payday. Employer payroll taxes are a separate estimate. Regular wages in QuickBooks stay separate unless the account identifies owner pay.</p>
     <p>Three months at this budget is {money(3*budgetTotal(budget))}. Four months is {money(4*budgetTotal(budget))}. Use Plans to change your protected reserve.</p>
    </details>}
    {kinds.map(kind=>{

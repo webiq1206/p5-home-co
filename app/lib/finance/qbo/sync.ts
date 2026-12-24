@@ -9,9 +9,9 @@ import {estimateDetail} from "./estimate-detail.ts";
  * cursors can arrive later without changing callers.
  */
 
-import { query, queryOne } from "../../db.ts";
+import { query, queryOne, transaction } from "../../db.ts";
 import { qboQueryAll } from "./client.ts";
-import { storeLines } from "./lines.ts";
+import {checkCompany,confirmedMissing,mirrorContext,mirrorTransaction,removeTransaction,type TxnKey,type Entity} from "./mirror.ts";
 import { syncRecurring } from "./recurring.ts";
 import { syncReports } from "./reports.ts";
 import { refreshBudgets } from "./project-budget.ts";
@@ -39,6 +39,7 @@ export const TXN_ENTITIES = [
   "Transfer",
 ] as const;
 
+type Run = (sql:string,args:unknown[])=>Promise<unknown>;
 function str(v: unknown): string | null {
   return typeof v === "string" && v.length ? v : null;
 }
@@ -63,8 +64,8 @@ function ref(v: unknown): string | null {
  */
 export const EVERY_RECORD = "Active IN (true, false)";
 
-export async function upsertAccount(r: QboRow): Promise<void> {
-  await query(
+export async function upsertAccount(r: QboRow, run:Run = query): Promise<void> {
+  await run(
       `INSERT INTO qbo_account (qbo_id, name, acct_num, account_type, sub_type, classification, current_balance, active, raw, synced_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb, now())
        ON CONFLICT (qbo_id) DO UPDATE SET
@@ -92,8 +93,8 @@ async function syncAccounts(): Promise<number> {
   return rows.length;
 }
 
-export async function upsertClass(r: QboRow): Promise<void> {
-  await query(
+export async function upsertClass(r: QboRow, run:Run = query): Promise<void> {
+  await run(
       `INSERT INTO qbo_class (qbo_id, name, active, raw, synced_at)
        VALUES ($1,$2,$3,$4::jsonb, now())
        ON CONFLICT (qbo_id) DO UPDATE SET
@@ -108,8 +109,8 @@ async function syncClasses(): Promise<number> {
   return rows.length;
 }
 
-export async function upsertCustomer(r: QboRow): Promise<void> {
-  await query(
+export async function upsertCustomer(r: QboRow, run:Run = query): Promise<void> {
+  await run(
       `INSERT INTO qbo_customer (qbo_id, display_name, parent_qbo_id, is_project, active, balance, raw, synced_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb, now())
        ON CONFLICT (qbo_id) DO UPDATE SET
@@ -134,8 +135,8 @@ async function syncCustomers(): Promise<number> {
   return rows.length;
 }
 
-export async function upsertVendor(r: QboRow): Promise<void> {
-  await query(
+export async function upsertVendor(r: QboRow, run:Run = query): Promise<void> {
+  await run(
       `INSERT INTO qbo_vendor (qbo_id, display_name, active, balance, vendor_1099, raw, synced_at)
        VALUES ($1,$2,$3,$4,$5,$6::jsonb, now())
        ON CONFLICT (qbo_id) DO UPDATE SET
@@ -151,6 +152,7 @@ export async function upsertVendor(r: QboRow): Promise<void> {
       JSON.stringify(r),
     ],
   );
+  if (run !== query) return; // Finance-only checks have no operational side effects.
   // Mirror into the operational vendor profile so compliance can attach
   // without waiting for manual setup (upsert keeps existing operational data).
   await query(
@@ -172,36 +174,11 @@ export async function upsertTxn(
   entity: (typeof TXN_ENTITIES)[number],
   r: QboRow,
 ): Promise<void> {
-  await query(
-      `INSERT INTO qbo_txn (qbo_id, txn_type, txn_date, due_date, total, balance,
-                            customer_qbo_id, vendor_qbo_id, doc_number, po_status, raw, synced_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb, now())
-       ON CONFLICT (txn_type, qbo_id) DO UPDATE SET
-         txn_date=EXCLUDED.txn_date, due_date=EXCLUDED.due_date, total=EXCLUDED.total,
-         balance=EXCLUDED.balance, customer_qbo_id=EXCLUDED.customer_qbo_id,
-         vendor_qbo_id=EXCLUDED.vendor_qbo_id, doc_number=EXCLUDED.doc_number,
-         po_status=EXCLUDED.po_status, raw=EXCLUDED.raw, synced_at=now()`,
-    [
-      r.Id,
-      entity,
-      str(r.TxnDate),
-      str(r.DueDate),
-      num(r.TotalAmt),
-      num(r.Balance),
-      ref(r.CustomerRef),
-      ref(r.VendorRef) ?? ref(r.EntityRef),
-      str(r.DocNumber),
-      entity === "PurchaseOrder" ? (str(r.POStatus) ?? "Open") : null,
-      JSON.stringify(r),
-    ],
-  );
-  // One row per line, so a cost lands on the job its line names (lines.ts).
-  // A failure here never fails the sync: the transaction itself is stored.
-  try {
-    await storeLines(entity, String(r.Id), r, ref(r.VendorRef) ?? ref(r.EntityRef));
-  } catch (error) {
-    console.error("[finance] transaction lines were not stored:", (error as Error).message);
-  }
+  if (!await transaction(client=>mirrorTransaction(client,entity,r))) return;
+  await applyWorkflow(entity,r);
+}
+
+async function applyWorkflow(entity:Entity,r:QboRow) {
   // The scope platform acts on estimate changes (an acceptance creates the
   // QuickBooks project). Loaded on demand so finance never depends on it, and
   // a failure there never fails the sync.
@@ -225,9 +202,27 @@ export async function upsertTxn(
   }
 }
 
-async function syncTxnEntity(entity: (typeof TXN_ENTITIES)[number]): Promise<number> {
-  const rows = await qboQueryAll<QboRow>(entity);
-  for (const r of rows) await upsertTxn(entity, entity==="Estimate"&&r.TxnStatus!=="Pending"?await estimateDetail(r):r);
+async function readEntity(entity:Entity,previous:TxnKey[]){
+  const rows=await qboQueryAll<QboRow>(entity);
+  const ids=new Set(rows.map(r=>r.Id));
+  if (ids.size!==rows.length||rows.some(r=>!r.Id)) throw Error("Incomplete QuickBooks transaction list.");
+  const removed=await confirmedMissing(entity,ids,previous);
+  if(entity==="Estimate") for(const [i,r] of rows.entries()) rows[i]=await estimateDetail(r);
+  return {entity,rows,removed};
+}
+
+async function syncTxnEntity(entity:Entity):Promise<number>{
+  const ctx=await mirrorContext();
+  const prior=await query<TxnKey>("SELECT txn_type,qbo_id FROM qbo_txn WHERE txn_type=$1",[entity]);
+  const {rows,removed}=await readEntity(entity,prior);
+  const changed=await transaction(async client=>{
+    await checkCompany(client,ctx);
+    const applied:QboRow[]=[];
+    for(const r of rows) if(await mirrorTransaction(client,entity,r,ctx.started)) applied.push(r);
+    for(const key of removed) await removeTransaction(client,key,ctx.started);
+    return applied;
+  });
+  for(const r of changed) await applyWorkflow(entity,r);
   return rows.length;
 }
 
@@ -236,10 +231,10 @@ async function syncTxnEntity(entity: (typeof TXN_ENTITIES)[number]): Promise<num
  * not use time tracking has none, and one whose plan does not offer the entity
  * answers with an error: both mean "no hours", never a failed sync.
  */
-export async function upsertTimeActivity(r: QboRow): Promise<void> {
+export async function upsertTimeActivity(r: QboRow, run:Run = query): Promise<void> {
   const worker = (r.EmployeeRef ?? r.VendorRef) as QboRef | undefined;
   const hours = (num(r.Hours) ?? 0) + (num(r.Minutes) ?? 0) / 60;
-  await query(
+  await run(
     `INSERT INTO qbo_time_activity (qbo_id, txn_date, customer_qbo_id, worker_name, item_name, class_name,
                                     hours, cost_rate, bill_rate, billable, description, raw, synced_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb, now())
@@ -308,6 +303,7 @@ export async function runQboSync(
     counts.ProjectsRegistered = registry.created;
     const budgets=await refreshBudgets().catch(()=>({updated:0,failed:1}));
     counts.ProjectBudget=budgets.updated;
+    counts.BudgetChecksFailed=budgets.failed;
     if(budgets.failed)console.warn("[finance] project budgets requiring a check",budgets.failed);
 
     const processed = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -338,5 +334,77 @@ export async function runQboSync(
       [message],
     );
     return { status: "failed", counts, error: message };
+  }
+}
+
+/**
+ * Finance action only. Pull provider records first, then install one consistent
+ * local snapshot. Do not use runQboSync, webhook processing or applyWorkflow:
+ * accepting an estimate there can create a project in QuickBooks or send mail.
+ * Only the existing P5 registry and local reporting caches follow the import.
+ */
+export async function refreshForecastMirror():Promise<SyncSummary> {
+  const counts:Record<string,number>={};
+  let run:string|undefined;
+  try {
+    const ctx=await mirrorContext();
+    run=await transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('p5_forecast_check'))");
+      await checkCompany(client,ctx);
+      const recent=await client.query(`SELECT 1 FROM qbo_sync_run WHERE started_at>=$1::timestamptz
+        AND (status='running' AND started_at>now()-interval '5 minutes'
+          OR status='succeeded' AND finished_at>now()-interval '45 seconds') LIMIT 1`,[ctx.connection]);
+      if(recent.rows.length) return undefined;
+      return (await client.query("INSERT INTO qbo_sync_run(trigger) VALUES('manual') RETURNING id")).rows[0].id as string;
+    });
+    if(!run)return {status:"failed",counts,error:"A check is running or just finished. Reload before checking again."};
+    const previous=await query<TxnKey>("SELECT txn_type,qbo_id FROM qbo_txn");
+    const names=[
+      ["Account",await qboQueryAll<QboRow>("Account", EVERY_RECORD),upsertAccount],
+      ["Class",await qboQueryAll<QboRow>("Class", EVERY_RECORD),upsertClass],
+      ["Customer",await qboQueryAll<QboRow>("Customer", EVERY_RECORD),upsertCustomer],
+      ["Vendor",await qboQueryAll<QboRow>("Vendor", EVERY_RECORD),upsertVendor]
+    ] as const;
+    const groups:Awaited<ReturnType<typeof readEntity>>[]=[];
+    for(const entity of TXN_ENTITIES)groups.push(await readEntity(entity,previous));
+    // TimeActivity is outside CDC. A missing or incomplete pull must not
+    // silently clear labor or turn an old payroll snapshot into a fresh one.
+    const time=await qboQueryAll<QboRow>("TimeActivity").catch(()=>null);
+    const hours=await query<{qbo_id:string}>("SELECT qbo_id FROM qbo_time_activity");
+    if(hours.some(h=>!time?.some(row=>row.Id===h.qbo_id))) throw Error("Check QuickBooks time entries.");
+    await transaction(async client=>{
+      await checkCompany(client,ctx);
+      const save:Run=(sql,values)=>client.query(sql,values);
+      for(const [type,rows,upsert] of names){
+        if(rows.some(r=>!r.Id)||new Set(rows.map(r=>r.Id)).size!==rows.length)throw Error("Incomplete account data.");
+        for(const row of rows)await upsert(row,save);
+        counts[type]=rows.length;
+      }
+      counts.Deleted=0;
+      for(const {entity,rows,removed} of groups){
+        for(const r of rows)await mirrorTransaction(client,entity,r,ctx.started);
+        for(const key of removed)counts.Deleted+=await removeTransaction(client,key,ctx.started);
+        counts[entity]=rows.length;
+      }
+      for(const row of time??[])await upsertTimeActivity(row,save);
+      counts.TimeActivity=time?.length??0;
+      if(!time)counts.TimeUnavailable=1;
+    });
+    counts.ProjectsRegistered=(await ensureProjectsRegistered()).created;
+    const budgets=await refreshBudgets().catch(()=>({updated:0,failed:1}));
+    counts.ProjectBudget=budgets.updated;
+    counts.BudgetChecksFailed=budgets.failed;
+    counts.Report=await syncReports();
+    counts.BalanceSheet=await syncBalance();
+    counts.RecurringReport=Number(await syncRecurring().catch(()=>false));
+    await transaction(async client=>{
+      await checkCompany(client,ctx);
+      await client.query("UPDATE qbo_sync_run SET status='succeeded',finished_at=now(),entities=$2::jsonb WHERE id=$1",[run,JSON.stringify(counts)]);
+    });
+    return {status:"succeeded",counts};
+  }catch{
+    const error="The QuickBooks check is incomplete. Check the connection and review the last sync before relying on the forecast.";
+    if(run)await query("UPDATE qbo_sync_run SET status='failed',finished_at=now(),error=$2 WHERE id=$1",[run,error]).catch(()=>null);
+    return {status:"failed",counts,error};
   }
 }

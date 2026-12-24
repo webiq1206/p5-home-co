@@ -1,6 +1,7 @@
 import {estimateDetail} from "./estimate-detail.ts";
-import {queryOne,transaction} from "../../db.ts";
-import {explodeLines,storeLines} from "./lines.ts";
+import {query,queryOne,transaction} from "../../db.ts";
+import {checkCompany,confirmedMissing,mirrorContext,mirrorTransaction,removeTransaction,type TxnKey,type Entity} from "./mirror.ts";
+import {explodeLines} from "./lines.ts";
 import {qboQueryAll} from "./client.ts";
 import {projectLink,storedBudget,downloadBudget} from "./project-budget.ts";
 
@@ -15,20 +16,33 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
  const link=await projectLink(job.qbo_customer_id);
  if(!link.connected)throw Error("connection");
  const prior=await storedBudget(link);
- let target=budgetId||prior?.id||link.budget;
+ let target=budgetId||link.budget||prior?.id;
  let count=0;
  if(!budgetOnly){
-  const started=new Date();
+  const ctx=await mirrorContext();
+  if(ctx.realm!==link.realm)throw Error("connection");
   const saved=await queryOne<{recent:boolean}>(`SELECT synced_at>now()-interval '45 seconds' AS recent FROM qbo_report WHERE report_key=$1`,["project-check:"+link.realm+":"+link.customer]);
   if(saved?.recent)throw Error("recent");
-  const changed:{type:string;r:Row}[]=[];
+  // Also refresh previously linked rows that have since moved to another
+  // customer. An upsert of the new owner removes the old job's assignment.
+  const previous=await query<TxnKey>(`SELECT txn_type,qbo_id FROM qbo_txn t
+    WHERE t.txn_type=ANY($1::text[]) AND (t.customer_qbo_id=$2 OR
+    (t.txn_type IN ('Payment','Estimate') AND t.customer_qbo_id=$3 AND t.raw#>>'{ProjectRef,value}' IS NULL)
+    OR EXISTS (SELECT 1 FROM qbo_txn_line l WHERE t.txn_type=l.txn_type AND t.qbo_id=l.qbo_id AND l.customer_qbo_id=$2)
+    OR ($4<>'' AND EXISTS (SELECT 1 FROM jsonb_array_elements(t.raw->'Line') l WHERE l#>>'{ProjectRef,value}'=$4)))`,
+    [entities,link.customer,link.parent||null,link.project]);
+  const removed:TxnKey[]=[];
+  const changed:{type:Entity;r:Row}[]=[];
   for(const type of entities){
    const rows=await qboQueryAll<Row>(type);
+   const ids=new Set(rows.map(r=>r.Id));
+   if(ids.size!==rows.length)throw Error("provider");
+   removed.push(...await confirmedMissing(type,ids,previous));
    for(const r of rows){
     if(!r.Id)throw Error("provider");
     const direct=r.CustomerRef?.value===link.customer;
     const lines=explodeLines(type,r);
-    if(direct||(link.project&&r.Line?.some(l=>l.ProjectRef?.value===link.project))||lines.some(l=>l.customerId===link.customer)||
+    if(previous.some(p=>p.txn_type===type&&p.qbo_id===r.Id)||direct||(link.project&&r.Line?.some(l=>l.ProjectRef?.value===link.project))||lines.some(l=>l.customerId===link.customer)||
       ((type==="Payment"||type==="Estimate")&&link.parent&&r.CustomerRef?.value===link.parent&&!r.ProjectRef?.value)){
        changed.push({type,r:type==='Estimate'&&direct?await estimateDetail(r):r});
     }
@@ -36,28 +50,18 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
   }
   await transaction(async client=>{
     await client.query("SELECT pg_advisory_xact_lock(hashtext($1))",["project-check:"+link.customer]);
-    const check=await client.query("SELECT 1 FROM qbo_connection WHERE realm_id=$1 AND refresh_expires_at>now()",[link.realm]);
-    if(!check.rows.length)throw Error("connection");
-    for(const {type,r} of changed){
-      const vendor=r.VendorRef?.value??r.EntityRef?.value??null;
-      const upsert=await client.query(`INSERT INTO qbo_txn(qbo_id,txn_type,txn_date,due_date,total,balance,customer_qbo_id,vendor_qbo_id,doc_number,po_status,raw,synced_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,now())
-       ON CONFLICT (txn_type,qbo_id) DO UPDATE SET txn_date=EXCLUDED.txn_date,due_date=EXCLUDED.due_date,
-         total=EXCLUDED.total,balance=EXCLUDED.balance,customer_qbo_id=EXCLUDED.customer_qbo_id,vendor_qbo_id=EXCLUDED.vendor_qbo_id,
-         doc_number=EXCLUDED.doc_number,po_status=EXCLUDED.po_status,raw=EXCLUDED.raw,synced_at=now()
-       WHERE qbo_txn.synced_at<=$12 RETURNING qbo_id`,
-       [r.Id,type,r.TxnDate??null,r.DueDate??null,r.TotalAmt??null,r.Balance??null,r.CustomerRef?.value??null,vendor,r.DocNumber??null,
-        type==="PurchaseOrder"?r.POStatus??"Open":null,JSON.stringify(r),started]);
-      if(!upsert.rows.length)continue;
-      await storeLines(type,r.Id,r,vendor,async(sql,values)=>client.query(sql,values));
-      count++;
-    }
+    await checkCompany(client,ctx);
+    for(const {type,r} of changed)if(await mirrorTransaction(client,type,r,ctx.started))count++;
+    for(const key of removed)count+=await removeTransaction(client,key,ctx.started);
     await client.query(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES($1,$2::jsonb,now())
        ON CONFLICT(report_key) DO UPDATE SET raw=EXCLUDED.raw,synced_at=now()`,
        ["project-check:"+link.realm+":"+link.customer,JSON.stringify({count})]);
   });
  }
- if(!target&&!budgetOnly)target=(await projectLink(link.customer)).budget;
+ if(!budgetId&&!budgetOnly){
+   const current=await projectLink(link.customer);
+   target=current.budget||(await storedBudget(current))?.id;
+ }
  if(budgetOnly&&!target)throw Error("link");
  let budget="";
  if(target){

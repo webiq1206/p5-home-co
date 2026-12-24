@@ -17,6 +17,7 @@
 
 import Link from "next/link";
 import {dollars as amountText,percent as marginText} from "./finance/margins/model.ts";
+import {latestWatch} from "../lib/finance/forecast-watch.ts";
 import { LiveBooks } from "./finance/projects/LiveBooks.tsx";
 import "./owner.css";
 import { redirect } from "next/navigation";
@@ -471,9 +472,9 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
 
 // ---------------------------------------------------------------------------
 // Owner priorities use the same sources as their detail screens.
-function OwnerToday({p,leads}:{p:FinancePulse;leads:LeadPulse|null}){
+function OwnerToday({p,leads,asOf}:{p:FinancePulse;leads:LeadPulse|null;asOf:number}){
  const count=p.attention.critical+p.attention.urgent;
- const stale=!p.qboConnected||!p.lastSyncAt||Date.now()-Date.parse(p.lastSyncAt)>36*3600000;
+ const stale=!p.qboConnected||!p.lastSyncAt||asOf-Date.parse(p.lastSyncAt)>36*3600000;
  const urgent=[
    ...(stale?[{label:"Review the QuickBooks connection",value:"Check sync",href:"/admin/finance/health"}]:[]),
    ...(count?[{label:"Finance decisions",value:String(count),href:"/admin/finance"}]:[]),
@@ -496,7 +497,7 @@ function OwnerToday({p,leads}:{p:FinancePulse;leads:LeadPulse|null}){
     <h2>Bank cash</h2>
     <b>{p.cash.hasData?money(p.cash.total):"Unavailable"}</b>
     <small>{stale?"Check sync before planning":p.cash.asOf?"Before holds · "+new Date(p.cash.asOf).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"Before holds"}</small>
-    <div><Link prefetch={false} href="/admin/finance/cash-forecast">Cash forecast</Link>
+    <div><Link prefetch={false} href="/admin/finance/cash-forecast">Financial dashboard</Link>
     <a href="/admin/finance/cash-forecast#what-if">What-if</a></div>
    </section>
  </div>
@@ -530,9 +531,10 @@ export default async function AdminDashboard() {
   const timeZone = settings.calendar.timeZone;
   const restrictTo = seesAllLeads(user.role) ? null : user.id;
 
-  const [leads, finances] = await Promise.all([
+  const [leads, finances, watch] = await Promise.all([
     leadPulse(restrictTo, timeZone),
     finance ? financePulse() : Promise.resolve(null),
+    finance ? latestWatch().catch(()=>null) : Promise.resolve(null),
   ]);
 
   const now = new Date();
@@ -557,7 +559,14 @@ export default async function AdminDashboard() {
           {today}{restrictTo?" · Your assigned leads":""}
         </p>
 
-        {financeOk&&<OwnerToday p={financeOk} leads={leadsOk}/>}
+        {financeOk&&<OwnerToday p={financeOk} leads={leadsOk} asOf={now.getTime()}/>}
+        {finance&&<section className="app-card" data-keep>
+          <div className="app-row"><h2>90-day cash outlook</h2><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
+          {watch&&!watch.stale?<><p>{watch.provisional?"Provisional · ":""}Expected low <strong>{money(watch.low/100)}</strong> on {watch.date}. Downside low {money(watch.stress/100)}.</p>
+            {watch.breach&&<p role="status">First reserve gap on {watch.breach}. Largest gap {money(watch.gap/100)}.</p>}
+            <small>Last daily check {new Date(watch.checked).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. Open the financial dashboard for the latest plan.</small></>:
+            <p>{watch?"Daily check is out of date.":"Daily check pending."} <Link prefetch={false} href="/admin/finance/cash-forecast">Review balances, payments and the forecast</Link></p>}
+        </section>}
         {finance&&<section className="app-card" data-keep>
           <div className="app-row"><h2>Job margins</h2><Link href="/admin/finance/margins" prefetch={false}>All jobs, dates &amp; PDF</Link></div>
           {financeOk?.projects.margins&&financeOk.projects.margins.count>0?
@@ -568,7 +577,7 @@ export default async function AdminDashboard() {
                   <strong>{amountText(t[k])} · {marginText(t[k],t.revenue)}</strong></div>;
               })}
               <small>In progress · {financeOk.projects.margins.count} of {financeOk.projects.active} jobs with both figures.
-              {" "}{!financeOk.qboConnected||!financeOk.lastSyncAt||Date.now()-Date.parse(financeOk.lastSyncAt)>36*3600000?"Check QuickBooks sync.":"Last sync "+new Date(financeOk.lastSyncAt).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT."}</small>
+              {" "}{!financeOk.qboConnected||!financeOk.lastSyncAt||now.getTime()-Date.parse(financeOk.lastSyncAt)>36*3600000?"Check QuickBooks sync.":"Last sync "+new Date(financeOk.lastSyncAt).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT."}</small>
             </div>:<p>Confirm contract, cost and office labor before using totals.</p>}
           <p><a href="/admin/finance/cash-forecast#income">Monthly income &amp; expenses</a> · <a href="/admin/finance/cash-forecast#what-if">Run a what-if</a></p>
         </section>}

@@ -61,6 +61,7 @@ export function splitExpenses(accounts:{group:string;name:string;monthly:number}
 
 export const budgetKinds=["Owner pay","Payroll tax","Advertising","Content","Debt service","Vehicle","Insurance","Subscription","Accounting","Licenses","Contingency"] as const;
 export type OperatingBudget={
+  payFrequency?:"Weekly"|"Monthly";
   start:string;
   payday:string;
   advertising:string;

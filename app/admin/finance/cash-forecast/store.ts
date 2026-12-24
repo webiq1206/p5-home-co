@@ -15,9 +15,14 @@ const entry=z.strictObject({id,label:name,date,amount:z.number().int().min(-100_
 const trialJob=z.strictObject({id,name,start:date,finish:date,collect:date,
   revenue:cash.positive(),cost:cash,office:cash
 }).refine(j=>j.finish>=j.start && j.office<=j.cost && Date.parse(j.finish)-Date.parse(j.start)<=731*86400000);
-const scenario=z.strictObject({id,name,trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
+const scenario=z.strictObject({id,name,
+  overrun:pct.optional(),
+  excludeKinds:z.array(z.string().trim().min(1).max(80)).max(80).optional(),
+  dates:z.array(z.strictObject({job:project.positive(),start:date,finish:date}).refine(v=>v.finish>=v.start)).max(250).optional(),
+  trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean(),amount:z.number().int().min(-100_000_000_000).max(100_000_000_000).refine(v=>v!==0).optional()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
 const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
 export const budgetSchema=z.strictObject({
+  payFrequency:z.enum(["Weekly","Monthly"]).optional(),
   start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,
   monthly:z.array(z.strictObject({kind:z.enum(budgetKinds),amount:cash})).length(budgetKinds.length-1)
 }).refine(v=>v.payday>=v.start && v.advertising>=v.start && v.monthly.every((m,i)=>m.kind===budgetKinds[i+1]));
@@ -36,6 +41,8 @@ export const schema=z.strictObject({budget:budgetSchema.optional(),
   const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
   if (b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
   if(all.some(s=>new Set([...s.cancel,...s.include??[]]).size!==s.cancel.length+(s.include?.length??0)))return false;
+  if (all.some(s=>new Set(s.dates?.map(d=>d.job)).size!==(s.dates?.length??0))) return false;
+  if (b.base.overrun || b.base.excludeKinds?.length) return false;
   return b.base.id==="base"&&!b.base.cancel.length&&new Set(ids).size===ids.length&&all.every(s=>new Set(s.changes.map(c=>c.id)).size===s.changes.length);
 });
 export const authorized=(user:{role:string;isActive:boolean}|null)=>!!user?.isActive&&["administrator","manager"].includes(user.role);
@@ -44,7 +51,16 @@ export async function readPlan():Promise<Saved>{
   const records=await query<{id:string;book:Book;stamp:string}>(`SELECT id,next AS book,to_char(created_at AT TIME ZONE 'America/Boise','Mon DD, YYYY HH24:MI')||' · Staff '||coalesce(actor_id::text,'removed') AS stamp FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 10`);
   const book=records.length?schema.parse(records[0].book):defaults();
   if(!book.budget)book.budget=configuredBudget(process.env.P5_OPERATING_PLAN);
-  return {version:String(records[0]?.id??0),book,history:records.map(r=>r.stamp)};
+  return {version:String(records[0]?.id??0),book,history:records.map(r=>String(r.id)+" · "+r.stamp)};
+}
+export async function planAtRevision(id:string):Promise<Book|null>{
+  if(!/^[1-9][0-9]{0,18}$/.test(id))return null;
+  const rows=await query<{book:unknown}>(`SELECT next AS book FROM finance_audit WHERE ${filter} AND id=$1 LIMIT 1`,[id]);
+  if(!rows.length)return null;
+  const prior:Book=schema.parse(rows[0].book);
+  const fallback=configuredBudget(process.env.P5_OPERATING_PLAN);
+  if(!prior.budget&&fallback)prior.budget=fallback;
+  return prior;
 }
 // Append-only finance audit revisions hold the plan. No ledger or registry edits.
 export async function commitPlan(actor:number,version:string,book:Book){

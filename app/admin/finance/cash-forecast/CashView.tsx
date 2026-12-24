@@ -27,7 +27,7 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
  const group=months.slice(start,start+6);
  const max=Math.max(1,...group.flatMap(m=>[m.incoming,m.outgoing]));
  const row=months[active], delta=row.cash-periods(base.days,"Month")[active].cash;
- const low=f.days.filter(d=>d.date.startsWith(row.label)).reduce((a,b)=>b.cash<a.cash?b:a);
+ const low=f.days.filter(d=>d.date.startsWith(row.label)).reduce((a,b)=>b.low<a.low?b:a);
  const known=row.items.filter(m=>m.source==="QuickBooks"||m.committed);
  return <section className="cp-panel cp-monthly" aria-label="Monthly cash flow">
   <div className="cp-line"><h2>Monthly cash flow</h2>
@@ -51,7 +51,7 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
    <h3>{label(row.label)}{active===0?" from today":active===months.length-1?" through "+f.end:""}</h3>
    <div className="cf-totals">{[["Money in",row.incoming],["Money out",row.outgoing],["Net change",row.incoming-row.outgoing],["Closing cash",row.cash]].map(([title,n])=>
     <div key={title}><small>{title}</small><b className={Number(n)<0?"cp-bad":""}>{money(Number(n))}</b></div>)}</div>
-   <p className={low.cash<f.floor?"cp-bad":""}>Opens at {money(row.opening)}. Lowest close <span className="cf-amount">{money(low.cash)}</span> on {low.date}.{low.cash<f.floor?" Below reserve by "+money(f.floor-low.cash)+".":""}</p>
+   <p className={low.low<f.floor?"cp-bad":""}>Opens at {money(row.opening)}. Lowest before receipts <span className="cf-amount">{money(low.low)}</span> on {low.date}.{low.low<f.floor?" Below reserve by "+money(f.floor-low.low)+".":""}</p>
    {base!==f&&<p>Change in closing cash vs. operating plan <b className="cf-amount">{money(delta)}</b></p>}
   </div>
   <details className="cp-detail" key={row.label}><summary>View {row.items.length} scheduled items</summary>

@@ -82,8 +82,12 @@ export async function qboQueryAll<T>(
     const sql = `SELECT * FROM ${entity}${where ? ` WHERE ${where}` : ""} STARTPOSITION ${start} MAXRESULTS ${pageSize}`;
     const data = await qboRequest<{
       QueryResponse: Record<string, unknown> & { maxResults?: number };
-    }>(`/query?query=${encodeURIComponent(sql)}`);
+    }>(`/query?query=${encodeURIComponent(sql)}`,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(30000)});
     const rows = (data.QueryResponse[entity] as T[] | undefined) ?? [];
+    if (!Array.isArray(rows) || rows.length>pageSize ||
+        (data.QueryResponse.startPosition!=null && data.QueryResponse.startPosition!==start && rows.length) ||
+        (data.QueryResponse.maxResults!=null && data.QueryResponse.maxResults!==rows.length))
+      throw Error("Incomplete QuickBooks page.");
     out.push(...rows);
     if (rows.length < pageSize) return out;
   }
