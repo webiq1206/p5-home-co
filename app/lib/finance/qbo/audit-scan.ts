@@ -158,6 +158,7 @@ async function loadTxns(txnType: string): Promise<TxnRecord[]> {
     vendor_qbo_id: string | null;
     po_status: string | null;
     vendor_doc_number: string | null;
+    all_bill_lines_assigned: boolean;
     has_billable_line: boolean;
     has_uncategorized_line: boolean;
     has_commitment: boolean;
@@ -165,6 +166,15 @@ async function loadTxns(txnType: string): Promise<TxnRecord[]> {
     `SELECT t.qbo_id, t.doc_number, t.txn_date::text, t.due_date::text,
             t.total, t.balance, t.customer_qbo_id, t.vendor_qbo_id, t.po_status,
             t.raw ->> 'DocNumber' AS vendor_doc_number,
+            -- A single bill may cover several jobs. Never treat an empty
+            -- header as missing work when the individual lines reconcile.
+            t.txn_type = 'Bill' AND EXISTS (
+              SELECT 1 FROM qbo_txn_line l
+               WHERE l.txn_type = t.txn_type AND l.qbo_id = t.qbo_id
+               GROUP BY l.qbo_id
+              HAVING bool_and(NULLIF(trim(l.customer_qbo_id), '') IS NOT NULL)
+                 AND sum(l.amount) = t.total
+            ) AS all_bill_lines_assigned,
 
             -- Any line flagged to be re-billed to a customer. On a fixed-price
             -- job this is a double charge waiting to happen.
@@ -204,6 +214,7 @@ async function loadTxns(txnType: string): Promise<TxnRecord[]> {
     vendorQboId: r.vendor_qbo_id,
     poStatus: r.po_status,
     vendorDocNumber: r.vendor_doc_number,
+    allBillLinesAssigned: r.all_bill_lines_assigned,
     hasBillableLine: r.has_billable_line,
     hasUncategorizedLine: r.has_uncategorized_line,
     hasCommitment: r.has_commitment,

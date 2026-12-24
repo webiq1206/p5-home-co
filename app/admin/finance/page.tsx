@@ -11,6 +11,7 @@ import Link from "next/link";
 import { checkDatabase } from "../../lib/db.ts";
 import { isQboConnected } from "../../lib/finance/qbo/oauth.ts";
 import { resolveAttentionItem, runDailyNow, refreshJobAlerts } from "./actions.ts";
+import RefreshAlerts from "./RefreshAlerts.tsx";
 import { money, openAttention, type AttentionRow } from "./queries.ts";
 
 export const dynamic = "force-dynamic";
@@ -54,11 +55,11 @@ function Item({ item }: { item: AttentionRow }) {
       <form action={resolveAttentionItem} className="fin-inline-form" style={{ marginTop: 12 }}>
         <input type="hidden" name="id" value={item.id} />
         <label className="lead-field" style={{ flex: 1 }}>
-          <span>Resolution note</span>
-          <input name="resolution" required placeholder="What was done?" />
+          <span>Why can we close this?</span>
+          <input name="resolution" required placeholder="What did you check?" />
         </label>
         <button className="lead-action" type="submit">
-          Resolve
+          Close in P5 only
         </button>
       </form>
     </article>
@@ -66,7 +67,7 @@ function Item({ item }: { item: AttentionRow }) {
 }
 
 export default async function AttentionPage() {
-  await requireFinanceViewer();
+  const user = await requireFinanceViewer();
   const db = await checkDatabase();
   if (!db.ok) {
     return (
@@ -85,17 +86,18 @@ export default async function AttentionPage() {
     critical: items.filter((i) => i.severity === "critical").length,
     urgent: items.filter((i) => i.severity === "urgent").length,
     warning: items.filter((i) => i.severity === "warning").length,
+    info: items.filter((i) => i.severity === "info").length,
   };
 
   return (
     <main className="admin-main">
-      <h1 className="admin-h1">Needs your attention</h1>
+      <h1 className="admin-h1">Finance alerts</h1>
       <p className="admin-sub">
-        Start with decisions due today. Open a tool to review the numbers.
+        See your cash, upcoming bills and project profits in the financial dashboard.
       </p>
 
       <nav className="staff-quick" aria-label="Finance shortcuts">
-        <a href="/admin/finance/cash-forecast">Financial dashboard</a>
+        <a className="lead-action-primary" href="/admin/finance/cash-forecast">Financial dashboard</a>
         <Link href="/admin/finance/projects" prefetch={false}>Jobs</Link>
         <a href="/admin/finance/customers">Collections</a>
         <a href="/admin/finance/bills">Bills</a>
@@ -108,6 +110,7 @@ export default async function AttentionPage() {
         </div>
       )}
 
+      <h2 className="admin-h2">{items.length} open {items.length === 1 ? "alert" : "alerts"}</h2>
       <div className="admin-stats">
         <div className={counts.critical ? "admin-stat admin-stat-alarm" : "admin-stat"}>
           <b>{counts.critical}</b>
@@ -119,31 +122,39 @@ export default async function AttentionPage() {
         </div>
         <div className="admin-stat">
           <b>{counts.warning}</b>
-          <span>Warning</span>
+          <span>Warnings</span>
         </div>
         <div className="admin-stat">
-          <b>{items.length}</b>
-          <span>Open items</span>
+          <b>{counts.info}</b>
+          <span>Info</span>
         </div>
       </div>
 
-      <form action={refreshJobAlerts} style={{marginBottom:12}}>
-        <button type="submit" className="lead-action">Refresh job alerts only</button>
-        <small> Uses saved figures. No emails or QuickBooks changes.</small>
-      </form>
-      <form action={runDailyNow} style={{ marginBottom: 22 }}>
-        <button className="lead-action" type="submit">
-          Run daily sync, alerts and notifications
-        </button>
-      </form>
+      {qboConnected && (user.role === "administrator" ? <RefreshAlerts /> :
+        <p className="admin-sub">The daily check looks for fixes. An administrator can refresh this list sooner.</p>)}
+      <details style={{ margin: "16px 0 22px" }}>
+        <summary>Other checks and email options</summary>
+        <form action={refreshJobAlerts} style={{margin: "12px 0"}}>
+          <button type="submit" className="lead-action">Check jobs only</button>
+          <p className="fin-footnote">Uses saved figures. Skips QuickBooks sync and email.</p>
+        </form>
+        <form action={runDailyNow}>
+          <p>Runs the full daily workflow. It can send vendor reminders and reports.</p>
+          <button className="lead-action" type="submit">Run daily sync and notifications</button>
+        </form>
+      </details>
 
       {items.length === 0 ? (
         <div className="admin-empty">
           <h2>Nothing needs you</h2>
-          <p>Every monitored condition is clear. The scanners run daily.</p>
+          <p>No open alerts from the last checks. The checks run daily.</p>
         </div>
       ) : (
         <div className="admin-cards">
+          <p className="admin-sub">
+            One record can have several alerts. Closing one here leaves QuickBooks unchanged.
+            If the issue remains, the alert can come back.
+          </p>
           {items.map((item) => (
             <Item key={item.id} item={item} />
           ))}

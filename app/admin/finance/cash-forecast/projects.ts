@@ -45,7 +45,8 @@ export function collectIssues(d:Snapshot, jobs:ForecastJob[], selected:Set<numbe
         const add=(title:string,detail:string,amount:number,tab:Parameters<typeof projectUrl>[1],action:string)=>{
             issues.push({job:j.id,title,detail,amount,link:projectUrl(j.id,tab),action});
         };
-        if(j.stale || (!j.reviewed && j.stage==="Potential" && (j.accepted || j.contract>0 || j.collected>0 || j.committed>0 || j.status==="On Hold"))){
+        if(j.stale || (!j.reviewed && j.stage==="Potential" && (j.accepted || j.contract>0 || j.collected>0 || j.committed>0 || j.status==="On Hold") &&
+            !(j.contract>0&&j.collected>=j.contract+j.approved&&!j.open&&!j.committed&&!j.remaining))){
             issues.push({job:j.id,title:j.stale?"Project details changed":"Check signed scope",
                 detail:j.accepted?"QuickBooks shows acceptance. Confirm the signed phase and price in Jobs.":"Verify the contract before including future work.",
                 amount:Math.max(j.contract+j.approved-j.collected,0)});
@@ -63,7 +64,8 @@ export function collectIssues(d:Snapshot, jobs:ForecastJob[], selected:Set<numbe
             add("Check finish date","Undated work is estimated over 13 weeks.",j.remaining-j.committed,"setup","Set job dates");
         if(j.stage==="Upcoming" && (!j.start || j.start<d.today))
             add("Start date needed","Undated costs can begin too early.",j.remaining,"setup","Set job dates");
-        const scheduled=d.moves.filter(m=>m.job===j.id && (m.source==="Milestone"||m.source==="Invoice note")).reduce((s,m)=>s+m.amount,0);
+        const scheduled=events.filter(m=>m.job===j.id && !m.optionalScope && !m.simulation &&
+            (m.source==="Milestone"||m.source==="Invoice note"||m.source==="Progress plan"||m.source==="Operating plan")).reduce((s,m)=>s+(m.amount>0?(m.progress?.gross??m.amount):0),0);
         if(room>scheduled && !preview)
             add("Missing payment schedule","This unbilled amount is outside projected receipts. Add the contract milestones.",room-scheduled,"payments","Add milestones");
         if(j.capped)

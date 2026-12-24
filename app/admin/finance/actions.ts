@@ -13,7 +13,8 @@ import { revalidatePath } from "next/cache";
 import { getSessionUser, type SessionUser } from "../../lib/auth.ts";
 import { query, queryOne } from "../../lib/db.ts";
 import { runFinanceDaily } from "../../lib/finance/jobs.ts";
-import { runQboSync } from "../../lib/finance/qbo/sync.ts";
+import { refreshForecastMirror, runQboSync } from "../../lib/finance/qbo/sync.ts";
+import { runAttentionScan } from "../../lib/finance/attention.ts";
 import { runQboAudit } from "../../lib/finance/qbo/audit-scan.ts";
 import { buildMoneyRun, persistMoneyRun } from "../../lib/finance/money-run.ts";
 import {
@@ -287,6 +288,40 @@ export async function runQboAuditNow(): Promise<void> {
   );
   revalidatePath("/admin/finance");
   revalidatePath("/admin/finance/data-quality");
+}
+
+/** Read posted records and recheck local alerts. No daily workflow, provider edits or notices. */
+export async function refreshFinanceAlerts(): Promise<string> {
+  const user = await getSessionUser();
+  if (!user?.isActive || user.role !== "administrator") return "Sign in as an administrator to refresh alerts.";
+  let stage = "read";
+  try {
+    const sync = await refreshForecastMirror();
+    if (sync.status !== "succeeded") {
+      await audit(user.id, "refresh_finance_alerts", "finance_job", "incomplete", null, {stage}, null);
+      return "QuickBooks refresh did not finish. If you just refreshed, wait a minute and try again. Alerts may be out of date.";
+    }
+    stage = "scan";
+    const settings = await loadFinanceSettings();
+    const result = await runQboAudit(settings, "manual");
+    const skipJobs = !!(sync.counts.BudgetChecksFailed || sync.counts.TimeUnavailable);
+    const open = await runAttentionScan(settings, skipJobs ? "skip" : "required");
+    const missingReports = !sync.counts.Report || !sync.counts.BalanceSheet;
+    await audit(user.id, "refresh_finance_alerts", "finance_job", "alerts", null,
+      {open, skipJobs, missingReports, resolvedByAudit: result.resolved}, null);
+    return [
+      "QuickBooks entries checked.",
+      skipJobs ? "Job alerts kept their last results. Check budgets and hours." : "",
+      missingReports ? "Some financial reports could not refresh. Check system health." : "",
+      "No emails sent or QuickBooks entries changed."
+    ].filter(Boolean).join(" ");
+  } catch {
+    await audit(user.id, "refresh_finance_alerts", "finance_job", "incomplete", null, {stage}, null).catch(() => {});
+    return "The check stopped early. Some alerts may be out of date. Check system health before relying on the list.";
+  } finally {
+    revalidatePath("/admin/finance", "layout");
+    revalidatePath("/admin");
+  }
 }
 
 export async function refreshJobAlerts():Promise<void>{

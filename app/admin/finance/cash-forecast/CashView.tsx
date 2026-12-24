@@ -103,6 +103,7 @@ export function JobSelection({job:j,selected,change,toggle,reset,disabled}:{
 }
 export function SourceCheck({d,f}:{d:Snapshot;f:Forecast}){
  const held=sum(f.pending.filter(m=>m.kind==="Invoice"&&m.source==="QuickBooks"));
- return <small className="cf-source">{f.selected.size} of {d.jobs.length} projects included.
+ return <small className="cf-source">{f.selected.size} jobs in the plan · {d.jobs.length} total job records.
+  {d.progressDate&&" Draw assumptions from "+d.progressDate+". Posted invoices update separately."}
   {held>0?" "+money(held)+" still needs a date for when we’ll get paid.":""}</small>
 }

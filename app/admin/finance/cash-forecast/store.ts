@@ -50,7 +50,7 @@ export const authorized=(user:{role:string;isActive:boolean}|null)=>!!user?.isAc
 const filter="object_kind='cash_plan' AND object_id='company' AND action='cash_plan_saved'";
 export async function readPlan():Promise<Saved>{
   const records=await query<{id:string;book:Book;stamp:string}>(`SELECT id,next AS book,to_char(created_at AT TIME ZONE 'America/Boise','Mon DD, YYYY HH24:MI')||' · Staff '||coalesce(actor_id::text,'removed') AS stamp FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 10`);
-  const start=!records.length&&!process.env.P5_OPERATING_PLAN?await startingValues():null;
+  const start=!records.length?await startingValues():null;
   const book=records.length?schema.parse(records[0].book):start?schema.parse(startingPlan(start)):defaults();
   if(!book.budget)book.budget=configuredBudget(process.env.P5_OPERATING_PLAN);
   return {version:String(records[0]?.id??0),book,history:records.map(r=>String(r.id)+" · "+r.stamp)};

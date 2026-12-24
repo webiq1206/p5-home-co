@@ -83,6 +83,8 @@ export type TxnRecord = {
   balance: number;
   customerQboId: string | null;
   vendorQboId: string | null;
+  /** True only if every bill line names a customer and the lines tie to its total. */
+  allBillLinesAssigned?: boolean;
   /** Bills: true when any line is marked billable back to a customer. */
   hasBillableLine?: boolean;
   /** Bills: true when any line sits in a catch-all account. */
@@ -279,12 +281,14 @@ export function auditQbo(snapshot: AuditSnapshot): AuditFinding[] {
       );
     }
 
-    if (customer.parentQboId && customer.billWithParent) {
+    // An actual invoice on a parent has its own check below. Native projects
+    // can carry this flag even when all invoices are posted to the job.
+    if (customer.active && !customer.isProject && customer.parentQboId && customer.billWithParent) {
       add(
         RULES.project_bills_with_parent,
         project.id,
         `${project.p5Id} ${project.name}`,
-        `"${customer.displayName}" is set to bill with its parent, so invoices will not stay on this job.`,
+        `"${customer.displayName}" shares billing with its main customer.`,
         { entityUrl: url },
       );
     }
@@ -512,12 +516,12 @@ export function auditQbo(snapshot: AuditSnapshot): AuditFinding[] {
       ? `${vendor.displayName} bill ${bill.vendorDocNumber ?? bill.docNumber ?? "(no number)"}`
       : `Bill ${bill.docNumber ?? "(no number)"}`;
 
-    if (!bill.customerQboId) {
+    if (!bill.customerQboId && !bill.allBillLinesAssigned && bill.total > 0) {
       add(
-        RULES.bill_no_project,
+        bill.balance > 0 ? RULES.bill_no_project : { ...RULES.bill_no_project, severity: "warning" },
         bill.qboId,
         label,
-        `${money(bill.total)} of cost with no job on it, so it lands on the company instead.`,
+        `Check the lines on this ${money(bill.total)} bill. ${bill.balance > 0 ? money(bill.balance) + " remains unpaid." : "No open balance is shown."}`,
         { amount: bill.total },
       );
     }

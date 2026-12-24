@@ -4,7 +4,7 @@ import {useEffect,useState} from "react";
 import {assumptions,day,money,month,views,type Book,type Forecast,type Move,type Snapshot,type Mode,type Scenario} from "./model.ts";
 import {cashWindow,percent,revenueGoal,type WindowUnit,type Tracker} from "./insights.ts";
 import {compareTracker} from "./actions.ts";
-import {incomeFor} from "./income.ts";
+import {incomeFor,receiptChecks} from "./income.ts";
 import {FlowChart,stamp} from "./FlowChart.tsx";
 import {LensDetails,Stat,show} from "./LensDetails.tsx";
 import type {FinancialDetails} from "./sources.ts";
@@ -61,7 +61,9 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
  const name=sheet?"Tracker projection":(scenario?.name??book.base.name)+" · "+mode;
  const params=assumptions(d,book.rules,book.budget,book.decisions);
  const plan=view&&!sheet?incomeFor(f,scenario,a,b,mode,book.rules):null;
- const goal=plan&&target!==""?revenueGoal(plan.expenses,params.gross,Number(target),plan.revenue,plan.net):null;
+ const checks=receiptChecks(f);
+ const goalsReady=plan?.earningsComplete&&!provisional&&!plan.issues.length;
+ const goal=plan&&goalsReady&&target!==""?revenueGoal(plan.expenses,params.gross,Number(target),plan.revenue,plan.net):null;
  const exportReport=async(format:"pdf"|"xlsx",sections:Section[],note:string)=>{
    wait(true);tell("Preparing report…");
    try{
@@ -122,12 +124,18 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
       <p>We start with {money(view.open)}, take in {money(view.incoming)} and pay {money(view.outgoing)}.{sheet&&view.changeInHolds!==0?" We also "+(view.changeInHolds>0?"set aside ":"free up ")+money(Math.abs(view.changeInHolds))+".":""} That leaves {money(view.close)}.</p>
       <p>Each dot covers only the dates you picked. Weeks start on Monday.</p>
     </details>
-    {plan&&<details className="fl-expand"><summary>How much work do we need? <span>{show(goal?.breakEven??null)} break-even sales</span></summary>
+    {plan&&<details className="fl-expand"><summary>How much work do we need? <span>{goal?money(goal.breakEven)+" to cover costs":"Check the plan"}</span></summary>
       <p>This plan assumes our regular costs stay the same. {params.gross?"For every $100 in new work, we expect to keep "+money(Math.round(params.gross*100))+" after job costs.":"Check how much we keep after job costs."} Clients may pay later.</p>
-      <div className="fl-stats"><Stat title="Earned sales" n={plan.revenue}/><Stat title="Gross profit" n={plan.profit} note={percent(plan.profit,plan.revenue)}/><Stat title="Operating costs" n={plan.expenses}/><Stat title="Net profit" n={plan.net} note={percent(plan.net,plan.revenue)}/></div>
+      <div className="fl-stats"><Stat title="Expected client payments" n={plan.clientCash} note="Included in money in"/>
+        <Stat title="Earned sales" n={plan.earningsComplete?plan.revenue:null}/>
+        <Stat title="Gross profit" n={plan.earningsComplete?plan.profit:null} note={plan.earningsComplete?percent(plan.profit,plan.revenue):undefined}/>
+        <Stat title="Operating costs" n={plan.expenses}/>
+        <Stat title="Net profit" n={plan.earningsComplete?plan.net:null} note={plan.earningsComplete?percent(plan.net,plan.revenue):undefined}/></div>
+      {!plan.earningsComplete&&<p className="cp-bad">We can show payments before we know the profit. Check job amounts and dates in <a href="#income">Income</a>.</p>}
+      {checks.conditional>0&&<p>Across the full plan, {money(checks.conditional)} depends on work or payments you still need to confirm.</p>}
       <label>Target net margin (%)<input type="number" min="0" max="100" step=".01" value={target} onChange={e=>setTarget(e.target.value)}/></label>
-      <p>Extra sales needed to reach our goal · <strong>{goal?.additional===null?"New work needs a higher margin":show(goal?.additional??null)}</strong></p>
-      <small>To break even, we divide regular costs by the share of sales left after job costs. For extra sales, we divide the profit we still need by the share left after job costs and our profit goal. We add back {money(plan.office)} of office time so we count it only once.</small>
+      <p>Extra sales needed to reach our goal · <strong>{!goalsReady?"Check the plan first":goal?.additional===null?"New work needs a higher margin":show(goal?.additional??null)}</strong></p>
+      <small>To break even, we divide regular costs by the share of sales left after job costs. For extra sales, we divide the profit we still need by the share left after job costs and our profit goal. {plan.earningsComplete&&<>We add back {money(plan.office)} of office time so we count it only once.</>}</small>
       {(provisional||plan.issues.length>0)&&<p className="cp-bad">Planning estimate only. Review costs, timing and missing scope in Income before making a commitment.</p>}
     </details>}
    </>}

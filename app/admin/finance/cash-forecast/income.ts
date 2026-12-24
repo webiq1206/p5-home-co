@@ -1,9 +1,53 @@
 import { validDay } from "../margins/model.ts";
-import { between, type Forecast, type Mode, type Rules, type Scenario } from "./model.ts";
+import { between, type Forecast, type Mode, type Move, type Rules, type Scenario } from "./model.ts";
 
 type Budget = {revenue:number; cost:number; office:number};
 type Earnings = Budget & {key:string; name:string; profit:number; before:number};
 const settlements = new Set(["Debt service", "Distribution", "Card payment", "Tax", "Bill"]);
+const receiptKinds = new Set(["Invoice","Client payment","Lender draw"]);
+
+// Projects can have a cash plan before their sales, cost and labor schedules
+// are known. Coverage is independent of the numeric, included-only subtotals.
+export function receiptChecks(f:Forecast){
+  return {incomplete:!!f.incompleteReceipts,conditional:f.conditionalReceipts??0};
+}
+
+// Use only the final dated cash events. Open invoices, progress payments and
+// their original schedules have already been reconciled by the planner.
+function paymentDetail(f:Forecast, scenario:Scenario|undefined, from:string, through:string) {
+  const jobs=new Map(f.jobs.map(j=>[j.id,j]));
+  const trials=new Map(scenario?.trialJobs?.map(j=>["trial:"+j.id+":Client payment:"+j.collect,j]));
+  const byJob=new Map<string,{key:string;name:string;amount:number;count:number}>();
+  const identify=(m:Move)=>{
+    const trial=m.source==="Scenario job"?trials.get(m.id):undefined;
+    const job=m.job?jobs.get(m.job):undefined;
+    const key=trial?"trial:"+trial.id:job?"job:"+job.id:"";
+    return {key,name:trial?.name??job?.name??"No job linked",label:m.label,date:m.date,amount:m.amount};
+  };
+  let projectCash=0,unassignedCash=0,otherCash=0;
+  const receipts=[];
+  for(const m of f.events){
+    if(m.date<from||m.date>through||m.amount<=0)continue;
+    if(!receiptKinds.has(m.kind)){otherCash+=m.amount;continue}
+    const entry=identify(m);
+    if(entry.key){
+      const group=byJob.get(entry.key)??{key:entry.key,name:entry.name,amount:0,count:0};
+      group.amount+=m.amount;
+      group.count++;
+      byJob.set(entry.key,group);
+      projectCash+=m.amount;
+    }else unassignedCash+=m.amount;
+    const status=m.simulation?"What if":m.projection||(m.retimed?"Date changed":m.needsDate?"Estimated date":
+      m.kind==="Invoice"?"Open invoice":m.estimated?"Estimate":"Scheduled");
+    receipts.push({...entry,status,kind:m.kind});
+  }
+  // Keep each exception visible. A possible duplicate must never be summed
+  // with a second copy or represented as additional collectible cash.
+  const excludedReceipts=[...f.pending,...f.removed].filter(m=>m.amount>0&&receiptKinds.has(m.kind))
+    .map(m=>({...identify(m),reason:m.source==="Possible duplicate"?"Check for a duplicate":
+      f.removed.includes(m)?"Switched off":!m.date?"Date needed":m.date<f.start?"Past due":"Check payment"}));
+  return {projectCash,unassignedCash,clientCash:projectCash+unassignedCash,otherCash,receipts,receiptsByJob:[...byJob.values()],excludedReceipts};
+}
 
 // Round the cumulative share, then take differences at the two boundaries.
 // This keeps monthly detail equal to a custom period, down to the last cent.
@@ -24,6 +68,8 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
   if (!validDay(from) || !validDay(through) || from>through || from<f.start || through>f.end)
     throw new RangeError("Choose dates within the forecast.");
   const jobs:Earnings[]=[];
+  const missingEarnings:string[]=[];
+  const paymentsDue=paymentDetail(f,scenario,from,through);
   const issues=new Set(f.errors);
   const rate=(mode==="Conservative" ? rules.overrun : mode==="Optimistic" ? -rules.savings : 0)+(f.projectOverrun??0);
   // Count outstanding commitments once across the whole schedule, independent
@@ -43,9 +89,10 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     if (!plan || ![plan.revenue,plan.cost,plan.office,earned].every(Number.isSafeInteger) ||
         plan.revenue<=0 || plan.cost<0 || plan.office<0 || plan.office>plan.cost || earned<0 || earned>plan.revenue) {
       issues.add(name+" · "+(problem || "Check the contract, budget, office labor and progress.")+" Earnings excluded.");
+      missingEarnings.push(name);
       return;
     }
-    if (!dates) return;
+    if (!dates) {missingEarnings.push(name);return}
     // Existing jobs already have cost-based progress as of the forecast start.
     // A saved trial that started earlier retains its original work calendar.
     const begin=key.startsWith("job:") && start<f.start ? f.start : start;
@@ -106,6 +153,11 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     issues.add("Confirm that the operating plan covers office payroll.");
   if (f.pending.length) issues.add("Some payments are undated or need review and are excluded from cash.");
   if (f.exceptions.length && from===f.start) issues.add("Past due payments are reserved on the first forecast day.");
+  if (paymentsDue.unassignedCash) issues.add("Some customer payments have no job linked. Check the invoices and project names.");
+  if (incoming!==paymentsDue.projectCash+paymentsDue.unassignedCash+paymentsDue.otherCash)
+    issues.add("Payment details differ from the cash forecast. Refresh before using these totals.");
+  const checks=receiptChecks(f);
+  const earningsComplete=missingEarnings.length===0 && !paymentsDue.unassignedCash && !checks.incomplete && !checks.conditional;
   return {jobs,revenue,cost,office,profit,before,other,expenses,net:before+other-expenses,
-    categories,cashOnly,incoming,outgoing,closing,issues:[...issues]};
+    categories,cashOnly,incoming,outgoing,closing,issues:[...issues],...paymentsDue,missingEarnings,earningsComplete};
 }
