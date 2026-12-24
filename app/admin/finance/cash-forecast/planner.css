@@ -357,10 +357,10 @@ html:has(.admin-main.cp){scroll-behavior:auto}
 .cp .ci-table thead th{color:#334337;background:#ecf0ea}
 .cp .ci-table tbody tr:nth-child(even){background:#f8f8f5}
 @media screen and (max-width:800px){
-.cp .ci-table table,.cp .ci-table tbody,.cp .ci-table tr,.cp .ci-table th{display:block}
+.cp .ci-table table,.cp .ci-table caption,.cp .ci-table tbody,.cp .ci-table tr,.cp .ci-table th{display:block}
 .cp .ci-table thead{display:none}
 .cp .ci-table tbody th{background:#ecf0ea}
-.cp .ci-table td{display:flex;text-align:right;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.cp .ci-table td{display:flex;white-space:normal;text-align:right;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .cp .ci-table td:before{content:attr(data-title);color:#555d54}
 .cp .ci-table tr{margin-bottom:1rem}
 }
