@@ -100,6 +100,7 @@ export async function GET(request: Request): Promise<Response> {
   const p = v.position;
   const rows: Cell[][] = [
     ["P5 Home Co position", stamp],
+    ["Timing", "Job records only. See Financial dashboard for planned progress payments and the operating plan."],
     ["Cash on hand", p.totalCash], ["Held for customers", p.heldForCustomers], ["Bills we owe", p.billsOwed],
     ["Credit cards", p.cardsOwed], ["Payroll and taxes owed", p.payrollAndTaxesOwed], ["Set aside for income tax", p.taxSetAside],
     ["Operating reserve", p.reserves], ["Available to operate", p.availableToOperate],

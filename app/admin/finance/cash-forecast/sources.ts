@@ -3,8 +3,8 @@ import {cache} from "react";
 import {estimateRow} from "../margins/model.ts";
 import {openSchedule,progressSnapshot} from "./progress-plan.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
-import { balanceByAccount } from "../../../lib/finance/qbo/balance.ts";
-import { storedProfitAndLoss,type RawReport } from "../../../lib/finance/qbo/reports.ts";
+import { currentFinanceAccounts } from "../../../lib/finance/qbo/balance.ts";
+import { storedProfitAndLoss } from "../../../lib/finance/qbo/reports.ts";
 import { query } from "../../../lib/db.ts";
 import { loadCompany, qboLink } from "../../../lib/finance/dashboard.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
@@ -40,16 +40,9 @@ const forecastCompany=cache(async()=>loadCompany(await loadFinanceSettings(),{fo
 const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    const [c, accounts, rows, scheduled, deals, connection, sheet, evidence, orders, templates, posted, history, notesByInvoice, documents] = await Promise.all([
+    const [c, balances, rows, scheduled, deals, connection, evidence, orders, templates, posted, history, notesByInvoice, documents] = await Promise.all([
         forecastCompany(),
-        query<{
-            qbo_id: string;
-            name: string;
-            account_type: string;
-            current_balance: string | null;
-            acct_num: string | null;
-            sub_type: string | null;
-        }>(`SELECT qbo_id,name,account_type,current_balance,acct_num,sub_type FROM qbo_account WHERE active AND account_type IN ('Bank','Accounts Receivable','Accounts Payable','Credit Card')`),
+        currentFinanceAccounts(),
         query<{
             txn_type: string;
             qbo_id: string;
@@ -92,12 +85,6 @@ export async function readSources(): Promise<Snapshot> {
             NOT EXISTS(SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=a.qbo_id)) AS unregistered
           FROM qbo_connection c LEFT JOIN LATERAL
             (SELECT started_at,entities FROM qbo_sync_run ORDER BY started_at DESC,id DESC LIMIT 1) s ON true WHERE c.id=1`),
-        query<{
-            raw: RawReport;
-            synced_at: string;
-        }>(`SELECT raw,synced_at FROM qbo_report WHERE report_key='cash-balance' AND synced_at>now()-interval '36 hours' AND period_end >= $1
-          AND synced_at>=(SELECT connected_at FROM qbo_connection WHERE id=1)
-          AND synced_at>=coalesce((SELECT max(started_at) FROM qbo_sync_run WHERE status='succeeded'),'-infinity'::timestamptz)`, [day(today, -1)]),
         query<{id:string;origin:string|null;accepted:boolean;offer:string|null}>(`
           SELECT p.id,p.origin,
             bool_or(t.raw->>'TxnStatus' IN ('Accepted','Closed')) AS accepted,
@@ -140,7 +127,8 @@ export async function readSources(): Promise<Snapshot> {
     if(connection[0]?.unregistered) warnings.push(connection[0].unregistered+" QuickBooks project(s) need registration. Check the project list.");
     if(connection[0]?.budget_failures) warnings.push("Some project budgets could not be refreshed. Verify the cost lines.");
     if(connection[0]?.time_unavailable) warnings.push("Time entries were unavailable. Verify labor separately.");
-    const report = balanceByAccount(sheet[0]?.raw ?? {});
+    const {report, balanceSync} = balances;
+    const accounts = balances.accounts.filter(a => ["Bank","Accounts Receivable","Accounts Payable","Credit Card"].includes(a.account_type));
     if (!report.size)
         warnings.push("Balance sheet check pending. Refresh QuickBooks to verify liability signs.");
     const templateReport = templates[0];
@@ -152,11 +140,8 @@ export async function readSources(): Promise<Snapshot> {
     if (!scheduled.some(s => s.kind === "Insurance"))
         warnings.push("No active insurance policies registered.");
     for (const a of accounts) {
-        const amount = report.get(a.qbo_id);
-        if (amount !== undefined)
-            a.current_balance = String(amount);
-        else if (report.size && Number(a.current_balance))
-            warnings.push("An account is missing from the balance sheet. Review the sync.");
+        if (report.size && !report.has(a.qbo_id) && Number(a.current_balance))
+            warnings.push("An account is missing from the balance sheet. Review the sync. Check " + a.name + ".");
     }
     function owed(group: keyof typeof c.liabilities.byGroup) {
         const list = c.liabilities.groups.find(g => g.group === group)?.accounts ?? [];
@@ -401,7 +386,7 @@ export async function readSources(): Promise<Snapshot> {
         AND coalesce(t.raw->>'Credit','false')='false' AND jsonb_array_length(t.raw->'Line')=1
         AND lower(equity.name) ~ '(draw|distribution)' AND t.total>0
         AND bank.synced_at>=t.synced_at-interval '5 minutes'`,[today]);
-    const snapshot:Snapshot={ today,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync: sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : "", connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    const snapshot:Snapshot={ today,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     if(start){
         try{return progressSnapshot(snapshot,openSchedule(start.salt))}
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}

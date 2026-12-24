@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { query } from "../../db.ts";
 import { qboRequest } from "./client.ts";
 import type { RawReport } from "./reports.ts";
@@ -31,3 +32,52 @@ export async function syncBalance() {
         return 0;
     }
 }
+
+type AccountBalance = {
+    qbo_id: string;
+    name: string;
+    account_type: string;
+    acct_num: string | null;
+    sub_type: string | null;
+    current_balance: string | null;
+    liability: boolean;
+    older: boolean;
+};
+
+// One read per render. Account balances and the balance sheet can use
+// opposite signs for liabilities. Preserve actual credits and explicit zeros.
+export const currentFinanceAccounts = cache(async () => {
+    const [rows, sheet] = await Promise.all([
+        query<AccountBalance>(`WITH latest AS (
+            SELECT started_at, finished_at, status, entities->>'Account' AS expected
+              FROM qbo_sync_run
+             WHERE started_at >= (SELECT connected_at FROM qbo_connection WHERE id=1)
+             ORDER BY started_at DESC, id DESC LIMIT 1
+        ), complete AS (
+            SELECT started_at FROM latest r WHERE status='succeeded' AND finished_at IS NOT NULL
+              AND expected ~ '^[1-9][0-9]*$'
+              AND expected=(SELECT count(*)::text FROM qbo_account WHERE synced_at>=r.started_at)
+              AND EXISTS (SELECT 1 FROM qbo_account WHERE active AND account_type='Accounts Payable'
+                          AND synced_at>=r.started_at AND current_balance IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM qbo_txn WHERE txn_type='Bill' AND balance>0)
+        )
+        SELECT qbo_id,name,account_type,acct_num,sub_type,current_balance,
+               (classification='Liability' OR account_type IN ('Accounts Payable','Credit Card',
+                'Other Current Liability','Long Term Liability')) AS liability,
+               (account_type='Accounts Payable' AND synced_at<(SELECT started_at FROM complete)) IS TRUE AS older
+          FROM qbo_account WHERE active AND (classification='Liability' OR account_type IN
+          ('Bank','Accounts Receivable','Accounts Payable','Credit Card','Other Current Liability','Long Term Liability'))`),
+        query<{raw:RawReport;synced_at:string}>(`SELECT raw,synced_at FROM qbo_report
+          WHERE report_key='cash-balance' AND synced_at>now()-interval '36 hours'
+            AND period_end >= (now() AT TIME ZONE 'America/Boise')::date - 1
+            AND synced_at>=(SELECT connected_at FROM qbo_connection WHERE id=1)
+            AND synced_at>=coalesce((SELECT max(started_at) FROM qbo_sync_run WHERE status='succeeded'),'-infinity'::timestamptz)`)
+    ]);
+    const report = balanceByAccount(sheet[0]?.raw ?? {});
+    // A merged account can disappear from the full list, even with inactive
+    // accounts requested. Keep its history. Only omit it from current payables
+    // with a verified full import, no bills and no conflicting report balance.
+    const accounts = rows.filter(a => !(a.older && report.size && (report.get(a.qbo_id) ?? 0) === 0))
+        .map(a => report.has(a.qbo_id) ? {...a, current_balance: String(report.get(a.qbo_id))} : a);
+    return {accounts, report, balanceSync:sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : ""};
+});

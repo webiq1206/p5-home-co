@@ -5,7 +5,9 @@ import { PGlite } from "@electric-sql/pglite";
 import { readSources } from "../app/admin/finance/cash-forecast/sources.ts";
 import { readPlan, commitPlan, authorized } from "../app/admin/finance/cash-forecast/store.ts";
 import { defaults, plan, sum } from "../app/admin/finance/cash-forecast/model.ts";
-test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited plan", async () => {
+import { loadCompany } from "../app/lib/finance/dashboard.ts";
+import { loadFinanceSettings } from "../app/lib/finance/settings.ts";
+test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited plan", async t => {
     const db = new PGlite();
     const url = process.env.DATABASE_URL;
     const old = globalThis.__p5Pool;
@@ -122,6 +124,64 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         await db.exec("UPDATE qbo_txn SET balance=0 WHERE txn_type IN ('Invoice','Bill')");
         const paid=plan(await readSources(),reviewed,"Expected");
         assert.equal(paid.events.filter(m=>["Invoice","Bill"].includes(m.kind)).length,0);
+        await t.test("only a complete account sync and matching balance sheet can retire an obsolete payable from totals", async () => {
+            await db.exec(`
+              BEGIN;
+              UPDATE qbo_connection SET connected_at=now()-interval '2 days';
+              UPDATE qbo_sync_run SET started_at=now()-interval '10 minutes',
+                finished_at=now()-interval '3 minutes',entities='{"Account":6}';
+              UPDATE qbo_account SET synced_at=now()-interval '7 minutes',
+                current_balance=CASE WHEN qbo_id IN ('2','3') THEN 0 ELSE current_balance END;
+              INSERT INTO qbo_account(qbo_id,name,account_type,current_balance,active,raw,synced_at) VALUES
+                ('6','Archived','Expense',0,false,'{}',now()-interval '7 minutes'),
+                ('7','Old payable','Accounts Payable',-93.42,true,'{"Id":"7"}',now()-interval '1 day');
+            `);
+            const settings=await loadFinanceSettings();
+            const check=async (current:string,old?:string)=>{
+                // Zero balance rows may be omitted by the provider.
+                const lines=[["1","10,000.00"],["4","-62.90"]];
+                if(current)lines.push(["3",current]);
+                if(old)lines.push(["7",old]);
+                const raw={Rows:{Row:lines.map(([id,value])=>({ColData:[{id},{value}]}))}};
+                await db.query("UPDATE qbo_report SET synced_at=now(),raw=$1::jsonb WHERE report_key='cash-balance'",[JSON.stringify(raw)]);
+            };
+            const history=async()=> (await db.query("SELECT * FROM qbo_account ORDER BY qbo_id")).rows;
+            const before=await history();
+            const discrepancies=(s:Awaited<ReturnType<typeof readSources>>)=>
+                s.warnings.filter(text=>/accounts payable|missing from the balance sheet/i.test(text));
+            const liabilities=async()=> (await loadCompany(settings)).liabilities.byGroup;
+            await check("");
+            const clean=await readSources();
+            assert.equal(clean.ap,0);
+            assert.deepEqual(discrepancies(clean),[]);
+            assert.equal(clean.cards,0);
+            assert.equal((await liabilities()).accounts_payable,0);
+            assert.equal((await liabilities()).credit_cards,-62.90);
+            assert.deepEqual(await history(),before);
+            for(const [reason,sql] of [
+                ["incomplete account count",`UPDATE qbo_sync_run SET entities='{"Account":5}'`],
+                ["missing account count",`UPDATE qbo_sync_run SET entities='{}'`],
+                ["failed refresh","UPDATE qbo_sync_run SET status='failed'"],
+                ["outdated report","UPDATE qbo_report SET synced_at=now()-interval '37 hours' WHERE report_key='cash-balance'"],
+                ["no current payable","UPDATE qbo_account SET active=false WHERE qbo_id='3'"],
+                ["unpaid bill","UPDATE qbo_txn SET balance=50 WHERE txn_type='Bill'"]
+            ]){
+                await db.exec("SAVEPOINT caution");
+                await db.exec(sql);
+                assert.ok(discrepancies(await readSources()).length,reason);
+                assert.equal((await liabilities()).accounts_payable,-93.42,reason);
+                await db.exec("ROLLBACK TO SAVEPOINT caution");
+            }
+            await check("","-41.92");
+            assert.ok(discrepancies(await readSources()).length);
+            assert.equal((await liabilities()).accounts_payable,-41.92,"fresh report still lists the older account");
+            await check("-28.10");
+            await db.exec("UPDATE qbo_account SET current_balance=-28.10 WHERE qbo_id='3'");
+            assert.ok(discrepancies(await readSources()).some(s=>/accounts payable/i.test(s)));
+            assert.ok((await loadCompany(settings)).liabilities.groups.some(g=>
+                g.accounts.some(a=>a.qboId==="3"&&a.balance===-28.10)),"keep a current vendor credit visible");
+            await db.exec("ROLLBACK");
+        });
         await db.exec("UPDATE qbo_connection SET realm_id='another'");
         assert.equal((await readSources()).moves.some(m=>m.template),false);
     }
