@@ -1,5 +1,5 @@
 import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
-import { protectedMove, reconcileMoves } from "./matching.ts";
+import { contractReceipt, protectedMove, reconcileMoves } from "./matching.ts";
 import {validDay} from "../margins/model.ts";
 import {classifyJobs, collectIssues, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
@@ -114,6 +114,7 @@ export type ProjectGuide = {
 };
 export type Job = {
     guide?:ProjectGuide;advanceBalance?:number;
+    costLines?:{docId?:string;lineId?:string;division:string;price:number|null;budget:number|null;actual:number;committed:number;complete:boolean}[];
     estimates?:{url:string;number:string;amount:number;status:string}[];
     registryKey?:string; uniqueCustomer?:boolean;
     progressBasis?:"bank"|"advance"|"fixed"|"invoice";
@@ -299,6 +300,10 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const override = (m: Move) => {
         const amount = adjust.get(m.id)?.amount;
         if (amount === undefined) return m;
+        if (contractReceipt(m) && !scenario?.changes.some(c=>c.id===m.id&&c.amount!==undefined)) {
+            if (amount!==m.amount) errors.push("The contract amount is unchanged. Reset the old price edit or use a separate what-if plan.");
+            return m;
+        }
         if (protectedMove(m)) {
             if (amount !== m.amount)
                 errors.push("Amounts on QuickBooks documents, reserve holds and commitments are fixed. The source amount is retained.");

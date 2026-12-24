@@ -3,6 +3,7 @@
 import {useState, type ReactNode} from "react";
 import {day, money, type Forecast, type Move, type Job} from "./model.ts";
 import {cashAmounts,projectCash} from "./project-cash.ts";
+import {forecastAmountBasis} from "./income.ts";
 import {stamp} from "./FlowChart.tsx";
 import "./progress.css";
 
@@ -52,7 +53,7 @@ function Terms({job}:{job:Job}){
   {g&&<p>{g.terms}</p>}
   <dl className="pp-split">
     <div><dt>{advance?"Planning cap":"Contract with approved changes"}</dt><dd>{money(job.contract+job.approved)}</dd></div>
-    <div><dt>Collected</dt><dd>{money(job.collected)}</dd></div>
+    <div><dt>Already collected</dt><dd>{money(job.collected)}</dd></div>
     <div><dt>Invoiced and still owed</dt><dd>{money(job.open)}</dd></div>
     <div><dt>Still to bill on this contract</dt><dd>{money(job.unbilled)}</dd></div>
   </dl>
@@ -61,6 +62,12 @@ function Terms({job}:{job:Job}){
    <a href={"/admin/finance/projects/"+job.id+"?tab=lines"}>Review budget lines</a>
    <a href={"/admin/finance/projects/"+job.id+"?tab=payments"}>Review invoices and milestones</a>
   </div>
+  <dl className="pp-split">
+    <div><dt>Costs recorded so far</dt><dd>{money(job.actual)}</dd></div>
+    <div><dt>Of that, already paid</dt><dd>{money(job.paid)}</dd></div>
+    <div><dt>Of that, still owed</dt><dd>{money(Math.max(0,job.actual-job.paid))}</dd></div>
+  </dl>
+  <small>Open bills are costs already recorded. The date we expect to pay them is still an estimate. See Income for profit.</small>
   {advance&&g&&<details>
    <summary>How the advance pays for planning</summary>
    <p>We already received this money. The estimated monthly statements use the advance without adding another deposit.</p>
@@ -95,12 +102,12 @@ function Schedule({rows,items}:{rows:Move[];items:(rows:Move[])=>ReactNode}){
  return <>
   {segments.size>1&&<div className="pp-phases">{[...segments].map(([key,part])=>
     <div key={key}><b>{phases[key]??"Other items"}</b><Amounts rows={part}/></div>)}</div>}
-  {rows.length>0&&<small className="pp-guide">Open a month, then a payment or cost to change the plan. Edits here stay out of QuickBooks.</small>}
+  {rows.length>0&&<small className="pp-guide">Open a month to move an estimated date. Only payments recorded in QuickBooks count as paid.</small>}
   {[...months].map(([key,part])=><details key={key} className="pp-month">
     <summary><span className="pp-row"><span>{new Date(key+"-01T12:00:00Z").toLocaleDateString("en-US",{month:"long",year:"numeric",timeZone:"UTC"})}
       <small>{part.length} {part.length===1?"item":"items"}</small></span><Amounts rows={part}/></span></summary>
     {part.map(m=><div key={m.id} className="pp-payment">
-     <small>{m.amount>0?"In":"Out"} · {m.simulation?"What if":m.projection||(m.source==="QuickBooks"?"QuickBooks":m.estimated?"Estimated":"Scheduled")}
+     <small>{m.amount>0?"In":"Out"} · {forecastAmountBasis(m)} · Estimated date
       {m.planPhase&&" · "+phases[m.planPhase]}{m.progress?.ref?" · "+m.progress.ref:""}</small>
      {m.progress?.condition&&<p>{m.progress.condition}</p>}
      {m.amount>0&&<Split rows={[m]}/>}
@@ -131,15 +138,15 @@ export function ProgressPayments({f,items,goJobs}:{f:Forecast;items:(rows:Move[]
   </div>
   {!!conditional&&<p className="pp-caution">{money(conditional)} depends on approvals, future agreements or lender funding. Check before spending it.</p>}
   {(f.incompleteReceipts||difference!==0)&&<p className="pp-caution">{difference?"Check payment splits.":"Some amounts need review. The totals may be incomplete."}</p>}
-  <small className="pp-guide">Open a job for monthly payments, bills and dates. The difference shows cash movement. See Income for profit.</small>
+  <small className="pp-guide">All dates are estimates until money moves. A fixed price stays the same if a payment moves. Costs are budget estimates until each item is done. Open a job for details.</small>
   {jobs.map(({job,key,name,rows:part,pending:waiting,removed:off})=>{
     const next=part.find(m=>m.amount>0);
     const expense=part.find(m=>m.amount<0);
     return <details key={key} className="pp-job">
      <summary><span className="pp-row">
       <span>{name}
-       {next&&<small>Next in · {stamp(next.date)} · {money(next.amount)}</small>}
-       {expense&&<small>Next out · {stamp(expense.date)} · {money(-expense.amount)}</small>}
+       {next&&<small>Est. in · {stamp(next.date)} · {money(next.amount)}</small>}
+       {expense&&<small>Est. out · {stamp(expense.date)} · {money(-expense.amount)}</small>}
        {!part.length&&<small>No scheduled cash in this period</small>}
        {!!(waiting.length+off.length)&&<small className="pp-caution">{waiting.length+off.length} left out of this plan</small>}
       </span>

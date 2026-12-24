@@ -9,7 +9,7 @@ import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
 import {ProgressPayments} from "./ProgressPayments.tsx";
-import {protectedMove} from "./matching.ts";
+import {contractReceipt,protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
 import {savePlan,checkBalanceSheet,checkRecurringCosts,restoreRevision,refreshBooks} from "./actions.ts";
 import {LiveBooks} from "../projects/LiveBooks.tsx";
@@ -78,23 +78,25 @@ function Rows({list,render}:{list:Move[];render:(m:Move)=>React.ReactNode}){
  if(!list.length)return <p>No items scheduled.</p>;
  return <>{list.slice(0,count).map(render)}{count<list.length&&<button onClick={()=>show(count+24)}>Show more ({list.length-count} left)</button>}</>
 }
-function Timing({m,change,job,previous}:{m:Move;previous?:number;job?:string;change:(m:Move,v:string,skip:boolean,amount?:number)=>void}){
+function Timing({m,change,job,previous,trial}:{m:Move;trial:boolean;previous?:number;job?:string;change:(m:Move,v:string,skip:boolean,amount?:number)=>void}){
  const [v,set]=useState(m.date);
  const [amount,adjust]=useState("");
  if(m.source==="Owner draw")return <p>Already paid · {money(-m.amount)} set aside until QuickBooks shows it. No new payment is due.</p>;
  const fixed=protectedMove(m);
+ const priceLock=contractReceipt(m)&&!trial;
  const valid=amount===""||(/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=100_000_000_000);
- const revised=amount?Math.sign(m.amount)*cents(amount):previous;
- return <details className="cp-detail"><summary><span className="cp-line"><span>{m.label}<small>{date(m.date,true)} · {m.source}{m.retimed?" · date edited":m.needsDate?" · check date":m.estimated?" · estimate":m.source==="QuickBooks"?" · open balance":""}{job?" · "+job:""}</small></span><b>{money(m.amount)}</b></span></summary>
+ const revised=priceLock?undefined:amount?Math.sign(m.amount)*cents(amount):previous;
+ return <details className="cp-detail"><summary><span className="cp-line"><span>{m.label}<small>{m.date?"Est. "+date(m.date,true):"Needs a date"} · {m.source}{m.retimed?" · date edited":m.needsDate?" · check date":m.estimated?" · estimate":m.source==="QuickBooks"?" · open balance":""}{job?" · "+job:""}</small></span><b>{money(m.amount)}</b></span></summary>
  {m.source==="Invoice note"&&<a href={"/admin/finance/projects/"+m.job+"?tab=payments"}>Record signed milestones</a>}
  {m.link&&<a href={m.link} target="_blank" rel="noreferrer">View in QuickBooks</a>}
  {m.progress&&<p>{m.progress.condition} · {m.progress.ref}</p>}
  <p>{m.kind} · {m.invoiceOn?"Invoice "+date(m.invoiceOn,true)+" · ":""}{m.original?"Source date "+date(m.original,true):"No source date"}. Timing edits affect this plan only.</p>
  <label>Planned date<input type="date" value={v} min="2000-01-01" max="2100-12-31" onChange={a=>set(a.target.value)}/></label>
- {!fixed&&<label>Override amount for this occurrence ($)<input inputMode="decimal" value={amount} placeholder={String(Math.abs(previous??m.baseAmount??m.amount)/100)} onChange={e=>adjust(e.target.value)}/></label>}
+ {!fixed&&!priceLock&&<label>Override amount for this occurrence ($)<input inputMode="decimal" value={amount} placeholder={String(Math.abs(previous??m.baseAmount??m.amount)/100)} onChange={e=>adjust(e.target.value)}/></label>}
  {!valid&&<small role="alert">Enter a positive amount with up to two decimal places.</small>}
+ {priceLock&&<small>Move the expected date here. To test a different price without changing the contract, use a what-if plan.</small>}
  {fixed&&<small>Amount locked to the obligation. Moving the expected payment date keeps the original record.</small>}
- {!fixed&&<small>An amount override replaces outlook cost changes for this payment. Reset it under Plans.</small>}
+ {!fixed&&!priceLock&&<small>An amount override replaces outlook cost changes for this payment. Reset it under Plans.</small>}
  <div className="cp-actions"><button disabled={!valid||!v||v<"2000-01-01"||v>"2100-12-31"} onClick={()=>change(m,v,false,revised)}>{amount?"Apply changes":"Apply date"}</button>
  {m.amount>0&&v&&<button disabled={!valid||v>"2100-12-01"} onClick={()=>set(day(v,30))}>+30 days</button>}
  {!fixed&&<button onClick={()=>change(m,"",true)}>Exclude occurrence</button>}</div></details>
@@ -293,7 +295,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    update({changes:[...active.changes.filter(c=>c.id!==m.id),{id:m.id,date:v,skip,...(amount===undefined?{}:{amount})}]});
    say(skip?"Item excluded. Save the plan to keep this change.":"Forecast updated. Save the plan to keep this change.");
  };
- const items=(list:Move[])=><Rows list={list} key={current+list.length+(list[0]?.id??"")} render={m=><Timing key={current+m.id+m.date+m.amount} previous={[...book.base.changes,...scenario?.changes??[]].findLast(c=>c.id===m.id)?.amount} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>}/>;
+ const items=(list:Move[])=><Rows list={list} key={current+list.length+(list[0]?.id??"")} render={m=><Timing trial={!!scenario} key={current+m.id+m.date+m.amount} previous={[...book.base.changes,...scenario?.changes??[]].findLast(c=>c.id===m.id)?.amount} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>}/>;
  const decide=(j:ForecastJob,stage?:Stage)=>{
    const run=()=>{
      const decisions=(book.decisions??[]).filter(v=>v.id!==j.id);
@@ -450,8 +452,8 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <Line label="Included contract value" value={jobsTotal(j=>j.contract+j.approved)}/><Line label="Recorded costs" value={scoped.reduce((n,j)=>n+j.actual,0)}/>
  <Line label="Collected across jobs" value={scoped.reduce((n,j)=>n+j.collected,0)}/><Line label="Open invoices" value={scoped.reduce((n,j)=>n+j.open,0)}/>
  <Line label="Contract value still to bill" value={jobsTotal(j=>j.unbilled)}/><Line label="Remaining cost with budgets" value={costing.length&&costing.every(j=>j.gross!==null)?costing.reduce((n,j)=>n+j.remaining,0):null}/>
- <Line label="Projected net" value={work.length&&work.every(j=>j.net!==null)?jobsTotal(j=>j.net??0):null}/><Line label="Scheduled net movement" value={scoped.reduce((n,j)=>n+impact(j.id),0)}/>
- <p>Contract figures reflect P5 records. Scheduled cash reflects the selected scenario.</p></details>
+ <Line label="Projected net" value={work.length&&work.every(j=>j.net!==null)?jobsTotal(j=>j.net??0):null}/><Line label="Estimated cash change" value={scoped.reduce((n,j)=>n+impact(j.id),0)}/>
+ <p>Contract figures reflect P5 records. Dates are estimates until the bank records the payments.</p></details>
  {scoped.map(j=><details id={"cf-project-"+j.id} tabIndex={-1} className="cp-detail cf-target" key={j.id} open={target===j.id||undefined} onToggle={e=>{if(!e.currentTarget.open&&target===j.id)setTarget(0)}}><summary><span className="cp-line"><span>{j.name}<small>{j.stage} · {f.selected.has(j.id)?"Included":"Obligations only"} · {j.brand}</small></span><b>{money(impact(j.id))}</b></span></summary>
  <JobDates key={current+":"+j.start+":"+j.finish} job={j} active={active} update={update}/>
  <JobSelection job={j} selected={f.selected.has(j.id)} change={v=>decide(j,v)} reset={()=>decide(j)} disabled={limited} toggle={()=>toggle([j],!f.selected.has(j.id))}/>
@@ -461,7 +463,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  {j.notes.map(x=><p key={x}>{x}</p>)}<Line label="Original contract" value={j.contract}/><Line label="Approved changes" value={j.approved}/><Line label="Pending · excluded" value={j.pending}/><Line label="Revised contract" value={j.contract+j.approved}/><Line label="Received" value={j.collected}/><Line label="Outstanding" value={j.open}/><Line label="To bill" value={j.unbilled}/><Line label="Cost budget" value={j.budget||null}/><Line label="Actual cost" value={j.actual}/><Line label="Paid" value={j.paid}/><Line label="Open commitments" value={j.committed}/><Line label="Cost to finish" value={j.gross===null?null:j.remaining}/><Line label="To fund including unpaid costs" value={j.gross===null?null:j.remaining+j.actual-j.paid}/><Line label="Budget after costs and orders" value={j.gross===null?null:j.budget-j.actual-j.committed}/><Line label="Over budget" value={j.gross!==null?Math.max(0,j.actual+j.remaining-j.budget):null}/><Line label="Gross margin on earned work" value={j.gross===null?"Unknown":percent(j.earned-j.actual,j.earned)}/><Line label="Projected gross margin" value={percent(j.gross,j.contract+j.approved)}/><Line label="Projected net margin" value={percent(j.net,j.contract+j.approved)}/>
  <div className="cp-actions"><button onClick={()=>cost("Contractor",j.id)}>{scenario?"Model job cost":"Add job cost"}</button>
  {scenario&&<button onClick={()=>edit({id:uid(),label:j.name.slice(0,120),amount:j.offer||j.unbilled,job:j.id,date:d.today,kind:"Client payment",repeat:"Once",estimated:true,end:"",included:false})}>Model receipt</button>}</div>
- <h3>Scheduled payments and costs</h3>{items(f.events.filter(m=>m.job===j.id))}</details>)}
+ <h3>Expected payments and costs</h3>{items(f.events.filter(m=>m.job===j.id))}</details>)}
  <details className="cp-detail"><summary>Deals and pending quotes</summary><p>Quotes can overlap. Compare one scope at a time. Linked projects use their own scenario controls.</p>{d.pipeline.map((p,i)=><div key={i}><Line label={p.label+" · "+p.stage} value={p.amount}/>{p.job?<button onClick={()=>inspect(p.job!)}>Review project</button>:<button disabled={limited} onClick={()=>{if(!scenario){const draft=blank(p.label.slice(0,110),uid());apply({...book,cases:[...book.cases,draft]});choose(draft.id)}add(d.today,p.label,p.amount)}}>Model receipt</button>}</div>)}</details>
  </section>}
  {tab==="Plans"&&<>

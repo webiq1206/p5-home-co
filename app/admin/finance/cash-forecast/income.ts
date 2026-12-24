@@ -6,6 +6,35 @@ type Earnings = Budget & {key:string; name:string; profit:number; before:number}
 const settlements = new Set(["Debt service", "Distribution", "Card payment", "Tax", "Bill"]);
 const receiptKinds = new Set(["Invoice","Client payment","Lender draw"]);
 
+// A signed price or an open QuickBooks balance gives us an amount. Neither
+// turns an expected settlement date into a payment that has already posted.
+export function forecastAmountBasis(m:Move){
+  const phase=m.progress?.phase??m.planPhase;
+  if(m.simulation)return "What if";
+  if(m.source==="QuickBooks"){
+    if(m.kind==="Invoice")return "Open invoice";
+    if(m.kind==="Bill")return "Unpaid bill";
+    if(m.kind==="Purchase order")return "Open purchase order";
+    return "QuickBooks balance";
+  }
+  if(m.source==="Owner draw")return "Issued · awaiting posting";
+  if(m.source==="Reserve hold")return "Set aside";
+  if(m.source==="Tracker")return "Tracker estimate";
+  if(m.amount<0){
+    if(m.committed)return "Committed cost";
+    if(phase==="change")return "Budget estimate · pending change";
+    if(phase==="planning")return "Planning budget estimate";
+    return "Budget estimate";
+  }
+  if(phase==="lender"||m.kind==="Lender draw")return "Estimated lender draw";
+  if(phase==="change")return "Proposed change";
+  if(phase==="garage"||phase==="house")return "Construction estimate";
+  if(phase==="planning")return "Cost plus estimate";
+  if(m.baseAmount!==undefined&&m.amount!==m.baseAmount)return "Edited estimate";
+  if(phase==="base"&&m.source==="Progress plan")return "Contract milestone";
+  return "Estimated amount";
+}
+
 // Projects can have a cash plan before their sales, cost and labor schedules
 // are known. Coverage is independent of the numeric, included-only subtotals.
 export function receiptChecks(f:Forecast){
@@ -37,9 +66,8 @@ function paymentDetail(f:Forecast, scenario:Scenario|undefined, from:string, thr
       byJob.set(entry.key,group);
       projectCash+=m.amount;
     }else unassignedCash+=m.amount;
-    const status=m.simulation?"What if":m.projection||(m.retimed?"Date changed":m.needsDate?"Estimated date":
-      m.kind==="Invoice"?"Open invoice":m.estimated?"Estimate":"Scheduled");
-    receipts.push({...entry,status,kind:m.kind});
+    const status=m.retimed?"Estimated timing · edited":"Estimated timing";
+    receipts.push({...entry,status,kind:m.kind,amountBasis:forecastAmountBasis(m)});
   }
   // Keep each exception visible. A possible duplicate must never be summed
   // with a second copy or represented as additional collectible cash.

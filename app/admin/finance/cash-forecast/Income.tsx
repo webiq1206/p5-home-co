@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {cents,day,money,periods,type Forecast,type Mode,type Move,type Rules,type Scenario,type TrialJob} from "./model.ts";
-import {incomeFor,receiptChecks} from "./income.ts";
+import {forecastAmountBasis,incomeFor,receiptChecks} from "./income.ts";
 import {costName} from "./cost-rules.ts";
 import {percent,validDay} from "../margins/model.ts";
 
@@ -32,7 +32,7 @@ function JobForm({f,onAdd,close}:{f:Forecast;onAdd:Props["addJob"];close:()=>voi
       <label>Job name<input required maxLength={90} value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>Work starts<input type="date" min={f.start} max={f.end} required value={start} onChange={e=>setStart(e.target.value)}/></label>
       <label>Work ends<input type="date" min={start||f.start} max={f.end} required value={finish} onChange={e=>setFinish(e.target.value)}/></label>
-      <label>Payment date<input type="date" min={f.start} max={f.end} value={collect||finish} onChange={e=>setCollect(e.target.value)}/></label>
+      <label>Estimated payment date<input type="date" min={f.start} max={f.end} value={collect||finish} onChange={e=>setCollect(e.target.value)}/></label>
       {field("Contract ($)",price,setPrice)}{field("Total cost including office ($)",budget,setBudget)}{field("Office labor inside cost ($)",labor,setLabor)}
     </div>
     <small>Use 0 if no office time is included. One payment is modeled on the chosen date. Add any new payroll as a separate expense.</small>
@@ -89,19 +89,17 @@ function cashGroups(f:Forecast,scenario:Scenario|undefined){
 const cashHeaders=["Client payments","Other money in","Total in","Total out","In minus out"];
 const cashValues=({clientCash,incoming,outgoing}:Pick<Summary,"clientCash"|"incoming"|"outgoing">)=>
   [clientCash,incoming-clientCash,incoming,outgoing,incoming-outgoing];
-const cashBasis=(m:Move)=>[
-  m.simulation?"What if":m.projection||(m.committed?"Committed":m.estimated?"Estimate":m.source),
-  m.retimed?"Date changed":m.needsDate?"Estimated date":""
-].filter(Boolean).join(" · ");
+const estimatedDate=(m:Pick<Move,"date"|"retimed">)=>m.date?m.date+(m.retimed?" · edited":""):"Unknown";
 function DatedCash({group}:{group:CashGroup}){
   const split=group.items.filter(m=>m.progress&&(m.progress.direct||m.progress.credit));
   return <details className="cp-detail">
     <summary>{group.name} · {money(group.incoming)} in · {money(group.outgoing)} out</summary>
-    <Table title={"Payments and costs · "+group.name} headers={["Item","Cash date","Basis","Money in","Money out"]}
-      rows={group.items.map(m=>[m.label||nameFor(m.kind),m.date,cashBasis(m),m.amount>0?m.amount:"",m.amount<0?-m.amount:""])}/>
+    <Table title={"Payments and costs · "+group.name} headers={["Item","Estimated cash date","Amount based on","Money in","Money out"]}
+      rows={group.items.map(m=>[m.label||nameFor(m.kind),estimatedDate(m),forecastAmountBasis(m),m.amount>0?m.amount:"",m.amount<0?-m.amount:""])}/>
+    {group.items.some(m=>m.progress?.phase==="lender")&&<small>The contract sets the total price. The size and date of each lender payment are estimates.</small>}
     {split.length>0&&<>
       <small>The lender may pay a vendor directly, or a client may have paid an advance. Only the rest reaches our bank.</small>
-      <Table title="How each draw is split" headers={["Draw","Date","Full amount","Lender pays vendors","Paid earlier","P5 receives"]}
+      <Table title="How each draw is split" headers={["Draw","Estimated cash date","Planned amount","Lender pays vendors","Paid earlier","P5 expects"]}
         rows={split.map(m=>[m.label,m.date,m.progress!.gross,m.progress!.direct,m.progress!.credit,m.amount])}/>
     </>}
   </details>;
@@ -167,6 +165,7 @@ export function Income(p:Props){
     {controls}
     <p><b>{scenario?.name??"Operating plan"}</b> · {mode} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
     <h3>Money in and out</h3>
+    <small>Every payment date is an estimate, even when we use a QuickBooks due date. A contract can set the amount while the date still changes. We count payments as actual only when they post in QuickBooks.</small>
     <div className="ci-cards">
       {card("Expected client payments",total.clientCash,base.clientCash,"Part of the money coming in")}
       {card("All money in",total.incoming,base.incoming,"Includes other income and loans")}
@@ -190,7 +189,7 @@ export function Income(p:Props){
       {adding&&!p.full&&<JobForm f={f} onAdd={p.addJob} close={()=>setAdding(false)}/>}
       {p.full&&<small>Scenario limit reached. Remove a trial job or an unused scenario.</small>}
     </div>
-    {scenario?.trialJobs?.map(j=><div key={j.id} className="cp-line"><span>What-if · {j.name} · {j.start} to {j.finish}<small>{money(j.revenue)} on {j.collect} · {money(j.cost)} cost including {money(j.office)} office</small></span><button className="ci-screen" onClick={()=>p.removeJob(j.id)}>Remove job</button></div>)}
+    {scenario?.trialJobs?.map(j=><div key={j.id} className="cp-line"><span>What-if · {j.name} · {j.start} to {j.finish}<small>{money(j.revenue)} · Estimated payment date {j.collect} · {money(j.cost)} cost estimate including {money(j.office)} office</small></span><button className="ci-screen" onClick={()=>p.removeJob(j.id)}>Remove job</button></div>)}
     {(!byJob.matches||months.some(m=>!m.byJob.matches))&&<p role="alert" className="ci-warn">The job amounts don’t match the cash forecast. Refresh and check the dates before spending.</p>}
     <Table title="Expected cash by job" headers={["Project",...cashHeaders]}
       rows={[...byJob.rows.map(g=>[g.name,...cashValues(g)]),
@@ -202,17 +201,17 @@ export function Income(p:Props){
     </>}
     {total.receipts.length>0&&<details className="cp-detail"><summary>See each client payment in date order · {total.receipts.length}</summary>
       <small>Only money we expect in our bank counts here. This list shows the same client payments included above.</small>
-      <Table title="Expected customer payments" headers={["Job","Date","Payment","Basis","Money in"]}
-        rows={total.receipts.map(m=>[m.name,m.date,m.label||m.kind,m.status,m.amount])}/>
+      <Table title="Expected customer payments" headers={["Job","Estimated cash date","Payment","Amount based on","Money in"]}
+        rows={total.receipts.map(m=>[m.name,m.date,m.label||m.kind,m.amountBasis,m.amount])}/>
     </details>}
     {total.excludedReceipts.length>0&&<details className="cp-detail"><summary>Payments left out of the forecast · {total.excludedReceipts.length}</summary>
       <small>Across the whole plan. Check each item before adding it. A duplicate may already appear above.</small>
-      <Table title="Excluded payments" headers={["Job","Date","Payment","Why","Amount"]}
+      <Table title="Excluded payments" headers={["Job","Estimated cash date","Payment","Why","Amount"]}
         rows={total.excludedReceipts.map(m=>[m.name,m.date||"Unknown",m.label,m.reason,m.amount])}/>
     </details>}
     {excludedCosts.length>0&&<details className="cp-detail"><summary>Costs left out of the forecast · {excludedCosts.length}</summary>
       <small>Across the whole plan. Check for a matching payment before adding any amount.</small>
-      <Table title="Excluded costs" headers={["Item","Job","Date","Why","Amount"]}
+      <Table title="Excluded costs" headers={["Item","Job","Estimated cash date","Why","Amount"]}
         rows={excludedCosts.map(m=>[m.label,groups.jobName(m),m.date||"Unknown",f.removed.includes(m)?"Switched off":
           m.source==="Possible duplicate"?"Check for a duplicate":!m.date?"Date needed":m.date<f.start?"Past due":"Check payment",-m.amount])}/>
     </details>}
@@ -224,7 +223,7 @@ export function Income(p:Props){
           [name+" total",...cashValues(r)]])}/>
     </details>
     <h3>What we expect to earn</h3>
-    <small>Clients may pay before or after the work. We count sales as we do the work. A deposit only changes the cash forecast.</small>
+    <small>Clients may pay before or after the work. We estimate earnings as work gets done and use budgets for future costs. A deposit only changes the cash forecast.</small>
     {total.missingEarnings.length>0&&<p>Check dates, prices and costs for {total.missingEarnings.join(", ")}.</p>}
     <div className="ci-cards">
       {card("Job revenue",earned(total,"revenue"),earned(base,"revenue"))}
