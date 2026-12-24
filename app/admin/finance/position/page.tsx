@@ -41,13 +41,12 @@ function read(v: CompanyView) {
     .slice(0, 3);
 
   let tone: "good" | "info" | "bad" = "good";
-  let verdict = "P5 is in good shape. Cash is free, every job is on track and the next 13 weeks stay above zero.";
-  if (p.availableToOperate < 0 || losing.length || v.outlook.lowest.closing < 0) {
+  let verdict = "Review the payment plan before spending money.";
+  if (p.availableToOperate < 0 || losing.length) {
     tone = "bad";
     verdict = "Needs action: " + [
       p.availableToOperate < 0 ? "more cash is spoken for than is in the bank" : null,
       losing.length ? `${plural(losing.length, "job is", "jobs are")} set to lose money` : null,
-      v.outlook.lowest.closing < 0 ? `cash is forecast to run out the week of ${day(v.outlook.lowest.weekStart)}` : null,
     ].filter(Boolean).join("; ") + ".";
   } else if (underFloor.length || over.length || short.length || (p.runwayMonths !== null && p.runwayMonths < 3)) {
     tone = "info";
@@ -59,11 +58,11 @@ function read(v: CompanyView) {
     ].filter(Boolean).join("; ") + ".";
   }
 
-  const pay = p.monthlyBurn > 0 || v.monthlyOwnerPay > 0
-    ? p.canPayOwners
-      ? { ok: true, head: "Yes", text: `${usd(p.availableToOperate)} is free and owner pay is ${usd(v.monthlyOwnerPay)} a month.` }
-      : { ok: false, head: "Not from free cash", text: `${usd(p.availableToOperate)} is free against ${usd(v.monthlyOwnerPay)} a month of owner pay. Paying it would use money held for customers or owed to others.` }
-    : { ok: null, head: "Not known yet", text: "Owner pay and overhead have not been read from QuickBooks yet." };
+  const pay = v.gaps.length || !v.monthlyOwnerPay || v.lastSync.status !== "succeeded"
+    ? { ok: null, head: "Check the plan", text: "Review payments already made and upcoming bills before taking money out." }
+    : p.canPayOwners
+      ? { ok: true, head: "Covered on the books", text: "This compares recorded balances with one month of owner pay. Check planned payments before taking money out." }
+      : { ok: false, head: "Too little set aside", text: `The books show ${usd(p.availableToOperate)} left after reserves and bills. A month of owner pay is ${usd(v.monthlyOwnerPay)}. Check the full plan before paying.` };
 
   if(tone==="good"&&active.length<v.projects.length){tone="info";verdict="Check project budgets and prices before relying on margin or cash projections."}
   return { p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay };
@@ -76,6 +75,7 @@ export default async function PositionPage() {
     return (
       <main className="admin-main app-stack fd-page">
         <h1 className="app-title">Where we stand</h1>
+        <p>These are the amounts on the books. For planned draws, owner payments and future cash, <Link href="/admin/finance/cash-forecast">open the financial dashboard</Link>.</p>
         <div className="app-banner app-banner-bad">Database unavailable. {db.detail}</div>
       </main>
     );
@@ -95,6 +95,7 @@ export default async function PositionPage() {
     <main className="admin-main app-stack fd-page">
       <div>
         <h1 className="app-title">Where we stand</h1>
+        <p>These are the amounts on the books. For planned draws, owner payments and future cash, <Link href="/admin/finance/cash-forecast">open the financial dashboard</Link>.</p>
         <form action={syncNow} className="fd-sync">
           <span className={synced ? undefined : "fd-sync-bad"}>
             {synced ? `From QuickBooks, updated ${when(v.lastSync.at)}` : v.lastSync.status ? `The last QuickBooks update failed (${when(v.lastSync.at)})` : "QuickBooks has not been read yet"}
@@ -106,7 +107,7 @@ export default async function PositionPage() {
       <div className={`app-banner app-banner-${tone}`} role="status">{verdict}</div>
 
       <section className="app-card" data-keep>
-        <h2>What we can spend</h2>
+        <h2>Cash after amounts set aside</h2>
         <p className={`fd-hero${p.availableToOperate < 0 ? " fd-hero-bad" : ""}`}>{usd(p.availableToOperate)}</p>
         <p className="app-muted">
           {p.availableToOperate < 0
@@ -116,7 +117,7 @@ export default async function PositionPage() {
         <ul className="fd-fall">
           <li><span>In the bank</span><b>{usd(p.totalCash)}</b></li>
           <li><span>Already spoken for</span><b>-{usd(spoken)}</b></li>
-          <li className="fd-fall-total"><span>Free to spend</span><b>{usd(p.availableToOperate)}</b></li>
+          <li className="fd-fall-total"><span>Left on the books</span><b>{usd(p.availableToOperate)}</b></li>
         </ul>
         <details className="app-details">
           <summary><span>See what is spoken for</span></summary>
@@ -134,7 +135,7 @@ export default async function PositionPage() {
       </section>
 
       <section className="app-card" data-keep>
-        <h2>Can we pay ourselves?</h2>
+        <h2>Owner pay on the books</h2>
         <p className={`fd-answer${pay.ok === false ? " fd-hero-bad" : ""}`}>{pay.head}</p>
         <p className="app-muted">{pay.text}</p>
         <div className="fd-grid">
@@ -144,7 +145,11 @@ export default async function PositionPage() {
       </section>
 
       <section className="app-card" data-keep>
-        <h2>When is money coming in?</h2>
+        <h2>Open invoices and bills</h2>
+        <p><Link href="/admin/finance/cash-forecast">See the full progress payment plan</Link> for upcoming deposits, including work we have yet to bill.</p>
+        <details className="app-details">
+          <summary>See the estimate based on job records only</summary>
+          <p className="app-muted">This separate estimate uses dates from job records and average costs. It leaves out changes made in the operating plan. Use the financial dashboard for spending decisions.</p>
         {next ? (
           <>
             <p className="fd-answer">{usd(next.amount)} on {day(next.date)}</p>
@@ -152,11 +157,11 @@ export default async function PositionPage() {
           </>
         ) : (
           <>
-            <p className="fd-answer">Nothing is scheduled</p>
-            <p className="app-muted">No invoice is open and no payment is planned on any job.</p>
+            <p className="fd-answer">No dates on file</p>
+            <p className="app-muted">Check the progress payment plan for estimated dates.</p>
           </>
         )}
-        <p className="fd-sub">Cash we expect to have</p>
+        <p className="fd-sub">Estimate from job records</p>
         <div className="fd-grid fd-grid-3">
           <Stat label="In 30 days" value={usd(v.outlook.at30)} tone={v.outlook.at30 < 0 ? "bad" : undefined} />
           <Stat label="In 60 days" value={usd(v.outlook.at60)} tone={v.outlook.at60 < 0 ? "bad" : undefined} />
@@ -164,7 +169,7 @@ export default async function PositionPage() {
         </div>
         <details className="app-details">
           <summary><span>See the next 13 weeks</span></summary>
-          <p className="app-muted fd-pad">Lowest point: {usd(v.outlook.lowest.closing)}, the week of {day(v.outlook.lowest.weekStart)}.</p>
+          <p className="app-muted fd-pad">The least left at the end of a week is {usd(v.outlook.lowest.closing)} for the week of {day(v.outlook.lowest.weekStart)}.</p>
           <div className="fd-pad">
             <Bars values={v.outlook.weeks.map((w) => w.closing)} label="Cash expected at the end of each of the next 13 weeks" first={`Week of ${day(v.outlook.weeks[0]?.weekStart)}`} last={`Week of ${day(v.outlook.weeks[12]?.weekStart)}`} />
           </div>
@@ -181,12 +186,13 @@ export default async function PositionPage() {
           )}
         </details>
         <details className="app-details">
-          <summary><span>Every payment expected</span><span>{v.outlook.inflows.length}</span></summary>
+          <summary><span>Payments on file</span><span>{v.outlook.inflows.length}</span></summary>
           <ul className="app-list">
             {[...v.outlook.inflows].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "")).map((i, k) => (
               <li key={k}><b>{usd(i.amount)} on {day(i.date)}</b>{i.label}<small>{i.source}</small></li>
             ))}
           </ul>
+        </details>
         </details>
         <div className="fd-grid">
           <Stat label="Customers owe us" value={usd(v.openInvoices)} note={v.overdueInvoices > 0 ? `${usd(v.overdueInvoices)} is late` : "None late"} tone={v.overdueInvoices > 0 ? "bad" : undefined} />

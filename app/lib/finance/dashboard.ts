@@ -1,3 +1,4 @@
+import { currentFinanceAccounts } from "./qbo/balance.ts";
 import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
 /**
  * Loads the figures the dashboard shows and hands them to the pure engine
@@ -521,13 +522,10 @@ const addDays = (iso: string, days: number): string => {
 };
 
 export async function loadCompany(settings: FinanceSettings, options: { forecast?: boolean } = {}): Promise<CompanyView> {
-  const [cash, pnl, liabilityRows, ar, ap, owners, sync, openInv, openBill, counts] = await Promise.all([
+  const [cash, pnl, balances, ar, ap, owners, sync, openInv, openBill, counts] = await Promise.all([
     cashPosition(),
     loadPnl(),
-    query<{ qbo_id: string; name: string; account_type: string; sub_type: string | null; current_balance: string | null }>(
-      `SELECT qbo_id, name, account_type, sub_type, current_balance FROM qbo_account
-        WHERE active AND (classification = 'Liability'
-              OR account_type IN ('Accounts Payable','Credit Card','Other Current Liability','Long Term Liability'))`),
+    currentFinanceAccounts(),
     queryOne<{ open: string; overdue: string }>(
       `SELECT COALESCE(SUM(balance),0) AS open, COALESCE(SUM(balance) FILTER (WHERE due_date < CURRENT_DATE),0) AS overdue
          FROM qbo_txn WHERE txn_type='Invoice' AND COALESCE(balance,0) > 0`),
@@ -546,7 +544,7 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
          LEFT JOIN qbo_vendor v ON v.qbo_id = t.vendor_qbo_id
         WHERE t.txn_type='Bill' AND COALESCE(t.balance,0) > 0`),
     queryOne<{ unplaced: string; owners: string }>(
-      `SELECT (SELECT count(*) FROM qbo_txn_line l WHERE l.txn_type IN ('Bill','Purchase') AND l.customer_qbo_id IS NULL
+      `SELECT (SELECT count(*) FROM qbo_txn_line l WHERE l.txn_type IN ('Bill','Purchase') AND l.amount<>0 AND l.customer_qbo_id IS NULL
                   AND l.account_qbo_id IN (SELECT qbo_id FROM qbo_account WHERE account_type = 'Cost of Goods Sold')) AS unplaced,
               (SELECT count(*) FROM owner_record WHERE effective_to IS NULL) AS owners`).catch(() => null),
   ]);
@@ -555,7 +553,7 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
   // Closed jobs retain real payable and receivable attribution. Keep historic
   // budgets out of the existing company position and overhead calculation.
   const projects = options.forecast ? portfolio.filter(p=>OPEN_STATUSES.includes(p.head.status)) : portfolio;
-  const liabilities = liabilityBreakdown(liabilityRows.map((a) => ({
+  const liabilities = liabilityBreakdown(balances.accounts.filter(a => a.liability).map((a) => ({
     qboId: a.qbo_id, name: a.name, accountType: a.account_type, subType: a.sub_type, balance: n(a.current_balance),
   })));
 
@@ -668,7 +666,7 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
   if (!options.forecast && noBudget) gaps.push(`${noBudget} job${noBudget === 1 ? " has" : "s have"} no budget, so ${noBudget === 1 ? "its" : "their"} profit cannot be worked out. Open ${noBudget === 1 ? "it" : "each"} and set one.`);
   const noContract = projects.filter((p) => p.result.revisedContract === 0).length;
   if (!options.forecast && noContract) gaps.push(`${noContract} job${noContract === 1 ? " has" : "s have"} no contract amount. Mark the estimate accepted in QuickBooks, or enter it on the job.`);
-  if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} job cost${n(counts?.unplaced) === 1 ? "" : "s"} in QuickBooks ${n(counts?.unplaced) === 1 ? "has" : "have"} no project chosen, so no job shows ${n(counts?.unplaced) === 1 ? "it" : "them"}.`);
+  if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} cost ${n(counts?.unplaced) === 1 ? "line has" : "lines have"} no customer on the QuickBooks line. Check existing job links before assigning costs.`);
   if (n(counts?.owners) === 0) gaps.push("Owner pay has not been entered yet (Company, then Owners).");
   if (!settings.reserves.minimumOperatingReserveConfirmed) gaps.push("The safety cushion has not been set, so it counts as zero.");
   if (!settings.taxReserve.rateConfirmedByCpa) gaps.push(`The tax set-aside uses ${Math.round(settings.taxReserve.rate * 100)}% of profit until the CPA confirms the rate.`);
