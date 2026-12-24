@@ -75,3 +75,18 @@
 .cp .fl .fl-expand>summary{position:relative;padding-left:24px}
 .cp .fl .fl-expand>summary::before{position:absolute;left:3px;top:11px}
 @container (max-width:710px){.cp .fl .fl-expand>summary span{margin-left:0}}
+.br {background:white; padding:14px 20px; border:1px solid #d7d6ce; border-radius:14px; margin:16px 0; overflow-wrap:anywhere}
+.br summary {cursor:pointer}
+.br small {display:block; font-weight:400;line-height:1.5;margin:4px 0}
+.br label {display:grid;gap:6px;min-width:0;margin:12px 0}
+.br select,.br input {max-width:100%;width:100%;min-width:0}
+.br :is(button,input,select) {min-height:44px}
+.br :is(button,a):focus-visible {outline:3px solid #916d40;outline-offset:3px}
+.br-row,.br-filter {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:12px 0;border-top:1px solid #deddd4}
+.br-row span {color:#835218}
+.br-row strong {font-variant-numeric:tabular-nums}
+.br-filter {grid-template-columns:minmax(0,1fr) auto;scroll-margin-top:96px}
+.br-edit {padding:16px;border-radius:12px;border:1px solid #d8dfd6;background:#f6f8f4}
+@media(max-width:650px){.br{padding:12px}.br-row,.br-filter{grid-template-columns:minmax(0,1fr);gap:8px}.br .cp-line{flex-wrap:wrap}.br-edit{padding:10px}}
+@media(max-width:479px){.cp .cp-hero>div{grid-template-columns:minmax(0,1fr) auto}}
+@media(max-width:359px){.admin-body.staff-app .cp .cp-controls{grid-template-columns:1fr}}

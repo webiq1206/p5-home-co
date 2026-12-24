@@ -6,8 +6,8 @@ import {money,type Day} from "./model.ts";
 const short=new Intl.NumberFormat("en-US",{notation:"compact",style:"currency",currency:"USD",maximumFractionDigits:1});
 const series=[
   {key:"incoming",name:"Money in",color:"#007664"},
-  {key:"outgoing",name:"Burn",color:"#b34c27"},
-  {key:"cash",name:"Closing cash",color:"#273b69"}
+  {key:"outgoing",name:"Money out",color:"#b34c27"},
+  {key:"cash",name:"Money left at the end",color:"#273b69"}
 ] as const;
 export const stamp=(date:string,year=true)=>date?
   new Date(date+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:year?"numeric":undefined,timeZone:"UTC"}):"No date";
@@ -38,7 +38,7 @@ export function FlowChart({rows,index,onPick,floor,through}:{rows:Day[];index:nu
     <svg width="100%" height={base+40} viewBox={"0 0 "+width+" "+(base+40)}
       onPointerDown={e=>pick(e.clientX-e.currentTarget.getBoundingClientRect().left)}
       onPointerMove={e=>{if(e.pointerType==="mouse"||e.buttons)pick(e.clientX-e.currentTarget.getBoundingClientRect().left)}}
-      role="img" aria-label={"Projected receipts, payments and closing balance from "+rows[0].date+" through "+through+". Use the period selector below to inspect a date."}>
+      role="img" aria-label={"Money in, money out and money left at the end from "+rows[0].date+" through "+through+". Use the slider below to pick a date."}>
       {[0,1,2,3,4].map(i=>{
         const n=bottom+(top-bottom)*i/4;
         return <g key={i}><line x1={x0} y1={y(n)} x2={right} y2={y(n)} stroke="#e1e4e1"/>
@@ -56,9 +56,9 @@ export function FlowChart({rows,index,onPick,floor,through}:{rows:Day[];index:nu
     <div className="fl-scrub">
       <button aria-label="Previous period" disabled={!index} onClick={()=>onPick(index-1)}>‹</button>
       <input aria-label="Inspect forecast period" type="range" min={0} max={rows.length-1} value={index} onChange={e=>onPick(+e.target.value)}
-        aria-valuetext={stamp(r.date)+", in "+money(r.incoming)+", burn "+money(r.outgoing)+", closing "+money(r.cash)} />
+        aria-valuetext={stamp(r.date)+", in "+money(r.incoming)+", money out "+money(r.outgoing)+", left at the end "+money(r.cash)} />
       <button aria-label="Next period" disabled={index===rows.length-1} onClick={()=>onPick(index+1)}>›</button>
     </div>
-    {line&&<small>Dashed line · {money(floor)} reserve including taxes. A close can hide a shortfall earlier that day.</small>}
+    {line&&<small>The dashed line shows our goal of {money(floor)} for savings and taxes. The chart shows what’s left at the end. We may have less before deposits arrive.</small>}
   </div>;
 }

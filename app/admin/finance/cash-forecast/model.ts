@@ -1,5 +1,6 @@
 import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
 import { protectedMove, reconcileMoves } from "./matching.ts";
+import {validDay} from "../margins/model.ts";
 import {classifyJobs, collectIssues, enabled, keepObligation, type Decision, type Stage} from "./projects.ts";
 // All amounts inside the planner are integer cents. Dates are Boise civil dates.
 import { budgetTotal, monthlyBudget, costName, type Allowance, type OperatingBudget, type ActualMonth } from "./cost-rules.ts";
@@ -140,6 +141,9 @@ export type Job = {
 };
 export type Snapshot = {
     today: string;
+    /** Issued draws. Remaining is unposted to the opening QuickBooks balance.
+     * Bank clearance is separate and must not reduce that amount a second time. */
+    ownerDraw?: {date:string; total:number; remaining:number; cleared:number};
     sync: string;
     balanceSync?: string;
     connected: boolean;
@@ -264,6 +268,21 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     }
     const exceptions: Move[] = [], pending: Move[] = [], events: Move[] = [], removed: Move[] = [];
     const seen = new Set<string>(), errors: string[] = [];
+    const reported = d.ownerDraw;
+    const validDraw = reported && validDay(reported.date) && reported.total>0 &&
+        [reported.total,reported.remaining,reported.cleared].every(n=>Number.isSafeInteger(n) && n>=0 && n<=reported.total);
+    if (reported && !validDraw) errors.push("Check the owner draw date, issued total, QuickBooks postings and cleared amounts.");
+    const draw = validDraw && reported.date<=start ? reported : undefined;
+    const paidMonth = draw?.date.slice(0,7);
+    if (draw?.remaining) {
+        // Already issued. This is a cash-only bridge to the bank book, never
+        // a new payment. Insert before matching or applying what-if edits.
+        const id = "owner-draw:"+draw.date;
+        seen.add(id);
+        if (adjust.has(id)) errors.push("Issued owner draws cannot be changed in a forecast. Reset the saved edit.");
+        events.push({id,job:0,date:start,original:draw.date,label:"Issued owner draws · awaiting QuickBooks",
+            amount:-draw.remaining,kind:"Distribution",source:"Owner draw",committed:true,estimated:false});
+    }
     const override = (m: Move) => {
         const amount = adjust.get(m.id)?.amount;
         if (amount === undefined) return m;
@@ -383,8 +402,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const rows = recurring(e,start,end);
         // An active budget specifies pay dates and annual compensation. Keep
         // prior register dates and explicitly edited occurrences only.
-        if (e.source === "Owner register" && budget)
-            return rows.filter(row => row.date < budget.start || adjust.has(row.id));
+        if (e.source === "Owner register")
+            return rows.filter(row => row.date.slice(0,7)!==paidMonth &&
+                (!budget || row.date < budget.start || adjust.has(row.id)));
         return rows;
     });
     // Match before moving dates or applying scenario percentages. Actuals are
@@ -432,7 +452,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const fraction = (between(cursor, finish) + 1) / between(key + "-01", next);
         const active = budget && budget.start<=finish ? budget : undefined;
         const separate = r.burn===null && (!!active || !!d.overhead?.length);
-        const pools = active ? monthlyBudget(active) : separate ? d.overhead! : [{kind:"Overhead",amount:r.burn??d.burn}];
+        const pools = active ? monthlyBudget(active,key) : separate ? d.overhead! : [{kind:"Overhead",amount:r.burn??d.burn}];
         const booked = new Map<string,number>();
         const bucket = (e:Move) => !separate || ["Other expense","Reimbursement"].includes(e.kind) ? "Overhead" : e.kind;
         for (const e of byMonth.get(key)??[])
@@ -462,6 +482,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             const target = Math.round((total + pool.amount) * fraction) - Math.round(total * fraction);
             total += pool.amount;
             const covered=booked.get(pool.kind)??0;
+            if (key===paidMonth && pool.kind==="Owner pay") continue;
             if(budget && !active && (pool.kind==="Owner pay" || pool.kind==="Advertising"))continue;
             if(active && pool.kind==="Owner pay"){
                 // Round cumulative pay to preserve the annual amount to
@@ -585,6 +606,23 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
     const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);
+    if (draw) {
+        if (draw.remaining || draw.cleared<draw.total) issues.unshift({
+            job:0,title:"Check issued owner draws",amount:draw.remaining,
+            detail:money(draw.total)+" issued on "+draw.date+". "+money(draw.cleared)+" cleared at the bank. "+
+                money(draw.remaining)+" held until reflected in QuickBooks. Match the original payments and do not pay again."
+        });
+        const overlap=events.filter(m=>!m.job && m.amount<0 && m.date.slice(0,7)===paidMonth &&
+            (m.source==="Operating plan" || m.source==="What-if" || m.source==="QuickBooks schedule") &&
+            (m.kind==="Owner pay" || m.kind==="Distribution" || m.kind==="Payroll"));
+        if (overlap.length) issues.unshift({
+            job:0,title:"Check for duplicate owner payments",amount:-sum(overlap),
+            detail:"These entries are still included for "+paidMonth+". Check whether any repeat an issued draw before counting them again."
+        });
+        if (paidMonth===firstMonth && (r.burn??d.burn)>0 && (r.burn!==null || (!d.overhead?.length && !budget)))
+            issues.push({job:0,title:"Check the combined overhead allowance",amount:0,
+                detail:"Owner pay cannot be separated from a single monthly total. Check this month’s total for overlap with the issued draws."});
+    }
     return { start, end, jobs, selected, issues, plannedHolds, events, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
         safe: Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };

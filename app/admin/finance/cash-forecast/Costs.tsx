@@ -50,7 +50,7 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
   </section>
   <Budget d={d} budget={budget} update={update} scenario={scenario} override={override}/>
   <section className="cp-panel cp-expenses"><h2>Company expenses</h2>
-   <p>{override?"Your monthly override replaces category averages. Included costs draw from that total.":budget?"The monthly plan covers each category. Scheduled costs use the allowance first. Additional spending stays separate.":"Averages use full months in QuickBooks. Included payments reduce only their category’s allowance."}</p>
+   <p>{override?"The monthly total you entered replaces past averages. We count planned bills toward that total.":budget?"Scheduled bills count toward the monthly budget for each category. Extra costs go on top.":"We use full months in QuickBooks to estimate costs. Each planned bill uses part of its category’s budget."}</p>
    {groups.map(kind=>{
     const rows=company.filter(m=>m.kind===kind);
     const later=f.events.some(m=>m.amount<0&&!m.job&&m.kind===kind&&m.date>through);
@@ -60,21 +60,21 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
       <small>{estimated?"Estimate · check dates":!rows.length?later?"Outside this period":"No schedule":rows.length+" "+(rows.length===1?"item":"items")}</small></span>
       <b>{rows.length?money(-sum(rows)):later?money(0):"Check"}</b></span></summary>
       {allowance&&<p>Monthly allowance {money(allowance.amount)}</p>}
-      {kind==="Payroll"&&<p>Check each bank withdrawal. Enter net pay and separate tax or benefit withdrawals, or one combined debit. Avoid duplicating job labor or owner pay.</p>}
+      {kind==="Payroll"&&<p>Match each payment to the bank. If pay, taxes and benefits left the bank together, count them once. Check whether job labor or owner pay is already included.</p>}
       {kind==="Advertising"&&<p>Include agency fees, leads and ad spend. Historical costs can include paused campaigns. Forecast edits leave campaigns unchanged.</p>}
-      {kind==="Subscription"&&<p>Check annual renewals and tools paid outside the company account. Count card charges once, on the expected settlement date.</p>}
+      {kind==="Subscription"&&<p>Check annual renewals and tools paid outside the company account. Count each charge once, when you expect to pay the card.</p>}
       {schedule(["Bill","Purchase order","Reimbursement"].includes(kind)?"Other expense":kind)}
       {items(rows)}
     </details>
    })}
    <details className="cp-detail"><summary>Where costs come from</summary>
-    <p>QuickBooks schedules {d.recurringSync?"checked "+new Date(d.recurringSync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT.":"awaiting a successful check."} Template dates estimate when money leaves. Posted bills use the unpaid balance.</p>
+    <p>QuickBooks schedules {d.recurringSync?"checked "+new Date(d.recurringSync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT.":"awaiting a successful check."} Dates for repeat payments are estimates. For bills already in QuickBooks, we count only what we still owe.</p>
     <p>Allowances cover the rest of the month in weekly amounts. A renewal or payday uses its monthly equivalent between payments. Additional costs and what-ifs always add to spending.</p>
     <a href="/admin/finance/registries">Manage recurring expenses</a>
    </details>
   </section>
   <section className="cp-panel cp-expenses"><h2>Job costs</h2>
-   <p>Paid costs are history. The forecast adds unpaid bills, open orders, scheduled payments and the remaining work. Select a job to check the amounts.</p>
+   <p>The forecast counts what we still owe and the work left to do. Choose a job to check its bills, orders and payment dates.</p>
    {!jobList.length&&<p>No jobs loaded. Check the QuickBooks connection.</p>}
    {jobList.map(j=>{
     const rows=jobs.filter(m=>m.job===j.id);

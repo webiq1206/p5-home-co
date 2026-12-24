@@ -8,7 +8,7 @@ const format=(n:number)=>String(n/100);
 function BudgetEditor({initial,today,done,close}:{initial?:OperatingBudget;today:string;done:(b:OperatingBudget)=>void;close:()=>void}){
  const form=useRef<HTMLFormElement>(null);
  const [step,go]=useState(initial?3:0);
- const titles=["Start month","First payday","Paid ads start","Combined annual owner pay",...budgetKinds.slice(1).map(k=>costName(k)+" per month")];
+ const titles=["Start month","First payday","Paid ads start","Yearly pay for both owners together",...budgetKinds.slice(1).map(k=>costName(k)+" per month")];
  useEffect(()=>{
     form.current?.scrollIntoView({block:"start"});
     form.current?.querySelector("input")?.focus({preventScroll:true});
@@ -19,7 +19,7 @@ function BudgetEditor({initial,today,done,close}:{initial?:OperatingBudget;today
  const [amounts,change]=useState(initial?[format(initial.annual),...initial.monthly.map(v=>format(v.amount))]:budgetKinds.map(()=>"0"));
  const valid=amounts.every(n=>/^\d+(\.\d{1,2})?$/.test(n)&&cents(n)<=100_000_000_000);
  const [payFrequency,setFrequency]=useState<"Monthly"|"Weekly">(initial ? initial.payFrequency??"Weekly" : "Monthly");
- const proposed={payFrequency,start:start+"-01",advertising:ads,payday,annual:cents(amounts[0]),
+ const proposed={annualFuel:initial?.annualFuel,payFrequency,start:start+"-01",advertising:ads,payday,annual:cents(amounts[0]),
    monthly:budgetKinds.slice(1).map((kind,i)=>({kind,amount:cents(amounts[i+1])}))};
  const ready=valid && /^20\d\d-(0[1-9]|1[0-2])$/.test(start)&&payday>=proposed.start&&ads>=proposed.start;
  const field=step-3;
@@ -50,7 +50,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
  const [editing,set]=useState(false);
  const today=d.today.slice(0,7),[selected,select]=useState(today);
  const history=d.actualMonths?.find(h=>h.month===selected);
- const amounts=budget?monthlyBudget(budget):[];
+ const amounts=budget?monthlyBudget(budget,selected):[];
  const kinds=[...new Set([...amounts.map(a=>a.kind),...(history?.lines??[]).map(l=>l.kind)])];
  const jobs=(d.costsPosted??[]).filter(l=>l.date.startsWith(selected));
  const jobIds=[...new Set(jobs.map(j=>j.job))];
@@ -58,19 +58,19 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
  const active=!!budget && budget.start.slice(0,7)<=selected;
  const expenses=history?.lines.reduce((n,l)=>n+l.amount,0);
  return <section className="cp-panel cp-expenses">
-   <h2>Budget vs. actual</h2>
-   {budget?<><div className="cp-line"><span>Monthly plan · from {monthLabel(budget.start.slice(0,7))}</span><b>{money(budgetTotal(budget))}</b></div>
-     <small>{budget.payFrequency??"Weekly"} owner pay starts {budget.payday}. Paid ads start {budget.advertising}. Both are estimates.</small>
-     {override&&<p className="cp-bad">A total spending override in Plans replaces these amounts in the cash forecast.</p>}</>:<p>No monthly plan saved. Cash uses historical allowances and scheduled payments.</p>}
+   <h2>Budget and spending so far</h2>
+   {budget?<><div className="cp-line"><span>Base costs per month · from {monthLabel(budget.start.slice(0,7))}</span><b>{money(budgetTotal(budget))}</b></div>
+     <small>{budget.payFrequency??"Weekly"} owner pay starts {budget.payday}. Paid ads start {budget.advertising}. Both are estimates. Extra costs with their own start dates appear in Calendar.</small>
+     {override&&<p className="cp-bad">The forecast uses the total you entered in Plans instead of these amounts.</p>}</>:<p>No monthly plan saved. The forecast uses past spending and scheduled payments.</p>}
    {!scenario&&!editing&&<button onClick={()=>set(true)}>{budget?"Edit monthly plan":"Set monthly plan"}</button>}
    {editing&&<BudgetEditor initial={budget} today={d.today} close={()=>set(false)} done={b=>{update(b);set(false)}}/>}
-   <div className="cp-line"><label htmlFor="cp-spend-month">Actuals for</label><select id="cp-spend-month" value={selected} onChange={e=>select(e.target.value)}>{months.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}</select></div>
-   <div className="cp-line"><span>Recorded operating expenses{today===selected?" to date":""}</span><b>{expenses===undefined?"Unavailable":money(expenses)}</b></div>
-   <small>QuickBooks profit and loss, accrual basis. Loan principal is outside this report. Categories use account names. {d.actualSync?"Report checked "+new Date(d.actualSync).toLocaleDateString("en-US",{timeZone:"America/Boise"})+" MT.":""}</small>
+   <div className="cp-line"><label htmlFor="cp-spend-month">Show costs for</label><select id="cp-spend-month" value={selected} onChange={e=>select(e.target.value)}>{months.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}</select></div>
+   <div className="cp-line"><span>Business costs on the books{today===selected?" to date":""}</span><b>{expenses===undefined?"Unavailable":money(expenses)}</b></div>
+   <small>QuickBooks counts costs when we owe them, even if we pay later. Paying back the amount we borrowed is separate. {d.actualSync?"Report checked "+new Date(d.actualSync).toLocaleDateString("en-US",{timeZone:"America/Boise"})+" MT.":""}</small>
    {budget&&!active&&<p>This month predates the plan. The amounts below are for comparison only.</p>}
-   {budget&&<details className="cp-detail"><summary>Owner payroll and reserves</summary>
+   {budget&&<details className="cp-detail"><summary>Owner pay and savings</summary>
     <p>{money(budget.annual)} combined annual owner pay, about {money(Math.round(budget.annual/(budget.payFrequency==="Monthly"?12:52)))} per payday. Employer payroll taxes are a separate estimate. Regular wages in QuickBooks stay separate unless the account identifies owner pay.</p>
-    <p>Three months at this budget is {money(3*budgetTotal(budget))}. Four months is {money(4*budgetTotal(budget))}. Use Plans to change your protected reserve.</p>
+    <p>Three months at this budget is {money(3*budgetTotal(budget))}. Four months is {money(4*budgetTotal(budget))}. Use Plans to change our savings goal.</p>
    </details>}
    {kinds.map(kind=>{
       const planned=amounts.find(m=>m.kind===kind)?.amount;
@@ -78,7 +78,7 @@ export function Budget({d,budget,update,override,scenario}:{d:Snapshot;budget?:O
       const actual=history&&kind!=="Debt service"?lines.reduce((n,l)=>n+l.amount,0):undefined;
       const gap=actual===undefined||planned===undefined||!active?null:planned-actual;
       return <details key={kind} className="cp-detail"><summary><span className="cp-line"><span>{costName(kind)}
-       <small>{planned===undefined?"Unbudgeted":"Plan "+money(planned)} · {actual===undefined?"No comparable actual":"Actual "+money(actual)}</small>
+       <small>{planned===undefined?"Unbudgeted":"Plan "+money(planned)} · {actual===undefined?"No matching cost total":"Actual "+money(actual)}</small>
        </span>{gap!==null&&<b className={gap<0?"cp-bad":""}>{money(Math.abs(gap))} {gap===0?"on plan":gap<0?"over":today===selected?"left":"under"}</b>}</span></summary>
        {lines.map((l,i)=><div className="cp-line" key={i}><span>{l.name}</span><b>{money(l.amount)}</b></div>)}
        {!lines.length&&<p>{kind==="Debt service"?"Check payments against the loan schedule.":history?"No costs identified in this category. Check other accounts for miscoded expenses.":"No report available for this month."}</p>}

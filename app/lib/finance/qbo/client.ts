@@ -20,11 +20,13 @@ async function sleep(ms: number): Promise<void> {
 export async function qboRequest<T>(
   path: string,
   init: RequestInit = {},
+  expectedRealm?: string,
 ): Promise<T> {
   let conn = await getFreshAccessToken();
   let renewed=false;
   if (!conn) throw new Error("QuickBooks is not connected.");
 
+  if(expectedRealm && conn.realmId!==expectedRealm) throw Error("QuickBooks company changed.");
   const url = `${qboApiHost()}/v3/company/${conn.realmId}${path}${
     path.includes("?") ? "&" : "?"
   }minorversion=${MINOR_VERSION}`;
@@ -58,7 +60,7 @@ export async function qboRequest<T>(
     const trace = tid ? ` [intuit_tid ${tid}]` : "";
 
     // 429 and 5xx are retryable; anything else is a real error to surface.
-    if (res.status === 429 || res.status >= 500) {
+    if ((!expectedRealm || (init.method??"GET")==="GET") && (res.status === 429 || res.status >= 500)) {
       lastError = new Error(`QBO ${res.status}${trace}: ${body.slice(0, 200)}`);
       await sleep(500 * 2 ** attempt);
       continue;

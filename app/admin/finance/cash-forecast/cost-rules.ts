@@ -61,6 +61,7 @@ export function splitExpenses(accounts:{group:string;name:string;monthly:number}
 
 export const budgetKinds=["Owner pay","Payroll tax","Advertising","Content","Debt service","Vehicle","Insurance","Subscription","Accounting","Licenses","Contingency"] as const;
 export type OperatingBudget={
+  annualFuel?:number;
   payFrequency?:"Weekly"|"Monthly";
   start:string;
   payday:string;
@@ -69,8 +70,11 @@ export type OperatingBudget={
   monthly:Allowance[];
 };
 export type ActualMonth={month:string;lines:{kind:string;name:string;amount:number}[]};
-export function monthlyBudget(b:OperatingBudget) {
-  return [{kind:"Owner pay",amount:Math.round(b.annual/12)},...b.monthly];
+export function monthlyBudget(b:OperatingBudget,key=b.start.slice(0,7)) {
+  const index=(Number(key.slice(0,4))-Number(b.start.slice(0,4)))*12+Number(key.slice(5,7))-Number(b.start.slice(5,7));
+  const share=(n:number)=>Math.round((index+1)*n/12)-Math.round(index*n/12);
+  return [{kind:"Owner pay",amount:share(b.annual)},...b.monthly.map(v=>v.kind==="Vehicle"&&b.annualFuel!==undefined&&Math.round(b.annualFuel/12)===v.amount?
+     {...v,amount:share(b.annualFuel)}:v)];
 }
 export const budgetTotal=(budget:OperatingBudget)=>monthlyBudget(budget).reduce((n,a)=>n+a.amount,0);
 export function actualMonths(report:{

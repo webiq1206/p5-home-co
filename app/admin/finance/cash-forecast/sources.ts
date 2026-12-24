@@ -1,3 +1,4 @@
+import {startingValues,drawPosition} from "./starting-plan.ts";
 import {cache} from "react";
 import {estimateRow} from "../margins/model.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
@@ -385,7 +386,13 @@ export async function readSources(): Promise<Snapshot> {
         amount:cents(l.paid+l.unpaid),paid:cents(l.paid)
     })));
     const actualSync=history?new Date(history.syncedAt).toISOString():"";
-    return { today, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync: sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : "", connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    const start=await startingValues();
+    if(!start&&process.env.P5_OBJECT_STORAGE_ENABLED==="true")warnings.push("Check owner draws and the starting budget. The private plan was unavailable.");
+    const ownerDraw=start?await drawPosition(start,today,warnings).catch(()=>{
+        warnings.push("Check owner draws. QuickBooks matching is unavailable.");
+        return {date:start.issued,total:start.paid*start.each,remaining:start.paid*start.each,cleared:start.cleared*start.each};
+    }):undefined;
+    return { today, ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync: sheet[0]?.synced_at ? new Date(sheet[0].synced_at).toISOString() : "", connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
 }
 
 export type FinancialLine = {

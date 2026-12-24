@@ -1,3 +1,4 @@
+import {startingValues,startingPlan} from "./starting-plan.ts";
 import {stages} from "./projects.ts";
 import {budgetKinds,type OperatingBudget} from "./cost-rules.ts";
 import {z} from "zod";
@@ -22,7 +23,7 @@ const scenario=z.strictObject({id,name,
   trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean(),amount:z.number().int().min(-100_000_000_000).max(100_000_000_000).refine(v=>v!==0).optional()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
 const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
 export const budgetSchema=z.strictObject({
-  payFrequency:z.enum(["Weekly","Monthly"]).optional(),
+  annualFuel:cash.optional(),payFrequency:z.enum(["Weekly","Monthly"]).optional(),
   start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,
   monthly:z.array(z.strictObject({kind:z.enum(budgetKinds),amount:cash})).length(budgetKinds.length-1)
 }).refine(v=>v.payday>=v.start && v.advertising>=v.start && v.monthly.every((m,i)=>m.kind===budgetKinds[i+1]));
@@ -49,7 +50,8 @@ export const authorized=(user:{role:string;isActive:boolean}|null)=>!!user?.isAc
 const filter="object_kind='cash_plan' AND object_id='company' AND action='cash_plan_saved'";
 export async function readPlan():Promise<Saved>{
   const records=await query<{id:string;book:Book;stamp:string}>(`SELECT id,next AS book,to_char(created_at AT TIME ZONE 'America/Boise','Mon DD, YYYY HH24:MI')||' · Staff '||coalesce(actor_id::text,'removed') AS stamp FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 10`);
-  const book=records.length?schema.parse(records[0].book):defaults();
+  const start=!records.length&&!process.env.P5_OPERATING_PLAN?await startingValues():null;
+  const book=records.length?schema.parse(records[0].book):start?schema.parse(startingPlan(start)):defaults();
   if(!book.budget)book.budget=configuredBudget(process.env.P5_OPERATING_PLAN);
   return {version:String(records[0]?.id??0),book,history:records.map(r=>String(r.id)+" · "+r.stamp)};
 }

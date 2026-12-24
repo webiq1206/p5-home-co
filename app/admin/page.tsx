@@ -561,9 +561,9 @@ export default async function AdminDashboard() {
 
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk} asOf={now.getTime()}/>}
         {finance&&<section className="app-card" data-keep>
-          <div className="app-row"><h2>90-day cash outlook</h2><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
-          {watch&&!watch.stale?<><p>{watch.provisional?"Provisional · ":""}Expected low <strong>{money(watch.low/100)}</strong> on {watch.date}. Downside low {money(watch.stress/100)}.</p>
-            {watch.breach&&<p role="status">First reserve gap on {watch.breach}. Largest gap {money(watch.gap/100)}.</p>}
+          <div className="app-row"><h2>Money for the next 90 days</h2><Link prefetch={false} href="/admin/finance/cash-forecast#book-review">Review payments</Link><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
+          {watch&&!watch.stale?<><p>{watch.provisional?"Provisional · ":""}Least cash we expect · <strong>{money(watch.low/100)}</strong> on {watch.date}. If things go worse, the least we may have is {money(watch.stress/100)}.</p>
+            {watch.breach&&<p role="status">We may dip below our savings goal on {watch.breach}. We would need up to {money(watch.gap/100)} to keep it intact.</p>}
             <small>Last daily check {new Date(watch.checked).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. Open the financial dashboard for the latest plan.</small></>:
             <p>{watch?"Daily check is out of date.":"Daily check pending."} <Link prefetch={false} href="/admin/finance/cash-forecast">Review balances, payments and the forecast</Link></p>}
         </section>}

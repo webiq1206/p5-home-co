@@ -1,0 +1,147 @@
+import {createHash} from "node:crypto";
+import {z} from "zod";
+import {query,transaction} from "../../db.ts";
+import {mirrorContext,checkCompany,mirrorTransaction} from "./mirror.ts";
+import {qboRequest} from "./client.ts";
+import {requestId,idempotencyKey} from "./map.ts";
+import {syncReports} from "./reports.ts";
+import {syncBalance} from "./balance.ts";
+import type {QboRow} from "./sync.ts";
+
+const id=z.string().regex(/^\d{1,30}$/);
+const schema=z.strictObject({kind:z.enum(["Bill","Purchase","Deposit"]),id,line:id,version:id,
+  account:id.or(z.literal("")),job:id.or(z.literal("")),reason:z.string().trim().min(3).max(180),preview:z.string().regex(/^[a-f0-9]{64}$/).optional()});
+export type Choice=z.infer<typeof schema>;
+type Ref={value?:string;name?:string};
+type Detail={AccountRef?:Ref;CustomerRef?:Ref;ItemRef?:Ref;BillableStatus?:string;TaxCodeRef?:Ref;Entity?:unknown};
+type RowLine={Id?:string;Amount?:number;DetailType?:string;Description?:string;LinkedTxn?:unknown[];AccountBasedExpenseLineDetail?:Detail;DepositLineDetail?:Detail;ItemBasedExpenseLineDetail?:Detail};
+type Source=QboRow&{Line?:RowLine[];SyncToken?:string;TotalAmt?:number;TxnDate?:string;EntityRef?:Ref;VendorRef?:Ref;
+  LinkedTxn?:unknown[];Balance?:number;CurrencyRef?:Ref;AccountRef?:Ref;DepositToAccountRef?:Ref};
+type Option={id:string;name:string;type:string};
+type Kind=Choice["kind"];
+const expense=["Cost of Goods Sold","Expense","Other Expense"];
+const income=["Income","Other Income"];
+const catchall=/uncategorized|ask my accountant|unassigned|suspense/i;
+const detail=(l:RowLine)=>l.AccountBasedExpenseLineDetail??l.ItemBasedExpenseLineDetail??l.DepositLineDetail;
+const cents=(v:number)=>Math.round(v*100);
+const fingerprint=(value:unknown)=>createHash("sha256").update(JSON.stringify(value,(_,x)=>x && typeof x==="object" && !Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x)).digest("hex");
+function link(kind:Kind,key:string){
+  return "https://qbo.intuit.com/app/"+({Purchase:"expense",Deposit:"deposit",Bill:"bill"}[kind])+"?txnId="+encodeURIComponent(key);
+}
+export function reviewRows(kind:Kind,raw:Source,accounts:Option[],jobs:Option[]){
+  const deposit=kind==="Deposit";
+  const lines=Array.isArray(raw.Line)?raw.Line:[];
+  const types=deposit?income:expense;
+  const valid=raw.TxnDate&&z.iso.date().safeParse(raw.TxnDate).success&&typeof raw.TotalAmt==="number"&&raw.TotalAmt>0&&Math.abs(cents(raw.TotalAmt)/100-raw.TotalAmt)<1e-7&&Number.isSafeInteger(cents(raw.TotalAmt))&&raw.Credit!==true&&(!raw.CurrencyRef||raw.CurrencyRef.value==="USD")&&
+    !raw.TxnTaxDetail && !raw.ProjectRef && !raw.CustomerRef && !raw.RecurDataRef && !raw.sparse &&
+    !/void|deleted/i.test(String(raw.TxnStatus??raw.status??""))&&
+    id.safeParse(raw.Id).success&&id.safeParse(raw.SyncToken).success&&
+    lines.length===new Set(lines.map(l=>l.Id)).size&&
+    lines.every(l=>id.safeParse(l.Id).success&&typeof l.Amount==="number"&&l.Amount>=0&&Math.abs(cents(l.Amount)/100-l.Amount)<1e-7&&
+      [l.AccountBasedExpenseLineDetail,l.ItemBasedExpenseLineDetail,l.DepositLineDetail].filter(Boolean).length===1&&
+      !("ProjectRef" in (detail(l)??{}))&&!!(l as unknown as Record<string,unknown>)[String(l.DetailType)]&&
+      (deposit?l.DetailType==="DepositLineDetail":l.DetailType==="AccountBasedExpenseLineDetail"||l.DetailType==="ItemBasedExpenseLineDetail")&&
+      !l.LinkedTxn?.length&&detail(l)&&(!detail(l)?.BillableStatus||detail(l)?.BillableStatus==="NotBillable"))&&
+    lines.reduce((n,l)=>n+cents(l.Amount??0),0)===cents(raw.TotalAmt)&&
+    (!deposit||(!raw.LinkedTxn?.length&&lines.length===1&&!detail(lines[0])?.Entity));
+  return lines.flatMap((line,i)=>{
+    const d=detail(line);
+    if(!line.Amount||!d)return [];
+    const job=d.CustomerRef?.value??"",account=d.AccountRef?.value??"";
+    const pick=accounts.find(a=>a.id===account);
+    const cat=pick?.name??d.AccountRef?.name??d.ItemRef?.name??"Check in QuickBooks";
+    const jobName=jobs.find(j=>j.id===job)?.name??d.CustomerRef?.name??(job?"Check in QuickBooks":"No job assigned");
+    const unknown=catchall.test(cat);
+    const item=!!d.ItemRef;
+    const allowed=!!valid&&!!line.Id&&(!job||jobs.some(j=>j.id===job))&&
+       (item?!deposit:!!pick&&(types.includes(pick.type)||deposit&&unknown&&pick.type==="Other Current Asset"));
+    const flag=unknown?"Choose a category":!deposit&&!job&&(pick?.type==="Cost of Goods Sold"||item)?"Which job was this for?":"";
+    return [{kind,id:raw.Id,version:raw.SyncToken??"",line:line.Id??String(i),date:raw.TxnDate??"",
+      title:raw.VendorRef?.name??raw.EntityRef?.name??line.Description?.slice(0,80)??(kind+" "+(raw.DocNumber||raw.Id)),
+      label:line.Description?.slice(0,100)??"",amount:cents(line.Amount),job,account,jobName,cat,allowed,flag,item,
+      link:link(kind,raw.Id)}];
+  });
+}
+async function options(){
+  const [accounts,jobs]=await Promise.all([
+    query<Option>("SELECT qbo_id AS id, COALESCE(raw->>'FullyQualifiedName',name) AS name,account_type AS type FROM qbo_account WHERE active ORDER BY name"),
+    query<Option>(`SELECT c.qbo_id AS id,c.display_name AS name,'job' AS type FROM qbo_customer c WHERE active AND NOT EXISTS (SELECT 1 FROM p5_project inactive WHERE inactive.qbo_customer_id=c.qbo_id AND inactive.status IN ('Closed','Cancelled')) AND
+      (is_project OR EXISTS (SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=c.qbo_id AND p.status NOT IN ('Closed','Cancelled'))) ORDER BY name`)
+  ]);
+  const choices=(types:string[])=>accounts.filter(a=>types.includes(a.type)&&!catchall.test(a.name));
+  return {accounts,jobs,expenses:choices(expense),income:choices(income)};
+}
+export async function listReviews(){
+  const [{accounts,...picks},records,history]=await Promise.all([options(),
+    query<{kind:Kind;raw:Source}>(`SELECT txn_type AS kind,raw FROM qbo_txn WHERE txn_type IN ('Purchase','Bill','Deposit')
+      AND total>0 ORDER BY txn_date DESC,qbo_id`),
+    query<{date:string;label:string;reason:string;action:string}>(`SELECT created_at::text AS date,object_id AS label,reason,action
+      FROM finance_audit WHERE object_kind='book_review' ORDER BY id DESC LIMIT 12`)]);
+  const rows=records.flatMap(r=>reviewRows(r.kind,r.raw,accounts,picks.jobs));
+  return {...picks,rows,history};
+}
+export type ReviewData=Awaited<ReturnType<typeof listReviews>>;
+export type ReviewAnswer={message:string;updated?:boolean;preview?:string;before?:string;after?:string;amount?:number};
+const stale={message:"This entry changed or can’t be edited here. Refresh QuickBooks and check it again."};
+function identity(r:Source){
+ return fingerprint([r.Id,r.TxnDate,r.TotalAmt,r.AccountRef?.value,r.DepositToAccountRef?.value,r.VendorRef?.value,r.EntityRef?.value,
+   r.Balance,r.CurrencyRef?.value,r.DocNumber,r.PaymentType,r.DueDate,r.Credit??false,r.PrivateNote,r.LinkedTxn,r.ProjectRef,r.TxnTaxDetail,r.Line?.map(l=>[l.Id,l.Amount,l.DetailType,detail(l)?.AccountRef?.value,detail(l)?.CustomerRef?.value,detail(l)?.ItemRef?.value,detail(l)?.BillableStatus,l.Description,l.LinkedTxn,detail(l)?.TaxCodeRef?.value,...["ClassRef","Qty","UnitPrice","ProjectRef"].map(k=>(detail(l) as Record<string,unknown>)?.[k])])]);
+}
+// Never accept a provider payload, price or payment instruction from the browser.
+// Build the change from a fresh record and keep every other line intact.
+export async function decideReview(actor:number,request:unknown):Promise<ReviewAnswer>{
+  const choice=schema.safeParse(request);
+  if(!choice.success)return {message:"Choose an entry and enter a short reason."};
+  const c=choice.data;
+  const ctx=await mirrorContext();
+  const read=async()=> (await qboRequest<Record<string,Source>>("/"+c.kind.toLowerCase()+"/"+c.id,{cache:"no-store",signal:AbortSignal.timeout(12000)},ctx.realm))[c.kind];
+  const [raw,picks,local]=await Promise.all([read(),options(),query<{raw:Source}>("SELECT raw FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2",[c.kind,c.id])]);
+  if(!raw||!local[0]||local[0].raw.SyncToken!==c.version||raw.SyncToken!==c.version||identity(raw)!==identity(local[0].raw))return stale;
+  const row=reviewRows(c.kind,raw,picks.accounts,picks.jobs).find(r=>r.line===c.line);
+  if(!row?.allowed||row.id!==c.id||!raw.Line)return stale;
+  const category=(c.kind==="Deposit"?picks.income:picks.expenses).find(a=>a.id===c.account);
+  const project=picks.jobs.find(j=>j.id===c.job);
+  if((row.item?!!c.account:!category)||(!c.job&&!!row.job)||(c.job&&(!project||c.kind==="Deposit"))||
+    (c.account===row.account&&c.job===row.job))return {message:"Choose a different job or category. Existing job links can’t be removed here."};
+  const before=row.cat+(c.kind==="Deposit"?"":" · "+row.jobName);
+  const after=(category?.name??row.cat)+(c.kind==="Deposit"?"":" · "+(project?.name??row.jobName));
+  const token=fingerprint([actor,ctx.realm,ctx.connection,c.kind,c.id,c.line,c.version,identity(raw),c.account,c.job,c.reason,before,after]);
+  if(!c.preview)return {message:"Check both sides before saving.",preview:token,before,after,amount:row.amount};
+  if(c.preview!==token)return stale;
+  const lines=structuredClone(raw.Line);
+  const target=detail(lines.find(l=>l.Id===c.line)!)!;
+  if(!row.item)target.AccountRef={value:c.account};
+  if(c.job)target.CustomerRef={value:c.job};
+  const payload={Id:c.id,SyncToken:c.version,sparse:true,Line:lines};
+  const key=idempotencyKey(c.kind,"update",["book-review",ctx.realm,c.id,c.version].join(":"));
+  const label=c.kind+" #"+c.id+" · line "+c.line;
+  const claimed=await transaction(async db=>{
+    await checkCompany(db,ctx);
+    const intent=await db.query(`INSERT INTO qbo_write_intent(idempotency_key,entity,operation,payload,requested_by,attempts,status)
+      VALUES($1,$2,'update',$3::jsonb,$4,1,'pending') ON CONFLICT DO NOTHING RETURNING id`,[key,c.kind,JSON.stringify(payload),actor]);
+    if(!intent.rows.length)return false;
+    await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
+      VALUES($1,'review_requested','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before,version:c.version}),JSON.stringify({after,amount:row.amount,key}),c.reason]);
+    return true;
+  });
+  if(!claimed)return {message:"This version is already being checked. Refresh QuickBooks before doing anything else."};
+  try{
+    const ack=(await qboRequest<Record<string,Source>>("/"+c.kind.toLowerCase()+"?requestid="+requestId(key),
+      {method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(16000)},ctx.realm))[c.kind];
+    if(!ack||ack.Id!==c.id||!ack.SyncToken||!id.safeParse(ack.SyncToken).success||BigInt(ack.SyncToken)<=BigInt(c.version))throw Error("Unverified");
+    const saved=await read();
+    if(!saved||saved.SyncToken!==ack.SyncToken||!reviewRows(c.kind,saved,picks.accounts,picks.jobs).find(l=>l.line===c.line)?.allowed||identity(saved)!==identity({...raw,Line:lines}))throw Error("Unverified");
+    await transaction(async db=>{
+      await checkCompany(db,ctx);
+      if(!await mirrorTransaction(db,c.kind,saved))throw Error("Newer edit");
+      await db.query("UPDATE qbo_write_intent SET status='succeeded',qbo_id=$2,sync_token=$3,completed_at=now() WHERE idempotency_key=$1",[key,c.id,saved.SyncToken]);
+      await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
+        VALUES($1,'review_saved','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before}),JSON.stringify({after,version:saved.SyncToken}),c.reason]);
+    });
+  }catch{
+    await query("UPDATE qbo_write_intent SET status='needs_review',last_error='Check the transaction in QuickBooks before trying again.' WHERE idempotency_key=$1 AND status='pending'",[key]).catch(()=>null);
+    return {message:"QuickBooks did not confirm the change. It may have saved. Check the original in QuickBooks before trying again."};
+  }
+  const ready=(await Promise.all([syncReports(),syncBalance()]).catch(()=>[0])).every(Boolean);
+  return {updated:true,message:ready?"Saved and checked in QuickBooks. The dashboard is updating.":"Saved and checked in QuickBooks. Refresh the reports before using totals."};
+}

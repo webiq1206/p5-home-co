@@ -50,24 +50,24 @@ export function LensDetails({d,f,detail,inspect,exportReport,marginTarget}:{d:Sn
  return <>
   {!detail&&<p role="alert" className="cp-bad">QuickBooks line detail and income history are unavailable. Check the connection.</p>}
   <details className="fl-expand"><summary>What needs attention <span>{money(d.overdue)} overdue · {upcoming.length} payments due soon</span></summary>
-    {d.overdue>0&&<a href="/admin/finance/customers">Review overdue invoices and confirm collection dates</a>}
+    {d.overdue>0&&<a href="/admin/finance/customers">Check overdue invoices and when we expect payment</a>}
     {upcoming.map(m=><p key={m.id}>{m.date} · {m.label} · {money(-m.amount)} {m.date<d.today?"past due":"due within seven days"}</p>)}
-    {slipping&&<p className="cp-bad">Net margin slipped compared with the previous report month. Check whether the latest month is partial.</p>}
-    {!!duplicate.size&&<p>{duplicate.size} entries share a party, date, amount and transaction type. Verify references below before changing anything.</p>}
-    {over.map(j=><button key={j.id} onClick={()=>inspect(j.id)}>{j.name} · {money(j.actual+j.committed-j.budget)} over budget including commitments</button>)}
+    {slipping&&<p className="cp-bad">We kept less profit per dollar of sales than last month. Check if this month is still in progress.</p>}
+    {!!duplicate.size&&<p>{duplicate.size} entries have the same name, date, amount and type. Check for repeats in the list below before making changes.</p>}
+    {over.map(j=><button key={j.id} onClick={()=>inspect(j.id)}>{j.name} · {money(j.actual+j.committed-j.budget)} over budget after counting costs we agreed to pay</button>)}
     {below.map(j=><p key={j.id}>{j.name} · projected net {percent(j.net,j.contract+j.approved)} is below {marginTarget}%. Review unpriced changes and remaining costs.</p>)}
     {flags.slice(0,limit).map((j,i)=><p key={i}><a href={projectUrl(j.id,"lines")}>{j.name}</a> · {j.note}</p>)}
     {flags.length>limit&&<button onClick={()=>more(limit+30)}>Show more checks</button>}
     {!warnings&&<small>See the data checks below for additional company and schedule gaps.</small>}
   </details>
-  <details className="fl-expand"><summary>Profit and overhead <span>{known?known.month+" · "+show(known.net)+" net":"Check profit and loss"}</span></summary>
-   <p>Posted QuickBooks {detail?.basis||"profit and loss"} results. The current month may be partial. Cash received can include advances. A client payment is not necessarily earned revenue.</p>
+  <details className="fl-expand"><summary>Profit and business costs <span>{known?known.month+" · "+show(known.net)+" net":"Check profit and loss"}</span></summary>
+   <p>Posted QuickBooks {detail?.basis||"profit and loss"} results. This month may still be in progress. A customer may pay us before we earn the money.</p>
    {detail?.sync&&<small>Report through last sync · {new Date(detail.sync).toLocaleString("en-US",{timeZone:"America/Boise"})} MT</small>}
    {!months.length&&<p role="status">No usable profit and loss report returned. Refresh QuickBooks and check report access.</p>}
    {months.map(m=><details className="cp-detail" key={m.month}><summary>{m.month} · {show(m.income)} revenue · {show(m.net)} net</summary>
     <div className="fl-stats"><Stat title="Revenue" n={m.income}/><Stat title="Gross profit" n={m.gross} note={percent(m.gross,m.income??0)}/><Stat title="Net income" n={m.net} note={percent(m.net,m.income??0)}/></div>
     {d.actualMonths?.find(v=>v.month===m.month)?.lines.map((l,i)=><div className="cp-line" key={i}><span>{l.name}</span><b>{money(l.amount)}</b></div>)}
-    <small>Margins equal profit divided by recorded income. See Costs for operating categories and your monthly plan.</small>
+    <small>Each percent shows how much we keep per $100 of sales. See Costs for the monthly plan.</small>
    </details>)}
   </details>
   <details className="fl-expand"><summary>Projects and QuickBooks detail <span>{contractJobs.length} priced {contractJobs.length===1?"job":"jobs"} · {money(t.price)} revised value</span></summary>
@@ -75,23 +75,23 @@ export function LensDetails({d,f,detail,inspect,exportReport,marginTarget}:{d:Sn
     <div className="fl-stats">
       <Stat title="Client price" n={t.price} note="Including approved changes"/>
       <Stat title="Collected" n={t.received}/><Stat title="Unpaid invoices" n={t.due}/>
-      <Stat title="Price less costs so far" n={t.sold} note={percent(t.sold,t.price)+" · before remaining work"}/>
-      <Stat title="Budget less costs so far" n={t.variance} note={percent(t.variance,t.budget??0)+" · unspent"}/>
-      <Stat title="Earned less actual costs" n={t.earnedProfit} note={percent(t.earnedProfit,t.earned)+" · earned margin"}/>
-      <Stat title="Actual costs" n={t.actual}/><Stat title="Committed" n={t.committed}/><Stat title="Estimated final cost" n={t.complete}/>
+      <Stat title="Price minus costs so far" n={t.sold} note={percent(t.sold,t.price)+" · before remaining work"}/>
+      <Stat title="Budget left" n={t.variance} note={percent(t.variance,t.budget??0)+(t.variance!==null&&t.variance<0?" · over budget":" · left")}/>
+      <Stat title="Profit on work done" n={t.earnedProfit} note={percent(t.earnedProfit,t.earned)+" · of sales earned"}/>
+      <Stat title="Costs so far" n={t.actual}/><Stat title="Costs we agreed to pay" n={t.committed}/><Stat title="Estimated final cost" n={t.complete}/>
       <Stat title="Projected gross profit" n={t.forecast} note={percent(t.forecast,t.price)}/>
     </div>
-    <small>{job?"Selected job · "+(projects[0]?.stage??"Check selection")+".":"Totals cover priced signed and completed jobs. Detail below includes proposals for review."} {t.variance===null?"Missing budgets prevent a combined variance.":""} Gross profit uses expected final cost. Unspent budget is not profit.</small>
-    {projects.map(j=><button key={j.id} className="fl-job" onClick={()=>inspect(j.id)}><span>{j.name}<small>{j.stage} · {money(j.actual)} spent</small></span><span>{j.budget?money(j.budget-j.actual)+" left":"Review budget"} ›</span></button>)}
+    <small>{job?"Selected job · "+(projects[0]?.stage??"Check selection")+".":"Totals cover priced signed and completed jobs. Detail below includes proposals for review."} {t.variance===null?"We need every budget to show how much is left.":""} Profit depends on the cost to finish. Money left in the budget may still be needed for work ahead.</small>
+    {projects.map(j=><button key={j.id} className="fl-job" onClick={()=>inspect(j.id)}><span>{j.name}<small>{j.stage} · {money(j.actual)} spent</small></span><span>{j.budget?money(Math.abs(j.budget-j.actual))+(j.budget<j.actual?" over budget":" left"):"Review budget"} ›</span></button>)}
     <div className="fl-fields"><label>Vendor, item or reference<input type="search" value={q} onChange={e=>search(e.target.value)}/></label>
     <label>Cost division<select value={division} onChange={e=>code(e.target.value)}><option value="">All cost lines</option>{[...new Set(lines.map(l=>l.division))].filter(Boolean).sort().map(v=><option key={v}>{v}</option>)}</select></label></div>
     <details className="cp-detail"><summary>Budget lines · {selected.length}</summary>
       {selected.slice(0,limit).map((l,i)=><details className="cp-detail" key={i}><summary>{l.division||"Unassigned"} · {l.label} · {money(l.actual)} spent</summary>
         <p>{l.job} · {l.vendor||"Vendor unavailable"} · {l.source} · {l.key}</p>
         <div className="fl-stats"><Stat title="Budget" n={l.budget}/><Stat title="Client price" n={l.price}/><Stat title="Actual" n={l.actual}/>
-          <Stat title="Paid" n={l.paid}/><Stat title="Committed" n={l.committed}/>
+          <Stat title="Paid" n={l.paid}/><Stat title="Costs we agreed to pay" n={l.committed}/>
           <Stat title="Budget left" n={l.budget===null?null:l.budget-l.actual} note={l.budget?percent(l.budget-l.actual,l.budget):"Unknown"}/>
-          <Stat title="Price less actual" n={l.price===null?null:l.price-l.actual} note={l.price?percent(l.price-l.actual,l.price):"Unknown"}/>
+          <Stat title="Price minus costs" n={l.price===null?null:l.price-l.actual} note={l.price?percent(l.price-l.actual,l.price):"Unknown"}/>
         </div><a href={projectUrl(l.id,"lines")}>Open job cost detail</a></details>)}
       {selected.length>limit&&<button onClick={()=>more(limit+30)}>More lines</button>}
     </details>
@@ -99,7 +99,7 @@ export function LensDetails({d,f,detail,inspect,exportReport,marginTarget}:{d:Sn
       <label>Posted from<input type="date" value={start} onChange={e=>from(e.target.value)}/></label><label>Through<input type="date" value={end} min={start} onChange={e=>through(e.target.value)}/></label>
     </div>
     {end&&end<start&&<p role="alert">Choose an end date on or after the start.</p>}
-    <small>Posted dates and types filter records only. Estimate, invoice, payment and deposit can refer to the same money. Never add these lists together.</small>
+    <small>Dates and types narrow the records below. A quote, invoice, payment and deposit may all show the same money. Count it once.</small>
     <details className="cp-detail"><summary>Sales records · {docs.length}</summary>
      {docs.slice(0,limit).map(t=><div className="cp-line" key={t.id}><span>{t.customer} · {t.kind} {t.number} · {t.status}<small>{t.date} {t.due?" · Due "+t.due:""}{t.job?"":" · Check assignment"}</small>{t.link&&<a href={t.link} rel="noreferrer" target="_blank">QuickBooks</a>}</span><strong>{money(t.amount)}{t.open!==null&&<small>{money(t.open)} open</small>}</strong></div>)}
      {docs.length>limit&&<button onClick={()=>more(limit+30)}>More records</button>}

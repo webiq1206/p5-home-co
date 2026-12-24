@@ -1,0 +1,239 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {randomBytes} from "node:crypto";
+import {PGlite} from "@electric-sql/pglite";
+import {encryptSecret} from "../app/lib/finance/crypto.ts";
+import {decideReview,listReviews,reviewRows,type Choice} from "../app/lib/finance/qbo/review.ts";
+
+const accounts=[
+  {id:"10",name:"Uncategorized expense",type:"Expense"},
+  {id:"11",name:"Trade supplies",type:"Cost of Goods Sold"},
+  {id:"12",name:"Postage",type:"Expense"},
+  {id:"13",name:"Miscellaneous income",type:"Income"},
+  {id:"14",name:"Checking",type:"Bank"},
+  {id:"15",name:"Uncategorized income",type:"Other Current Asset"},
+];
+const jobs=[{id:"20",name:"Test job A",type:"job"},{id:"21",name:"Test job B",type:"job"}];
+const reason="Checked the original receipt";
+const line=(Id:string,Amount:number,account:string,job="")=>({
+  Id,Amount,Description:"Synthetic line "+Id,DetailType:"AccountBasedExpenseLineDetail",
+  AccountBasedExpenseLineDetail:{AccountRef:{value:account},ClassRef:{value:"8"},BillableStatus:"NotBillable",
+    ...(job?{CustomerRef:{value:job}}:{})}
+});
+const purchase=(Id:string)=>({
+  Id,SyncToken:"3",TxnDate:"2030-02-03",DocNumber:"TEST-"+Id,TotalAmt:81.33,PaymentType:"Cash",
+  CurrencyRef:{value:"USD"},AccountRef:{value:"14"},EntityRef:{value:"92",name:"Synthetic vendor",type:"Vendor"},
+  Line:[line("4",30.12,"10"),line("7",51.21,"12","21")]
+});
+const deposit={Id:"120",SyncToken:"3",TxnDate:"2030-02-03",TotalAmt:80,DepositToAccountRef:{value:"14"},
+  Line:[{Id:"4",Amount:80,DetailType:"DepositLineDetail",DepositLineDetail:{AccountRef:{value:"15"}}}]};
+const linked=[{TxnType:"Payment",TxnId:"81"}];
+const choice=(id:string):Choice=>({kind:"Purchase",id,line:"4",version:"3",account:"11",job:"20",reason});
+
+test("financial review blocks billable, linked, credited, ambiguous and special transactions",()=>{
+  const raw=purchase("90");
+  const altered=structuredClone(raw);
+  altered.Line[1].AccountBasedExpenseLineDetail.BillableStatus="Billable";
+  const unsafe=[altered,{...raw,TotalAmt:99},{...raw,TxnStatus:"Voided"},{...raw,Credit:true},
+    {...raw,sparse:true},{...raw,ProjectRef:{value:"75"}},{...raw,CurrencyRef:{value:"EUR"}},
+    {...raw,TxnDate:"2030-02-31"},{...raw,Line:[{...raw.Line[0],Amount:30.121},raw.Line[1]]},
+    {...raw,Line:[{...raw.Line[0],AccountBasedExpenseLineDetail:{...raw.Line[0].AccountBasedExpenseLineDetail,
+        ProjectRef:{value:"82"}}},raw.Line[1]]},
+    {...raw,Line:[{...raw.Line[0],DepositLineDetail:{AccountRef:{value:"12"}}},raw.Line[1]]},
+    {...raw,TxnTaxDetail:{TotalTax:1}},{...raw,RecurDataRef:{value:"82"}},
+    {...raw,Line:[raw.Line[0],{...raw.Line[1],Id:"4"}]},
+    {...raw,Line:[raw.Line[0],{...raw.Line[1],LinkedTxn:linked}]}];
+  for(const kind of ["Purchase","Bill"] as const) for(const doc of unsafe)
+    assert.ok(!reviewRows(kind,doc,accounts,jobs).some(row=>row.allowed));
+  const item=deposit.Line[0];
+  for(const doc of [{...deposit,LinkedTxn:linked},{...deposit,Line:[{...item,LinkedTxn:linked}]},
+    {...deposit,Line:[{...item,DepositLineDetail:{...item.DepositLineDetail,Entity:{Type:"Customer",EntityRef:{value:"20"}}}}]},
+    {...deposit,TotalAmt:160,Line:[item,{...item,Id:"5"}]}])
+    assert.ok(!reviewRows("Deposit",doc,accounts,jobs).some(row=>row.allowed));
+});
+
+test("isolated bookkeeping decisions use fresh snapshots, one intent and verified Intuit readback",async t=>{
+  const db=new PGlite(),poolBefore=globalThis.__p5Pool,fetchBefore=globalThis.fetch;
+  const env={DATABASE_URL:process.env.DATABASE_URL,QBO_TOKEN_KEY:process.env.QBO_TOKEN_KEY,QBO_ENV:process.env.QBO_ENV};
+  type Doc=ReturnType<typeof purchase>;
+  const writes:{path:string;request:string|null;payload:{Id:string;SyncToken:string;Line:Doc["Line"]}}[]=[];
+  const reports:string[]=[];
+  const docs=new Map<string,Doc>();
+  const unexpected:string[]=[];
+  let fault="";
+  const counts=async()=> (await db.query(`SELECT
+    (SELECT count(*)::int FROM qbo_write_intent) AS intents,
+    (SELECT count(*)::int FROM finance_audit WHERE object_kind='book_review') AS audits`)).rows[0];
+  const load=async(id:string)=>{
+    const raw=purchase(id);
+    docs.set(id,raw);
+    await db.query("INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,total,raw) VALUES('Purchase',$1,$2,$3,$4::jsonb)",
+      [id,raw.TxnDate,raw.TotalAmt,JSON.stringify(raw)]);
+    return choice(id);
+  };
+  const confirmable=async(c:Choice)=>{
+    const response=await decideReview(1,c);
+    assert.ok(response.preview, response.message);
+    assert.ok(!response.updated);
+    assert.match(response.before??"",/Uncategorized expense/);
+    assert.match(response.after??"",/Trade supplies/);
+    assert.match(response.after??"",/Test job A/);
+    assert.equal(response.amount,3012);
+    return {...c,preview:response.preview};
+  };
+  try {
+    process.env.DATABASE_URL="postgres://isolated";
+    process.env.QBO_ENV="sandbox";
+    process.env.QBO_TOKEN_KEY=randomBytes(32).toString("base64");
+    const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
+    globalThis.__p5Pool=pool as unknown as typeof poolBefore;
+    // Every request terminates here. Never fall back to the network.
+    globalThis.fetch=async (url,init)=>{
+      const target=new URL(String(url)),path=target.pathname;
+      const method=init?.method??"GET";
+      const endpoint=path.match(/^\/v3\/company\/fixture\/(purchase|deposit)\/(\d+)$/);
+      if(method==="GET" && endpoint) {
+        if(endpoint[1]==="deposit")return Response.json({Deposit:{...deposit,LinkedTxn:linked}});
+        const doc=docs.get(endpoint[2]);
+        if(!doc || (fault==="missing" && doc.SyncToken==="4"))return Response.json({});
+        return Response.json({Purchase:doc});
+      }
+      if(method==="POST" && path==="/v3/company/fixture/purchase"){
+        const payload=JSON.parse(String(init?.body));
+        writes.push({path,request:target.searchParams.get("requestid"),payload});
+        if(fault==="unavailable")return new Response("Provider unavailable",{status:503});
+        if(fault==="timeout")throw Error("Synthetic timeout");
+        const saved:Doc={...docs.get(payload.Id)!,SyncToken:"4",Line:structuredClone(payload.Line)};
+        const response=structuredClone(saved);
+        if(fault==="wrong-ack-id")response.Id="999";
+        if(fault==="missing-ack")return Response.json({});
+        if(fault==="older-ack")saved.SyncToken=response.SyncToken="2";
+        if(fault==="invalid-ack")saved.SyncToken=response.SyncToken="bad";
+        if(fault==="newer-readback")saved.SyncToken="5";
+        if(fault==="wrong-project")saved.Line[0].AccountBasedExpenseLineDetail.CustomerRef={value:"21"};
+        if(fault==="wrong-category")saved.Line[0].AccountBasedExpenseLineDetail.AccountRef.value="12";
+        if(fault==="wrong-amount")saved.Line[1].Amount+=1;
+        if(fault==="class-changed")saved.Line[1].AccountBasedExpenseLineDetail.ClassRef.value="22";
+        if(fault==="billable")saved.Line[1].AccountBasedExpenseLineDetail.BillableStatus="Billable";
+        if(fault==="wrong-document")saved.Id="999";
+        if(fault==="same-version")saved.SyncToken="3";
+        docs.set(payload.Id,saved);
+        return Response.json({Purchase:response});
+      }
+      if(method==="GET" && path.endsWith("/reports/BalanceSheet")){
+        reports.push("balance");
+        return Response.json({Header:{EndPeriod:target.searchParams.get("end_date")},
+          Rows:{Row:[{ColData:[{id:"14"},{value:"220.00"}]}]}});
+      }
+      if(method==="GET" && path.endsWith("/reports/ProfitAndLoss")){
+        reports.push("income");
+        return Response.json({Header:{ReportBasis:"Accrual"},Columns:{Column:[{}, {ColType:"Money",
+          MetaData:[{Name:"StartDate",Value:target.searchParams.get("start_date")}]}]},
+          Rows:{Row:["Income","GrossProfit","NetIncome"].map(group=>({group,Summary:{ColData:[{},{value:"100"}]}}))}});
+      }
+      unexpected.push(method+" "+path);
+      throw Error("Unexpected provider request");
+    };
+    for(const name of ["001_init","003_finance","006_lender_draws","008_qbo_writes","009_assets_subcontracts","034_finance_dashboard"])
+      await db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
+    await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES('fixture',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("test")]);
+    await db.exec(`INSERT INTO app_user (email,full_name,role) VALUES ('one@example.invalid','One','administrator'),('two@example.invalid','Two','administrator');`);
+    for(const a of accounts)await db.query("INSERT INTO qbo_account(qbo_id,name,account_type,raw) VALUES($1,$2,$3,'{}')",[a.id,a.name,a.type]);
+    for(const j of jobs)await db.query("INSERT INTO qbo_customer(qbo_id,display_name,is_project,raw) VALUES($1,$2,true,'{}')",[j.id,j.name]);
+    await db.exec(`INSERT INTO qbo_customer(qbo_id,display_name,is_project,raw) VALUES('22','Closed job',true,'{}');
+      INSERT INTO p5_project(p5_id,name,division,project_type,contract_type,status,qbo_customer_id)
+      VALUES('fixture','Closed job','Boise Cabinet Co','Remodel','Fixed Price','Closed','22')`);
+    await db.query("INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,total,raw) VALUES('Deposit',$1,$2,$3,$4::jsonb)",
+      [deposit.Id,deposit.TxnDate,deposit.TotalAmt,JSON.stringify({...deposit,LinkedTxn:linked})]);
+
+    await t.test("preview never posts, changes the journal or creates an intent",async()=>{
+      const c=await load("101");
+      const row=(await listReviews()).rows.find(r=>r.id===c.id && r.line===c.line);
+      assert.ok(row?.allowed);
+      await confirmable(c);
+      assert.equal((await decideReview(1,{...c,job:"22"})).preview,undefined);
+      assert.equal((await decideReview(1,{...c,line:"7",job:""})).preview,undefined);
+      assert.equal((await decideReview(1,{...c,account:"13"})).preview,undefined);
+      assert.equal(writes.length,0);
+      assert.deepEqual(await counts(),{intents:0,audits:0});
+    });
+
+    await t.test("edits are bound to the actor, selected line, company connection, job, account, reason and source revision",async()=>{
+      const c=await confirmable(await load("102"));
+      for(const change of [{reason:"Different reason"},{job:"21"},{job:"83"},{account:"12"},{account:"14"},
+        {line:"7"},{version:"4"},{id:"101"},{preview:"0".repeat(64)},{payload:{TotalAmt:1}},
+        {kind:"Transfer"},{amount:1},{job:"",account:"10"}]){
+        const r=await decideReview(1,{...c,...change});
+        assert.ok(!r.updated&&!r.preview);
+      }
+      assert.ok(!(await decideReview(2,c)).updated);
+      const before=docs.get(c.id)!;
+      docs.set(c.id,{...before,SyncToken:"4"});
+      assert.ok(!(await decideReview(1,c)).updated);
+      const changed=structuredClone(before);
+      changed.Line[1].Description="Updated elsewhere";
+      docs.set(c.id,changed);
+      assert.ok(!(await decideReview(1,c)).updated);
+      docs.set(c.id,before);
+      await db.exec("UPDATE qbo_connection SET connected_at=connected_at+interval '1 second'");
+      assert.ok(!(await decideReview(1,c)).updated);
+      const linkedDeposit=await decideReview(1,{...choice(deposit.Id),kind:"Deposit",account:"13",job:""});
+      assert.ok(!linkedDeposit.updated&&!linkedDeposit.preview);
+      assert.equal(writes.length,0);
+      assert.deepEqual(await counts(),{intents:0,audits:0});
+    });
+
+    await t.test("explicit confirmation changes one category and job, verifies all original lines, refreshes reports and rejects replay",async()=>{
+      const c=await confirmable(await load("103"));
+      const result=await decideReview(1,c);
+      assert.equal(result.updated,true,result.message);
+      assert.equal(writes.length,1);
+      assert.ok(writes[0].request);
+      const expected=purchase(c.id).Line;
+      expected[0].AccountBasedExpenseLineDetail.AccountRef={value:c.account};
+      expected[0].AccountBasedExpenseLineDetail.CustomerRef={value:c.job};
+      assert.deepEqual(writes[0].payload,{Id:c.id,SyncToken:c.version,sparse:true,Line:expected});
+      const lines=await db.query("SELECT line_no,amount::text,account_qbo_id,customer_qbo_id FROM qbo_txn_line WHERE txn_type='Purchase' AND qbo_id='103' ORDER BY line_no");
+      assert.deepEqual(lines.rows,[
+        {line_no:1,amount:"30.12",account_qbo_id:"11",customer_qbo_id:"20"},
+        {line_no:2,amount:"51.21",account_qbo_id:"12",customer_qbo_id:"21"}]);
+      assert.deepEqual(reports.sort(),["balance","income"]);
+      const review=await listReviews();
+      assert.equal(review.rows.find(r=>r.id===c.id&&r.line===c.line)?.version,"4");
+      assert.deepEqual(review.history.map(h=>h.action),["review_saved","review_requested"]);
+      assert.ok(review.history.every(h=>h.reason===reason));
+      assert.ok(!(await decideReview(1,c)).updated);
+      assert.equal(writes.length,1);
+      assert.deepEqual(await counts(),{intents:1,audits:2});
+    });
+
+    const failures=["missing","unavailable","timeout","wrong-project","wrong-category","wrong-amount","wrong-document","same-version",
+      "wrong-ack-id","missing-ack","older-ack","invalid-ack","newer-readback","class-changed","billable"];
+    for(const [i,name] of failures.entries())await t.test(name+" holds the write for review, never retries or replaces a verified mirror",async()=>{
+      fault=name;
+      const c=await confirmable(await load(String(200+i)));
+      const n=writes.length,prior=reports.length;
+      const response=await decideReview(1,c);
+      assert.ok(!response.updated);
+      assert.equal(writes.length,n+1);
+      const intent=await db.query("SELECT status,attempts FROM qbo_write_intent WHERE payload->>'Id'=$1",[c.id]);
+      assert.deepEqual(intent.rows,[{status:"needs_review",attempts:1}]);
+      const local=await db.query("SELECT raw FROM qbo_txn WHERE qbo_id=$1 AND txn_type='Purchase'",[c.id]);
+      assert.deepEqual(local.rows[0].raw,purchase(c.id));
+      // Even a provider still showing the old revision cannot trigger another POST.
+      docs.set(c.id,purchase(c.id));
+      assert.ok(!(await decideReview(1,c)).updated);
+      assert.equal(writes.length,n+1);
+      assert.equal(reports.length,prior);
+    });
+    assert.deepEqual(unexpected,[]);
+  }finally{
+    globalThis.fetch=fetchBefore;
+    globalThis.__p5Pool=poolBefore;
+    for(const [key,value] of Object.entries(env)){
+      if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+    await db.close();
+  }
+});

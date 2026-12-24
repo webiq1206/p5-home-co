@@ -36,7 +36,7 @@ function JobForm({f,onAdd,close}:{f:Forecast;onAdd:Props["addJob"];close:()=>voi
       {field("Contract ($)",price,setPrice)}{field("Total cost including office ($)",budget,setBudget)}{field("Office labor inside cost ($)",labor,setLabor)}
     </div>
     <small>Use 0 if no office time is included. One payment is modeled on the chosen date. Add any new payroll as a separate expense.</small>
-    {ok?<p>Job profit {money(revenue-cost)} ({percent(revenue-cost,revenue)}) · P5 before office {money(revenue-cost+office)} ({percent(revenue-cost+office,revenue)})</p>:<small>Enter a positive price and both costs to the cent. Office labor cannot exceed total cost.</small>}
+    {ok?<p>Job profit {money(revenue-cost)} ({percent(revenue-cost,revenue)}) · Before office pay {money(revenue-cost+office)} ({percent(revenue-cost+office,revenue)})</p>:<small>Enter a positive price and both costs to the cent. Office labor cannot exceed total cost.</small>}
     <div className="cp-actions"><button type="submit" disabled={!valid} className="cp-primary">Preview job</button><button type="button" onClick={close}>Cancel</button></div>
   </form>;
 }
@@ -48,7 +48,7 @@ function Table({rows,title,headers}:{title:string;headers:string[];rows:(string|
     <tbody>{rows.map(([first,...values],i)=><tr key={i}><th scope="row">{first}</th>{values.map((v,k)=><td key={k} data-title={headers[k+1]} className={typeof v==="number"&&v<0?"cp-bad":undefined}>{typeof v==="number"?money(v):v}</td>)}</tr>)}</tbody>
   </table></div>
 }
-const marginHead=["Revenue","All costs","Office","Job profit","Margin","P5 before office","P5 margin"];
+const marginHead=["Revenue","All costs","Office","Job profit","Margin","Before office pay","P5 margin"];
 const marginValues=(r:Row)=>[r.revenue,r.cost,r.office,r.profit,percent(r.profit,r.revenue),r.before,percent(r.before,r.revenue)];
 export function Income(p:Props){
   const {f,baseline,scenario,mode,rules,range,select}=p;
@@ -87,15 +87,15 @@ export function Income(p:Props){
     <div className="cp-line"><h2>Income &amp; expenses</h2><button className="ci-screen" onClick={()=>window.print()}>Print / Save PDF</button></div>
     {controls}
     <p><b>{scenario?.name??"Operating plan"}</b> · {mode} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
-    {problems.length>0&&<div role="status" className="ci-warn"><strong>Partial projection · {problems.length} checks</strong>
+    {problems.length>0&&<div role="status" className="ci-warn"><strong>Incomplete forecast · {problems.length} checks</strong>
       <small>Missing job amounts are excluded. Review the checks below before relying on these totals.</small></div>}
     <div className="ci-cards">
       {card("Job revenue",total.revenue,base.revenue)}
       {card("Job profit",total.profit,base.profit,percent(total.profit,total.revenue))}
-      {card("P5 before office",total.before,base.before,percent(total.before,total.revenue))}
-      {card("Internal & extra costs",total.expenses,base.expenses)}
+      {card("Before office pay",total.before,base.before,percent(total.before,total.revenue))}
+      {card("Other business costs",total.expenses,base.expenses)}
       {card("Operating income",total.net,base.net)}
-      {card("Closing cash",total.closing,base.closing)}
+      {card("Left at the end",total.closing,base.closing)}
     </div>
     <div className="ci-screen">
       <div className="cp-actions"><button className="cp-primary" disabled={p.full} onClick={()=>setAdding(true)}>Model another job</button>
@@ -106,11 +106,11 @@ export function Income(p:Props){
       {p.full&&<small>Scenario limit reached. Remove a trial job or an unused scenario.</small>}
     </div>
     {scenario?.trialJobs?.map(j=><div key={j.id} className="cp-line"><span>What-if · {j.name} · {j.start} to {j.finish}<small>{money(j.revenue)} on {j.collect} · {money(j.cost)} cost including {money(j.office)} office</small></span><button className="ci-screen" onClick={()=>p.removeJob(j.id)}>Remove job</button></div>)}
-    <Table title="Monthly outlook" headers={["Month","P5 before office","Other income","Internal & extra","Operating income","Cash change","Closing cash",...(scenario?["Income change"]:[])]}
+    <Table title="Monthly outlook" headers={["Month","Before office pay","Other income","Internal & extra","Operating income","Cash change","Left at the end",...(scenario?["Income change"]:[])]}
       rows={[...months.map(m=>[m.name,...details(m.r),...(m.base?[signed(m.r.net-m.base.net)]:[])]),["Period",...details(total),...(scenario?[signed(total.net-base.net)]:[])]]}/>
-    <small>Operating income is P5 before office plus other income less internal and additional costs. Client payments, advances and loan proceeds affect cash separately.</small>
+    <small>To get operating income, we start with profit before office pay, add other income and subtract business costs. Payments, deposits and loans can change cash on a different day.</small>
     <Table title="Margin by job" headers={["Project",...marginHead]} rows={[...total.jobs.map(j=>[j.name,...marginValues(j)]),["Period",...marginValues(total)]]}/>
-    <small>Job profit deducts all job costs. P5 before office adds back the office labor already included in those costs. Both margins use total job revenue.</small>
+    <small>Job profit is the client price minus job costs for the work done. We add back office pay here because it also appears in business costs. Each percent shows how much we keep per $100 earned.</small>
     <Table title="Internal and additional expenses" headers={["Category","Selected dates",...(scenario?["Baseline","Change"]:[])]} rows={[
       ...Array.from(new Set([...total.categories,...base.categories].map(x=>x.kind))).sort().map(k=>{
         const n=total.categories.find(c=>c.kind===k)?.amount??0,b=base.categories.find(c=>c.kind===k)?.amount??0;
@@ -122,6 +122,6 @@ export function Income(p:Props){
     <Table title="Monthly spending detail" headers={["Month","Category","Treatment","Amount"]} rows={months.flatMap(({name,r})=>[...r.categories.map(k=>[name,nameFor(k.kind),"Operating",k.amount]),...r.cashOnly.map(k=>[name,nameFor(k.kind),"Cash only",k.amount])])}/>
     {problems.length>0&&<div className="ci-warn"><h3>Items to review</h3><ul>{problems.map(s=><li key={s}>{s}</li>)}</ul></div>}
     <p><strong>How the forecast works</strong></p>
-    <small>Remaining contract revenue and costs follow the share of work left based on cost progress. They are spread evenly over remaining calendar days on each job. Actual billing can differ. The outlook adjusts projected direct costs and estimated spending. Payroll comes from the operating plan. Confirm overhead and dates in Costs and Jobs. What-if changes stay in P5 and never post to QuickBooks.</small>
+    <small>We use costs so far to estimate how much work is left. We spread the remaining sales and costs over the days left on each job. Clients may pay on other dates. Check paydays and costs in Costs, and dates in Jobs. What-if plans never change QuickBooks.</small>
   </section>
 }

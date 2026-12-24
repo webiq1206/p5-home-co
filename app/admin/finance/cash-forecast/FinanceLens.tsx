@@ -67,9 +67,9 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
    try{
     const {exportFinance}=await import("./reports.ts");
     await exportFinance(format,{name:sections[0]?.title==="Cash outlook"?name:"Financial detail",period:note,notes:[
-      "QuickBooks sync "+niceTime(d.sync)+". "+(provisional?"Provisional. Check missing records and assumptions.":"Forecast figures are estimates."),
-      "Money in and burn are cash movements. Profit is earned separately. Low assumes payments clear before receipts.",
-      ...(sheet&&sections[0]?.title==="Cash outlook"?["Tracker read "+niceTime(sheet.readAt)+". Available cash includes changes to funds held."]:[]),
+      "QuickBooks sync "+niceTime(d.sync)+". "+(provisional?"Some numbers still need a check.":"Forecast figures are estimates."),
+      "Money in and out tracks cash. Profit depends on the work earned. We count bills before deposits each day. A negative balance means we need more cash.",
+      ...(sheet&&sections[0]?.title==="Cash outlook"?["Tracker read "+niceTime(sheet.readAt)+". Money left includes changes in how much we set aside."]:[]),
       ...d.warnings,...f.errors,...f.issues.map(x=>x.title+" · "+x.detail)
     ],sections});tell("Report prepared. Keep financial exports private.");
    }catch{tell("Report could not be created. Try a shorter date range.")}
@@ -78,60 +78,65 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
  function exportWindow(format:"pdf"|"xlsx"){
    if(!view)return;
    void exportReport(format,[
-    {title:"Cash outlook",headers:["From","Opening","In","Burn","Hold change","Low date","Low","Closing"],rows:view.rows.map(r=>[r.date,r.opening,r.incoming,r.outgoing,r.opening+r.incoming-r.outgoing-r.cash,r.lowDate,r.low,r.cash])},
+    {title:"Cash outlook",headers:["From","Start","Money in","Money out","Set aside (+)","Tightest day","Least left","End"],rows:view.rows.map(r=>[r.date,r.opening,r.incoming,r.outgoing,r.opening+r.incoming-r.outgoing-r.cash,r.lowDate,r.low,r.cash])},
     {title:"Schedule",headers:["Date","Project","Item","Category","Source","Status","Amount"],rows:view.rows.flatMap(r=>r.items.map(m=>[m.date,f.jobs.find(j=>j.id===m.job)?.name??"",m.label,m.kind,m.source,m.simulation?"What if":m.estimated?"Estimate":"Scheduled",m.amount]))}
    ],unit+" · "+a+" to "+b);
  }
  const lowIndex=view?.rows.findIndex(r=>r.lowDate===view.low.date)??0;
+ const firstShort=view&&view.low.low<0?days.find(r=>r.date>=view.from&&r.date<=view.through&&r.low<0):undefined;
  return <section className="cp-panel fl" aria-label="Company finances">
    <div className="cp-line"><h2>Cash flow</h2><div className="fl-quick">{spans.map(s=><button key={s} aria-pressed={span===s}
     onClick={()=>{setSpan(s);select(0);if(s==="13 weeks")setUnit("Week");if(s==="12 months"||s==="All dates")setUnit("Month");if(s==="Custom"){from(first);until(last)}}}>{s}</button>)}</div></div>
    <div className="fl-top">
-     <span><b>{name}</b><small>{stamp(a)} to {stamp(b)} · {sheet?"Available after holds":"Bank projection"}</small></span>
+     <span><b>{name}</b><small>{stamp(a)} to {stamp(b)} · {sheet?"Left after set-asides":"Expected bank balance"}</small></span>
      <select aria-label="Group cash flow" value={unit} onChange={e=>{setUnit(e.target.value as WindowUnit);select(0)}}>{views.map(v=><option key={v}>{v}</option>)}</select>
    </div>
    {span==="Custom"&&<div className="fl-fields"><label>From<input type="date" min={first} max={last} value={start} onChange={e=>{from(e.target.value);select(0)}}/></label>
     <label>Through<input type="date" min={first} max={last} value={finish} onChange={e=>{until(e.target.value);select(0)}}/></label></div>}
    {sheet&&<div className="fl-alert"><b>Tracker only · read {niceTime(sheet.readAt)}</b>
-    <p>This chart shows the separate Google forecast. It includes working assumptions and restricted cash. Dashboard scenarios apply to the bank projection only.</p>
+    <p>This chart uses the Google sheet and leaves out money set aside for jobs. To test a change, switch back to the dashboard plan.</p>
     <button onClick={()=>{switchSource(false);select(0);from(priorRange[0]);until(priorRange[1])}}>Back to dashboard plan</button></div>}
    {!view||!row?<p role="alert">Choose a valid range from {first} through {last}.</p>:<>
     <div className="fl-stats fl-head">
-     <Stat title="Money in" n={view.incoming}/><Stat title="Burn" n={view.outgoing}/><Stat title="Net movement" n={view.net}/><Stat title="Closing cash" n={view.close}/>
+     <Stat title="Money in" n={view.incoming}/><Stat title="Money out" n={view.outgoing}/><Stat title="Money in minus out" n={view.net}/><Stat title="Left at the end" n={view.close}/>
     </div>
     <button className={"fl-low "+(view.low.low<(sheet?0:f.floor)?"fl-risk":"")} onClick={()=>select(lowIndex)}>
-     <span>Lowest before receipts · {stamp(view.low.date)}</span><strong>{money(view.low.low)} ›</strong>
+     <span>{view.low.low<0?"Most extra cash needed":"Least money we’ll have"} · {stamp(view.low.date)}</span><strong>{money(Math.abs(view.low.low))} ›</strong>
     </button>
+    <small>We count bills before deposits each day. {firstShort?
+      "We may first run short on "+stamp(firstShort.date)+". We’d need "+money(-firstShort.low)+" more that day to cover bills.":
+      !sheet&&view.low.low<f.floor?"We may still cover bills, but we’d fall "+money(f.floor-view.low.low)+" below our savings and tax goal.":
+      provisional||sheet?"Check all costs and dates before you count on this money.":"This plan covers the bills shown."}</small>
     <FlowChart rows={view.rows} index={index} onPick={select} through={view.through} floor={sheet?null:f.floor}/>
     <div className="fl-focus">
       <div className="cp-line"><strong>{stamp(row.date)}{unit!=="Day"?" to "+stamp(view.rows[index+1]?day(view.rows[index+1].date,-1):b):""}</strong>
-       <small>Opens at {money(row.opening)}</small></div>
-      <div className="fl-stats"><Stat title="Money in" n={row.incoming}/><Stat title="Burn" n={row.outgoing}/><Stat title="Before receipts" n={row.low} note={stamp(row.lowDate)}/><Stat title="Close" n={row.cash}/></div>
-      {sheet&&<small>Change in money held · {money(row.opening+row.incoming-row.outgoing-row.cash)}. A release increases available cash.</small>}
+       <small>Starting money {money(row.opening)}</small></div>
+      <div className="fl-stats"><Stat title="Money in" n={row.incoming}/><Stat title="Money out" n={row.outgoing}/><Stat title={row.low<0?"Most extra cash needed":"Least money left"} n={Math.abs(row.low)} note={stamp(row.lowDate)+" before deposits"}/><Stat title="Left at the end" n={row.cash}/></div>
+      {sheet&&<small>Change in money set aside · {money(row.opening+row.incoming-row.outgoing-row.cash)}. A minus sign here means we freed up money.</small>}
       <details className="cp-detail" key={name+row.date+unit}><summary>{sheet?"See daily totals":"Review payments and move dates"} · {row.items.length}</summary>
       {sheet?row.items.map(m=><div className="cp-line" key={m.id}><span>{m.date} · {m.label}</span><b>{money(m.amount)}</b></div>):items(row.items)}
       </details>
     </div>
     <details className="fl-expand"><summary>How much are we spending? <span>{money(view.week)} per week</span></summary>
-      <p>Average cash out over this range is {money(view.week)} per seven days, or {money(view.month)} per average month. This includes large one-time payments. It differs from recurring overhead.</p>
-      <p>{money(view.open)} opening + {money(view.incoming)} in, less {money(view.outgoing)} out{sheet?", less the change in funds held of "+money(view.changeInHolds):""}, leaves {money(view.close)}.</p>
-      <p>Low is the smallest daily balance before incoming cash clears. Grouping changes the totals per point. Weekly periods begin Monday. Partial periods use only selected dates.</p>
+      <p>We expect to pay {money(view.week)} a week or {money(view.month)} a month on average. That includes one-time costs and regular bills.</p>
+      <p>We start with {money(view.open)}, take in {money(view.incoming)} and pay {money(view.outgoing)}.{sheet&&view.changeInHolds!==0?" We also "+(view.changeInHolds>0?"set aside ":"free up ")+money(Math.abs(view.changeInHolds))+".":""} That leaves {money(view.close)}.</p>
+      <p>Each dot covers only the dates you picked. Weeks start on Monday.</p>
     </details>
     {plan&&<details className="fl-expand"><summary>How much work do we need? <span>{show(goal?.breakEven??null)} break-even sales</span></summary>
-      <p>Expected earnings for this range. The sales target assumes operating costs stay fixed and new work contributes {params.gross||"an unknown "}% before overhead. Collections may arrive later.</p>
+      <p>This plan assumes our regular costs stay the same. {params.gross?"For every $100 in new work, we expect to keep "+money(Math.round(params.gross*100))+" after job costs.":"Check how much we keep after job costs."} Clients may pay later.</p>
       <div className="fl-stats"><Stat title="Earned sales" n={plan.revenue}/><Stat title="Gross profit" n={plan.profit} note={percent(plan.profit,plan.revenue)}/><Stat title="Operating costs" n={plan.expenses}/><Stat title="Net profit" n={plan.net} note={percent(plan.net,plan.revenue)}/></div>
       <label>Target net margin (%)<input type="number" min="0" max="100" step=".01" value={target} onChange={e=>setTarget(e.target.value)}/></label>
-      <p>Additional sales at this margin · <strong>{goal?.additional===null?"New work needs a higher margin":show(goal?.additional??null)}</strong></p>
-      <small>Break-even equals operating costs divided by the expected contribution margin. Additional sales divide the profit gap by the difference between contribution and target margins. Owner time included in both project costs and payroll is added back once ({money(plan.office)}).</small>
+      <p>Extra sales needed to reach our goal · <strong>{goal?.additional===null?"New work needs a higher margin":show(goal?.additional??null)}</strong></p>
+      <small>To break even, we divide regular costs by the share of sales left after job costs. For extra sales, we divide the profit we still need by the share left after job costs and our profit goal. We add back {money(plan.office)} of office time so we count it only once.</small>
       {(provisional||plan.issues.length>0)&&<p className="cp-bad">Planning estimate only. Review costs, timing and missing scope in Income before making a commitment.</p>}
     </details>}
    </>}
    <details className="fl-expand"><summary>Compare the Google tracker <span>Never added to QuickBooks</span></summary>
-    <p>Check the approved workbook’s daily figures against its project holds. This replaces only the chart above. It does not import ledger entries or update the spreadsheet.</p>
+    <p>Load the sheet to compare job totals and see its cash plan above. This leaves QuickBooks, the sheet and the advisor’s plan unchanged.</p>
     <button disabled={waiting} onClick={load}>{waiting?"Working…":"Load tracker chart"}</button>
     {tracker&&<>
-     <div className="fl-stats"><Stat title="Tracker opening" n={tracker.cash}/><Stat title="Deposits excluded" n={tracker.unknown}/><Stat title="Cards to settle" n={tracker.cards}/><Stat title="Customer hold" n={tracker.held}/></div>
-     <p>Opening difference versus QuickBooks banks · {money(tracker.cash-d.bank)}. Compare cutoffs, feed balances and deposits before relying on either figure.</p>
+     <div className="fl-stats"><Stat title="Sheet starting cash" n={tracker.cash}/><Stat title="Deposits excluded" n={tracker.unknown}/><Stat title="Card payoffs" n={tracker.cards}/><Stat title="Customer money set aside" n={tracker.held}/></div>
+     <p>Sheet starting cash minus QuickBooks bank balances · {money(tracker.cash-d.bank)}. Check the dates, bank balances and deposits.</p>
      <p>Project comparisons use exact QuickBooks project IDs. A working budget may include unsigned phases and cost allowances. Empty or different figures require review.</p>
      {tracker.jobs?.map(j=>{
        const links=detail?.jobs.filter(t=>j.project&&t.project===j.project)??[];
@@ -158,7 +163,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
    <h2>Behind the numbers</h2>
    <LensDetails d={d} f={f} detail={detail} inspect={inspect} exportReport={exportReport} marginTarget={target&&+target>=0&&+target<=100?+target:18}/>
    <details className="fl-expand"><summary>Matched payments <span>{f.matches.length} adjustments</span></summary>
-     <p>Each confirmed match reduces a scheduled amount once. Unclear matches stay flagged. Verify records before removing an item.</p>
+     <p>When a payment matches, we subtract it from the plan once. Check any unclear matches before removing a payment.</p>
      {f.matches.map(m=><p key={m.planned.id}>{m.planned.label} · {money(m.planned.amount)} planned. {m.actual.date} · {m.actual.label} · {money(m.actual.amount)}. Remaining {money(m.remaining)} · {m.reason}</p>)}
    </details>
  </section>;
