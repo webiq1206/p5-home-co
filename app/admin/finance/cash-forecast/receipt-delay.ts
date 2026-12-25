@@ -9,15 +9,23 @@ const weekday=(date:string)=>new Date(date+"T12:00:00Z").getUTCDay();
 // https://www.frbservices.org/about/holiday-schedules/
 export function bankingDay(date:string):string {
     const fixed=["01-01","06-19","07-04","11-11","12-25"];
-    for(;;date=day(date,1)){
+    // Keep date arithmetic out of the loop increment. The production
+    // bundler can lose the imported function binding in that position.
+    const closed=(date:string)=>{
         const dow=weekday(date),md=date.slice(5),m=+md.slice(0,2),n=+md.slice(3);
-        if(dow===0||dow===6||fixed.includes(md))continue;
+        if(dow===0||dow===6||fixed.includes(md))return true;
         if(dow===1&&(fixed.includes(day(date,-1).slice(5))||
             ((m===1||m===2)&&n>=15&&n<=21)||(m===5&&n>=25)||
-            (m===9&&n<=7)||(m===10&&n>=8&&n<=14)))continue;
-        if(dow===4&&m===11&&n>=22&&n<=28)continue;
-        return date;
+            (m===9&&n<=7)||(m===10&&n>=8&&n<=14)))return true;
+        if(dow===4&&m===11&&n>=22&&n<=28)return true;
+        return false;
+    };
+    const cursor = new Date(date+"T12:00:00Z");
+    while(closed(date)){
+        cursor.setUTCDate(cursor.getUTCDate()+1);
+        date=cursor.toISOString().slice(0,10);
     }
+    return date;
 }
 
 // No lender ID is stored on some imported milestones. Only a unique bank plan
