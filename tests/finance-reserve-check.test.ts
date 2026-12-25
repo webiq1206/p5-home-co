@@ -91,6 +91,54 @@ test("a partial schedule warns about missing payments",()=>{
     assert.match(reserveCheck({...f,incompleteReceipts:true}).caveat??"",/incomplete/);
 });
 
+test("daily goals distinguish the largest savings shortfall from the lowest available cash",()=>{
+    const f=forecast([], [move(1,-9000),move(18,3000),move(19,-2000),move(49,500)]);
+    const days=f.days.map(d=>({...d,goal:d.date<"2031-07-01"?1000:3000}));
+    const r=reserveCheck({...f,days});
+    assert.equal(r.limit,3000);
+    assert.equal(r.low.available,1000);
+    assert.equal(r.low.date,day(today,1));
+    assert.equal(r.firstReserve,"2031-07-01");
+    assert.equal(r.firstNegative,undefined);
+    assert.equal(r.firstUncovered,undefined);
+    assert.equal(r.gap,1000);
+    assert.deepEqual(r.worstGoal,{date:"2031-07-01",available:2000,goal:3000,short:1000});
+    assert.deepEqual(r.monthly[0],{date:"2031-06-30",available:4000,goal:1000,short:0,low:1000});
+    assert.deepEqual(r.monthly[1],{date:"2031-07-31",available:2500,goal:3000,short:500,low:2000});
+    assert.equal(r.monthly.length,13);
+    assert.equal(r.monthly[8].date,"2032-02-29");
+    assert.deepEqual(r.monthly.at(-1),{date:"2032-06-11",available:2500,goal:3000,short:500,low:2500});
+});
+
+test("zero is a valid daily goal and dates without one still use the full target",()=>{
+    const f=forecast([], [move(0,-10000)]);
+    const days=f.days.map((d,i)=>({...d,goal:i===0?0:undefined}));
+    const r=reserveCheck({...f,days});
+    assert.equal(r.firstReserve,day(today,1));
+    assert.equal(r.firstUncovered,undefined);
+    assert.equal(r.gap,3000);
+    assert.equal(r.worstGoal.date,day(today,1));
+});
+
+test("closing cash protects a lender draw received on the last day for next morning's bills",()=>{
+    const f=forecast([bank],[move(18,9500,1),move(19,-8500,1)]);
+    const r=reserveCheck(f);
+    assert.deepEqual(r.monthly[0],{date:"2031-06-30",available:11000,goal:3000,short:0,low:10000});
+    assert.equal(r.monthly[1].available,11000);
+    assert.equal(r.monthly[1].low,11000);
+    assert.equal(r.gap,0);
+});
+
+test("closing balances include remaining advances and apply same-day credits only once",()=>{
+    const job={...advance,collected:45000,unbilled:5000,plannedReserve:{start:6000,entries:[
+        {date:day(today,18),amount:-2500},{date:day(today,49),amount:5000}]}};
+    const f=forecast([job],[move(18,-1500,1),move(49,5000,1)]);
+    const r=reserveCheck(f);
+    assert.deepEqual(r.monthly[0],{date:"2031-06-30",available:5000,goal:3000,short:0,low:4000});
+    assert.deepEqual(r.monthly[1],{date:"2031-07-31",available:5000,goal:3000,short:0,low:5000});
+    assert.equal(r.monthly[2].available,5000);
+});
+
 import {lenderDelay} from "../app/admin/finance/cash-forecast/cash-bridge.ts";
 test("a split lender payment protects its original cost group and a late deposit cannot pay same-day bills",()=>{
  const split={...move(1,5000,1),simulation:true,splitOf:"draw",splitDate:day(today,4)};

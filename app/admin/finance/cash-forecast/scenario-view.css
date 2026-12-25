@@ -35,3 +35,10 @@
 .cp .sv-office {overflow-wrap:anywhere}
 .cp .sv-office dd,.cp .sv-bridge b {margin:0;font-variant-numeric:tabular-nums}
 .cp .sv-office a {text-decoration:underline}
+.cp .sv-saving {background:#f2f4ef;border-inline-start:3px solid #4c6e61;border-radius:8px;padding:12px;margin:12px 0}
+.cp .sv-saving p {margin:6px 0}
+.cp .sv-saving small {display:block}
+.cp .sv-saving .cp-line {flex-wrap:wrap;gap:6px 12px}
+.cp .sv-targets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;margin-top:9px}
+.cp .sv-targets>div {background:white;border-radius:8px;padding:10px 12px}
+.cp .sv-targets strong {font-size:1.24rem;font-variant-numeric:tabular-nums;display:block}

@@ -58,6 +58,7 @@ export type Scenario = {
     include?: number[];
 };
 export type Rules = {
+    stretch?:number|null;
     reserve: number | null;
     burn: number | null;
     size: number;
@@ -159,6 +160,8 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    reserveBuild?:{start:string;finish:string;protected:number};
+    taxBasis?:{rate:number;confirmed:boolean;book:number;calculated:number;source:string};
     progressDate?:string;progressFailed?:boolean;
     ownerPayPosted?:{date:string;amount:number}[];
     today: string;
@@ -303,6 +306,18 @@ function scenarioPayments(d:Snapshot, b:Book, scenario:Scenario|undefined, selec
             optionalScope:source.optionalScope,
             progress:source.progress?{...source.progress,gross:entry.amount,direct:0,credit:0}:undefined}];
     });
+}
+// A goal is a comparison, never a payment. Grow toward a fixed deadline,
+// without restarting the clock on refresh or counting funded cash twice.
+export function goalOn(d:Snapshot,reserve:number,date:string) {
+    const build=d.reserveBuild;
+    if(!build)return reserve+d.tax;
+    const total=monthsUntil(build.start,build.finish);
+    const target=Math.max(reserve,build.protected);
+    if(total<=0||date>=build.finish)return target+d.tax;
+    if(date<=build.start)return build.protected+d.tax;
+    const n=Math.floor(monthsUntil(build.start,date));
+    return d.tax+Math.max(build.protected,Math.round(target*Math.max(0,n)/total));
 }
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const r = b.rules, { reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
@@ -687,8 +702,10 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         list.push(e);
         byDate.set(e.date, list);
     }
-    const floor = reserve + d.tax;
-    let cash = d.bank, low = cash, lowDate = start, breach = cash < floor ? start : "", zero = cash <= 0 ? start : "";
+    const floor = Math.max(reserve,d.reserveBuild?.protected??0) + d.tax;
+    const protectedToday=(d.reserveBuild?.protected??reserve)+d.tax;
+    let roomForGoal=Infinity;
+    let cash = d.bank, low = cash, lowDate = start, breach = "", zero = cash <= 0 ? start : "";
     const days: Day[] = [];
     for (let date = start; date <= end; date = day(date, 1)) {
         const items = byDate.get(date) ?? [];
@@ -701,17 +718,19 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             low = trough;
             lowDate = date;
         }
-        if (!breach && trough < floor)
+        const goal=goalOn(d,reserve,date);
+        roomForGoal=Math.min(roomForGoal,trough-goal);
+        if (!breach && trough < goal)
             breach = date;
         if (!zero && trough <= 0)
             zero = date;
-        days.push({ date, opening, incoming, outgoing, low: trough, lowDate: date, cash, items });
+        days.push({ date, opening, goal, incoming, outgoing, low: trough, lowDate: date, cash, items });
     }
-    const gap = Math.max(0, floor - low), salesNeeded = gross > 0 && gross <= 100 ? Math.ceil(gap * 100 / gross) : null;
+    const gap = Math.max(0, -roomForGoal), salesNeeded = gross > 0 && gross <= 100 ? Math.ceil(gap * 100 / gross) : null;
     const sign = breach ? day(breach, -r.start - r.collection) : "";
     const lead = sign ? day(sign, -r.sales) : "";
     const plannedHolds = Math.abs(sum(events.filter(m => m.amount < 0 && !m.estimated && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
-    const free = d.bank - d.held - d.ap - d.cards - d.taxDue - floor - plannedHolds;
+    const free = d.bank - d.held - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
     const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);
@@ -736,11 +755,14 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const incompleteReceipts=!!d.progressFailed||pending.some(m=>m.amount>0)||issues.some(i=>
         ["Missing payment schedule","Check milestone amounts","Project details changed","Check signed scope","Contract amount missing"].includes(i.title))
         ||jobs.some(j=>selected.has(j.id)&&j.unbilled>0&&!events.some(e=>e.job===j.id&&e.amount>0)&&j.progressBasis!=="advance");
-    return { start, end, jobs, selected, issues, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    const stretch=r.stretch&&r.stretch>reserve?r.stretch:undefined;
+    if(r.stretch!=null&&r.stretch<=reserve)errors.push("The stretch savings goal must exceed the first goal. Check Plans.");
+    return { start, end, stretch, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
-        safe: incompleteReceipts||conditionalReceipts||splitWarnings.length?0:Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
+        safe: incompleteReceipts||conditionalReceipts||splitWarnings.length?0:Math.max(0, Math.min(free, roomForGoal)), runway: zero ? monthsUntil(start, zero) : null };
 }
 export type Day = {
+    goal?:number;
     date: string;
     opening: number;
     low: number;
@@ -764,6 +786,7 @@ export function periods(days: Day[], unit: typeof views[number]) {
                 prev.lowDate = v.lowDate;
             }
             prev.cash = v.cash;
+            if(v.goal!==undefined)prev.goal=v.goal;
             prev.incoming += v.incoming;
             prev.outgoing += v.outgoing;
             prev.items.push(...v.items);

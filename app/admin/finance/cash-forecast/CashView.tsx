@@ -42,7 +42,7 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
     <span>{label(m.label,"short")}</span>
     <span className="cf-tracks" aria-hidden="true"><i style={{width:100*m.incoming/max+"%"}}/><i style={{width:100*m.outgoing/max+"%"}}/></span>
     <span>{short(m.incoming)}<br/>{short(m.outgoing)}</span>
-    <span className={m.cash<f.floor?"cp-bad":""}><small>At the end</small>{money(m.cash)}</span>
+    <span className={m.cash<(m.goal??f.floor)?"cp-bad":""}><small>At the end</small>{money(m.cash)}</span>
    </button>)}
   </div>
   <div className="cp-line"><button aria-label="Previous six months" disabled={!start} onClick={()=>select(start-6)}>Earlier</button>
@@ -52,7 +52,7 @@ export function Monthly({f,items,base}:{f:Forecast;items:Items;base:Forecast}){
    <h3>{label(row.label)}{active===0?" from today":active===months.length-1?" through "+f.end:""}</h3>
    <div className="cf-totals">{[["Money in",row.incoming],["Money out",row.outgoing],["In minus out",row.incoming-row.outgoing],["Left at the end",row.cash]].map(([title,n])=>
     <div key={title}><small>{title}</small><b className={Number(n)<0?"cp-bad":""}>{money(Number(n))}</b></div>)}</div>
-   <p className={low.low<f.floor?"cp-bad":""}>We start with {money(row.opening)}. On {stamp(low.date)}, before deposits, we may {low.low<0?"be short by ":"have as little as "}<span className="cf-amount">{money(Math.abs(low.low))}</span>.{low.low<f.floor?" That’s "+money(f.floor-low.low)+" below our savings and tax goal.":""}</p>
+   <p className={low.low<(low.goal??f.floor)?"cp-bad":""}>We start with {money(row.opening)}. On {stamp(low.date)}, before deposits, we may {low.low<0?"be short by ":"have as little as "}<span className="cf-amount">{money(Math.abs(low.low))}</span>.{low.low<(low.goal??f.floor)?" That’s "+money((low.goal??f.floor)-low.low)+" below our savings and tax goal.":""}</p>
    {base!==f&&<p>Change in money left vs. the original plan <b className="cf-amount">{money(delta)}</b></p>}
   </div>
   <details className="cp-detail" key={row.label}><summary>View {row.items.length} scheduled items</summary>

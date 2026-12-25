@@ -37,7 +37,8 @@ UNION ALL SELECT 'draw:'||id,'Lender draw','Draw '||draw_number||' · '||status,
 UNION ALL SELECT 'trade:'||s.id,'Contractor',v.display_name||' · '||s.reference,s.original_amount+s.approved_changes,null,null,null,s.project_id,v.qbo_vendor_id FROM subcontract s JOIN vendor_profile v ON v.id=s.vendor_id WHERE s.status IN ('executed','in_progress','complete') AND s.qbo_purchase_order_id IS NULL`;
 // Share the server render's expensive project scan. React drops this cache
 // between requests. Refreshes therefore read a new company snapshot.
-const forecastCompany=cache(async()=>loadCompany(await loadFinanceSettings(),{forecast:true}));
+const forecastSettings=cache(loadFinanceSettings);
+const forecastCompany=cache(async()=>loadCompany(await forecastSettings(),{forecast:true}));
 const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -415,7 +416,14 @@ export async function readSources(): Promise<Snapshot> {
         AND coalesce(t.raw->>'Credit','false')='false' AND jsonb_array_length(t.raw->'Line')=1
         AND lower(equity.name) ~ '(draw|distribution)' AND t.total>0
         AND bank.synced_at>=t.synced_at-interval '5 minutes'`,[today]);
-    const snapshot:Snapshot={ today,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    // Fixed plan year. Do not move the deadline each time QuickBooks syncs.
+    // A separate funded account or protected amount is unavailable now.
+    const {reserves:reserved,taxReserve}=await forecastSettings();
+    const taxBasis={rate:taxReserve.rate,confirmed:taxReserve.rateConfirmedByCpa,book:cents(c.cash.taxReserve),
+        calculated:cents(p.taxSetAside),source:c.taxBasis};
+    const reserveBuild={start:"2026-12-23",finish:"2027-12-23",
+        protected:Math.max(0,cents(c.cash.operatingReserve),cents(reserved.otherProtectedReserves))};
+    const snapshot:Snapshot={ today,taxBasis,reserveBuild,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     if(start){
         try{return progressSnapshot(snapshot,openSchedule(start.salt))}
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}
