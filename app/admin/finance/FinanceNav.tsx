@@ -33,7 +33,7 @@ export const SECTIONS: Section[] = [
     label: "Money",
     blurb: "What is safe to pay, and what is coming",
     items: [
-      { href: "/admin/finance/cash-forecast", label: "Cash forecast" },
+      { href: "/admin/finance/cash-forecast", label: "CFO and cash forecast" },
       { href: "/admin/finance/money-run", label: "Weekly payments" },
       { href: "/admin/finance/customers", label: "Client invoices" },
       { href: "/admin/finance/bills", label: "Bills to pay" },

@@ -1,0 +1,111 @@
+"use client";
+import {useState} from "react";
+import {money,sum,day,type Snapshot,type Forecast,type Move} from "./model.ts";
+import {stamp} from "./FlowChart.tsx";
+import type {DecisionReport} from "./cfo.ts";
+import "./decisions.css";
+
+const label=(s:string)=>new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
+const amount=(v:number)=> <span className={v<0?"cp-bad":undefined}>{money(v)}</span>;
+const fund=(v:number)=>v<0?money(-v)+" short":money(v)+" left";
+type Target="Income"|"Calendar"|"Costs"|"Jobs"|"Plans"|"Forecast";
+type Props={combined?:boolean;d:Snapshot;f:Forecast;report:DecisionReport;go:(to:Target)=>void;name:string;items:(list:Move[])=>React.ReactNode};
+export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props){
+ const [stress,toggle]=useState(false);
+ const blocked=r.issues.length>0,books=d.accounts.length>0&&!!d.sync;
+ const {expected,late,delay,earnings}=r;
+ const test=stress&&!!delay.moves.length;
+ const view=test?late:expected;
+ const low=view.least,first=view.first;
+ const next=r.paydays[0];
+ const rows=test?delay.events:f.events;
+ const dated=test?rows.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)):r.dated;
+ const receipt=dated.find(m=>m.amount>0&&["Invoice","Client payment","Lender draw"].includes(m.kind));
+ const outgoing=dated.filter(m=>m.amount<0);
+ const imminent=outgoing.filter(m=>m.date<=day(f.start,6));
+ const due=outgoing.find(m=>m.committed||m.source==="QuickBooks"||m.source==="Reserve hold");
+ const actions:{title:string;body:string;link:string;href:string}[]=[];
+ if(!d.fresh||!books||!d.connected||!!d.integrityChecks?.length)actions.push({title:"Check QuickBooks first",body:d.integrityChecks?.[0]??"Refresh the balances, payments and job costs before making a decision.",link:"Check connection",href:"/admin/finance/health"});
+ if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"We cannot match this money to a release schedule. It stays set aside throughout the forecast.",href:combined?"/admin/finance/data-quality":"#book-review",link:"Check payments"});
+ if(view.firstBank||first){
+   const risk=first??view.firstBank!;
+   const bank=risk.bankLow<0;
+   actions.push({title:"Arrange "+money(-risk.low)+" before "+stamp(risk.date),
+    body:(bank?"The bank may go negative. ":"Paying bills would use job or tax money. ")+"Confirm an earned draw or arrange funding before scheduling more work.",href:"#cfo-months",link:"Check dates"});
+ }
+ if(d.overdue)actions.push({title:"Follow up on "+money(d.overdue)+" past due",body:"Check what has cleared. Get a payment date for each remaining invoice.",href:"/admin/finance/customers",link:"Review invoices"});
+ if(due)actions.push({title:"Verify "+money(-due.amount)+" by "+stamp(due.date),body:due.label+". Match issued checks before paying again.",href:"#cfo-bills",link:"Upcoming payments"});
+ if(receipt)actions.push({title:"Confirm "+money(receipt.amount)+" by "+stamp(receipt.date),body:receipt.label+". Confirm the milestone and who receives the money.",href:"#cfo-bills",link:"Check the schedule"});
+ if(blocked)actions.push({title:"Resolve the first open check",body:r.issues[0],link:"Review checks",href:"#cfo-method"});
+ if(!actions.length)actions.push({title:"Review the next month",body:"Check for missing payments or bills before approving a new cost.",href:"#cfo-bills",link:"Check payments"});
+ const held=view.yearEnd;
+ const gate=blocked||r.safe<=0;
+ return <section className="cfo" aria-label="CFO decision board">
+  <div className="cfo-hero">
+   <div className="cfo-meta"><strong>{gate?"Hold extra spending":"Room for a new cost"}</strong><span>{name}</span></div>
+   <div className="cfo-cards">
+    <a href="#cfo-now"><span>In the bank</span><b>{books?money(d.bank):"Check bank"}</b><small>QuickBooks accounts</small></a>
+    <a href="#cfo-now"><span>After commitments</span><b>{books?money(f.free):"Check bank"}</b><small>{f.free<0?"More is spoken for than we have":"Today, after setting money aside"}</small></a>
+    <a href="#cfo-method"><span>Extra we can spend</span><b>{money(r.safe)}</b><small>{blocked?"Waiting on checks":"After both timing tests"}</small></a>
+    <a href="#cfo-pay"><span>Next owner pay</span><b>{next?money(next.pay):"Check plan"}</b><small>{next?stamp(next.date)+" · both, planned":"No scheduled owner pay"}</small></a>
+   </div>
+  </div>
+  <div className="cfo-main">
+   <div className="cfo-title"><h2>What to do first</h2>{!combined&&<a href="#advisor">Ask the CFO</a>}</div>
+   <ol>{actions.slice(0,3).map(a=><li key={a.title}><div><strong>{a.title}</strong><small>{a.body}</small></div><a href={a.href}>{a.link}</a></li>)}</ol>
+   <div className="cfo-title"><h3>Can we cover the next year?</h3>
+    <div className="cfo-tabs"><button type="button" aria-pressed={!test} onClick={()=>toggle(false)}>Plan</button>
+     <button type="button" disabled={!delay.moves.length} aria-pressed={test} onClick={()=>toggle(true)}>ICCU 30 days late</button></div></div>
+   <small>{test?"This test changes only the lender dates listed below. Bills stay put. The chart below uses your original plan.":"All future dates are estimates. Bills go out before deposits arrive."}</small>
+   <div className="cfo-pair" aria-live="polite">
+    <a href="#cfo-months"><span>After job money and taxes</span><b>{books?fund(low.low):"Check bank"}</b><small>Smallest amount · {stamp(low.date)}</small></a>
+    <a href="#cfo-months"><span>Savings at {stamp(held.date)}</span><b>{books?fund(held.left):"Check bank"}</b><small>Goal {money(held.goal)} · after loan hold</small></a>
+   </div>
+   {books&&<p>{view.firstBank?"Bank could go negative on "+stamp(view.firstBank.date)+". ":"The modeled bank balance stays above or at zero. "}{first?"We could need customer or tax money as early as "+stamp(first.date)+". ":""}{view.firstGoal?"Savings could fall behind on "+stamp(view.firstGoal)+".":""}</p>}
+   <details id="cfo-months"><summary>Every month, including the next quarter</summary>
+    <small>{test?"ICCU delay test":"Selected plan"} · {stamp(f.start)} to {stamp(view.end.date)}. First and last months may be partial. Open a month to check the math. Pay is already in money out.</small>
+    <div className="cfo-month cfo-head"><span>Month</span><span>In</span><span>Out</span><span>Bank at end</span><span>Ours at end</span></div>
+    {view.monthly.map(m=><details key={m.date} className="cfo-line">
+     <summary><span className="cfo-month"><strong>{label(m.date)}</strong>{amount(m.inflow)}{amount(m.outflow)}{amount(m.bank)}{amount(m.left)}</span></summary>
+     <p>{money(m.bank)} in the bank less {money(m.jobMoney)} for jobs, {money(m.tax)} for taxes and {money(m.debt)} of financing without a marked principal payment leaves {amount(m.left)} at close. Savings goal {money(m.goal)}.</p>
+     <p>Owner pay {money(m.pay)}. Tightest point after job money and taxes, including credit, {fund(m.low)}.</p>
+     {test?rows.filter(mv=>mv.date<=m.date&&mv.date.startsWith(m.date.slice(0,7))).map(mv=><div key={mv.id} className="cp-line"><span>{stamp(mv.date,false)} · {mv.label}</span>{amount(mv.amount)}</div>):items(rows.filter(mv=>mv.date<=m.date&&mv.date.startsWith(m.date.slice(0,7))))}
+    </details>)}
+    <p>“Ours at end” includes savings but excludes customer money, estimated tax and borrowed principal. A negative amount can mean reliance on borrowing even when the bank stays positive.</p>
+   </details>
+   <details><summary>What changes if ICCU pays late?</summary>
+    <p>Over 12 months the smallest amount after job and tax holds is {fund(expected.least.low)} as planned{delay.moves.length?" and "+fund(late.least.low)+" with the delay":""}. Dates already at least 30 days late stay where they are.</p>
+    {delay.warnings.map(w=><p key={w}>{w}</p>)}
+    {delay.moves.map(m=><div key={m.id} className="cp-line"><span>{m.label}<small>{stamp(m.date)} to {stamp(delay.arrival(m))}</small></span>{amount(m.amount)}</div>)}
+   </details>
+   <details id="cfo-now"><summary>What’s already spoken for?</summary>
+    {d.accounts.map((a,i)=><div className="cp-line" key={i}><span>{a.name}</span>{amount(a.balance)}</div>)}
+    {([["Customer money",d.held],["Bills",d.ap],["Credit cards",d.cards],["Tax and payroll due",d.taxDue],["Current tax reserve",d.tax],["Protected savings",f.protectedToday-d.tax],["Other commitments within 30 days",f.plannedHolds]] as const).map(([k,n])=><div className="cp-line" key={k}><span>{k}</span>{amount(-n)}</div>)}
+    <p>Bank less these amounts leaves {amount(f.free)}. Longer-term payments can reduce this further. Undeposited funds are excluded.</p>
+   </details>
+   <details id="cfo-bills"><summary>Next 30 days · {money(-sum(imminent))} going out this week</summary>
+    <p>{test?"ICCU delay preview.":"Planned dates."} A matching QuickBooks payment replaces a forecast item. Confirm anything unclear before paying.</p>{test?dated.map(m=><div key={m.id} className="cp-line"><span>{stamp(m.date)} · {m.label}</span>{amount(m.amount)}</div>):items(dated)}
+   </details>
+   <details id="cfo-pay"><summary>What can we pay ourselves?</summary>
+    <p>Both owners combined. The limit tests 91 days starting on each payday, including other scheduled pay, job costs, taxes, financing, savings and the ICCU delay. It estimates how much of this planned amount fits. Earned pay must still be paid.</p>
+    {blocked&&<p className="cp-bad">No new pay recommendation until the checks clear. Plan funding for existing commitments.</p>}
+    {r.paydays.map(p=><div className="cp-line" key={p.date}><span>{stamp(p.date)} · {money(p.pay)} planned<small>{p.tight.ownRoom<0?money(-p.tight.ownRoom)+" below goal on "+stamp(p.tight.date):"Covers the modeled savings goal"}</small></span><b>{p.capacity===null?"Review":money(p.capacity)+" fits"}</b></div>)}
+    <button onClick={()=>go("Costs")}>Review pay and overhead</button>
+   </details>
+   <details><summary>Profit and P5 labor · {earnings.missingEarnings.length?"Partial estimate":money(earnings.before)+" before overhead"}</summary>
+    <p>Through {stamp(r.through)}, {money(earnings.profit)} job profit plus {money(earnings.office)} in P5 labor gives {amount(earnings.before)}. Labor is already in the client price. We count pay once.</p>
+    <p>Add {money(earnings.other)} in other income and subtract {money(earnings.expenses)} in business costs to get {amount(earnings.net)} before income taxes.</p>
+    {(!earnings.earningsComplete||earnings.issues.length>0)&&<small>Planning subtotal only. Open Income to check pending jobs and missing amounts.</small>}
+    <button onClick={()=>go("Income")}>Check each project</button>
+   </details>
+   <details id="cfo-method"><summary>How much more work do we need?</summary>
+    <p>We compare both schedules through {stamp(view.end.date)}. {r.risk.ownRoom<0?"The largest shortfall against savings is "+money(-r.risk.ownRoom)+" on "+stamp(r.risk.date)+".":"Both schedules meet the modeled savings floor."}</p>
+    {r.sales!==null&&r.sales>0&&<p>At {r.gross}% contribution and a {Number(((d.taxBasis?.rate??0)*100).toFixed(2))}% tax hold, that takes about {money(r.sales)} of extra paid work. This assumes bills are covered as work progresses. Near-term gaps may require funding before new work can pay.</p>}
+    <p>Extra spending cannot exceed the smaller of today’s available cash and the cushion across both schedules. We also check bank lows in the full plan. Any unresolved check pauses that recommendation.</p>
+    <p>The tax estimate starts at {money(d.tax)}. {d.taxBasis?"Each month we protect "+Number((d.taxBasis.rate*100).toFixed(2))+"% of positive cumulative operating income if it increases this year’s estimate. We hold prior years separately pending review.":"No verified rate for future income. Check tax settings."} At {stamp(r.through)}, we hold {money(held.tax)}. This is a planning estimate.</p>
+    {r.issues.length>0&&<ul>{r.issues.map(msg=><li key={msg}>{msg}</li>)}</ul>}
+    <div className="cp-actions"><a href={combined?"/admin/finance/data-quality":"#cf-review"}>See open checks</a><button onClick={()=>go("Plans")}>Review assumptions</button></div>
+   </details>
+  </div>
+ </section>;
+}

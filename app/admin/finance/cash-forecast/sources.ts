@@ -13,6 +13,7 @@ import type { RecurringReport } from "../../../lib/finance/qbo/recurring.ts";
 import { actualMonths, expenseKind, splitExpenses } from "./cost-rules.ts";
 import { classify, confirmed, installmentHints } from "./projects.ts";
 import { day, cents, cadences, type Snapshot, type Move, type Job, type Cadence } from "./model.ts";
+import {reportChecks} from "./sync-coverage.ts";
 type Row = {
     id: string;
     kind: string;
@@ -80,13 +81,14 @@ export async function readSources(): Promise<Snapshot> {
     WHERE closed_at IS NULL AND stage NOT IN ('Closed Won','Closed Lost') ORDER BY amount DESC,received_at DESC`),
         query<{
             ok: boolean; current_sync:boolean; budget_failures:number; unregistered:number; time_unavailable:boolean;
-        }>(`SELECT c.refresh_expires_at>now() AS ok, s.started_at>=c.connected_at AS current_sync,
+            started_at:string|null; finished_at:string|null;
+        }>(`SELECT c.refresh_expires_at>now() AS ok, s.started_at>=c.connected_at AS current_sync,s.started_at,s.finished_at,
           coalesce((s.entities->>'BudgetChecksFailed')::int,0) AS budget_failures,
           s.entities->>'TimeUnavailable'='1' AS time_unavailable,
           (SELECT count(*)::int FROM qbo_customer a WHERE a.is_project AND a.active AND
             NOT EXISTS(SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=a.qbo_id)) AS unregistered
           FROM qbo_connection c LEFT JOIN LATERAL
-            (SELECT started_at,entities FROM qbo_sync_run ORDER BY started_at DESC,id DESC LIMIT 1) s ON true WHERE c.id=1`),
+            (SELECT started_at,finished_at,entities FROM qbo_sync_run ORDER BY started_at DESC,id DESC LIMIT 1) s ON true WHERE c.id=1`),
         query<{id:string;origin:string|null;accepted:boolean;offer:string|null;advance:string|null;estimates:{id:string;number:string|null;amount:string;status:string}[]|null}>(`
           SELECT p.id,p.origin,
             (SELECT sum(l.amount) FROM qbo_txn_line l
@@ -119,8 +121,8 @@ export async function readSources(): Promise<Snapshot> {
           SELECT customer_qbo_id AS customer,qbo_id AS id,raw->>'PrivateNote' AS note
           FROM qbo_txn WHERE txn_type='Invoice' AND total>0 AND customer_qbo_id IS NOT NULL
             AND raw->>'PrivateNote' ILIKE '%payment %' AND raw->>'PrivateNote' LIKE '%$%'`),
-        query<{txn_type:string;qbo_id:string;doc_number:string|null;customer:string|null;split:boolean;party:string|null;template:string|null}>(`
-          SELECT t.txn_type,t.qbo_id,t.doc_number,t.raw#>>'{RecurDataRef,value}' AS template,
+        query<{txn_type:string;qbo_id:string;doc_number:string|null;customer:string|null;split:boolean;party:string|null;template:string|null;total:string|null;balance:string|null}>(`
+          SELECT t.txn_type,t.qbo_id,t.doc_number,t.total,t.balance,t.raw#>>'{RecurDataRef,value}' AS template,
             CASE WHEN l.mixed THEN null ELSE coalesce(l.customer,t.customer_qbo_id) END AS customer,l.mixed AS split,
             c.display_name AS party
           FROM qbo_txn t LEFT JOIN qbo_customer c ON c.qbo_id=t.customer_qbo_id
@@ -131,26 +133,32 @@ export async function readSources(): Promise<Snapshot> {
           ) l ON true WHERE t.txn_type IN ('Invoice','Bill','Purchase')`)
     ]);
     const warnings = [...c.gaps], moves: Move[] = [], actuals: Move[] = [];
+    const integrityChecks:string[]=[];
+    const check=(message:string)=>{integrityChecks.push(message);warnings.push(message)};
     const sync = c.lastSync.at ? new Date(c.lastSync.at).toISOString() : "";
     const connected = !!connection[0]?.ok;
-    if(connection[0]?.unregistered) warnings.push(connection[0].unregistered+" QuickBooks project(s) need registration. Check the project list.");
-    if(connection[0]?.budget_failures) warnings.push("Some project budgets could not be refreshed. Verify the cost lines.");
-    if(connection[0]?.time_unavailable) warnings.push("Time entries were unavailable. Verify labor separately.");
+    if(connection[0]?.unregistered) check(connection[0].unregistered+" QuickBooks project(s) need registration. Check the project list.");
+    if(connection[0]?.budget_failures) check("Some project budgets could not be refreshed. Verify the cost lines.");
+    if(connection[0]?.time_unavailable) check("Time entries were unavailable. Verify labor separately.");
+    if(connection[0]?.finished_at && new Date(connection[0].finished_at).toISOString()!==sync)
+        check("QuickBooks changed while the reports were loading. Reload the dashboard.");
     const {report, balanceSync} = balances;
     const accounts = balances.accounts.filter(a => ["Bank","Accounts Receivable","Accounts Payable","Credit Card"].includes(a.account_type));
-    if (!report.size)
-        warnings.push("Balance sheet check pending. Refresh QuickBooks to verify liability signs.");
     const templateReport = templates[0];
     const recurringSync = templateReport?.synced_at ? new Date(templateReport.synced_at).toISOString() : "";
-    if (!recurringSync || templateReport?.failed || Date.now()-Date.parse(recurringSync)>36*3600000)
-        warnings.push("Recurring QuickBooks costs need a fresh check. Verify schedules in Costs.");
+    const actualSync=history?new Date(history.syncedAt).toISOString():"";
+    const started=connection[0]?.started_at?new Date(connection[0].started_at).toISOString():"";
+    reportChecks(started,Date.now(),{
+        balance:report.size?balanceSync:"", history:c.pnl&&history?.report.periods.length?actualSync:"",
+        recurring:templateReport?.raw?recurringSync:"",recurringFailed:templateReport?.failed
+    }).forEach(check);
     if (!scheduled.some(s=>s.kind==="Debt service"||s.kind==="Card payment") && (c.liabilities.byGroup.loans||c.liabilities.byGroup.credit_cards))
         warnings.push("Check loan and card payment schedules. Outstanding cards are held until dated.");
     if (!scheduled.some(s => s.kind === "Insurance"))
         warnings.push("No active insurance policies registered.");
     for (const a of accounts) {
         if (report.size && !report.has(a.qbo_id) && Number(a.current_balance))
-            warnings.push("An account is missing from the balance sheet. Review the sync. Check " + a.name + ".");
+            check("An account is missing from the balance sheet. Review the sync. Check " + a.name + ".");
     }
     function owed(group: keyof typeof c.liabilities.byGroup) {
         const list = c.liabilities.groups.find(g => g.group === group)?.accounts ?? [];
@@ -166,18 +174,18 @@ export async function readSources(): Promise<Snapshot> {
     const fresh = !!(connected && connection[0]?.current_sync && !connection[0]?.unregistered && !connection[0]?.budget_failures && sync && Date.now() - Date.parse(sync) < 36 * 3600000 && c.lastSync.status === "succeeded" && banks.length && banks.every(a => a.current_balance !== null));
     if (!fresh)
         warnings.unshift("QuickBooks is disconnected, incomplete or over 36 hours old. Update before using this forecast.");
-    if (!c.pnl || Date.now() - new Date(c.pnl.syncedAt).getTime() > 36 * 3600000)
-        warnings.push("The profit and loss report is missing or stale.");
+    if (c.pnl && actualSync && new Date(c.pnl.syncedAt).toISOString()!==actualSync)
+        check("The profit report changed during the refresh. Reload the dashboard.");
     const p = c.position, bank = banks.reduce((s, a) => s + cents(a.current_balance ?? 0), 0);
     if (bank !== cents(c.cash.operating + c.cash.operatingReserve + c.cash.taxReserve))
-        warnings.push("Bank balances differ from the account sync. Review the balance sheet.");
+        check("Bank balances differ from the account sync. Review the balance sheet.");
     const ar = cents(c.openInvoices), ap = cents(c.openBills);
     for (const [type, expected] of [["Accounts Receivable", ar], ["Accounts Payable", ap]] as const) {
         const items = accounts.filter(a => a.account_type === type);
         if (!items.length || items.some(a => a.current_balance === null) || items.reduce((s, a) => s + cents(a.current_balance ?? 0), 0) !== expected)
-            warnings.push(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
+            check(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
-    const links=new Map((await sourceInfo().catch(()=>[])).map(row=>[Number(row.id),row] as const));
+    const links=new Map((await sourceInfo().catch(()=>{check("Project links could not be checked. Refresh QuickBooks before relying on job totals.");return []})).map(row=>[Number(row.id),row] as const));
     const jobs: Job[] = c.projects.map(project => {
         const { head:h, result:r, linesWithoutBudget,warnings:flags,labor }=project;
         const row=estimateRow(project,"",priceCheck(links.get(h.id)));
@@ -227,7 +235,9 @@ export async function readSources(): Promise<Snapshot> {
         const kind = t.txn_type, id = kind + ":" + t.qbo_id;
         const payment=kind==="Payment"||kind==="BillPayment";
         const parent=kind==="Payment"?"Invoice":"Bill";
-        const links=t.links??[];
+        // Multiple payment lines may point at the very same invoice. Distinct
+        // targets, mixed jobs, credits or unapplied amounts still need review.
+        const links=[...new Map((t.links??[]).map(l=>[l.TxnType+":"+l.TxnId,l] as const)).values()];
         const unique=payment&&links.length===1&&links[0].TxnType===parent&&links[0].TxnId&&Number(t.unapplied??0)===0;
         const target=unique?targets.get(parent+":"+links[0].TxnId):targets.get(id);
         const customer=target?target.customer:payment&&links.length?null:t.customer_qbo_id;
@@ -270,9 +280,16 @@ export async function readSources(): Promise<Snapshot> {
         }
         const credit=kind==="Purchase"&&t.credit;
         const outflow=kind==="BillPayment"||kind==="Purchase"&&!credit;
+        const unclear=payment&&(target?.split||matches.length>1||Number(t.unapplied)>0||
+            (links.length>0&&(!unique||!target||!(Number(target.total)>0))));
         const actualKind=credit?"Purchase credit":kind==="Purchase"&&target?.split?"Split purchase":kind==="Purchase"&&t.pay_type==="CreditCard"?"Card charge":
-            payment&&(target?.split||links.length>1||Number(t.unapplied)>0)?"Payment to review":kind;
-        actuals.push({ ...item, date: t.posted, amount: cents(t.total)*(outflow?-1:1), kind:actualKind });
+            unclear?"Payment to review":kind;
+        const documentLink=unique&&!unclear&&target?{
+            documentKey:parent+":"+target.qbo_id,
+            faceAmount:cents(target.total!)*(outflow?-1:1),
+            documentBalance:target.balance==null?undefined:cents(target.balance)*(outflow?-1:1)
+        }:{};
+        actuals.push({ ...item,...documentLink, date: t.posted, amount: cents(t.total)*(outflow?-1:1), kind:actualKind });
     }
     // The mirror zeroes order lines already linked to a bill. Never use
     // the full header amount in addition to the outstanding order lines.
@@ -401,17 +418,16 @@ export async function readSources(): Promise<Snapshot> {
         job:q.head.id, date:l.date!, name:l.txnType==="TimeActivity"?"Job labor":l.vendor||l.itemName||l.accountName||l.txnType,
         amount:cents(l.paid+l.unpaid),paid:cents(l.paid)
     })));
-    const actualSync=history?new Date(history.syncedAt).toISOString():"";
     const start=await startingValues();
     if(!start&&process.env.P5_OBJECT_STORAGE_ENABLED==="true")warnings.push("Check owner draws and the starting budget. The private plan was unavailable.");
     const ownerDraw=start?await drawPosition(start,today,warnings).catch(()=>{
         warnings.push("Check owner draws. QuickBooks matching is unavailable.");
         return {date:start.issued,total:start.paid*start.each,remaining:start.paid*start.each,cleared:start.cleared*start.each};
     }):undefined;
-    const ownerPayPosted=await query<{date:string;amount:string}>(`SELECT t.txn_date::text AS date,t.total AS amount
+    const ownerPayPosted=await query<{id:string;date:string;amount:string}>(`SELECT t.qbo_id AS id,t.txn_date::text AS date,t.total AS amount
       FROM qbo_txn t JOIN qbo_account bank ON bank.qbo_id=t.raw#>>'{AccountRef,value}'
       JOIN qbo_account equity ON equity.qbo_id=t.raw#>>'{Line,0,AccountBasedExpenseLineDetail,AccountRef,value}'
-      WHERE t.txn_type='Purchase' AND t.txn_date BETWEEN date_trunc('month',$1::date)::date AND $1::date
+      WHERE t.txn_type='Purchase' AND t.txn_date BETWEEN date_trunc('month',$1::date)::date-3 AND $1::date
         AND bank.account_type='Bank' AND bank.sub_type='Checking' AND equity.account_type='Equity'
         AND coalesce(t.raw->>'Credit','false')='false' AND jsonb_array_length(t.raw->'Line')=1
         AND lower(equity.name) ~ '(draw|distribution)' AND t.total>0
@@ -423,7 +439,11 @@ export async function readSources(): Promise<Snapshot> {
         calculated:cents(p.taxSetAside),source:c.taxBasis};
     const reserveBuild={start:"2026-12-23",finish:"2027-12-23",
         protected:Math.max(0,cents(c.cash.operatingReserve),cents(reserved.otherProtectedReserves))};
-    const snapshot:Snapshot={ today,taxBasis,reserveBuild,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    const openReceipts=moves.filter(m=>m.source==="QuickBooks"&&m.kind==="Invoice").reduce((s,m)=>s+m.amount,0);
+    const openBills=moves.filter(m=>m.source==="QuickBooks"&&m.kind==="Bill").reduce((s,m)=>s-m.amount,0);
+    if(openReceipts!==ar || openBills!==ap)
+        check("Open documents and the company totals disagree. Check the latest payments, bills and credits.");
+    const snapshot:Snapshot={ today,taxBasis,reserveBuild,integrityChecks:[...new Set(integrityChecks)],ownerPayPosted:ownerPayPosted.map(x=>({id:x.id,date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     if(start){
         try{return progressSnapshot(snapshot,openSchedule(start.salt))}
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}

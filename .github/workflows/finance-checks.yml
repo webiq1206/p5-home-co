@@ -1,0 +1,29 @@
+name: Finance dashboard checks
+on:
+  push:
+    branches: ['finance/cfo-decisions-*']
+  pull_request:
+    paths:
+      - 'app/admin/finance/**'
+      - 'tests/finance-*.test.ts'
+      - 'scripts/verify-finance-board.mjs'
+      - '.github/workflows/finance-checks.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.60.0-noble
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: node --test --test-concurrency=1 tests/finance-*.test.ts
+      - run: npx --no-install tsc --noEmit
+      - run: node scripts/verify-finance-board.mjs
+      - run: npm run build

@@ -74,22 +74,30 @@ function canSettle(m: Move) {
 }
 
 function evidence(plan: Move, actual: Move) {
-    if (!(daysApart(plan, actual) <= 3) || plan.job !== actual.job ||
+    if (plan.job !== actual.job ||
         Math.sign(plan.amount) !== Math.sign(actual.amount)) return "";
     const ref = document(plan), known = document(actual);
-    if (ref && known && ref !== known) return "";
+    if (ref && ref !== known) return "";
     if (plan.template && actual.template && plan.template !== actual.template) return "";
     const sameParty = party(plan) && party(plan) === party(actual);
-    if (ref && ref === known && (sameParty || (plan.job && plan.amount > 0)) &&
-        Math.abs(actual.amount) <= Math.abs(plan.amount))
-        return "Same document and project";
+    const close=daysApart(plan,actual)<=3;
+    if (ref && ref === known && (sameParty || (plan.job && plan.amount > 0))) {
+        if(Math.abs(actual.amount)>Math.abs(plan.amount))return "";
+        // A changed collection date is not a second receivable. Require a
+        // single linked document, same original value and explicit reference
+        // for an extended date window. Never widen a recurring match.
+        if(!close && (!actual.documentKey || plan.amount!==actual.faceAmount ||
+            (plan.repeat && plan.repeat!=="Once") || !(daysApart(plan,actual)<=45)))return "";
+        return close ? "Same document and project" : "Same linked document and original amount, different date";
+    }
+    if (!close) return "";
     if (plan.amount !== actual.amount) return "";
     if (plan.template && actual.template === plan.template)
         return "Same recurring template and amount";
     return sameParty ? "Same party, amount and project within three days" : "";
 }
 
-function findPayments(plans: Move[], data: Snapshot): CashMatch[] {
+function findPayments(plans: Move[], data: Snapshot, alerts:Set<string>): CashMatch[] {
     // Require a unique candidate in both directions. One posted transaction
     // must never settle two plans, even when two source windows overlap.
     if (!data.connected || !data.fresh) return [];
@@ -101,10 +109,12 @@ function findPayments(plans: Move[], data: Snapshot): CashMatch[] {
             !(a.amount < 0 && ["Purchase", "BillPayment", "Card charge"].includes(a.kind))) continue;
         const other = ids.get(a.id);
         if (other && (other.job !== a.job || other.amount !== a.amount || other.date !== a.date ||
-            party(other) !== party(a) || other.template !== a.template || document(other) !== document(a)))
+            party(other) !== party(a) || other.template !== a.template || document(other) !== document(a) ||
+            other.documentKey!==a.documentKey || other.faceAmount!==a.faceAmount || other.documentBalance!==a.documentBalance))
             conflicts.add(a.id);
         ids.set(a.id, a);
     }
+    if(conflicts.size) alerts.add("The same QuickBooks payment has different details. Check the original before spending.");
     const byAmount = new Map<string, Move[]>(), byDoc = new Map<string, Move[]>();
     for (const actual of ids.values()) {
         if (conflicts.has(actual.id)) continue;
@@ -114,7 +124,7 @@ function findPayments(plans: Move[], data: Snapshot): CashMatch[] {
     const possible = new Map<string, CashMatch[]>();
     const uses = new Map<string, number>();
     for (const planned of plans) {
-        if (!canSettle(planned) || Date.parse(planned.date) > Date.parse(data.today) + 3 * 86400000) continue;
+        if (!canSettle(planned) || Date.parse(planned.date) > Date.parse(data.today) + 45 * 86400000) continue;
         const candidates = new Set(byAmount.get(planned.job + ":" + planned.amount));
         for (const m of byDoc.get(planned.job + ":" + document(planned)) ?? []) candidates.add(m);
         for (const actual of candidates) {
@@ -126,13 +136,34 @@ function findPayments(plans: Move[], data: Snapshot): CashMatch[] {
             possible.set(planned.id, options);
         }
     }
-    return Array.from(possible.values())
-        .filter(rows => rows.length === 1 && uses.get(rows[0].actual.id) === 1)
-        .map(rows => rows[0]);
+    const result:CashMatch[]=[];
+    for(const rows of possible.values()){
+        const {planned,actual}=rows[0];
+        const ambiguous=rows.some(r=>uses.get(r.actual.id)!==1);
+        const sameDocument=!!document(planned) && !!actual.documentKey &&
+            rows.every(r=>r.actual.documentKey===actual.documentKey && r.actual.faceAmount===planned.amount &&
+                r.actual.documentBalance===actual.documentBalance && document(r.actual)===document(planned));
+        const remaining=planned.amount-rows.reduce((n,r)=>n+r.actual.amount,0);
+        const overpaid=!!remaining && Math.sign(remaining)!==Math.sign(planned.amount);
+        if(ambiguous || overpaid || (rows.length>1&&!sameDocument) ||
+            (sameDocument&&actual.documentBalance!=null&&actual.documentBalance!==remaining)){
+            alerts.add(planned.label+" · Check the original document and payments. The amounts or links are unclear, so the plan was left unchanged.");
+            continue;
+        }
+        // Returning each payment preserves the audit trail. Only the final
+        // remainder is forecast, and no payment can cover two planned items.
+        let due=planned.amount;
+        for(const row of rows.sort((a,b)=>a.actual.date.localeCompare(b.actual.date)||a.actual.id.localeCompare(b.actual.id))){
+            due-=row.actual.amount;
+            result.push({...row,remaining:due,reason:rows.length>1?"Part payment on the same linked document":row.reason});
+        }
+    }
+    return result;
 }
 
 export function reconcileMoves(expanded: Move[], data: Snapshot, adjust: Map<string, Change>) {
     const settled = new Set<string>(), duplicates: Move[] = [], replaced: Move[] = [];
+    const conflicts=new Set<string>();
     const issued = new Set((data.postedTemplates ?? []).map(t => t.template + ":" + t.date));
     const active = new Map<string, Move>(), covered = new Set<string>();
     const cover = (e: Move, proof: Move) => {
@@ -144,7 +175,13 @@ export function reconcileMoves(expanded: Move[], data: Snapshot, adjust: Map<str
         replaced.push(e);
     };
     for (const e of expanded) {
-        if (active.has(e.id) || settled.has(e.id)) continue;
+        const existing=active.get(e.id);
+        if(existing){
+            if(existing.amount!==e.amount || existing.date!==e.date || existing.job!==e.job || existing.source!==e.source ||
+                document(existing)!==document(e))conflicts.add(e.label+" · Two records have the same ID but different details. Check before using this total.");
+            continue;
+        }
+        if (settled.has(e.id)) continue;
         if (e.source === "QuickBooks schedule" && e.template && issued.has(e.template + ":" + e.date) && !adjust.has(e.id)) {
             cover(e,e);
             settled.add(e.id);
@@ -156,11 +193,12 @@ export function reconcileMoves(expanded: Move[], data: Snapshot, adjust: Map<str
         if (m.simulation || !m.amount || (adjust.get(m.id)?.skip && !protectedMove(m))) continue;
         const id = m.job + ":" + m.amount, name = party(m);
         const ref = document(m);
-        if (priority(m) && !adjust.has(m.id)) {
+        const edit=adjust.get(m.id);
+        if (priority(m) && (!edit || (!!ref&&!edit.skip&&(edit.amount===undefined||edit.amount===m.amount)))) {
             const available = (x: Move) => !claimed.has(x.id + ":" + m.source) && competes(m, x);
             const other = (ref ? byDoc.get(m.job + ":" + ref)?.find(available) : undefined) ??
-                (m.date ? sources.get(id + ":" + m.date)?.find(available) : undefined) ??
-                (name ? byParty.get(id + ":" + name)?.find(available) : undefined);
+                (!edit&&m.date ? sources.get(id + ":" + m.date)?.find(available) : undefined) ??
+                (!edit&&name ? byParty.get(id + ":" + name)?.find(available) : undefined);
             if (other) {
                 claimed.add(other.id + ":" + m.source);
                 if (other.source === "QuickBooks") cover(m,other);
@@ -182,14 +220,15 @@ export function reconcileMoves(expanded: Move[], data: Snapshot, adjust: Map<str
         if (edit.skip || (edit.amount !== undefined && edit.amount !== m.amount)) return [];
         return [{...m, date: edit.date || m.date, needsDate: !edit.date && m.needsDate}];
     });
-    const matches = findPayments(plans, data);
-    for (const {planned, actual, remaining} of matches) {
-        cover({...planned, amount: actual.amount},actual);
+    const matches = findPayments(plans, data, conflicts);
+    for (const [idx,{planned, actual, remaining}] of matches.entries()) {
+        if(matches[idx+1]?.planned.id!==planned.id)
+            cover({...planned, amount: planned.amount-remaining},actual);
         if (remaining) active.set(planned.id, {...active.get(planned.id)!, amount: remaining});
         else {
             active.delete(planned.id);
             settled.add(planned.id);
         }
     }
-    return {scheduled: [...active.values()], replaced, duplicates, matches, settled};
+    return {scheduled: [...active.values()], replaced, duplicates, matches, settled,conflicts:[...conflicts]};
 }

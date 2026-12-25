@@ -22,6 +22,11 @@ export const dynamic = "force-dynamic";
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
+function recent(v: CompanyView) {
+  const t = Date.parse(String(v.lastSync.at ?? ""));
+  const age = Date.now() - t;
+  return v.lastSync.status === "succeeded" && Number.isFinite(age) && age >= -60000 && age <= 36*3600000;
+}
 function read(v: CompanyView) {
   const p = v.position;
   const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.result.projectedNetPct!==null);
@@ -58,7 +63,7 @@ function read(v: CompanyView) {
     ].filter(Boolean).join("; ") + ".";
   }
 
-  const pay = v.gaps.length || !v.monthlyOwnerPay || v.lastSync.status !== "succeeded"
+  const pay = v.gaps.length || !v.monthlyOwnerPay || !recent(v)
     ? { ok: null, head: "Check the plan", text: "Review payments already made and upcoming bills before taking money out." }
     : p.canPayOwners
       ? { ok: true, head: "Covered on the books", text: "This compares recorded balances with one month of owner pay. Check planned payments before taking money out." }
@@ -88,7 +93,7 @@ export default async function PositionPage() {
   const pnl = v.pnl?.summary ?? null;
   const { p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay } = read(v);
   const spoken = p.totalCash - p.availableToOperate;
-  const synced = v.lastSync.status === "succeeded";
+  const synced = recent(v);
   const flagged = new Set([...losing, ...underFloor, ...over, ...short,...v.projects.filter(x=>!active.includes(x))].map((x) => x.head.id)).size;
 
   return (
@@ -98,21 +103,22 @@ export default async function PositionPage() {
         <p>These are the amounts on the books. For planned draws, owner payments and future cash, <Link href="/admin/finance/cash-forecast">open the financial dashboard</Link>.</p>
         <form action={syncNow} className="fd-sync">
           <span className={synced ? undefined : "fd-sync-bad"}>
-            {synced ? `From QuickBooks, updated ${when(v.lastSync.at)}` : v.lastSync.status ? `The last QuickBooks update failed (${when(v.lastSync.at)})` : "QuickBooks has not been read yet"}
+            {synced ? `From QuickBooks, updated ${when(v.lastSync.at)}` : v.lastSync.status === "succeeded" ? "QuickBooks data needs a fresh check" : v.lastSync.status ? `The last QuickBooks update failed (${when(v.lastSync.at)})` : "QuickBooks has not been read yet"}
           </span>
           <button className="fd-sync-btn" type="submit">Update now</button>
         </form>
       </div>
 
-      <div className={`app-banner app-banner-${tone}`} role="status">{verdict}</div>
+      <div className={`app-banner app-banner-${synced&&(!v.gaps.length||tone==="bad")?tone:"info"}`} role="status">{!synced?"Refresh QuickBooks before relying on these balances.":v.gaps.length&&tone==="good"?"Check the missing data before spending.":verdict}</div>
+      <p><Link href="/admin/finance/cash-forecast#cfo-now">Check spending limits</Link> · <Link href="/admin/finance/cash-forecast#cfo-pay">Check upcoming owner pay</Link></p>
 
       <section className="app-card" data-keep>
-        <h2>Cash after amounts set aside</h2>
+        <h2>Book balance after recorded holds</h2>
         <p className={`fd-hero${p.availableToOperate < 0 ? " fd-hero-bad" : ""}`}>{usd(p.availableToOperate)}</p>
         <p className="app-muted">
           {p.availableToOperate < 0
             ? "More is already spoken for than is in the bank. Spending now uses customers' money or money owed to others."
-            : "What is left in the bank after everything already spoken for."}
+            : "Recorded balances only. Unposted payments, future job costs and upcoming tax holds can reduce what is available."}
         </p>
         <ul className="fd-fall">
           <li><span>In the bank</span><b>{usd(p.totalCash)}</b></li>

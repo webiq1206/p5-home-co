@@ -48,7 +48,7 @@ function Table({rows,title,headers}:{title:string;headers:string[];rows:(string|
     <tbody>{rows.map(([first,...values],i)=><tr key={i}><th scope="row">{first}</th>{values.map((v,k)=><td key={k} data-title={headers[k+1]} className={typeof v==="number"&&v<0?"cp-bad":undefined}>{typeof v==="number"?money(v):v}</td>)}</tr>)}</tbody>
   </table></div>
 }
-const marginHead=["Revenue","All costs","Office","Job profit","Margin","Before office pay","P5 margin"];
+const marginHead=["Revenue","All costs","P5 labor","Job profit","Margin","Profit + labor","P5 margin"];
 const marginValues=(r:Row)=>[r.revenue,r.cost,r.office,r.profit,percent(r.profit,r.revenue),r.before,percent(r.before,r.revenue)];
 
 type CashGroup={key:string;name:string;incoming:number;outgoing:number;items:Move[]};
@@ -153,13 +153,25 @@ export function Income(p:Props){
     return {name:g.title,r,byJob:groups.period(r,a,b),base:scenario?incomeFor(baseline,undefined,a,b,mode,rules):undefined}
   });
   const problems=[...new Set([...p.warnings,...total.issues,...(scenario?base.issues.map(s=>"Baseline · "+s):[])])];
-  const earned=(r:Summary,key:"before"|"revenue"|"profit"|"net")=>r.earningsComplete?r[key]:null;
-  const details=(r:Summary)=>[earned(r,"before")??"Need details",r.other,r.expenses,earned(r,"net")??"Need details"];
+  const earned=(r:Summary,key:"office"|"before"|"revenue"|"profit"|"net")=>r.earningsComplete||r.jobs.length?r[key]:null;
+  const details=(r:Summary)=>[earned(r,"profit")??"Check jobs",earned(r,"office")??"Check jobs",
+    earned(r,"before")??"Check jobs",r.other,r.expenses,earned(r,"net")??"Check jobs"];
   const incomeChange=(r:Summary,other:Summary)=>r.earningsComplete&&other.earningsComplete?signed(r.net-other.net):"Need details";
   const cash=(r:Summary)=>[r.projectCash,r.unassignedCash,r.otherCash,r.incoming,r.outgoing,r.incoming-r.outgoing,r.closing];
   const card=(title:string,value:number|null,n:number|null,extra?:string)=><div><small>{title}</small>
     <strong className={value!==null&&value<0?"cp-bad":undefined}>{value===null?"Need details":money(value)}</strong>
     <small>{extra} {scenario&&value!==null&&n!==null?signed(value-n)+" vs. plan":""}</small></div>;
+  const earningsCard=(title:string,key:"office"|"before"|"revenue"|"profit"|"net",explain:string)=>
+    card(title,earned(total,key),total.earningsComplete&&base.earningsComplete?earned(base,key):null,explain);
+  const named=(r:Summary)=>r.jobs.map(j=>{
+    const values=marginValues(j);
+    if(r.unsplitKeys.includes(j.key)){
+      values[2]="Not split";
+      values[3]="Not split";
+      values[4]="Check labor";
+    }
+    return [j.name+(r.provisionalKeys.includes(j.key)?" · estimate to check":""),...values];
+  });
   return <section className="ci-income" ref={section}>
     <div className="cp-line"><h2>Income &amp; expenses</h2><button className="ci-screen" onClick={()=>window.print()}>Print / Save PDF</button></div>
     {controls}
@@ -178,9 +190,34 @@ export function Income(p:Props){
       {checks.incomplete&&<p>Some jobs need a payment schedule. Check the milestone amounts and dates in Jobs.</p>}
       {total.unassignedCash>0&&<p>{money(total.unassignedCash)} is in the cash total. Check which jobs these customer payments belong to.</p>}
       {total.excludedReceipts.length>0&&<p>Some payments are left out. Review the list below for missing dates or possible duplicates.</p>}
-      {!total.earningsComplete&&<p>We can show when clients may pay. We still need job details to estimate profit.</p>}
+      {!total.earningsComplete&&<p>Profit includes only the work we can price. Check any missing or conditional jobs before relying on it.</p>}
       {problems.length>0&&<small>See the {problems.length===1?"item":problems.length+" items"} to review below.</small>}
     </div>}
+    <h3>{total.earningsComplete?"What P5 expects to earn":"Estimated earnings for listed work only"}</h3>
+    <small>We count work as it gets done. A deposit changes the bank balance. It does not add to job profit a second time.</small>
+    {total.missingEarnings.length>0&&<p className="ci-warn">Left out of earnings · {total.missingEarnings.join(", ")}. Check dates, prices and costs.</p>}
+    <div className="ci-cards">
+      {earningsCard("Job revenue","revenue","Value of work during these dates")}
+      {earningsCard(total.unsplitKeys.length?"Profit plus unsplit labor":"Job profit","profit","After outside costs and identified P5 labor")}
+      {earningsCard("Identified P5 labor","office","Management, administration and accounting")}
+      {earningsCard("Profit + P5 labor","before","What the work contributes to the business")}
+      {card("Business costs",total.expenses,base.expenses,"Includes any scheduled owner pay")}
+      {earningsCard(total.earningsComplete?"Operating income":"Partial operating result","net","Before income taxes")}
+    </div>
+    {total.jobs.length>0&&<p><b>{money(total.profit)} profit{total.unsplitKeys.length?" including unsplit labor":""} + {money(total.office)} identified P5 labor = {money(total.before)} before company expenses.</b>
+      <small>We add back labor inside job costs because company payroll covers that work. We deduct payroll once. The labor amount is part of the client price.</small>
+      {!!total.provisionalLabor&&<small>{money(total.provisionalLabor)} of labor is based on estimates that need review.</small>}
+    </p>}
+    <details className="cp-detail"><summary>See earnings by month</summary>
+    <Table title="Monthly outlook" headers={["Month",total.unsplitKeys.length?"Profit + unsplit labor":"Job profit","Identified labor","Profit + labor","Other income","Business costs","Operating result",...(scenario?["Income change"]:[])]}
+      rows={[...months.map(m=>[m.name+(m.r.earningsComplete?"":" · partial"),...details(m.r),...(m.base?[incomeChange(m.r,m.base)]:[])]),[total.earningsComplete?"Period":"Listed work",...details(total),...(scenario?[incomeChange(total,base)]:[])]]}/>
+    <small>Operating result equals profit plus P5 labor plus other income, less business costs. Partial rows exclude unpriced work and may include conditional estimates. We count planning fees and labor from estimated statements, even when the client paid in advance.</small>
+    </details>
+    {total.jobs.length>0&&<details className="cp-detail"><summary>See profit by job</summary>
+    <Table title="Margin by job" headers={["Project",...marginHead]} rows={[...named(total),[total.earningsComplete?"Period":"Listed jobs only",...marginValues(total)]]}/>
+    <small>All costs include P5 labor. Each margin shows the share of revenue left at that step. Where labor still needs a split, any unsplit amount remains in job profit.</small>
+    <Table title="Monthly job detail" headers={["Month / project",...marginHead]} rows={months.flatMap(({name,r})=>r.jobs.length?[...named(r).map(([job,...values])=>[name+" · "+job,...values]),[name+(r.earningsComplete?" total":" listed jobs only"),...marginValues(r)]]:[])}/>
+    </details>}
     <div className="ci-screen">
       <div className="cp-actions"><button className="cp-primary" disabled={p.full} onClick={()=>setAdding(true)}>Model another job</button>
         <button onClick={p.quick} disabled={!p.canAdd}>Test income or expense</button>
@@ -222,26 +259,6 @@ export function Income(p:Props){
         rows={months.flatMap(({name,r,byJob})=>[...byJob.rows.map(g=>[name+" · "+g.name,...cashValues(g)]),
           [name+" total",...cashValues(r)]])}/>
     </details>
-    <h3>What we expect to earn</h3>
-    <small>Clients may pay before or after the work. We estimate earnings as work gets done and use budgets for future costs. A deposit only changes the cash forecast.</small>
-    {total.missingEarnings.length>0&&<p>Check dates, prices and costs for {total.missingEarnings.join(", ")}.</p>}
-    <div className="ci-cards">
-      {card("Job revenue",earned(total,"revenue"),earned(base,"revenue"))}
-      {card("Job profit",earned(total,"profit"),earned(base,"profit"),total.earningsComplete?percent(total.profit,total.revenue):"")}
-      {card("Before office pay",earned(total,"before"),earned(base,"before"),total.earningsComplete?percent(total.before,total.revenue):"")}
-      {card("Other business costs",total.expenses,base.expenses)}
-      {card("Operating income",earned(total,"net"),earned(base,"net"))}
-    </div>
-    <details className="cp-detail"><summary>See earnings by month</summary>
-    <Table title="Monthly outlook" headers={["Month","Before office pay","Other income","Internal & extra","Operating income",...(scenario?["Income change"]:[])]}
-      rows={[...months.map(m=>[m.name,...details(m.r),...(m.base?[incomeChange(m.r,m.base)]:[])]),["Period",...details(total),...(scenario?[incomeChange(total,base)]:[])]]}/>
-    <small>To get operating income, we start with profit before office pay, add other income and subtract business costs. Payments, deposits and loans can change cash on a different day.</small>
-    </details>
-    {total.jobs.length>0&&<details className="cp-detail"><summary>See profit by job</summary>
-    <Table title="Margin by job" headers={["Project",...marginHead]} rows={[...total.jobs.map(j=>[j.name,...marginValues(j)]),[total.earningsComplete?"Period":"Listed jobs only",...marginValues(total)]]}/>
-    <small>Job profit is the client price minus job costs for the work done. We add back office pay here because it also appears in business costs. Each percent shows how much we keep per $100 earned.</small>
-    <Table title="Monthly job detail" headers={["Month / project",...marginHead]} rows={months.flatMap(({name,r})=>r.jobs.length?[...r.jobs.map(j=>[name+" · "+j.name,...marginValues(j)]),[name+(r.earningsComplete?" total":" listed jobs only"),...marginValues(r)]]:[])}/>
-    </details>}
     <details className="cp-detail"><summary>See business costs and other spending</summary>
     <Table title="Internal and additional expenses" headers={["Category","Selected dates",...(scenario?["Baseline","Change"]:[])]} rows={[
       ...Array.from(new Set([...total.categories,...base.categories].map(x=>x.kind))).sort().map(k=>{

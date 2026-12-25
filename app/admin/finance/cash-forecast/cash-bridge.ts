@@ -1,4 +1,5 @@
 import {day,month,sum,type Forecast,type Move} from "./model.ts";
+import {receiptDelay} from "./receipt-delay.ts";
 import {projectCash} from "./project-cash.ts";
 
 // Start with the selected scenario's events, in cents. Never add the labor
@@ -44,16 +45,14 @@ export function cashBridge(f:Forecast) {
 // Keep every bill and all non-lender deposits on the selected plan's dates.
 // On each morning, only lender cash delayed from earlier days is missing.
 // A late payment arriving today is still unavailable until after today's bills.
-export function lenderDelay(f:Forecast) {
- const lenderJobs=new Set(f.jobs.filter(j=>j.progressBasis==="bank").map(j=>j.id));
+export function lenderDelay(f:Forecast,scenarioName="") {
  const end=month(f.start,12);
- const moves=f.events.filter(m=>m.date>=f.start&&m.date<end&&m.amount>0&&
-   (m.kind==="Lender draw"||m.progress?.phase==="lender"||
-     (lenderJobs.has(m.job)&&(m.kind==="Invoice"||m.kind==="Client payment"))));
+ const test=receiptDelay(f,"lender",30,scenarioName);
+ const moves=test.changed.filter(m=>m.date>=f.start&&m.date<end);
  if(!moves.length)return null;
  const deltas=new Map<string,number>();
  for(const m of moves){
-   const from=day(m.date,1),until=day(m.date,31);
+   const from=day(m.date,1),until=day(test.arrival(m),1);
    deltas.set(from,(deltas.get(from)??0)+m.amount);
    deltas.set(until,(deltas.get(until)??0)-m.amount);
  }

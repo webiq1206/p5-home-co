@@ -4,6 +4,7 @@ import { authorized, commitPlan } from "./store.ts";
 import { syncBalance } from "../../../lib/finance/qbo/balance.ts";
 import { queryOne } from "../../../lib/db.ts";
 import type { Book } from "./model.ts";
+import {missingReports} from "./sync-coverage.ts";
 export async function savePlan(request: {
     version: string;
     book: Book;
@@ -59,7 +60,11 @@ export async function refreshBooks(){
     try{
         const {refreshForecastMirror}=await import("../../../lib/finance/qbo/sync.ts");
         const result=await refreshForecastMirror();
-        if(result.status==="succeeded")return {ok:true,message:"QuickBooks refresh complete. Review the report dates and exceptions below."};
+        if(result.status==="succeeded"){
+            const missing=missingReports(result.counts);
+            if(missing.length)return {ok:false,partial:true,message:"Transactions updated. Still waiting for "+missing.join(", ")+". Review these before spending."};
+            return {ok:true,message:"QuickBooks refresh complete. Review the report dates and exceptions below."};
+        }
     }catch{}
     return {ok:false,message:"QuickBooks refresh incomplete. Check sync health before using these figures."};
 }

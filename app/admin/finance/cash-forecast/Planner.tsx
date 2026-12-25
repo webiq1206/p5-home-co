@@ -5,11 +5,13 @@ import {confirmed, stages, type ForecastJob, type Stage} from "./projects.ts";
 import {useRouter} from "next/navigation";
 import {BookReview} from "./BookReview.tsx";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
+import {committedView,decisions} from "./cfo.ts";
+import {DecisionBoard} from "./DecisionBoard.tsx";
 import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
 import {ScenarioView} from "./ScenarioView.tsx";
-import {firstView,combinedView,bestPrefix} from "./scenario-view.ts";
+import {combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
 import {contractReceipt,protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
@@ -156,8 +158,12 @@ function DecisionDialog({prompt,dismiss}:{prompt:DecisionPrompt;dismiss:()=>void
  </dialog>
 }
 
-export default function Planner({data:d,initial,detail=null,reviews=null}:{data:Snapshot;reviews?:ReviewData|null;initial:Saved;detail?:FinancialDetails|null}){
+export default function Planner({data:raw,initial,detail=null,reviews=null}:{data:Snapshot;reviews?:ReviewData|null;initial:Saved;detail?:FinancialDetails|null}){
  const router=useRouter();
+ const [construction,build]=useState(false),[changes,propose]=useState(false);
+ const d=useMemo(()=>committedView(raw,construction,changes),[raw,construction,changes]);
+ const optionalBuild=raw.moves.some(m=>m.optionalScope&&m.progress?.phase!=="change");
+ const optionalChange=raw.moves.some(m=>m.optionalScope&&m.progress?.phase==="change");
  const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
  const [openJob,showJob]=useState(false);
@@ -167,7 +173,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    const handleHash=()=>{
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(location.hash==="#advisor"||location.hash==="#book-review"){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills"].includes(location.hash)){
        const target=location.hash;
        go("Overview");setQuick(false);
        requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){el.open=true;el.scrollIntoView({block:"start"})}});
@@ -179,7 +185,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    window.addEventListener("hashchange",handleHash);
    return ()=>{cancelAnimationFrame(frame);window.removeEventListener("hashchange",handleHash)};
  },[]);
- const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState(()=>firstView(initial.book.cases));
+ const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState("base");
  const [mix,setMix]=useState<string[]>([]);
  const choose=(id:string)=>{setMix([]);setCurrent(id)};
  const [checking,check]=useState(false),[report,reportStatus]=useState("");
@@ -199,7 +205,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
      try{
        const draft=JSON.parse(sessionStorage.getItem(cacheKey)??"null");
        if(draft&&Date.now()-draft.at<1800000&&draft.book?.base&&Array.isArray(draft.book.cases)&&tabs.includes(draft.tab)){
-         setBook(draft.book);choose(draft.current);edit(draft.editor);go(draft.tab);say("Local draft restored");
+         setBook(draft.book);build(draft.construction===true);propose(draft.changes===true);choose(draft.current);edit(draft.editor);go(draft.tab);say("Local draft restored");
        }
      }catch{}
      setReady(cacheKey);
@@ -210,11 +216,11 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    if(ready!==cacheKey)return;
    try{
      if(!dirty&&!editor)sessionStorage.removeItem(cacheKey);
-     else sessionStorage.setItem(cacheKey,JSON.stringify({book,current,editor,tab,at:Date.now()}));
+     else sessionStorage.setItem(cacheKey,JSON.stringify({book,current,editor,tab,construction,changes,at:Date.now()}));
    }catch{}
- },[cacheKey,dirty,editor,tab,current,book,ready]);
+ },[cacheKey,dirty,editor,tab,current,book,ready,construction,changes]);
  if(!prompt&&!dirty&&!editor&&!busy&&ready===cacheKey&&Number(initial.version)>Number(saved.version)){
-   setSaved(initial);setBook(initial.book);choose(firstView(initial.book.cases));
+   setSaved(initial);setBook(initial.book);choose("base");
  }
  const parts=useMemo(()=>mix.length>1?book.cases.filter(s=>mix.includes(s.id)):scenario?[scenario]:[],[mix,book.cases,scenario]);
  const combined=useMemo(()=>parts.length>1?combinedView(parts):undefined,[parts]);
@@ -239,7 +245,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
    let stopped=false;
    const poll=async()=>{
      if(document.visibilityState!=="visible")return;
-     try{if(await checkRecurringCosts()&&!stopped)router.refresh()}catch{}
+     try{if(await checkRecurringCosts()&&!stopped)router.refresh()}catch{if(!stopped)say("Recurring cost refresh failed. Check QuickBooks before using this plan.")}
    };
    void poll();
    const timer=setInterval(poll,300000);
@@ -247,6 +253,10 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  },[dirty,busy,editor,prompt,d.connected,router]);
  const shortDay=f.days.find(row=>row.low<0);
  const provisional=!detail?.months.length||!!detail?.jobs.some(j=>j.flags.length>0)||!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
+ const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!!(optionalBuild&&construction)||!!(optionalChange&&changes)||!reviews||!!reviews.rows.some(row=>row.flag);
+ const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
+   [d,comparison,f,book,mode,combined,scenario,needsReview]);
+ const openSection=(to:typeof tabs[number])=>{go(to);window.scrollTo(0,0)};
  const inspect=(id:number)=>{
     filter("");setStatusFilter("");setTarget(id);go("Jobs");
     requestAnimationFrame(()=>{
@@ -344,6 +354,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
     return <main data-keep className="admin-main cp">
      <header className="cp-line"><h1>Combined preview</h1><button onClick={()=>choose("base")}>Return to operating plan</button></header>
      <small>Read only · {mode} · {d.sync?"QuickBooks checked "+new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":"Check QuickBooks"}. Turn off a scenario to see its effect. Return to one plan to edit it.</small>
+     <DecisionBoard combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
      <ScenarioView snapshot={d} f={comparison} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>
      <FinanceLens d={d} f={comparison} detail={detail} book={book} mode={mode} scenario={combined} viewer={initial.viewer} inspect={id=>{choose("base");inspect(id)}} items={readOnly} provisional={provisional||!!comparison.errors.length}/>
      <ProgressPayments f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
@@ -361,7 +372,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  return <main data-keep className="admin-main cp">
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
- <header className="cp-line"><div><h1>Financial dashboard</h1><small>{d.fresh?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT":""}</small></div>
+ <header className="cp-line"><div><h1>Financial dashboard</h1><small>{d.fresh&&!d.integrityChecks?.length?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT":""}</small></div>
  <div className="cp-actions">
  <button disabled={!d.connected||dirty||checking||busy} onClick={async()=>{
     check(true);say("Refreshing QuickBooks…");
@@ -375,7 +386,11 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select><div className="cp-nav">{tabs.map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t}</button>)}</div>
  <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></div>
- {tab==="Overview"&&<ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>}
+ {(optionalBuild||optionalChange)&&<div className="cp-actions">
+   {optionalBuild&&<button type="button" aria-pressed={construction} onClick={()=>build(!construction)}>Proposed construction · {construction?"On":"Off"}</button>}
+   {optionalChange&&<button type="button" aria-pressed={changes} onClick={()=>propose(!changes)}>Pending changes · {changes?"On":"Off"}</button>}
+   <small>Preview only. Includes both draws and trade costs when on. Posted bills and invoices stay in both views.</small>
+ </div>}
  {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target">
  <b>{scenario.name}</b><small>{dirty?"Unsaved what-if":"Saved what-if"} · QuickBooks unchanged</small>
  <div className="cp-actions">
@@ -406,20 +421,19 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
         apply({...book,cases:[...book.cases,next]});choose(next.id);
       }
     }}/>}
- {tab==="Overview"&&<SourceCheck d={d} f={f}/>}
- {tab==="Overview"&&provisional&&<small className="cf-source cp-bad" role="status">{!d.fresh?"QuickBooks needs a refresh. ":"Some numbers need a check. "}Wait before spending extra money. <a href="#cf-review">Review checks</a></small>}
  {tab==="Overview"&&<>
- <ProgressPayments f={f} items={items} goJobs={()=>{go("Jobs");window.scrollTo(0,0)}}/>
- <section className="cp-hero"><div><small>Money in the bank</small><strong>{d.sync&&d.accounts.length?money(d.bank):"Unavailable"}</strong><small>Based on QuickBooks</small></div>
- <div><small>Left after current commitments</small><strong>{d.sync&&d.accounts.length?money(f.free):"Unavailable"}</strong><small>More job costs may come later</small></div>
- <div><small>How long cash lasts</small><strong>{!d.fresh||!a.burn||f.incompleteReceipts?"Check payments":runway(f)}</strong><small>{provisional?"Estimate · known items only":f.zero?"Depleted "+date(f.zero,true):"Through "+date(f.end,true)}</small></div>
- <div><small>First day behind on savings</small><strong>{f.incompleteReceipts?"Check payments":f.breach?date(f.breach,true):"None in view"}</strong><small>Savings goal grows over time. Taxes stay protected.</small></div></section>
+ <DecisionBoard d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
+ <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")}/>
+ <details className="cfo-fold"><summary>Compare scenarios and project payments</summary>
+ <ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={needsReview}/>
+ <ProgressPayments f={f} items={items} goJobs={()=>openSection("Jobs")}/>
+ </details>
  {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#book-review">See details</a></p>}
- <BookReview data={reviews} d={d} locked={!!scenario||dirty||checking||busy||!!editor||mode!=="Expected"}/>
- <p className="cp-line"><b>First day we may be short on bills</b><span>{f.incompleteReceipts?"Check payment dates first":d.sync&&d.accounts.length?(shortDay?date(shortDay.date,true)+" · "+money(-shortDay.low)+" short before deposits":"None in this plan"):"Check bank balances first"}</span></p>
- <AdvisorPanel d={d} book={book} scenario={scenario} provisional={provisional} />
- <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={provisional}/>
+ <BookReview data={reviews} d={d} locked={!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
+ <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={needsReview||!!reportFor.issues.length}/>
  <div id="cf-review" className="cf-target">
+ <SourceCheck d={d} f={f}/>
+ {!reviews&&<p role="alert">The payment review could not load. Refresh before spending.</p>}
  <Corrections f={f} inspect={inspect} items={items} plans={()=>go("Plans")}/>
  {(problems.length>0||!d.fresh||!a.burn)&&<details className="cp-alert cf-checks"><summary>{d.fresh?"Company assumptions":"Data unavailable or stale"} · {problems.length||1} {problems.length>1?"checks":"check"}</summary>
  <p>Spending guidance paused. Resolve missing data and verify assumptions before relying on these projections.</p>
@@ -427,19 +441,20 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <div className="cp-actions"><a href="/admin/finance/health">QuickBooks health</a><a href="/admin/finance/settings">Reserves</a><a href="/admin/finance/registries">Recurring costs</a><button onClick={()=>go("Costs")}>Review costs</button><button onClick={()=>go("Plans")}>Review items</button></div></details>}
  </div>
  <button className="cp-line cp-cost-link" onClick={()=>go("Costs")}><span>Review costs · 30 days<small>{checks.length?"Check missing schedules and budgets":"Company and job expenses"}</small></span><b>{money(-sum(f.events.filter(m=>m.date<=day(d.today,29)&&m.amount<0)))} ›</b></button>
+ <details className="cfo-fold"><summary>Bank balance and QuickBooks detail · 24 months</summary>
  <section className="cp-panel"><h2>{!d.fresh?"Check QuickBooks first":shortDay?"When could we run short?":"Can we pay the bills?"}</h2>
  {f.incompleteReceipts?<p>Check missing payments before using these dates. The chart only includes dated payments.</p>:<>
- <p>{shortDay?<>We could be <b className="cp-bad">{money(-shortDay.low)} short on {date(shortDay.date,true)}</b> if bills clear before deposits. This is the first day we may need more money.</>:"We have enough for the bills in this plan through "+date(f.end,true)+"."}</p>
+ <p>{shortDay?<>We could be <b className="cp-bad">{money(-shortDay.low)} short on {date(shortDay.date,true)}</b> if bills clear before deposits. This is the first day we may need more money.</>:"The scheduled bank payments fit through "+date(f.end,true)+"."}</p>
  <p>{f.low<0?"The most we could be short is ":"The least we expect to have is "}<b className="cf-amount">{money(Math.abs(f.low))}</b> on {date(f.lowDate,true)}, before deposits arrive.</p>
  {f.breach&&<p className="cp-run">We first fall behind the savings and tax plan on {date(f.breach,true)}. The biggest gap to the goal is {money(f.gap)}. A savings gap can happen even when bills are covered. {f.lead<d.today?"Check payment dates now.":"Start looking for new work by "+date(f.lead,true)+"."}</p>}
  {provisional&&<small>Some numbers still need a check. Wait before spending extra money.</small>}
  <details className="cp-detail"><summary>Daily bank balance</summary><Curve f={f} base={baseline}/></details>
- <details className="cp-detail"><summary>How much more work do we need to keep our savings?</summary>
+ <details className="cp-detail"><summary>Bank-only sales estimate over 24 months</summary>
  <Line label="Biggest gap to the savings and tax goal" value={f.gap}/>
  <Line label="Contract revenue needed" value={f.salesNeeded}/><Line label="Typical job size" value={a.size||null}/><Line label="Gross margin" value={a.gross>0?a.gross+"%":"Unknown"}/>
  <Line label="Jobs needed" value={f.jobsNeeded===null?"Unknown":String(f.jobsNeeded)}/>
  {f.sign&&<><Line label="Target signing date" value={date(f.sign,true)}/><Line label="Start generating leads" value={date(f.lead,true)}/>{f.lead<d.today&&<p className="cp-bad">The sales window has passed. Check collections and near-term payments now.</p>}</>}
- <p>We divide the extra money needed by the share of each sale left after job costs. Then we round up to whole jobs. Assumes contribution arrives {r.start+r.collection} days after signing and {r.sales} days to close. New jobs can require cash first. Model their actual draws and costs under Plans.</p>
+ <p>This older bank-only check omits future tax and customer holds. Use the CFO check above for decisions. We divide the extra money needed by the share of each sale left after job costs. Then we round up to whole jobs. Assumes contribution arrives {r.start+r.collection} days after signing and {r.sales} days to close. New jobs can require cash first. Model their actual draws and costs under Plans.</p>
  <button onClick={()=>go("Plans")}>Adjust assumptions</button>{first&&items(first.items)}</details>
  </>}
  <details className="cp-detail"><summary>What is this money set aside for?</summary>
@@ -461,7 +476,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <input aria-label="Search history" placeholder="Search transactions" value={search} onChange={a=>find(a.target.value)}/>
  {d.actuals.filter(m=>m.label.toLowerCase().includes(search.toLowerCase())).map(m=><div key={m.id}><Line label={date(m.date,true)+" · "+m.label} value={m.amount}/>{m.source==="Invoice note"&&<a href={"/admin/finance/projects/"+m.job+"?tab=payments"}>Record signed milestones</a>}
  {m.link&&<a href={m.link} target="_blank" rel="noreferrer">QuickBooks record</a>}</div>)}</details>
- </section></>}
+ </section></details></>}
  {tab==="Costs"&&<Costs d={d} f={f} budget={book.budget} update={budget=>apply({...book,budget})} items={items} add={cost} possible={scenario?0:possible.length} review={()=>go("Plans")} override={r.burn!==null} scenario={!!scenario}/>}
  {tab==="Forecast"&&<><Monthly f={f} base={baseline} items={items}/><PeriodRows f={f} items={items}/></>}
  {tab==="Calendar"&&<Calendar f={f} items={items} add={add}/>}
@@ -495,7 +510,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  <button disabled={!name.trim()||book.cases.length>=24} className="cp-primary" onClick={()=>newCase()}>Create scenario</button></div>
  {scenario&&<div className="cp-actions"><button disabled={!name.trim()} onClick={()=>{update({name:name.trim()});setName("")}}>Rename</button><button disabled={book.cases.length>=24} onClick={()=>newCase(true)}>Duplicate</button>
  <button onClick={()=>ask({title:"Remove scenario?",message:scenario.name+" will be removed when you save the plan.",action:"Remove scenario",run:()=>{apply({...book,cases:book.cases.filter(s=>s.id!==current)});choose("base")}})}>Remove scenario</button></div>}
- <small>To open a scenario by default, start its name with “{bestPrefix.trim()}” followed by a space and a short description. If more than one matches, the operating plan opens.</small>
+ <small>The operating plan opens first. Use “{bestPrefix.trim()}” followed by a space to highlight one what-if in the comparison list.</small>
  <details className="cp-detail"><summary>Compare scenarios</summary>{[book.base,...book.cases].map(s=>{
    const comparison=plan(d,book,mode,s.id==="base"?undefined:s);
    return <div key={s.id}><button onClick={()=>choose(s.id)}>{s.name}</button><Line label="Closing cash" value={comparison.cash}/><Line label="Least cash we expect" value={comparison.low}/><Line label="How long cash lasts" value={d.fresh&&a.burn?runway(comparison):"Incomplete"}/><Line label="First day below our savings goal" value={comparison.breach?date(comparison.breach,true):"None in view"}/></div>
