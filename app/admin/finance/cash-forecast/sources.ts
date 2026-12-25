@@ -1,5 +1,6 @@
 import {startingValues,drawPosition} from "./starting-plan.ts";
 import {cache} from "react";
+import {officeTotal,rateFor} from "../../../lib/finance/office-budget.ts";
 import {estimateRow} from "../margins/model.ts";
 import {openSchedule,progressSnapshot} from "./progress-plan.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
@@ -36,7 +37,8 @@ UNION ALL SELECT 'draw:'||id,'Lender draw','Draw '||draw_number||' · '||status,
 UNION ALL SELECT 'trade:'||s.id,'Contractor',v.display_name||' · '||s.reference,s.original_amount+s.approved_changes,null,null,null,s.project_id,v.qbo_vendor_id FROM subcontract s JOIN vendor_profile v ON v.id=s.vendor_id WHERE s.status IN ('executed','in_progress','complete') AND s.qbo_purchase_order_id IS NULL`;
 // Share the server render's expensive project scan. React drops this cache
 // between requests. Refreshes therefore read a new company snapshot.
-const forecastCompany=cache(async()=>loadCompany(await loadFinanceSettings(),{forecast:true}));
+const forecastSettings=cache(loadFinanceSettings);
+const forecastCompany=cache(async()=>loadCompany(await forecastSettings(),{forecast:true}));
 const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -196,13 +198,19 @@ export async function readSources(): Promise<Snapshot> {
             notes.push("Incomplete budget. Margin withheld.");
         if (r.remainingCost > r.committed && !h.plannedCompletion)
             notes.push("Undated costs spread over 13 weeks.");
-        if(labor.amount>0) notes.push("P5 labor inside cost budget: $"+labor.amount.toLocaleString("en-US")+". Only scheduled matching salary is counted once.");
+        const officePlan=h.office?{
+            management:h.office.management, admin:h.office.admin, accounting:h.office.accounting,
+            total:cents(officeTotal(h.office)),rate:cents(rateFor(h.office)),included:cents(h.office.included),
+            draft:h.office.draft||!project.allocation||labor.invalid,basis:h.office.basis
+        }:undefined;
+        if(project.allocation?.credit) notes.push("Office pay already in the job budget · $"+project.allocation.credit.toLocaleString("en-US")+". Count the pay only once.");
         const estimates=links.get(h.id)?.unique_job?(source?.estimates??[]).map(e=>({
             url:qboLink("Estimate",e.id)!,number:e.number??"",amount:cents(e.amount),status:e.status
         })):undefined;
         // Use one source of line status. A populated budget is not proof
         // that the work is done. Local completion is an explicit job decision.
         const localCosts=project.lines.map(l=>({
+            documentKeys:l.costs.map(c=>c.txnType+":"+c.qboId),
             division:l.division,price:cents(l.price),budget:l.budget===null?null:cents(l.budget),
             actual:cents(l.actual),committed:cents(l.committed),complete:l.progress==="complete"
         }));
@@ -210,7 +218,7 @@ export async function readSources(): Promise<Snapshot> {
             docId:l.docId,lineId:l.lineId,
             division:l.division,price:l.price,budget:l.cost,actual:l.actual,committed:l.committed,complete:l.complete
         }));
-        return { costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { officePlan, costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";
@@ -231,6 +239,8 @@ export async function readSources(): Promise<Snapshot> {
         const link = qboLink(kind, t.qbo_id) ?? undefined;
         const open=kind==="Invoice"||kind==="Bill";
         const item = { id, job, kind, label, party, source, link, estimated: false,
+            invoiceOn:kind==="Bill"?t.posted:undefined,
+            paymentCostKey:kind==="BillPayment"&&unique?"Bill:"+links[0].TxnId:id,
             document:(open?t.doc_number:unique?target?.doc_number:null)??undefined,
             faceAmount:open&&!target?.split&&t.total!=null?cents(t.total)*(kind==="Bill"?-1:1):undefined,
             template:t.template??target?.template??undefined };
@@ -406,7 +416,14 @@ export async function readSources(): Promise<Snapshot> {
         AND coalesce(t.raw->>'Credit','false')='false' AND jsonb_array_length(t.raw->'Line')=1
         AND lower(equity.name) ~ '(draw|distribution)' AND t.total>0
         AND bank.synced_at>=t.synced_at-interval '5 minutes'`,[today]);
-    const snapshot:Snapshot={ today,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    // Fixed plan year. Do not move the deadline each time QuickBooks syncs.
+    // A separate funded account or protected amount is unavailable now.
+    const {reserves:reserved,taxReserve}=await forecastSettings();
+    const taxBasis={rate:taxReserve.rate,confirmed:taxReserve.rateConfirmedByCpa,book:cents(c.cash.taxReserve),
+        calculated:cents(p.taxSetAside),source:c.taxBasis};
+    const reserveBuild={start:"2026-12-23",finish:"2027-12-23",
+        protected:Math.max(0,cents(c.cash.operatingReserve),cents(reserved.otherProtectedReserves))};
+    const snapshot:Snapshot={ today,taxBasis,reserveBuild,ownerPayPosted:ownerPayPosted.map(x=>({date:x.date,amount:cents(x.amount)})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     if(start){
         try{return progressSnapshot(snapshot,openSchedule(start.salt))}
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}

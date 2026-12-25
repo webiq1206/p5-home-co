@@ -3,7 +3,7 @@ import { roundMoney } from "./engines.ts";
 export type Split = { amount: number; covered: number };
 export type Labor = Split & {
   saved: Split | null; internal: boolean; review: boolean; invalid: boolean;
-  open: number; salaryOpen: number;
+  open: number; salaryOpen: number; needsSplit?: boolean;
 };
 export const serviceCode = (code?: string | null) => /^(?:PB-)?01-31-0[3-5]$/i.test(code?.trim() ?? "");
 
@@ -15,9 +15,12 @@ export function ownership(title: string, code?: string | null, internal = false,
   const office = serviceCode(code) || /^(?:(?:p5|internal|in house) )*(?:(?:project|construction|office|job) )?(?:management|manager|management services|admin|administration|administrative support|accounting|bookkeeping)(?: labor| time| hours| services)?$/.test(t);
   const field = /^(?:(?:p5|internal|in house) )+(?:(?:site|field|office|direct|project|construction) )?(?:labor|work|services|crew|time|support|installation|supervision|superintendent)$/.test(t)
     || /^(?:(?:project|site|job) )?(?:superintendent|supervision)$/.test(t);
-  const conflict = vendor || /\b(?:subcontract\w*|outside|outsourced|vendor|third party|external|permits?|materials?|inspections?|rental|equipment|supplies|fees|hardware)\b/.test(t);
+  // A service code on a mixed line cannot transfer the whole vendor allowance to payroll.
+  const mixed = /\b(?:management|supervision|administration|admin|accounting)\b/.test(t) &&
+    /\b(?:general conditions?|design|engineer(?:ing)?|cleaning|utilities|dumpsters?)\b/.test(t);
+  const conflict = mixed || vendor || /\b(?:subcontract\w*|outside|outsourced|vendor|third party|external|permits?|materials?|inspections?|rental|equipment|supplies|fees|hardware)\b/.test(t);
   return { office: office && !conflict, internal: (office || field || internal) && !conflict,
-    review: conflict && (internal || field || office || /\b(management|admin|accounting|administration|internal|in house)\b/.test(t)) };
+    review: conflict && (mixed || internal || field || office || /\b(management|admin|accounting|administration|internal|in house)\b/.test(t)) };
 }
 
 export function validSplit(s: Split, budget: number) {
@@ -37,6 +40,7 @@ export function laborLine(input: { title: string; code?: string | null; tagged: 
   const open = Math.min(unworked,available);
   const salaryOpen = Math.min(open,Math.max(0,roundMoney(covered-worked)));
   return { amount, covered, saved, internal: amount > 0 || (!saved && rule.internal), open, salaryOpen, invalid,
+    needsSplit: !saved && rule.review && budget > 0,
     review: invalid || (!saved && rule.review) || unworked > available || worked > amount };
 }
 export function laborTotals(rows: Labor[], legacy = 0) {
@@ -44,7 +48,7 @@ export function laborTotals(rows: Labor[], legacy = 0) {
   const amount = sum("amount"), covered = sum("covered");
   // A project total entered before line attribution is inclusive, never incremental.
   return { amount, covered, salary: Math.max(legacy,covered), open: sum("open"), salaryOpen: sum("salaryOpen"),
-    review: rows.filter(l=>l.review).length, invalid: rows.some(l=>l.invalid) };
+    review: rows.filter(l=>l.review).length, invalid: rows.some(l=>l.invalid || l.needsSplit) };
 }
 
 // Deplete a single payroll pool across jobs. Never net against supplier bills,

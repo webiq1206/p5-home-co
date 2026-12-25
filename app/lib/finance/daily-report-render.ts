@@ -14,16 +14,31 @@ import type { DailyReport, ProjectCard, ReportChange } from "./daily-report.ts";
 
 const QBO_HOME = "https://qbo.intuit.com/app/homepage";
 
-function money(n: number): string {
-  const sign = n < 0 ? "-" : "";
-  return (
-    sign +
-    "$" +
-    Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })
-  );
+// Stored reports from earlier releases included undeposited funds in total.
+export function bankTotal(cash: NonNullable<DailyReport["company"]>["cash"]) {
+  return Math.round((cash.operating + cash.taxReserve + cash.operatingReserve)*100)/100;
 }
 
-function moneyCents(n: number): string {
+export function laborBreakdown(p:ProjectCard):[string,string][] {
+  const rows:[string,string][]=[];
+  const work=p.officeWork;
+  if(work) {
+    rows.push([work.draft?"Draft office work, excluded from margin":"Planned office work",
+        work.hours+" hours × "+money(work.rate)+" = "+money(work.total)],
+      ["Hours for management / admin / accounting",[work.management,work.admin,work.accounting].join(" / ")]);
+  }
+  if (p.officeInBudget!==undefined) {
+    rows.push(["Office work inside job budget",p.officeInBudget===null?"pending":money(p.officeInBudget)]);
+    if (p.otherLabor)rows.push(["Other labor tags to check",money(p.otherLabor)]);
+  } else if (p.p5Labor!==undefined) rows.push(["Labor tags including field work",money(p.p5Labor)]);
+  else return rows;
+  rows.push(["Additional office and fixed costs",p.overhead==null?"pending":money(p.overhead)],
+    ["Forecast net",p.projectedNet==null || p.netMargin==null?"pending":money(p.projectedNet)],
+    ["Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%"]);
+  return rows;
+}
+
+function money(n: number): string {
   const sign = n < 0 ? "-" : "";
   return (
     sign +
@@ -60,6 +75,7 @@ export function reportSubject(report: DailyReport): string {
         ? `${report.attention.urgent} urgent`
         : null;
   if (!report.qboConnected) return `P5 Daily Snapshot ${date} - QuickBooks not connected`;
+  if (!report.company) return `P5 Daily Snapshot ${date} - refresh QuickBooks`;
   if (worst) return `P5 Daily Snapshot ${date} - ${worst} item${worst.startsWith("1 ") ? "" : "s"} need attention`;
   return `P5 Daily Snapshot ${date} - no significant issues`;
 }
@@ -77,6 +93,9 @@ export function renderDailyReport(
 ): Message {
   const subject = reportSubject(report);
   const c = report.company;
+  const syncIssue=!report.qboConnected ? "QuickBooks is not connected." :
+    report.lastSyncAt ? "Refresh QuickBooks. The last sync is outdated or incomplete." : "QuickBooks has not completed a sync yet.";
+  const emptyNotice=c ? "No open alerts in the queue." : syncIssue;
 
   // ------------------------------------------------------------- plain text
   const lines: string[] = [];
@@ -86,11 +105,11 @@ export function renderDailyReport(
 
   lines.push("NEEDS YOUR ATTENTION");
   if (report.attention.items.length === 0) {
-    lines.push("No significant financial issues requiring attention.");
+    lines.push(emptyNotice);
   } else {
     for (const item of report.attention.items.slice(0, 8)) {
       lines.push(
-        `[${item.severity.toUpperCase()}] ${item.title}${item.amount !== null ? ` (${moneyCents(item.amount)})` : ""}`,
+        `[${item.severity.toUpperCase()}] ${item.title}${item.amount !== null ? ` (${money(item.amount)})` : ""}`,
       );
     }
     const more =
@@ -102,14 +121,10 @@ export function renderDailyReport(
 
   lines.push("COMPANY SNAPSHOT");
   if (!c) {
-    lines.push(
-      report.qboConnected
-        ? "QuickBooks has not completed a sync yet; no figures available."
-        : "QuickBooks is not connected; no figures available.",
-    );
+    lines.push(syncIssue);
   } else {
-    lines.push(`Cash total ${money(c.cash.total)} (operating ${money(c.cash.operating)}, tax reserve ${money(c.cash.taxReserve)}, op reserve ${money(c.cash.operatingReserve)}, undeposited ${money(c.cash.undeposited)})`);
-    lines.push(`Safe Cash ${money(c.safeCash)}${c.safeCashProvisional ? " (provisional)" : ""}`);
+    lines.push(`Bank balance in QuickBooks ${money(bankTotal(c.cash))} (operating ${money(c.cash.operating)}, tax reserve ${money(c.cash.taxReserve)}, operating reserve ${money(c.cash.operatingReserve)}) | Awaiting deposit ${money(c.cash.undeposited)}`);
+    lines.push(`Cash estimate ${money(c.safeCash)}${c.safeCashProvisional ? " (provisional)" : ""}`);
     lines.push(`Receivables ${money(c.ar.total)} open (${c.ar.count}), overdue ${money(c.ar.overdue)} (${c.ar.overdueCount})`);
     lines.push(`Payables ${money(c.ap.total)} open (${c.ap.count}), due in 7 days ${money(c.ap.dueSoon)} (${c.ap.dueSoonCount})`);
     lines.push(`Invoiced today ${money(c.activity.today.invoiced)} | MTD ${money(c.activity.mtd.invoiced)} | YTD ${money(c.activity.ytd.invoiced)}`);
@@ -122,7 +137,7 @@ export function renderDailyReport(
   if (changes.length === 0) lines.push("No meaningful changes.");
   else
     for (const ch of changes.slice(0, 12)) {
-      lines.push(`- ${ch.text}${ch.amount !== null ? ` (${moneyCents(ch.amount)})` : ""}`);
+      lines.push(`- ${ch.text}${ch.amount !== null ? ` (${money(ch.amount)})` : ""}`);
     }
   lines.push("");
 
@@ -131,16 +146,17 @@ export function renderDailyReport(
   for (const p of report.projects) {
     lines.push(`${p.p5Id} ${p.name} [${p.health}] - ${p.division}`);
     lines.push(
-      `  Contract ${moneyCents(p.contractValue)} | Budget ${p.currentBudget>0?moneyCents(p.currentBudget):"not set"} | Spent ${moneyCents(p.actualCost)} | Committed ${moneyCents(p.committed)} | Remaining ${p.remainingBudget === null ? "no budget set" : moneyCents(p.remainingBudget)}`,
+      `  Contract ${money(p.contractValue)} | Budget ${p.currentBudget>0?money(p.currentBudget):"not set"} | Spent ${money(p.actualCost)} | Committed ${money(p.committed)} | Remaining ${p.remainingBudget === null ? "no budget set" : money(p.remainingBudget)}`,
     );
     lines.push(
-      `  Collected ${moneyCents(p.paymentsReceived)} | Customer balance ${moneyCents(p.customerBalance)} | Open invoices ${moneyCents(p.outstandingInvoices)} | Open bills ${moneyCents(p.outstandingBills)}`,
+      `  Collected ${money(p.paymentsReceived)} | Customer balance ${money(p.customerBalance)} | Open invoices ${money(p.outstandingInvoices)} | Open bills ${money(p.outstandingBills)}`,
     );
     lines.push(
       `  Projected gross margin ${p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + "%"} ${p.netTarget==null?"vs goal "+p.targetMarginPct+"%":"· internal net target "+p.netTarget+"%"} - ${p.healthReasons.join("; ")}`,
     );
-    if(p.netTarget!=null)lines.push(`  ${p.targetBasis??"Internal plan"} · Total cost limit ${p.costLimit==null?"pending":moneyCents(p.costLimit)} · Room after forecast ${p.roomAfterForecast==null?"pending":moneyCents(p.roomAfterForecast)}`);
-    if(p.p5Labor!==undefined)lines.push(`  P5 labor in budget ${moneyCents(p.p5Labor)} | Additional office and fixed costs ${p.overhead==null?"pending":moneyCents(p.overhead)} | Forecast net ${p.projectedNet==null || p.netMargin==null?"pending":moneyCents(p.projectedNet)+" ("+p.netMargin.toFixed(2)+"%)"}`);
+    if(p.netTarget!=null)lines.push(`  ${p.targetBasis??"Internal plan"} · Total cost limit ${p.costLimit==null?"pending":money(p.costLimit)} · Room after forecast ${p.roomAfterForecast==null?"pending":money(p.roomAfterForecast)}`);
+    const labor=laborBreakdown(p);
+    if(labor.length)lines.push("  "+labor.map(([label,value])=>label+" "+value).join(" | "));
     for (const problem of p.problems) lines.push(`  ! ${problem}`);
   }
   lines.push("");
@@ -149,7 +165,7 @@ export function renderDailyReport(
     lines.push("UPCOMING (14 DAYS)");
     for (const u of report.upcoming.slice(0, 10)) {
       lines.push(
-        `${u.dueDate ?? "no date"}: ${u.kind === "bill" ? "Pay" : "Expect"} ${moneyCents(u.amount)}${u.counterparty ? ` - ${u.counterparty}` : ""}`,
+        `${u.dueDate ?? "no date"}: ${u.kind === "bill" ? "Pay" : "Expect"} ${money(u.amount)}${u.counterparty ? ` - ${u.counterparty}` : ""}`,
       );
     }
     lines.push("");
@@ -185,7 +201,7 @@ export function renderDailyReport(
 
   const attentionHtml =
     report.attention.items.length === 0
-      ? `<div style="${S.card};border-left:3px solid #4c6b51"><b>All clear.</b> No significant financial issues requiring attention.</div>`
+      ? `<div style="${S.card};border-left:3px solid #4c6b51">${esc(emptyNotice)}</div>`
       : report.attention.items
           .slice(0, 8)
           .map((item) => {
@@ -197,7 +213,7 @@ export function renderDailyReport(
                   : "#a3803c";
             return `<div style="${S.card};border-left:3px solid ${color}">
 <div style="font-size:11px;font-weight:700;letter-spacing:.08em;color:${color}">${esc(item.severity.toUpperCase())}</div>
-<div style="font-size:14px;font-weight:650;margin:3px 0">${esc(item.title)}${item.amount !== null ? ` <span style="${S.num}">(${esc(moneyCents(item.amount))})</span>` : ""}</div>
+<div style="font-size:14px;font-weight:650;margin:3px 0">${esc(item.title)}${item.amount !== null ? ` <span style="${S.num}">(${esc(money(item.amount))})</span>` : ""}</div>
 ${item.recommendedAction ? `<div style="font-size:13px;color:#343934">${esc(item.recommendedAction)}</div>` : ""}
 </div>`;
           })
@@ -210,10 +226,10 @@ ${item.recommendedAction ? `<div style="font-size:13px;color:#343934">${esc(item
 ${sub ? `<div style="font-size:11px;color:#555e58">${esc(sub)}</div>` : ""}</td>`;
 
   const companyHtml = !c
-    ? `<div style="${S.card}"><b>${report.qboConnected ? "QuickBooks has not completed a sync yet." : "QuickBooks is not connected."}</b> No financial figures are available - this line will replace itself once data flows.</div>`
+    ? `<div style="${S.card}"><b>${esc(syncIssue)}</b></div>`
     : `<table role="presentation" width="100%" cellspacing="4" cellpadding="0" style="border-collapse:separate;margin:0 0 6px"><tr>
-${stat("Cash", money(c.cash.total), `op ${money(c.cash.operating)} · reserves ${money(c.cash.taxReserve + c.cash.operatingReserve)}`)}
-${stat("Safe Cash", money(c.safeCash), c.safeCashProvisional ? "provisional" : undefined)}
+${stat("Bank balance in QuickBooks", money(bankTotal(c.cash)), `Operating ${money(c.cash.operating)} · Reserves ${money(c.cash.taxReserve + c.cash.operatingReserve)} · Awaiting deposit separately ${money(c.cash.undeposited)}`)}
+${stat("Cash estimate", money(c.safeCash), c.safeCashProvisional ? "provisional" : undefined)}
 </tr><tr>
 ${stat("Receivables", money(c.ar.total), `overdue ${money(c.ar.overdue)} (${c.ar.overdueCount})`)}
 ${stat("Payables", money(c.ap.total), `due 7d ${money(c.ap.dueSoon)} (${c.ap.dueSoonCount})`)}
@@ -229,7 +245,7 @@ ${stat("Collected", `${money(c.activity.mtd.collected)} MTD`, `today ${money(c.a
           .slice(0, 12)
           .map(
             (ch) =>
-              `<div style="${S.row}">• ${esc(ch.text)}${ch.amount !== null ? ` <b style="${S.num}">${esc(moneyCents(ch.amount))}</b>` : ""}</div>`,
+              `<div style="${S.row}">• ${esc(ch.text)}${ch.amount !== null ? ` <b style="${S.num}">${esc(money(ch.amount))}</b>` : ""}</div>`,
           )
           .join("");
 
@@ -244,14 +260,14 @@ ${stat("Collected", `${money(c.activity.mtd.collected)} MTD`, `today ${money(c.a
 </div>
 <div style="font-size:12px;color:#555e58;margin:2px 0 8px">${esc(p.division)}${p.customer ? ` · ${esc(p.customer)}` : ""} · ${esc(p.status)}</div>
 <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse">
-${kv("Contract", moneyCents(p.contractValue))}${kv("Budget", p.currentBudget > 0 ? moneyCents(p.currentBudget) : "not set")}
-${kv("Spent", moneyCents(p.actualCost))}${kv("Committed", moneyCents(p.committed))}
-${kv("Remaining", p.remainingBudget === null ? "n/a" : moneyCents(p.remainingBudget))}${kv("Budget used", p.budgetUsedPct === null ? "n/a" : p.budgetUsedPct.toFixed(0) + "%")}
-${kv("Collected", moneyCents(p.paymentsReceived))}${kv("Cust. balance", moneyCents(p.customerBalance))}
-${kv("Open invoices", moneyCents(p.outstandingInvoices))}${kv("Open bills", moneyCents(p.outstandingBills))}
-${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + (p.netTarget==null?"% (goal " + p.targetMarginPct + "%)":"%"))}${kv("Gross profit",p.projectedMarginPct===null?"pending":moneyCents(p.projectedGrossProfit))}
-${p.netTarget==null?"":`${kv("Internal net target",p.netTarget+"%")}${kv("Total cost limit",p.costLimit==null?"pending":moneyCents(p.costLimit))}${kv("Basis",p.targetBasis??"Internal plan")}${kv("Room after forecast",p.roomAfterForecast==null?"pending":moneyCents(p.roomAfterForecast))}`}
-${p.p5Labor===undefined?"":`${kv("P5 labor in budget",moneyCents(p.p5Labor))}${kv("Additional office and fixed costs",p.overhead==null?"pending":moneyCents(p.overhead))}${kv("Forecast net",p.projectedNet==null?"pending":moneyCents(p.projectedNet))}${kv("Net margin",p.netMargin==null?"pending":p.netMargin.toFixed(2)+"%")}`}
+${kv("Contract", money(p.contractValue))}${kv("Budget", p.currentBudget > 0 ? money(p.currentBudget) : "not set")}
+${kv("Spent", money(p.actualCost))}${kv("Committed", money(p.committed))}
+${kv("Remaining", p.remainingBudget === null ? "n/a" : money(p.remainingBudget))}${kv("Budget used", p.budgetUsedPct === null ? "n/a" : p.budgetUsedPct.toFixed(0) + "%")}
+${kv("Collected", money(p.paymentsReceived))}${kv("Cust. balance", money(p.customerBalance))}
+${kv("Open invoices", money(p.outstandingInvoices))}${kv("Open bills", money(p.outstandingBills))}
+${kv("Gross margin", p.projectedMarginPct === null ? "n/a" : p.projectedMarginPct.toFixed(1) + (p.netTarget==null?"% (goal " + p.targetMarginPct + "%)":"%"))}${kv("Gross profit",p.projectedMarginPct===null?"pending":money(p.projectedGrossProfit))}
+${p.netTarget==null?"":`${kv("Internal net target",p.netTarget+"%")}${kv("Total cost limit",p.costLimit==null?"pending":money(p.costLimit))}${kv("Basis",p.targetBasis??"Internal plan")}${kv("Room after forecast",p.roomAfterForecast==null?"pending":money(p.roomAfterForecast))}`}
+${laborBreakdown(p).map(([label,value])=>kv(label,value)).join("")}
 </table>
 <div style="margin:8px 0 0;font-size:12px;color:#343934">${esc(p.healthReasons.join("; "))}</div>
 ${p.problems.map((problem) => `<div style="margin:4px 0 0;padding:6px 8px;background:#fdf6ee;font-size:12px;color:#8a4a1e"><b>Data:</b> ${esc(problem)}</div>`).join("")}
@@ -265,7 +281,7 @@ ${p.problems.map((problem) => `<div style="margin:4px 0 0;padding:6px 8px;backgr
         .slice(0, 10)
         .map(
           (u) =>
-            `<div style="${S.row}"><b>${esc(u.dueDate ?? "no date")}</b> · ${u.kind === "bill" ? "Pay" : "Expect"} <b style="${S.num}">${esc(moneyCents(u.amount))}</b>${u.counterparty ? ` - ${esc(u.counterparty)}` : ""}</div>`,
+            `<div style="${S.row}"><b>${esc(u.dueDate ?? "no date")}</b> · ${u.kind === "bill" ? "Pay" : "Expect"} <b style="${S.num}">${esc(money(u.amount))}</b>${u.counterparty ? ` - ${esc(u.counterparty)}` : ""}</div>`,
         )
         .join("")
     : `<div style="${S.row}">Nothing due in the next 14 days.</div>`;
@@ -294,7 +310,7 @@ ${report.limitations.length ? `<p style="${S.section};margin-top:20px">Data note
 <a href="${esc(baseUrl)}/admin/finance" style="display:inline-block;margin:0 8px 8px 0;padding:14px 16px;border:1px solid #383837;color:#383837;text-decoration:none;font-size:13px;font-weight:650">Attention queue</a>
 <a href="${QBO_HOME}" style="display:inline-block;margin:0 8px 8px 0;padding:14px 16px;border:1px solid #383837;color:#383837;text-decoration:none;font-size:13px;font-weight:650">QuickBooks</a>
 </div>
-<p style="margin:14px 0 0;font-size:11px;color:#555e58">${report.lastSyncAt ? `Data last synced ${esc(new Date(report.lastSyncAt).toLocaleString("en-US"))}. ` : ""}Every figure comes from synced QuickBooks data and the P5 project registry; anything that could not be computed is listed under Data notes rather than guessed.</p>
+<p style="margin:14px 0 0;font-size:11px;color:#555e58">${report.lastSyncAt ? `Data last synced ${esc(new Date(report.lastSyncAt).toLocaleString("en-US",{timeZone:"America/Boise",timeZoneName:"short"}))}. ` : ""}Every figure comes from synced QuickBooks data and the P5 project registry; anything that could not be computed is listed under Data notes rather than guessed.</p>
 `});
 
   return { subject, text, html };

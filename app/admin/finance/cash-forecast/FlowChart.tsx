@@ -24,7 +24,7 @@ export function FlowChart({rows,index,onPick,floor,through}:{rows:Day[];index:nu
   const visible=series.filter(s=>!off.includes(s.key));
   const values=rows.flatMap(r=>visible.map(s=>r[s.key]));
   const line=floor!==null&&!off.includes("cash");
-  const top=Math.max(100,...values,line?floor:0),bottom=Math.min(0,...values);
+  const top=Math.max(100,...values,...(line?rows.map(row=>row.goal??floor):[0])),bottom=Math.min(0,...values);
   const x0=width<430?58:73,right=width-16,base=width<500?194:231;
   const x=(i:number)=>rows.length===1?(right+x0)/2:x0+(right-x0)*i/(rows.length-1);
   const y=(n:number)=>base-(n-bottom)/(top-bottom)*(base-20);
@@ -45,7 +45,7 @@ export function FlowChart({rows,index,onPick,floor,through}:{rows:Day[];index:nu
           <text x={x0-7} y={y(n)+4} textAnchor="end">{short.format(n/100)}</text></g>;
       })}
       {bottom<0&&<line x1={x0} x2={right} y1={y(0)} y2={y(0)} stroke="#9c402c"/>}
-      {line&&<line x1={x0} x2={right} y1={y(floor)} y2={y(floor)} stroke="#886542" strokeWidth={1.7} strokeDasharray="6 5"/>}
+      {line&&<polyline points={rows.length===1?x0+","+y(r.goal??floor)+" "+right+","+y(r.goal??floor):rows.map((row,i)=>x(i)+","+y(row.goal??floor)).join(" ")} fill="none" stroke="#886542" strokeWidth={1.7} strokeDasharray="6 5"/>}
       {ticks.map(i=><text key={i} y={base+24} textAnchor={i===rows.length-1&&i!==0?"end":"middle"} x={x(i)}>{stamp(rows[i].date,false)}</text>)}
       <line x1={x(index)} x2={x(index)} y1="11" y2={base} stroke="#807463" strokeDasharray="3 4"/>
       {visible.map(s=><g key={s.key}>
@@ -59,6 +59,6 @@ export function FlowChart({rows,index,onPick,floor,through}:{rows:Day[];index:nu
         aria-valuetext={stamp(r.date)+", in "+money(r.incoming)+", money out "+money(r.outgoing)+", left at the end "+money(r.cash)} />
       <button aria-label="Next period" disabled={index===rows.length-1} onClick={()=>onPick(index+1)}>›</button>
     </div>
-    {line&&<small>The dashed line shows our goal of {money(floor)} for savings and taxes. The chart shows what’s left at the end. We may have less before deposits arrive.</small>}
+    {line&&<small>The dashed line shows our savings and tax goal at the end of each period. For this period it is {money(r.goal??floor)}. The chart shows what’s left at the end. We may have less before deposits arrive.</small>}
   </div>;
 }

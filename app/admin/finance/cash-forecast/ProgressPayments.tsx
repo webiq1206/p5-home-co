@@ -5,6 +5,7 @@ import {day, money, type Forecast, type Move, type Job} from "./model.ts";
 import {cashAmounts,projectCash} from "./project-cash.ts";
 import {forecastAmountBasis} from "./income.ts";
 import {stamp} from "./FlowChart.tsx";
+import {OfficeDetail} from "./OfficeDetail.tsx";
 import "./progress.css";
 
 const uncertain=new Set(["change","garage","house","lender"]);
@@ -46,7 +47,6 @@ function Amounts({rows}:{rows:Move[]}){
 function Terms({job}:{job:Job}){
  const g=job.guide;
  const advance=job.progressBasis==="advance";
- const payroll=g?.labor.reduce((n,t)=>n+t[1],0)??0;
  const initial=job.plannedReserve?.start??0;
  const credit=initial-(g?.statements.reduce((n,t)=>n+t[1]+t[2]+t[3],0)??0);
  return <div className="pp-basis">
@@ -82,8 +82,11 @@ function Terms({job}:{job:Job}){
    <p>Unused advance in QuickBooks today · {job.advanceBalance===undefined?"Check invoice lines":money(job.advanceBalance)}</p>
    <small>The credit uses the original cost plan. Recheck statements and costs before billing.</small>
   </details>}
+  <details><summary>What the job covers for P5 office work</summary>
+    <OfficeDetail job={job}/>
+    <p>Client payments include our office work. Pay leaves the bank through the company pay schedule.</p>
+  </details>
   {g&&<details><summary>What the plan assumes</summary>
-    {!!payroll&&<p>{money(payroll)} of owner time is in the job budget. Owner pay is in company costs, so it does not leave the bank twice.</p>}
     <ul>{g.notes.map(note=><li key={note}>{note}</li>)}</ul>
     {g.agreement&&<a href={"https://drive.google.com/file/d/"+g.agreement+"/view"} target="_blank" rel="noreferrer">Read the agreement</a>}
   </details>}
@@ -141,11 +144,13 @@ export function ProgressPayments({f,items,goJobs}:{f:Forecast;items:(rows:Move[]
   <small className="pp-guide">All dates are estimates until money moves. A fixed price stays the same if a payment moves. Costs are budget estimates until each item is done. Open a job for details.</small>
   {jobs.map(({job,key,name,rows:part,pending:waiting,removed:off})=>{
     const next=part.find(m=>m.amount>0);
-    const expense=part.find(m=>m.amount<0);
+    const sent=part.filter(m=>m.issuedOn||m.source==="Issued payment").reduce((n,m)=>n-m.amount,0);
+    const expense=part.find(m=>m.amount<0&&!m.issuedOn&&m.source!=="Issued payment");
     return <details key={key} className="pp-job">
      <summary><span className="pp-row">
       <span>{name}
        {next&&<small>Est. in · {stamp(next.date)} · {money(next.amount)}</small>}
+       {!!sent&&<small>Already sent · {money(sent)} awaiting QuickBooks</small>}
        {expense&&<small>Est. out · {stamp(expense.date)} · {money(-expense.amount)}</small>}
        {!part.length&&<small>No scheduled cash in this period</small>}
        {!!(waiting.length+off.length)&&<small className="pp-caution">{waiting.length+off.length} left out of this plan</small>}

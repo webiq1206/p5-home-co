@@ -1,5 +1,5 @@
 import {validDay} from "../margins/model.ts";
-import {assumptions, day, money, month, plan, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
+import {assumptions, day, goalOn, money, month, plan, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
 import {incomeFor,receiptChecks} from "./income.ts";
 import {revenueGoal} from "./insights.ts";
 import {protectedMove} from "./matching.ts";
@@ -12,14 +12,15 @@ export type Decision={
 };
 export type Horizon={
     mode:Mode; label:string; through:string; low:number; lowDate:string; close:number;
-    gap:number; baselineLow:number; net:number; incoming:number; outgoing:number;
+    gap:number; gapDate:string; gapGoal:number; headroom:number; firstShort?:string;
+    baselineLow:number; net:number; incoming:number; outgoing:number;
 };
 export type Advice={
     kind:Decision["kind"]; title:string; recommendation:string; provisional:boolean;
     warnings:string[]; calculations:string[]; actions:string[];
     horizons:Horizon[]; history:{month:string;overhead:number}[];
     deadlines:{date:string;label:string;amount:number;kind:string}[];
-    targets:{safeSpend:number|null;reserve:number;monthlyBurn:number;breakEven:number|null;additionalSales:number|null;margin:number|null};
+    targets:{safeSpend:number|null;reserve:number;protectedNow:number;monthlyBurn:number;breakEven:number|null;additionalSales:number|null;margin:number|null};
 };
 const titles:Record<Decision["kind"],string>={
     priorities:"What to address first",hire:"Can we afford this hire?",delay:"Slower customer payments",
@@ -85,7 +86,8 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     if(scenario)warn("This is a what-if plan. Compare the changes with our regular plan.");
     const reserve=!problem&&kind==="reserve"?
         duration?Math.ceil(parameters.burn*12*duration/365):input.amount??parameters.reserve:parameters.reserve;
-    const floor=reserve+d.tax;
+    const protectedNow=d.tax+(d.reserveBuild?.protected??0);
+    const floor=Math.max(reserve+d.tax,protectedNow);
     if(reserve<parameters.reserve)warn("Saving less leaves us less room for surprises. Check our savings goal.");
     const annual=!problem&&kind==="hire"?Math.round(amount*(1+burden/100)):0;
     const annualShare=(n:number)=>Math.round(n*annual/12);
@@ -149,18 +151,29 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         // Use the planner's existing timing, including scenario edits and
         // earlier/later receipts. Pay out before same-day deposits clear.
         let cash=d.bank,low=cash,lowDate=today,baselineLow=cash,incoming=0,outgoing=0;
+        // The smallest bank balance and the biggest savings gap may be on
+        // different days. Savings stay in cash. They are never a cash payment.
+        let headroom=Infinity,gapDate="",gapGoal=0,firstShort:string|undefined;
         for(const row of f.days){
             const delta=adjustments.get(row.date);
             const paid=row.outgoing+(delta?.outgoing??0),received=row.incoming+(delta?.incoming??0);
             const trough=cash-paid;
-            if(trough<floor&&!breaches.has(mode))breaches.set(mode,row.date);
+            const target=Math.max(protectedNow,goalOn(d,reserve,row.date));
+            if(trough<target&&!breaches.has(mode))breaches.set(mode,row.date);
+            if(trough<0&&!firstShort)firstShort=row.date;
+            if(trough-target<headroom){
+                headroom=trough-target;
+                gapDate=headroom<0?row.date:"";
+                gapGoal=headroom<0?target:0;
+            }
             if(trough<low){low=trough;lowDate=row.date}
             baselineLow=Math.min(baselineLow,row.low);
             cash=trough+received;
             incoming+=received;
             outgoing+=paid;
             for(const [label,through] of windows)if(row.date===through)
-                horizons.push({mode,label,through,low,lowDate,baselineLow,net:incoming-outgoing,close:cash,gap:Math.max(0,floor-low),incoming,outgoing});
+                horizons.push({mode,label,through,low,lowDate,baselineLow,net:incoming-outgoing,close:cash,
+                    gap:Math.max(0,-headroom),gapDate,gapGoal,headroom,firstShort,incoming,outgoing});
         }
     }
 
@@ -207,7 +220,8 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
             if(beyond)calculations.push(fmt(beyond)+" in payments would arrive beyond the end of this forecast.");
             actions.push("Confirm the work and inspection milestones that release the next payments.");
         }else if(kind==="reserve"){
-            calculations.push((duration?"We used a year of regular costs divided by 365, then multiplied by "+duration+" days. ":"")+"Our goal is "+fmt(reserve)+" in savings plus "+fmt(d.tax)+" for taxes, or "+fmt(floor)+" in all. This keeps money in the bank.");
+            calculations.push((duration?"We used a year of regular costs divided by 365, then multiplied by "+duration+" days. ":"")+"Our goal is "+fmt(floor-d.tax)+" in savings plus "+fmt(d.tax)+" for taxes, or "+fmt(floor)+" in all."+
+                (floor>reserve+d.tax?" We keep all existing savings even if the new goal is smaller.":""));
         }else if((kind==="spend"||kind==="distribute")&&amount){
             calculations.push("One "+(kind==="spend"?"purchase":"owner distribution")+" of "+fmt(amount)+" on "+start+". This affects cash only. No tax or expense classification is assumed.");
         }
@@ -220,9 +234,13 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         calculations.push("Planning assumption for 90 days of bills is "+fmt(suggested)+" before tax, using "+
             (recent.length?"the higher of "+fmt(monthlyBurn)+" in planned monthly costs and "+fmt(average)+" in average monthly costs for "+recent.length+" completed months.":fmt(monthlyBurn)+" monthly operating costs. No completed months were available.")+
             " Tax funds of "+fmt(d.tax)+" stay separate.");
-        if(suggested>reserve)actions.push("Test adding "+fmt(suggested-reserve)+" to savings before taking more money out for owners.");
+        if(suggested>floor-d.tax)actions.push("When bills are covered, test a longer-term savings goal of "+fmt(suggested)+" before taking extra owner draws.");
     }
-    calculations.push("We start with "+fmt(d.bank)+" in the bank. We aim to keep "+fmt(floor)+" for savings and taxes. Each day we count bills before deposits.");
+    calculations.push("We start with "+fmt(d.bank)+" in the bank. Each day we count bills before deposits.");
+    if(d.reserveBuild){
+        calculations.push("Protect "+fmt(d.reserveBuild.protected)+" already saved and "+fmt(d.tax)+" for taxes today. "+
+            "The monthly savings goals rise toward "+fmt(floor-d.tax)+" by "+d.reserveBuild.finish+". Only add savings when bills are covered. This does not move money or add an expense.");
+    }else calculations.push("We aim to keep "+fmt(floor)+" for savings and taxes.");
     if(d.held)calculations.push(fmt(d.held)+" of the bank balance is set aside for customers. We leave it out of what we can spend.");
     const tightest=(h:Horizon)=>h.low<0?"we’d be short by "+fmt(-h.low)+" on "+h.lowDate:"we’d have as little as "+fmt(h.low)+" left on "+h.lowDate;
     calculations.push("In the next 90 days, "+tightest(near)+". If things go worse over 24 months, "+tightest(stress)+".");
@@ -266,28 +284,37 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     if(d.overdue)actions.push("Follow up on "+fmt(d.overdue)+" of overdue invoices. Confirm when funds will clear.");
     if(expected.pending.length)actions.push("Resolve "+expected.pending.length+" undated or potentially duplicated entries before relying on future receipts.");
     const breach=[breaches.get("Expected"),breaches.get("Conservative")].filter(Boolean).sort()[0];
-    if(breach)actions.unshift("Check customer payments or put off extra spending "+(breach===today?"today":"before "+breach)+". That’s when we might start using money set aside for savings and taxes.");
+    if(breach)actions.unshift("Check customer payments and extra spending "+(breach===today?"today":"before "+breach)+
+        (d.reserveBuild?". We may fall behind on savings. Cover bills and keep taxes and existing savings protected first.":". That’s when we might start using money set aside for savings and taxes."));
+    if(d.reserveBuild&&full.firstShort)actions.unshift("Confirm deposits and payment dates "+(full.firstShort===today?"today":"before "+full.firstShort)+". We could run out of cash for bills even if we pause new savings.");
     if(!actions.length)actions.push("Check the bank against our next payday, job bills and customer payments.");
     const firstMonth=horizons.find(h=>h.mode==="Expected"&&h.label==="30 days")!;
     const baseDue=expected.days.slice(0,30).reduce((n,row)=>n+row.outgoing,0);
     const extraDue=Math.max(0,firstMonth.outgoing-baseDue);
-    const nowAvailable=expected.free+expected.floor-floor-extraDue;
+    // A phased plan's free balance already protects funded savings and tax.
+    // A larger future goal cannot release more spending money today.
+    const nowAvailable=expected.free+(d.reserveBuild?0:expected.floor-floor)-extraDue;
     if(extraDue>0&&nowAvailable<0)warn("This would use cash reserved for taxes, project advances or upcoming payments.");
     const provisional=checks.size>0;
-    const immediate=Math.min(nowAvailable,full.low-floor,stress.low-floor);
+    const immediate=Math.min(nowAvailable,full.headroom,stress.headroom);
     const safeSpend=provisional?null:Math.max(0,immediate);
     if((kind==="spend"||kind==="distribute")&&safeSpend!==null)
-        calculations.push("We check what’s free to spend today. Then we check what stays above our goal over 24 months, even if things go worse. We use the smaller amount.");
+        calculations.push("We check what’s free to spend today. Then we check how much stays above each day’s goal over 24 months, even if things go worse. We use the smaller amount.");
+    const savingsRisk=(h:Horizon)=>h.low<protectedNow?
+        "We could use "+fmt(protectedNow-h.low)+" of the money held for taxes and existing savings on "+h.lowDate+". Put extra spending on hold.":
+        "Scheduled bills are covered, but we could be "+fmt(h.gap)+" below the "+fmt(h.gapGoal)+" savings and tax goal on "+h.gapDate+". "+
+        (d.reserveBuild?"Save less that month and check again when deposits clear.":"Hold off on extra spending.");
     const recommendation=problem||(
+        full.low<0?"Hold off on extra spending. For scheduled bills over the next 24 months, "+tightest(full)+" before deposits.":
         incomplete?"Wait before committing extra money. Check the payments and job costs in Income. These cash figures are estimates.":
-        full.low<0?"Hold off on extra spending. Over the next 24 months, "+tightest(full)+" before deposits.":
-        full.gap>0?"We could pay the bills in this plan but fall "+fmt(full.gap)+" below our savings and tax goal on "+full.lowDate+". Hold off on extra spending.":
+        full.low<protectedNow?savingsRisk(full):
         stress.low<0?"Keep money available. If things go worse, "+tightest(stress)+" before deposits.":
-        stress.gap>0?"Keep money available. If things go worse, we’d fall "+fmt(stress.gap)+" below our savings and tax goal on "+stress.lowDate+".":
+        full.gap>0?savingsRisk(full):
+        stress.gap>0?"Check the downside plan. "+savingsRisk(stress):
         provisional?"Check the missing items before you count on these numbers.":
         safeSpend===0?"Keep this money for bills, taxes and savings.":
         "This plan meets our savings and tax goal. Check when bills are due before spending more.");
     return {kind,title:titles[kind],recommendation,provisional,warnings:[...checks],calculations,actions,horizons,history,deadlines,
-        targets:{safeSpend,reserve:floor,monthlyBurn,breakEven:goal?.breakEven??null,additionalSales,margin}};
+        targets:{safeSpend,reserve:floor,protectedNow,monthlyBurn,breakEven:goal?.breakEven??null,additionalSales,margin}};
 }
 function sumDue(rows:{amount:number}[]){return rows.reduce((total,m)=>total+m.amount,0)}

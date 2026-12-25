@@ -61,7 +61,8 @@ export function AdvisorPanel({d,book,scenario,provisional}:{d:Snapshot;book:Book
   </div>
   {!last?.clarify&&<>
    <div className="fl-stats">
-    <Stat title="Savings and tax goal" n={result.targets.reserve}/>
+    <Stat title={d.reserveBuild?"Savings and taxes by "+stamp(d.reserveBuild.finish):"Savings and tax goal"} n={result.targets.reserve}
+     note={d.reserveBuild?money(result.targets.protectedNow)+" protected today":undefined}/>
     <Stat title="Extra we can spend" n={blocked?null:result.targets.safeSpend} note={blocked?"Checks pending":"Even if things go worse"}/>
     <Stat title="Yearly sales to cover costs" n={blocked?null:result.targets.breakEven}/>
     <Stat title="Extra yearly sales needed" n={blocked?null:result.targets.additionalSales} note={blocked?"Checks pending":decision.amount&&["profit","revenue"].includes(decision.kind)?"For the requested target":"To keep $18 of each $100"}/>
@@ -69,10 +70,15 @@ export function AdvisorPanel({d,book,scenario,provisional}:{d:Snapshot;book:Book
    <h3>What to do now</h3>
    <ol>{result.actions.map((s,i)=><li key={i}>{dates(s)}</li>)}</ol>
    <label>Compare through<select value={horizon} onChange={e=>choose(e.target.value)}>{["30 days","90 days","365 days","24 months"].map(n=><option key={n}>{n}</option>)}</select></label>
+   {d.reserveBuild&&<p>Pay bills first. Keep existing savings and taxes set aside. Build savings a little each month as cash allows. A missed savings goal alone does not mean bills will go unpaid.</p>}
    <div className="fa-cases">{result.horizons.filter(r=>r.label===horizon).map(r=><div key={r.mode}>
      <b>{labels[r.mode]}</b><small>Before this change · {least(r.baselineLow)}</small>
-     <strong className={r.gap?"cp-bad":""}>{least(r.low)}</strong><small>Before deposits on {stamp(r.lowDate)}</small>
-     <small>{r.gap?money(r.gap)+" below our savings and tax goal":blocked?"Check amounts and dates":"Meets our savings and tax goal"}</small><small>Money in · {money(r.incoming)}</small><small>Money out · {money(r.outgoing)}</small>
+     <strong className={r.low<result.targets.protectedNow?"cp-bad":""}>{least(r.low)}</strong><small>Before deposits on {stamp(r.lowDate)}</small>
+     {r.firstShort?<small>First day we may be short on bills · {stamp(r.firstShort)}</small>:
+      r.low<result.targets.protectedNow&&<small>May use {money(result.targets.protectedNow-r.low)} set aside for taxes and savings.</small>}
+     <small>{r.gap?money(r.gap)+" below the "+money(r.gapGoal)+" savings and tax goal on "+stamp(r.gapDate)+".":blocked?"Check amounts and dates":"Meets each day’s savings and tax goal."}</small>
+     {r.firstShort&&<small>The goal already accounts for bills. Do not add the two amounts.</small>}
+     <small>Money in · {money(r.incoming)}</small><small>Money out · {money(r.outgoing)}</small>
      <small>Left at the end · {money(r.close)}</small></div>)}</div>
    <small>We count bills before deposits. If things go worse, payments come {book.rules.late} days later and costs that can change go up {book.rules.overrun}%. If things go better, some payments come {book.rules.early} days early and those costs drop {book.rules.savings}%. The actual results could fall outside this range.</small>
    <details className="cp-detail" open={!!last}><summary>How we got these numbers</summary>

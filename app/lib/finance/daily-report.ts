@@ -15,8 +15,9 @@
  * pure and unit-tested.
  */
 
+import { validOffice, officeTotal, rateFor, totalHours, type OfficePlan } from "./office-budget.ts";
 import { query, queryOne } from "../db.ts";
-import { marginHealth } from "./engines.ts";
+import { marginHealth, roundMoney } from "./engines.ts";
 import { isQboConnected } from "./qbo/oauth.ts";
 import { classifyInflows, openBills, openInvoices, cashPosition } from "./reporting.ts";
 import { buildMoneyRun } from "./money-run.ts";
@@ -57,7 +58,10 @@ export type ProjectCard = {
   outstandingBills: number;     // open AP on the project
   projectedGrossProfit: number;
   projectedMarginPct: number | null;
-  p5Labor?:number;
+  p5Labor?:number; // Legacy snapshots included field work.
+  officeWork?:{management:number;admin:number;accounting:number;hours:number;rate:number;total:number;draft:boolean};
+  officeInBudget?:number|null;
+  otherLabor?:number|null;
   overhead?:number|null;
   netTarget?:number; costLimit?:number|null; roomAfterForecast?:number|null; targetBasis?:string; excess?:number|null;
   projectedNet?:number|null;
@@ -309,6 +313,26 @@ async function recentTxns(sinceDays: number, today: Date): Promise<ReportTxn[]> 
   }));
 }
 
+// Office credit is the part already inside direct costs. The rest of the
+// labor tags may include field crews. Never add those amounts to owner pay.
+export function dailyLabor(officeCredit:number|null, labor:{amount:number;covered:number}, plan?:OfficePlan|null) {
+  return {
+    officeWork:validOffice(plan) ? {
+      management:plan.management,admin:plan.admin,accounting:plan.accounting,
+      hours:totalHours(plan),rate:rateFor(plan),total:officeTotal(plan),draft:plan.draft
+    } : undefined,
+    officeInBudget:officeCredit,
+    otherLabor:officeCredit===null ? null :
+      roundMoney(Math.max(0,labor.amount-Math.min(officeCredit,labor.covered)))
+  };
+}
+
+export function snapshotCurrent(connected:boolean,last:Date|null,status:string|null,today:Date) {
+  if (!connected || !last || status!=="succeeded") return false;
+  const age=today.getTime()-last.getTime();
+  return age>=0 && age<36*3600000;
+}
+
 async function projectCards(settings:FinanceSettings, limitations:string[], synced=true): Promise<ProjectCard[]> {
   const {loadPortfolio}=await import("./dashboard.ts");
   const projects=(await loadPortfolio(settings)).filter(p=>["Active","Ready to Start","On Hold","Substantial Completion","Closeout"].includes(p.head.status));
@@ -325,7 +349,10 @@ async function projectCards(settings:FinanceSettings, limitations:string[], sync
     if(!v.plan && budget)issues.push("Review the three office hour estimates and included payroll on Costs.");
     if(v.labor.review)issues.push("Review P5 labor against posted costs.");
     if(v.unassigned.length)issues.push("Review unmatched costs in P5.");
-    const ready=!!h.qboCustomerId && synced && budget && r.revisedContract>0;
+    const conflict=!!v.books?.complete && v.books.budget!==Math.round(r.revisedBudget*100);
+    if(conflict)issues.push("Compare the QuickBooks and P5 cost budgets before using this margin.");
+    const ready=!!h.qboCustomerId && synced && budget && !conflict && !v.target?.conflict &&
+      r.revisedContract>0 && v.target?.basis==="Net contract";
     const net=ready && v.plan ? r.projectedNetProfit : null;
     const netMargin=net===null ? null : Math.round(net*10000/r.revisedContract)/100;
     const base={
@@ -348,7 +375,8 @@ async function projectCards(settings:FinanceSettings, limitations:string[], sync
       budgetUsedPct:budget?((r.actualCost+r.committed)/r.revisedBudget)*100:null,
       invoiced:r.invoiced,paymentsReceived:r.collected,customerBalance:r.remainingToCollect,
       outstandingInvoices:r.outstanding,outstandingBills:r.unpaidCost,
-      ...base,health,healthReasons,problems:issues,p5Labor:v.labor.amount,
+      ...base,health,healthReasons,problems:issues,
+      ...dailyLabor(net===null ? null : v.allocation?.credit??null,v.labor,h.office),
       netTarget,costLimit:v.target?.limit,roomAfterForecast:v.target?.variance,targetBasis:v.target?.basis,excess:v.target?.excess,
       overhead:net===null?null:r.companyCost,projectedNet:net,netMargin
     };
@@ -363,9 +391,12 @@ export async function assembleDailyReport(
   const limitations: string[] = [];
 
   const qboConnected = await isQboConnected().catch(() => false);
-  const lastSync = await queryOne<{ finished_at: Date | null }>(
-    `SELECT finished_at FROM qbo_sync_run WHERE status = 'succeeded'
-     ORDER BY finished_at DESC NULLS LAST LIMIT 1`,
+  // The scheduler captures today before it runs the sync. Compare the
+  // completed sync to the database clock at read time, not the job start.
+  const lastSync = await queryOne<{ finished_at: Date | null; latest_status: string | null; observed_at: Date }>(
+    `SELECT now() AS observed_at, max(finished_at) FILTER (WHERE status='succeeded') AS finished_at,
+       (SELECT status FROM qbo_sync_run ORDER BY started_at DESC, id DESC LIMIT 1) AS latest_status
+     FROM qbo_sync_run`,
   ).catch(() => null);
   const lastSyncAt = lastSync?.finished_at
     ? new Date(lastSync.finished_at).toISOString()
@@ -405,11 +436,12 @@ export async function assembleDailyReport(
     })),
   };
 
-  const synced = lastSyncAt !== null;
+  const synced = snapshotCurrent(qboConnected,lastSync?.finished_at??null,lastSync?.latest_status??null,lastSync?.observed_at??today);
   if (!qboConnected) {
     limitations.push("QuickBooks is not connected - no financial figures are available.");
   } else if (!synced) {
-    limitations.push("QuickBooks has not completed a sync yet - figures will appear after the first sync.");
+    limitations.push(lastSyncAt ? "QuickBooks refresh is incomplete or over 36 hours old. Refresh before using these figures." :
+      "QuickBooks has not completed a sync yet. Figures will appear after the first sync.");
   }
 
   let company: CompanySnapshot | null = null;
@@ -448,7 +480,7 @@ export async function assembleDailyReport(
         taxReserve: cash.taxReserve,
         operatingReserve: cash.operatingReserve,
         undeposited: cash.undeposited,
-        total: cash.operating + cash.taxReserve + cash.operatingReserve + cash.undeposited,
+        total: roundMoney(cash.operating + cash.taxReserve + cash.operatingReserve),
       },
       safeCash: run.safeCash.safeCashAvailable,
       safeCashProvisional: run.safeCash.provisional,
@@ -505,7 +537,7 @@ export async function assembleDailyReport(
 
   return {
     coversDate,
-    generatedAt: today.toISOString(),
+    generatedAt: (lastSync?.observed_at??today).toISOString(),
     qboConnected,
     lastSyncAt,
     company,

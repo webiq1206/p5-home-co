@@ -244,3 +244,29 @@ test("html escapes counterparty names", () => {
   );
   assert.ok(!msg.html.includes("<script>alert"));
 });
+
+test("daily report shows bank balances to cents and excludes pending deposits in old and new snapshots",()=>{
+  const r=report();
+  r.company!.cash={operating:1000.28,taxReserve:120.30,operatingReserve:20.05,undeposited:400,total:1540.63};
+  for(const stored of [1540.63,1140.63]){
+    r.company!.cash.total=stored;
+    const message=renderDailyReport(r,[],"https://example.org");
+    for(const body of [message.text,message.html]){
+      assert.match(body,/Bank balance in QuickBooks/);
+      assert.match(body,/\$1,140.63/);
+      assert.doesNotMatch(body,/\$1,540.63/);
+      assert.match(body,/Awaiting deposit/);
+      assert.match(body,/\$400.00/);
+    }
+  }
+});
+
+test("an outdated snapshot cannot claim all clear or display a current bank balance",()=>{
+  const value=report({company:null});
+  const m=renderDailyReport(value,[],"https://example.org");
+  assert.match(m.subject,/refresh QuickBooks/);
+  for(const body of [m.text,m.html]){
+    assert.match(body,/outdated or incomplete/);
+    assert.doesNotMatch(body,/All clear|Bank balance in QuickBooks/);
+  }
+});

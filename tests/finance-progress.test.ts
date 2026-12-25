@@ -138,7 +138,74 @@ test("a reported payment still waiting for the bank never hides a separate new c
  const r:typeof row={...row,issued:[today,"Vendor",15000],spent:25000};
  const s={...snap,jobs:[{...job,actual:15000}]};
  const open=run(s,r);
- assert.equal(cashAmounts(open.events).outgoing,45000);
+ assert.equal(cashAmounts(open.events).outgoing,60000);
+ assert.equal(open.plannedHolds,15000);
+ const reserved=open.events.find(e=>e.source==="Issued payment")!;
+ assert.equal(reserved.amount,-15000);
+ const b=defaults();
+ b.base.changes.push({id:reserved.id,skip:true,date:"2031-04-15",amount:-123});
+ const changed=plan(progressSnapshot(s,{asOf:today,jobs:[r]}),b,"Expected");
+ assert.deepEqual(changed.events.find(e=>e.id===reserved.id),reserved);
+ assert.ok(changed.errors.some(e=>e.includes("already sent")));
+ const other={...invoice,kind:"Purchase",party:"Other Vendor",amount:-15000};
+ assert.equal(run({...s,actuals:[other]},r).plannedHolds,15000);
+ assert.equal(run({...s,actuals:[{...other,party:"Vendor LLC",job:2}]},r).plannedHolds,15000);
+ const booked=run({...s,bank:s.bank-15000,jobs:[{...job,actual:30000}],actuals:[{...other,kind:"BillPayment",party:"Vendor LLC"}]},r);
+ assert.equal(booked.cash,open.cash);
+ assert.equal(booked.plannedHolds,0);
+ const billed=run({...s,ap:15000,jobs:[{...job,actual:30000}],moves:[{...other,kind:"Bill",party:"Vendor LLC"}]},r);
+ assert.equal(billed.plannedHolds,0);
+ assert.equal(billed.cash,open.cash);
+ assert.equal(billed.free,open.free);
  const posted=run({...s,jobs:[{...job,actual:30000}],actuals:[{...invoice,kind:"Purchase",party:"Vendor",amount:-15000}]},r);
  assert.equal(cashAmounts(posted.events).outgoing,45000);
+});
+
+import {cashBridge} from "../app/admin/finance/cash-forecast/cash-bridge.ts";
+test("the full year cash summary reconciles to daily cash and separates issued amounts from future bills",()=>{
+ const r:typeof row={...row,issued:[today,"Vendor",15000],spent:25000};
+ const positions:Move[]=[
+  {id:"card",date:today,job:0,source:"Reserve hold",estimated:false,label:"Card",kind:"Card payment",amount:-9000},
+  {id:"income",date:"2032-02-29",job:0,source:"Registry",estimated:true,label:"Income",kind:"Other income",amount:1250},
+  {id:"outside",date:"2032-03-01",job:0,source:"Registry",estimated:true,label:"Next year",kind:"Other income",amount:1260}
+ ];
+ const f=run({...snap,moves:positions,cards:9000,ownerDraw:{date:today,total:10000,remaining:5000,cleared:5000}},r);
+ const x=cashBridge(f);
+ assert.equal(x.matches,true);
+ assert.equal(x.through,"2032-02-29");
+ assert.equal(x.change,70000-50000-15000-5000-9000+1250);
+ assert.equal(x.ending,snap.bank+x.change);
+ for(const line of x.lines)assert.equal(line.reasons.reduce((s,t)=>s+t[1],0),line.amount);
+ assert.deepEqual(x.lines.map(l=>l.amount),[-15000,-5000,70000,1250,-50000,-9000]);
+ assert.equal(cashBridge({...f,events:f.events.slice(1)}).matches,false);
+});
+
+test("a matched payable is reserved now even if due much later and an unassigned match blocks reliance",()=>{
+ const r:typeof row={...row,issued:[today,"Vendor",15000],spent:15000};
+ const payment={...invoice,kind:"Bill",id:"Bill:1",date:"2031-06-30",invoiceOn:"2031-02-28",amount:-15000,party:"Vendor LLC"};
+ const d=progressSnapshot({...snap,ap:15000,moves:[payment],jobs:[{...job,actual:15000}]},{asOf:today,jobs:[r]});
+ const book=defaults();
+ book.base.changes=[{id:payment.id,skip:true,date:"2031-04-01"}];
+ const f=plan(d,book,"Expected");
+ assert.equal(f.days[0].outgoing,15000);
+ assert.equal(f.plannedHolds,0);
+ assert.equal(f.events.filter(m=>m.issuedOn).length,1);
+ assert.equal(f.safe,0);
+ assert.equal(payment.date,"2031-06-30");
+ const pending=run({...snap,actuals:[{...payment,kind:"Purchase",job:0,date:today}]},r);
+ assert.equal(pending.incompleteReceipts,true);
+ assert.equal(pending.plannedHolds,15000);
+});
+
+test("a posted payment already in total spend does not absorb another line's costs",()=>{
+ const r:typeof row={...row,issued:[today,"Vendor",15000],spent:15000,
+  lines:[["03",24000,20000,0,[0],"91","2"],["03",36000,30000,0,[1],"91","3"]]};
+ const costLines=[
+  {division:"03",price:24000,budget:20000,actual:15000,committed:0,complete:false,documentKeys:["Purchase:10"]},
+  {division:"03",price:36000,budget:30000,actual:5000,committed:0,complete:false}];
+ const f=run({...snap,actuals:[{...invoice,id:"Purchase:10",amount:-15000,kind:"Purchase",party:"Vendor LLC"}],
+  jobs:[{...job,actual:20000,costLines}]},r);
+ assert.equal(f.events.find(m=>m.label==="Part 1")?.amount,-20000);
+ assert.equal(f.events.find(m=>m.label==="Part 2")?.amount,-25000);
+ assert.equal(f.jobs[0].costLines![0].actual,15000);
 });

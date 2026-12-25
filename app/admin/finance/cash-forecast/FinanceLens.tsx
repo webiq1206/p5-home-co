@@ -107,12 +107,12 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
     <div className="fl-stats fl-head">
      <Stat title="Money in" n={view.incoming}/><Stat title="Money out" n={view.outgoing}/><Stat title="Money in minus out" n={view.net}/><Stat title="Left at the end" n={view.close}/>
     </div>
-    <button className={"fl-low "+(view.low.low<(sheet?0:f.floor)?"fl-risk":"")} onClick={()=>select(lowIndex)}>
+    <button className={"fl-low "+(view.low.low<(sheet?0:view.low.goal??f.floor)?"fl-risk":"")} onClick={()=>select(lowIndex)}>
      <span>{view.low.low<0?"Most extra cash we may need":"Least money we may have"} · {stamp(view.low.date)}</span><strong>{money(Math.abs(view.low.low))} ›</strong>
     </button>
     <small>We count bills before deposits each day. {firstShort?
       "We may first run short on "+stamp(firstShort.date)+". We’d need "+money(-firstShort.low)+" more that day to cover bills.":
-      !sheet&&view.low.low<f.floor?"We may still cover bills, but we’d fall "+money(f.floor-view.low.low)+" below our savings and tax goal.":
+      !sheet&&view.low.low<(view.low.goal??f.floor)?"We may still cover bills, but we’d fall "+money((view.low.goal??f.floor)-view.low.low)+" below our savings and tax goal.":
       provisional||sheet?"Check all costs and dates before you count on this money.":"This plan covers the bills shown."}</small>
     <FlowChart rows={view.rows} index={index} onPick={select} through={view.through} floor={sheet?null:f.floor}/>
     <div className="fl-focus">

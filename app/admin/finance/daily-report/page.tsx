@@ -14,6 +14,7 @@ import {
   type ProjectCard,
 } from "../../../lib/finance/daily-report.ts";
 import { money } from "../queries.ts";
+import { bankTotal, laborBreakdown } from "../../../lib/finance/daily-report-render.ts";
 import { generateAndSendNow } from "./actions.ts";
 
 export const dynamic = "force-dynamic";
@@ -142,7 +143,7 @@ export default async function DailyReportPage() {
           <div className="fin-section">
             <h2>Needs your attention</h2>
             {(report.attention?.items ?? []).length === 0 ? (
-              <p className="lead-ok">No significant financial issues requiring attention.</p>
+              <p className="lead-note">{report.company ? "No open alerts in the queue." : "Refresh QuickBooks to check your balances."}</p>
             ) : (
               <div className="admin-cards">
                 {(report.attention?.items ?? []).map((item, i) => (
@@ -191,14 +192,15 @@ export default async function DailyReportPage() {
               <h2>Company snapshot</h2>
               <div className="fin-hero">
                 <div className="admin-stat">
-                  <b>{money(report.company.cash.total)}</b>
-                  <span>Cash</span>
+                  <b>{money(bankTotal(report.company.cash))}</b>
+                  <span>Bank balance in QuickBooks</span>
+                  <small>Awaiting deposit separately {money(report.company.cash.undeposited)}</small>
                 </div>
                 <div
                   className={`admin-stat${report.company.safeCashProvisional ? " fin-provisional" : ""}${report.company.safeCash < 0 ? " fin-negative" : ""}`}
                 >
                   <b>{money(report.company.safeCash)}</b>
-                  <span>Safe cash{report.company.safeCashProvisional ? " (prov.)" : ""}</span>
+                  <span>Cash estimate{report.company.safeCashProvisional ? " (prov.)" : ""}</span>
                 </div>
                 <div className="admin-stat">
                   <b>{money(report.company.ar.total)}</b>
@@ -335,15 +337,15 @@ export default async function DailyReportPage() {
                         {money(p.outstandingBills)}
                       </div>
                       <div>
-                        <b>Projected margin</b>
-                        {p.projectedMarginPct === null
-                          ? "n/a"
-                          : `${p.projectedMarginPct.toFixed(1)}% (goal ${p.targetMarginPct}%)`}
+                        <b>Projected gross margin</b>
+                        {p.projectedMarginPct === null ? "pending" : p.projectedMarginPct.toFixed(1)+"%"}
                       </div>
                       <div>
-                        <b>Projected profit</b>
-                        {money(p.projectedGrossProfit)}
+                        <b>Projected gross profit</b>
+                        {p.projectedMarginPct === null ? "pending" : money(p.projectedGrossProfit)}
                       </div>
+                      {p.netTarget!=null && <div><b>Net margin goal</b>{p.netTarget}%</div>}
+                      {laborBreakdown(p).map(([label,value])=><div key={label}><b>{label}</b>{value}</div>)}
                     </div>
                     <p className="lead-why" style={{ marginTop: 12 }}>
                       {(p.healthReasons ?? []).join("; ")}

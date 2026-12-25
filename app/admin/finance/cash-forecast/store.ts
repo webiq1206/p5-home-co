@@ -21,7 +21,7 @@ const scenario=z.strictObject({id,name,
   excludeKinds:z.array(z.string().trim().min(1).max(80)).max(80).optional(),
   dates:z.array(z.strictObject({job:project.positive(),start:date,finish:date}).refine(v=>v.finish>=v.start)).max(250).optional(),
   trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean(),amount:z.number().int().min(-100_000_000_000).max(100_000_000_000).refine(v=>v!==0).optional()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
-const rules=z.strictObject({reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
+const rules=z.strictObject({stretch:cash.nullable().optional(),reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
 export const budgetSchema=z.strictObject({
   annualFuel:cash.optional(),payFrequency:z.enum(["Weekly","Monthly","Semimonthly"]).optional(),
   start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,

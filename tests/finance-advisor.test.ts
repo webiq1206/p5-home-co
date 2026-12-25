@@ -166,3 +166,61 @@ test("priority actions identify the first reserve breach and the largest actual 
     assert.match(advice.actions[0],/2027-01-02/);
     assert.ok(advice.actions.some(a=>a.includes("Advertising")&&a.includes("$20.00")));
 });
+
+const phased:Snapshot={...snap,bank:90000,operating:90000,burn:0,reserve:1200000,
+    reserveBuild:{start:"2026-12-23",finish:"2027-12-23",protected:25000},
+    moves:[{...invoice,id:"funds",kind:"Financing",amount:60000}]};
+
+test("a phased goal uses each day's balance, with separate dates for the bank low and largest savings gap",()=>{
+    const advice=analyzeDecision(phased,book,undefined,{kind:"reserve"});
+    const initial=windowFor(advice,"30 days"), spring=windowFor(advice,"90 days"), year=windowFor(advice,"365 days");
+    assert.equal(advice.targets.protectedNow,35000);
+    assert.equal(advice.targets.reserve,1210000);
+    assert.equal(initial.low,90000);
+    assert.equal(initial.headroom,40000);
+    assert.equal(initial.gap,0);
+    assert.equal(initial.gapDate,"");
+    assert.equal(spring.lowDate,today);
+    assert.equal(spring.gapDate,"2027-03-23");
+    assert.equal(spring.gapGoal,310000);
+    assert.equal(spring.gap,160000);
+    assert.equal(year.gapDate,"2027-12-23");
+    assert.equal(year.gap,1060000);
+    assert.equal(year.firstShort,undefined);
+    assert.match(advice.recommendation,/Scheduled bills are covered.*2027-12-23/);
+    assert.match(advice.actions[0],/2027-02-23/);
+    for(const mode of ["Expected","Conservative","Optimistic"] as const){
+        const f=plan(phased,book,mode);
+        const full=windowFor(advice,"24 months",mode);
+        assert.equal(full.gap,f.gap);
+        assert.equal(full.close,f.cash);
+        assert.equal(full.outgoing,0);
+    }
+});
+
+test("a missed bill is identified separately even if the largest savings gap is months later",()=>{
+    const data={...phased,moves:[{...bill,date:"2027-01-02",amount:-100000},{...phased.moves[0],date:"2027-01-02"}]};
+    const advice=analyzeDecision(data,book,undefined,{kind:"priorities"});
+    const full=windowFor(advice,"24 months");
+    assert.equal(full.low,-10000);
+    assert.equal(full.firstShort,"2027-01-02");
+    assert.equal(full.gapDate,"2027-12-23");
+    assert.equal(full.gap,1160000);
+    assert.match(advice.actions[0],/2027-01-02.*pause new savings/);
+    assert.match(advice.recommendation,/short by \$100.00 on 2027-01-02/);
+});
+
+test("a future goal cannot release funded savings, taxes or client funds for spending today",()=>{
+    const data={...phased,burn:10000,held:20000,overhead:[{kind:"Owner pay",amount:9000},{kind:"Payroll tax",amount:1000}],
+        moves:[{...phased.moves[0],amount:3000000}]};
+    const base=analyzeDecision(data,book,undefined,{kind:"spend"});
+    assert.equal(base.targets.safeSpend,35000);
+    const higher=analyzeDecision(data,book,undefined,{kind:"reserve",amount:1800000});
+    assert.equal(higher.targets.safeSpend,35000);
+    const lower=analyzeDecision(data,book,undefined,{kind:"reserve",amount:1000});
+    assert.equal(lower.targets.reserve,35000);
+    assert.equal(lower.targets.safeSpend,null);
+    const cost=analyzeDecision(data,book,undefined,{kind:"spend",amount:10000});
+    assert.equal(cost.targets.safeSpend,25000);
+    assert.equal(windowFor(higher,"24 months").close,windowFor(base,"24 months").close);
+});

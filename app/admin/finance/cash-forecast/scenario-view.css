@@ -27,3 +27,18 @@
 .cp .sv-now small {display:block;margin-top:3px;color:inherit}
 .cp .sv-now .sv-today summary {padding:7px 0 0;font-size:.9rem}
 .cp .sv-proposed {margin-bottom:6px}
+.cp .sv-risk {padding:10px 14px;border-radius:10px;background:#fff3e0;color:#71360c}
+.cp .sv-bridge,.cp .sv-delay,.cp .sv-jobs {border-top:1px solid #d9ded9;margin-top:8px}
+.cp .sv-bridge details summary {display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cp .sv-bridge details summary span {flex:1 1 11rem}
+.cp .sv-bridge details .cp-line,.cp .sv-office {padding:10px 14px;background:#f6f4ee;border-radius:8px}
+.cp .sv-office {overflow-wrap:anywhere}
+.cp .sv-office dd,.cp .sv-bridge b {margin:0;font-variant-numeric:tabular-nums}
+.cp .sv-office a {text-decoration:underline}
+.cp .sv-saving {background:#f2f4ef;border-inline-start:3px solid #4c6e61;border-radius:8px;padding:12px;margin:12px 0}
+.cp .sv-saving p {margin:6px 0}
+.cp .sv-saving small {display:block}
+.cp .sv-saving .cp-line {flex-wrap:wrap;gap:6px 12px}
+.cp .sv-targets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;margin-top:9px}
+.cp .sv-targets>div {background:white;border-radius:8px;padding:10px 12px}
+.cp .sv-targets strong {font-size:1.24rem;font-variant-numeric:tabular-nums;display:block}
