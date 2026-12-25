@@ -7,6 +7,7 @@ export type ReserveCheck = {
     low:BankPoint & {held:number; available:number};
     bankLow:BankPoint;
     worstGoal:GoalPoint;
+    deadline?:GoalPoint;
     monthly:(GoalPoint & {low:number})[];
     firstReserve?:string;
     firstNegative?:string;
@@ -108,7 +109,7 @@ function advance(j:Job, rows:Move[], start:string, end:string, hold:Hold, warn:W
 
 // Cents, Boise civil dates. Never mutate the forecast or subtract reserves
 // from the bank ledger. This compares one year of daily pre-deposit lows.
-export function reserveCheck(f:Forecast):ReserveCheck {
+export function reserveCheck(f:Forecast,targetDate?:string):ReserveCheck {
     const limit=f.floor, end=month(f.start,12);
     const warnings=new Set<string>();
     const warn:Warn=text=>warnings.add(text);
@@ -140,7 +141,7 @@ export function reserveCheck(f:Forecast):ReserveCheck {
     if(f.conditionalReceipts)warn("Some deposits depend on funding or approvals.");
     let firstReserve:string|undefined,firstNegative:string|undefined,firstUncovered:string|undefined;
     let low:ReserveCheck["low"]|undefined,bankLow:BankPoint|undefined,held=0;
-    let worstGoal:GoalPoint|undefined;
+    let worstGoal:GoalPoint|undefined,deadline:GoalPoint|undefined;
     const monthly:ReserveCheck["monthly"]=[];
     for(const d of f.days){
         const {date,low:bank,cash}=d,goal=d.goal??limit;
@@ -155,6 +156,7 @@ export function reserveCheck(f:Forecast):ReserveCheck {
         if(!worstGoal || goal-available>worstGoal.goal-worstGoal.available)
             worstGoal={date,available,goal,short:Math.max(0,goal-available)};
         const balance=cash-held-(closing.get(date)??0);
+        if(date===targetDate)deadline={date,available:balance,goal,short:Math.max(0,goal-balance)};
         const last=monthly.at(-1);
         const same=last && last.date.slice(0,7)===date.slice(0,7);
         const point={date,available:balance,goal,short:Math.max(0,goal-balance),
@@ -163,6 +165,6 @@ export function reserveCheck(f:Forecast):ReserveCheck {
         else monthly.push(point);
     }
     if(!low || !bankLow || !worstGoal)throw new Error("No daily balances for the reserve check.");
-    return {limit,low,bankLow,firstReserve,firstNegative,firstUncovered,worstGoal,monthly,
+    return {limit,low,bankLow,firstReserve,firstNegative,firstUncovered,worstGoal,monthly,deadline,
         gap:worstGoal.short,caveat:[...warnings].join(" ") || undefined};
 }

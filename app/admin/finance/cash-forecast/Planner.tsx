@@ -338,7 +338,7 @@ export default function Planner({data:d,initial,detail=null,reviews=null}:{data:
  const jobsTotal=(fn:(j:typeof work[number])=>number)=>work.reduce((s,j)=>s+fn(j),0);
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
- const rule=(title:string,field:keyof Rules)=><RuleInput key={field} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
+ const rule=(title:string,field:keyof Rules)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
  if(comparison&&combined&&tab==="Overview"){
     const readOnly=(list:Move[])=><Rows list={list} render={m=><div className="cp-line"><span>{m.label}<small>{date(m.date,true)}</small></span><b>{money(m.amount)}</b></div>}/>;
     return <main data-keep className="admin-main cp">

@@ -14,7 +14,8 @@ export function ScenarioView({snapshot,f,baseline,parts,cases,change,stale}:{
 }){
  const delay=useMemo(()=>lenderDelay(f),[f]);
  const bridge=useMemo(()=>cashBridge(f),[f]);
- const result=useMemo(()=>reserveCheck(f),[f]);
+ const build=snapshot.reserveBuild;
+ const result=useMemo(()=>reserveCheck(f,build?.finish),[f,build?.finish]);
  const original=useMemo(()=>f===baseline?result:reserveCheck(baseline),[f,baseline,result]);
  const {bankLow,low,limit,gap,firstReserve,firstNegative,firstUncovered,caveat,monthly,worstGoal}=result;
  const best=firstView(cases);
@@ -26,8 +27,7 @@ export function ScenarioView({snapshot,f,baseline,parts,cases,change,stale}:{
  const finalGoal=limit-snapshot.tax;
  const billGap=Math.max(0,-bankLow.bank);
  const shortProtected=Math.max(0,baseline.protectedToday-low.available);
- const build=snapshot.reserveBuild;
- const close=monthly.at(-1);
+ const close=build?result.deadline:monthly.at(-1);
  const lastAvailable=close?close.available-snapshot.tax:null;
  const targets=[finalGoal,...(f.stretch&&f.stretch>finalGoal?[f.stretch]:[])];
  const tax=snapshot.taxBasis;
@@ -87,14 +87,14 @@ export function ScenarioView({snapshot,f,baseline,parts,cases,change,stale}:{
       <small>{i?"Stretch goal":"First goal"}</small><strong>{money(amount)}</strong>
       {close&&lastAvailable!==null&&<small>{lastAvailable>=amount?"Covered in this forecast":money(amount-Math.max(0,lastAvailable))+" left to save"} by {stamp(close.date)}</small>}
      </div>)}</div>
-     {close&&lastAvailable!==null&&<p>At {stamp(close.date)}, we expect {lastAvailable<0?money(-lastAvailable)+" short of covering job money and taxes":money(lastAvailable)+" left after protecting job money and taxes"}. This is a forecast, not a savings balance.</p>}
-     <p>{build?"Aim for "+stamp(build.finish)+". ":""}Protect {money(funded)} in savings and {money(snapshot.tax)} for taxes today. Cover bills and customer work before saving more.</p>
+     {close&&lastAvailable!==null&&<p>At {stamp(close.date)}, we expect {lastAvailable<0?money(-lastAvailable)+" short of covering job money and taxes":money(lastAvailable)+" left after protecting job money and taxes"}. This forecast holds today’s tax estimate constant. Actual savings and future taxes will change.</p>}
+     <p>{build?(build.finish<f.start?"Review the savings goal. Its target date has passed. ":"Aim for "+stamp(build.finish)+". "):""}Protect {money(funded)} in savings and {money(snapshot.tax)} for taxes today. Cover bills and customer work before saving more.</p>
      {tax&&<details className="sv-block"><summary>Where the tax estimate comes from</summary>
       <p>Year-to-date net income · {snapshot.ytd===null?"Check the report":money(snapshot.ytd)} ({tax.source}). We multiply positive income by {Number((100*tax.rate).toFixed(4))}% for a planning estimate of {money(tax.calculated)}.</p>
       <p>The tax account shows {money(tax.book)}. We protect the larger amount once. {tax.confirmed?"":"The CPA still needs to confirm the rate."} Check estimated payments and last year’s unpaid taxes separately. This is not a tax bill.</p>
      </details>}
-     {firstReserve&&<p>We could fall behind the goal on {stamp(firstReserve)}. {gap>0&&"At most, we’d be "+money(gap)+" below the goal on "+stamp(worstGoal.date)+". "}This includes any unpaid bills. Do not add the two amounts.</p>}
-     {!gap&&<small>These dates leave room for the savings goal. Check that deposits have cleared before moving money.</small>}
+     {firstReserve&&<p>We could fall behind the goal on {stamp(firstReserve)}. {gap>0&&"At most, we’d be "+money(gap)+" below the goal on "+stamp(worstGoal.date)+". "}This includes any shortage on bills. Count it once.</p>}
+     {!gap&&<small>These dates leave room for the first savings goal. Check that deposits have cleared before moving money.</small>}
      <details className="sv-block"><summary>See monthly savings targets</summary>
       <p>{build?"The goal rises in 12 monthly steps, including savings already set aside. ":""}Taxes are protected the whole time. If cash is tight, pause new savings. No money moves automatically.</p>
       {monthly.map(m=><div className="cp-line" key={m.date}>

@@ -43,3 +43,12 @@ test("a stretch target is a comparison only, and a smaller one is flagged",()=>{
  b.rules.stretch=1;
  assert.ok(plan(data,b,"Expected").errors.some(m=>m.includes("stretch")));
 });
+test("a later refresh still uses the original deadline before any subsequent cash arrives",()=>{
+ const later={...data,today:"2031-01-14",moves:[{id:"windfall",job:0,source:"Registry",label:"Later income",date:"2031-12-24",amount:50000,estimated:true,kind:"Other income"}]};
+ const f=plan(later,defaults(),"Expected");
+ const check=reserveCheck(f,data.reserveBuild!.finish);
+ assert.equal(check.deadline?.date,"2031-12-23");
+ assert.equal(check.deadline?.available,100000);
+ assert.equal(check.deadline?.short,25001);
+ assert.equal(check.monthly.at(-1)?.available,150000);
+});
