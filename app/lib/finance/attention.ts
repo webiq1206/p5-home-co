@@ -8,6 +8,7 @@
  * resolution automatically (S200).
  */
 
+import {billCoveredSql} from "./qbo/shared-cost.ts";
 import { query } from "../db.ts";
 import { daysUntil } from "./compliance.ts";
 import type { FinanceSettings } from "./settings.ts";
@@ -463,8 +464,7 @@ async function scanUnassignedBills(): Promise<void> {
      FROM qbo_txn t LEFT JOIN qbo_vendor v ON v.qbo_id = t.vendor_qbo_id
      WHERE t.txn_type = 'Bill' AND t.customer_qbo_id IS NULL
        AND COALESCE(t.balance, 0) > 0
-       AND NOT EXISTS (SELECT 1 FROM qbo_txn_line l WHERE l.txn_type=t.txn_type AND l.qbo_id=t.qbo_id
-         GROUP BY l.qbo_id HAVING bool_and(l.customer_qbo_id IS NOT NULL) AND sum(l.amount)=t.total)`,
+       AND NOT ${billCoveredSql}`,
   );
   const keys: string[] = [];
   for (const r of rows) {
@@ -476,7 +476,7 @@ async function scanUnassignedBills(): Promise<void> {
       severity: "warning",
       title: `Bill ${r.doc_number ?? r.qbo_id}${r.display_name ? ` from ${r.display_name}` : ""} has no project`,
       detail:
-        "This open bill is not assigned to any project. If it is a project cost, it is currently missing from that project's numbers; if it is overhead, confirm it deliberately.",
+        "Check every line. Choose a job for project costs or mark company costs as shared. The lines must add up to the full bill.",
       amount: r.total ? Number(r.total) : null,
       recommendedAction: "Open the bill in QuickBooks and assign the project, or confirm it is overhead.",
     });

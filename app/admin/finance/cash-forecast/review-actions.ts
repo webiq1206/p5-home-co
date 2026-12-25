@@ -2,7 +2,7 @@
 import {revalidatePath} from "next/cache";
 import {getSessionUser} from "../../../lib/auth.ts";
 import {authorized} from "./store.ts";
-import {decideReview,type ReviewAnswer} from "../../../lib/finance/qbo/review.ts";
+import {decideSharedCost,decideReview,type ReviewAnswer} from "../../../lib/finance/qbo/review.ts";
 
 export async function reviewChange(input:unknown):Promise<ReviewAnswer>{
   const user=await getSessionUser();
@@ -37,4 +37,19 @@ export async function checkDraw(date:string,prior:number,count:number){
  });
  if(changed)revalidatePath("/admin/finance/cash-forecast");
  return changed;
+}
+
+export async function setSharedCost(input:unknown):Promise<ReviewAnswer>{
+  const user=await getSessionUser();
+  if(!user||!authorized(user))return {message:"Sign in with Finance access to review this expense."};
+  try{
+    const result=await decideSharedCost(user.id,input);
+    if(result.updated){
+      revalidatePath("/admin/finance","layout");
+      revalidatePath("/admin");
+    }
+    return result;
+  }catch{
+    return {message:"Couldn’t confirm this decision. Check the refreshed list. QuickBooks is unchanged."};
+  }
 }

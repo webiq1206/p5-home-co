@@ -1,8 +1,8 @@
 "use client";
-import {useState,useRef} from "react";
+import {useState,useRef,useTransition} from "react";
 import {useRouter} from "next/navigation";
 import type {ReviewData,ReviewAnswer} from "../../../lib/finance/qbo/review.ts";
-import {reviewChange,checkDraw} from "./review-actions.ts";
+import {reviewChange,checkDraw,setSharedCost} from "./review-actions.ts";
 import {refreshBooks} from "./actions.ts";
 import {money,type Snapshot} from "./model.ts";
 import {stamp} from "./FlowChart.tsx";
@@ -57,12 +57,26 @@ function PickChange({row,data,finish,cancel}:{row:Entry;data:ReviewData;finish:(
 
 export function BookReview({data,d,locked}:{data:ReviewData|null;d:Snapshot;locked:boolean}){
  const router=useRouter();
- const [key,pick]=useState(""),[search,find]=useState(""),[all,show]=useState(false),[limit,more]=useState(8);
- const [status,tell]=useState(""),[waiting,wait]=useState(false);
- const rows=data?.rows??[],flagged=rows.filter(r=>r.flag);
+ const [key,pick]=useState(""),[search,find]=useState(""),[limit,more]=useState(8);
+ const [view,show]=useState<"questions"|"shared"|"all">("questions");
+ const [status,tell]=useState(""),[saving,wait]=useState(false);
+ const [refreshing,redraw]=useTransition(),sharing=useRef(false);
+ const waiting=saving||refreshing;
+ const rows=data?.rows??[],flagged=rows.filter(r=>r.flag),sharedRows=rows.filter(r=>r.shared);
  const entry=rows.find(r=>rowKey(r)===key);
- const filtered=(all||search?rows:flagged).filter(r=>
+ const filtered=(view==="shared"?sharedRows:view==="all"?rows:flagged).filter(r=>
   [r.title,r.label,r.jobName,r.cat,r.kind,r.id,r.date,money(r.amount),String(r.amount/100)].join(" ").toLowerCase().includes(search.toLowerCase().trim()));
+ const choose=(tab:typeof view)=>{show(tab);find("");more(8)};
+ async function changeShared(row:Entry){
+  if(sharing.current||waiting||locked||entry||!d.connected||!row.shareToken)return;
+  sharing.current=true;wait(true);tell("Saving in P5…");
+  try{
+   const result=await setSharedCost({kind:row.kind,id:row.id,line:row.line,version:row.version,
+    prior:row.shared,shared:!row.shared,token:row.shareToken});
+   tell(result.message);
+  }catch{tell("We couldn’t confirm the change. Check the list before trying again.")}
+  finally{redraw(()=>router.refresh());wait(false);sharing.current=false}
+ }
  const draw=d.ownerDraw;
  const [picked,clear]=useState("");
  const prior=draw?Math.round(draw.cleared*2/draw.total):0;
@@ -101,23 +115,35 @@ export function BookReview({data,d,locked}:{data:ReviewData|null;d:Snapshot;lock
  <p role="status">{status}</p>
  {locked&&<p>Return to Expected in your operating plan and save or cancel your forecast changes before editing the books.</p>}
  {!data||!d.connected?<p role="alert">We can’t verify your books right now. <a href="/admin/finance/health">Check QuickBooks access</a></p>:<>
- <div className="br-filter"><label>Find a payment, bill or deposit<input type="search" disabled={!!entry} value={search} placeholder="Name, amount or job" onChange={e=>{find(e.target.value);more(8)}}/></label>
- <button disabled={!!entry} aria-pressed={all} onClick={()=>{show(!all);find("");more(8)}}>{all?"Only show questions":"See all entries"}</button></div>
+ <div className="br-filter">
+ <div className="cp-actions" role="group" aria-label="Show entries" style={{gridColumn:"1 / -1"}}>
+ <button disabled={!!entry} aria-pressed={view==="questions"} onClick={()=>choose("questions")}>Questions ({flagged.length})</button>
+ <button disabled={!!entry} aria-pressed={view==="shared"} onClick={()=>choose("shared")}>Shared ({sharedRows.length})</button>
+ <button disabled={!!entry} aria-pressed={view==="all"} onClick={()=>choose("all")}>See all entries</button></div>
+ <label style={{gridColumn:"1 / -1"}}>{view==="shared"?"Find a shared expense":"Find a payment, bill or deposit"}<input type="search" disabled={!!entry} value={search} placeholder="Name, amount or job" onChange={e=>{if(view==="questions"&&e.target.value)show("all");find(e.target.value);more(8)}}/></label>
+ </div>
 
  {key&&(!entry||locked)&&<button onClick={()=>pick("")}>Close this review</button>}
  {entry&&!locked&&!waiting&&d.connected?<PickChange key={key} row={entry} data={data} cancel={()=>pick("")} finish={s=>{pick("");tell(s);router.refresh()}}/>:
  <>
- {!filtered.length&&<p>{search?"No matching lines. Check the bank list if it hasn’t posted yet.":"No missing categories or direct job links found here. Check bank matches separately."}</p>}
+ {view==="shared"?<p>These costs still count toward P5. If one belongs to a job, choose <b>Return to questions</b>. This leaves QuickBooks unchanged.</p>:
+ filtered.some(r=>r.shareToken&&!r.shared)&&<p>For the whole business? Choose <b>Mark shared</b>. It still counts as a P5 cost. QuickBooks stays the same. Undo it under Shared.</p>}
+ {!filtered.length&&<p>{search?"No matches in this list.":view==="shared"?"No shared expenses yet.":"No missing categories or direct job links found here. Check bank matches separately."}</p>}
  {filtered.slice(0,limit).map(r=><div className="br-row" key={rowKey(r)}>
- <div><b>{r.title}</b><small>{stamp(r.date)} · {r.kind} #{r.id} · {r.cat}{r.kind!=="Deposit"?" · "+r.jobName:""}</small>
+ <div><b>{r.title}</b><small>{stamp(r.date)} · {r.kind} #{r.id}{r.shareToken?" · Line "+r.line:""} · {r.cat}{r.kind!=="Deposit"&&!r.shared?" · "+r.jobName:""}</small>
+ {(r.shareToken||r.shared)&&r.label&&r.label!==r.title&&<small>{r.label}</small>}
+ {r.shared&&<b>{r.shared==="note"?"Shared · QuickBooks note or category":"Shared · Confirmed in P5"}</b>}
  {r.flag&&<span>{r.flag}</span>}</div>
  <strong>{money(r.amount)}</strong>
+ <div className="cp-actions">
  {r.allowed?<button disabled={locked||waiting} onClick={()=>{pick(rowKey(r));tell("");document.querySelector(".br-filter")?.scrollIntoView({block:"start"})}}>Review</button>:
- <a href={r.link} target="_blank" rel="noreferrer">Check in QuickBooks</a>}</div>)}
+ <a href={r.link} target="_blank" rel="noreferrer">Check in QuickBooks</a>}
+ {r.shareToken&&<button disabled={locked||waiting||!!entry} onClick={()=>changeShared(r)}>{r.shared?"Return to questions":"Mark shared"}</button>}
+ </div></div>)}
  {limit<filtered.length&&<button onClick={()=>more(limit+12)}>See more ({filtered.length-limit})</button>}</>}
  <small>Linked payments, transfers and other special cases must be checked in QuickBooks. No automatic payments or new charges.</small>
  <details className="cp-detail"><summary>Recent changes</summary>
- {data.history.length?data.history.map((v,i)=><p key={i}>{v.action==="review_saved"?"Confirmed":"Requested"} · {v.label}<small>{new Date(v.date).toLocaleString("en-US",{timeZone:"America/Boise"})} MT · {v.reason}</small></p>):<p>No changes from this dashboard yet.</p>}</details></>}
+ {data.history.length?data.history.map((v,i)=><p key={i}>{v.action==="cost_shared"?"Marked shared in P5":v.action==="cost_reopened"?"Returned to questions":v.action==="review_saved"?"Confirmed":"Requested"} · {v.label}<small>{new Date(v.date).toLocaleString("en-US",{timeZone:"America/Boise"})} MT · {v.reason}</small></p>):<p>No changes from this dashboard yet.</p>}</details></>}
  <a href="/admin/finance/data-quality">See other QuickBooks checks</a>
  </details>;
 }

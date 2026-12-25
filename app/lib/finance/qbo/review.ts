@@ -6,6 +6,7 @@ import {qboRequest} from "./client.ts";
 import {requestId,idempotencyKey} from "./map.ts";
 import {syncReports} from "./reports.ts";
 import {syncBalance} from "./balance.ts";
+import {billCoveredSql,costStateSql,safeLinesSql,type CostState} from "./shared-cost.ts";
 import type {QboRow} from "./sync.ts";
 
 const id=z.string().regex(/^\d{1,30}$/);
@@ -28,7 +29,14 @@ const fingerprint=(value:unknown)=>createHash("sha256").update(JSON.stringify(va
 function link(kind:Kind,key:string){
   return "https://qbo.intuit.com/app/"+({Purchase:"expense",Deposit:"deposit",Bill:"bill"}[kind])+"?txnId="+encodeURIComponent(key);
 }
-export function reviewRows(kind:Kind,raw:Source,accounts:Option[],jobs:Option[]){
+type ReviewRecord={kind:Kind;raw:Source;states:(CostState|null)[];realm:string|null;connection:string|null};
+const reviewSql=`SELECT t.txn_type AS kind,t.raw,c.realm_id AS realm,c.connected_at::text AS connection,
+  ARRAY(SELECT ${costStateSql}
+        FROM generate_series(1,jsonb_array_length(${safeLinesSql})) AS l(line_no)
+        ORDER BY l.line_no) AS states
+  FROM qbo_txn t LEFT JOIN qbo_connection c ON c.id=1`;
+
+export function reviewRows(kind:Kind,raw:Source,accounts:Option[],jobs:Option[],record?:ReviewRecord){
   const deposit=kind==="Deposit";
   const lines=Array.isArray(raw.Line)?raw.Line:[];
   const types=deposit?income:expense;
@@ -55,11 +63,17 @@ export function reviewRows(kind:Kind,raw:Source,accounts:Option[],jobs:Option[])
     const item=!!d.ItemRef;
     const allowed=!!valid&&!!line.Id&&(!job||jobs.some(j=>j.id===job))&&
        (item?!deposit:!!pick&&(types.includes(pick.type)||deposit&&unknown&&pick.type==="Other Current Asset"));
-    const flag=unknown?"Choose a category":!deposit&&!job&&(pick?.type==="Cost of Goods Sold"||item)?"Which job was this for?":"";
+    const needsJob=!deposit&&!job&&!unknown&&(pick?.type==="Cost of Goods Sold"||item||(kind==="Bill"&&!!pick&&expense.includes(pick.type)));
+    const state=needsJob?record?.states[i]:null;
+    const shared:"note"|"confirmed"|""=state==="note"||state==="confirmed"?state:"";
+    // Bind a P5-only decision to the exact line shown, including the company and version.
+    const shareToken=state&&record?.realm&&line.Id&&line.Amount>0?
+      fingerprint([record.realm,record.connection,kind,raw.Id,raw.SyncToken,line,cat,state]):"";
+    const flag=unknown?"Choose a category":needsJob&&!shared?"Which job was this for?":"";
     return [{kind,id:raw.Id,version:raw.SyncToken??"",line:line.Id??String(i),date:raw.TxnDate??"",
       title:raw.VendorRef?.name??raw.EntityRef?.name??line.Description?.slice(0,80)??(kind+" "+(raw.DocNumber||raw.Id)),
       label:line.Description?.slice(0,100)??"",amount:cents(line.Amount),job,account,jobName,cat,allowed,flag,item,
-      link:link(kind,raw.Id)}];
+      shared,shareToken,link:link(kind,raw.Id)}];
   });
 }
 async function options(){
@@ -73,11 +87,13 @@ async function options(){
 }
 export async function listReviews(){
   const [{accounts,...picks},records,history]=await Promise.all([options(),
-    query<{kind:Kind;raw:Source}>(`SELECT txn_type AS kind,raw FROM qbo_txn WHERE txn_type IN ('Purchase','Bill','Deposit')
-      AND total>0 ORDER BY txn_date DESC,qbo_id`),
-    query<{date:string;label:string;reason:string;action:string}>(`SELECT created_at::text AS date,object_id AS label,reason,action
-      FROM finance_audit WHERE object_kind='book_review' ORDER BY id DESC LIMIT 12`)]);
-  const rows=records.flatMap(r=>reviewRows(r.kind,r.raw,accounts,picks.jobs));
+    query<ReviewRecord>(`${reviewSql} WHERE t.txn_type IN ('Purchase','Bill','Deposit')
+      AND t.total>0 ORDER BY t.txn_date DESC,t.qbo_id`),
+    query<{date:string;label:string;reason:string;action:string}>(`SELECT created_at::text AS date,
+      CASE WHEN object_kind='shared_cost' THEN next->>'label' ELSE object_id END AS label,reason,action
+      FROM finance_audit WHERE object_kind='book_review' OR (object_kind='shared_cost'
+        AND next->>'realm'=(SELECT realm_id FROM qbo_connection WHERE id=1)) ORDER BY id DESC LIMIT 12`)]);
+  const rows=records.flatMap(r=>reviewRows(r.kind,r.raw,accounts,picks.jobs,r));
   return {...picks,rows,history};
 }
 export type ReviewData=Awaited<ReturnType<typeof listReviews>>;
@@ -144,4 +160,41 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
   }
   const ready=(await Promise.all([syncReports(),syncBalance()]).catch(()=>[0])).every(Boolean);
   return {updated:true,message:ready?"Saved and checked in QuickBooks. The dashboard is updating.":"Saved and checked in QuickBooks. Refresh the reports before using totals."};
+}
+
+const shareChoice=z.strictObject({kind:z.enum(["Purchase","Bill"]),id,line:id,version:id,
+  prior:z.enum(["","confirmed","note"]),shared:z.boolean(),token:z.string().regex(/^[a-f0-9]{64}$/)});
+
+// This only changes how P5 asks for a job. No expense, payment or QBO write intent.
+export async function decideSharedCost(actor:number,input:unknown):Promise<ReviewAnswer>{
+  const parsed=shareChoice.safeParse(input);
+  const changed={message:"Check the refreshed list. This expense changed or needs a closer look."};
+  if(!parsed.success)return changed;
+  const c=parsed.data;
+  if(c.shared!==!c.prior)return changed;
+  const key=[c.kind,c.id,c.line,c.version].join(":");
+  const {accounts,jobs}=await options();
+  return transaction(async db=>{
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",["shared_cost:"+key]);
+    const {rows:[company]}=await db.query("SELECT realm_id FROM qbo_connection WHERE id=1 AND refresh_expires_at>now() FOR SHARE");
+    if(!company)return changed;
+    const {rows:[current]}=await db.query<ReviewRecord>(`${reviewSql}
+      WHERE t.txn_type=$1 AND t.qbo_id=$2 AND t.total>0 FOR SHARE OF t`,[c.kind,c.id]);
+    if(!current||current.realm!==company.realm_id||current.raw.SyncToken!==c.version)return changed;
+    const row=reviewRows(c.kind,current.raw,accounts,jobs,current).find(r=>r.line===c.line);
+    if(!row||row.shared!==c.prior||row.shareToken!==c.token)return changed;
+    const label=row.title+" · "+c.kind+" #"+c.id+" · Line "+c.line;
+    await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
+       VALUES($1,$2,'shared_cost',$3,$4::jsonb,$5::jsonb,$6)`,[actor,c.shared?"cost_shared":"cost_reopened",key,
+       JSON.stringify({prior:c.prior}),JSON.stringify({realm:current.realm,label,shared:c.shared,amountCents:row.amount}),
+       c.shared?"Company expense. Keep it off individual jobs.":"Check which job this belongs to."]);
+    if(c.kind==="Bill"&&c.shared){
+      // Only close missing-job reminders for this bill after every line ties out.
+      await db.query(`UPDATE attention_item SET resolved_at=now(),resolution='All bill lines accounted for in P5.'
+        WHERE kind IN ('bill_unassigned','bill_no_project') AND subject_key=$1 AND resolved_at IS NULL
+          AND EXISTS(SELECT 1 FROM qbo_txn t WHERE t.txn_type='Bill' AND t.qbo_id=$2 AND ${billCoveredSql})`,
+        ["bill:"+c.id,c.id]);
+    }
+    return {updated:true,message:c.shared?"Marked shared. Undo it under Shared. QuickBooks is unchanged.":"Back in Questions. QuickBooks is unchanged."};
+  });
 }
