@@ -35,8 +35,7 @@ function read(v: CompanyView) {
   const p = {...v.position, availableToOperate, totalCash:bankOnly(v.position.totalCash),
     runwayMonths:v.monthlyOwnerPay>0 && v.position.monthlyBurn>0
       ? Math.round(Math.max(0,availableToOperate)/v.position.monthlyBurn*10)/10 : null,
-    canPayOwners:v.monthlyOwnerPay>0 && availableToOperate>=v.monthlyOwnerPay,
-    canCoverJobShortfalls:v.position.jobShortfalls<=Math.max(0,availableToOperate)+v.position.heldForCustomers};
+    canPayOwners:v.monthlyOwnerPay>0 && availableToOperate>=v.monthlyOwnerPay};
   const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.result.projectedNetPct!==null);
   const losing = active.filter((x) => x.result.projectedGrossProfit < 0);
   const underFloor = active.filter((x) => x.result.projectedNetPct !== null && x.result.projectedNetPct < 15 && x.result.projectedGrossProfit >= 0);
@@ -233,8 +232,9 @@ export default async function PositionPage() {
                 {!over.length ? active.length<v.projects.length?"Review incomplete budgets.":"Every job is within its budget." : `${plural(over.length, "job is", "jobs are")} heading over budget, by ${usd(overBy)} in all.`}
               </li>
               <li className={short.length ? "fd-no" : "fd-yes"}>
-                {!short.length ? active.length<v.projects.length?"Cash coverage is provisional.":"Every job has the cash to reach its next customer payment."
-                  : `${plural(short.length, "job is", "jobs are")} short of cash before the next payment, by ${usd(p.jobShortfalls)}. ${p.canCoverJobShortfalls ? "Company cash covers it." : "Company cash does not cover it."}`}
+                {!short.length ? active.length<v.projects.length?"Cash coverage is provisional.":"No shortage appears in the job records. Check payment dates before committing funds."
+                  : `${plural(short.length, "job is", "jobs are")} short of cash before the next payment, by ${usd(p.jobShortfalls)}.`}
+                {short.length>0&&<> <Link href="/admin/finance/cash-forecast#cfo-months">Check funding before scheduling more work</Link>.</>}
               </li>
             </ul>
             <ul className="fd-jobs">
