@@ -61,7 +61,7 @@ export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props)
     <a href="#cfo-months"><span>After job money and taxes</span><b>{books?fund(low.low):"Check bank"}</b><small>Smallest amount · {stamp(low.date)}</small></a>
     <a href="#cfo-months"><span>Savings at {stamp(held.date)}</span><b>{books?fund(held.left):"Check bank"}</b><small>Goal {money(held.goal)} · after loan hold</small></a>
    </div>
-   {books&&<p>{view.firstBank?"Bank could go negative on "+stamp(view.firstBank.date)+". ":"The modeled bank balance stays above or at zero. "}{first?"We could need customer or tax money as early as "+stamp(first.date)+". ":""}{view.firstGoal?"Savings could fall behind on "+stamp(view.firstGoal)+".":""}</p>}
+   {books&&<p>{view.firstBank?"Bank could go negative on "+stamp(view.firstBank.date)+". ":"The modeled bank balance stays above or at zero. "}{first?"We could need customer or tax money as early as "+stamp(first.date)+". ":""}{view.firstGoal?"Savings could fall behind on "+stamp(view.firstGoal.date)+".":""}</p>}
    <details id="cfo-months"><summary>Every month, including the next quarter</summary>
     <small>{test?"ICCU delay test":"Selected plan"} · {stamp(f.start)} to {stamp(view.end.date)}. First and last months may be partial. Open a month to check the math. Pay is already in money out.</small>
     <div className="cfo-month cfo-head"><span>Month</span><span>In</span><span>Out</span><span>Bank at end</span><span>Ours at end</span></div>
@@ -88,7 +88,7 @@ export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props)
    </details>
    <details id="cfo-pay"><summary>What can we pay ourselves?</summary>
     <p>Both owners combined. The limit tests 91 days starting on each payday, including other scheduled pay, job costs, taxes, financing, savings and the ICCU delay. It estimates how much of this planned amount fits. Earned pay must still be paid.</p>
-    {blocked&&<p className="cp-bad">No new pay recommendation until the checks clear. Plan funding for existing commitments.</p>}
+    {blocked&&<p className="cp-bad">No new pay recommendation until the checks clear. {r.issues[0]} <a href="#cfo-method">See all checks</a>.</p>}
     {r.paydays.map(p=><div className="cp-line" key={p.date}><span>{stamp(p.date)} · {money(p.pay)} planned<small>{p.tight.ownRoom<0?money(-p.tight.ownRoom)+" below goal on "+stamp(p.tight.date):"Covers the modeled savings goal"}</small></span><b>{p.capacity===null?"Review":money(p.capacity)+" fits"}</b></div>)}
     <button onClick={()=>go("Costs")}>Review pay and overhead</button>
    </details>
