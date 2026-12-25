@@ -28,7 +28,15 @@ function recent(v: CompanyView) {
   return v.lastSync.status === "succeeded" && Number.isFinite(age) && age >= -60000 && age <= 36*3600000;
 }
 function read(v: CompanyView) {
-  const p = v.position;
+  // The book ledger includes undeposited receipts. Keep the bank comparison
+  // and book-only weekly projections on the same cleared starting basis.
+  const bankOnly = (cash:number) => (Math.round(cash*100)-Math.round(v.cash.undeposited*100))/100;
+  const availableToOperate=bankOnly(v.position.availableToOperate);
+  const p = {...v.position, availableToOperate, totalCash:bankOnly(v.position.totalCash),
+    runwayMonths:v.monthlyOwnerPay>0 && v.position.monthlyBurn>0
+      ? Math.round(Math.max(0,availableToOperate)/v.position.monthlyBurn*10)/10 : null,
+    canPayOwners:v.monthlyOwnerPay>0 && availableToOperate>=v.monthlyOwnerPay,
+    canCoverJobShortfalls:v.position.jobShortfalls<=Math.max(0,availableToOperate)+v.position.heldForCustomers};
   const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.result.projectedNetPct!==null);
   const losing = active.filter((x) => x.result.projectedGrossProfit < 0);
   const underFloor = active.filter((x) => x.result.projectedNetPct !== null && x.result.projectedNetPct < 15 && x.result.projectedGrossProfit >= 0);
@@ -67,10 +75,10 @@ function read(v: CompanyView) {
     ? { ok: null, head: "Check the plan", text: "Review payments already made and upcoming bills before taking money out." }
     : p.canPayOwners
       ? { ok: true, head: "Covered on the books", text: "This compares recorded balances with one month of owner pay. Check planned payments before taking money out." }
-      : { ok: false, head: "Too little set aside", text: `The books show ${usd(p.availableToOperate)} left after reserves and bills. A month of owner pay is ${usd(v.monthlyOwnerPay)}. Check the full plan before paying.` };
+      : { ok: false, head: "Too little set aside", text: `The books show ${usd(p.availableToOperate,true)} left after reserves and bills. A month of owner pay is ${usd(v.monthlyOwnerPay)}. Check the full plan before paying.` };
 
   if(tone==="good"&&active.length<v.projects.length){tone="info";verdict="Check project budgets and prices before relying on margin or cash projections."}
-  return { p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay };
+  return { bankOnly, p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay };
 }
 
 export default async function PositionPage() {
@@ -91,7 +99,7 @@ export default async function PositionPage() {
   const settings = await loadFinanceSettings();
   const v = await loadCompany(settings);
   const pnl = v.pnl?.summary ?? null;
-  const { p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay } = read(v);
+  const { bankOnly, p, active, losing, underFloor, over, overBy, short, gross, net, next, worst, tone, verdict, pay } = read(v);
   const spoken = p.totalCash - p.availableToOperate;
   const synced = recent(v);
   const flagged = new Set([...losing, ...underFloor, ...over, ...short,...v.projects.filter(x=>!active.includes(x))].map((x) => x.head.id)).size;
@@ -103,7 +111,7 @@ export default async function PositionPage() {
         <p>These are the amounts on the books. For planned draws, owner payments and future cash, <Link href="/admin/finance/cash-forecast">open the financial dashboard</Link>.</p>
         <form action={syncNow} className="fd-sync">
           <span className={synced ? undefined : "fd-sync-bad"}>
-            {synced ? `From QuickBooks, updated ${when(v.lastSync.at)}` : v.lastSync.status === "succeeded" ? "QuickBooks data needs a fresh check" : v.lastSync.status ? `The last QuickBooks update failed (${when(v.lastSync.at)})` : "QuickBooks has not been read yet"}
+            {synced ? `From QuickBooks, updated ${when(v.lastSync.at)}` : v.lastSync.status === "succeeded" ? "QuickBooks data needs a fresh check" : v.lastSync.status === "running" ? "QuickBooks is updating. Check back when it finishes." : v.lastSync.status ? "The last QuickBooks update did not finish." : "QuickBooks has not been read yet"}
           </span>
           <button className="fd-sync-btn" type="submit">Update now</button>
         </form>
@@ -113,17 +121,17 @@ export default async function PositionPage() {
       <p><Link href="/admin/finance/cash-forecast#cfo-now">Check spending limits</Link> · <Link href="/admin/finance/cash-forecast#cfo-pay">Check upcoming owner pay</Link></p>
 
       <section className="app-card" data-keep>
-        <h2>Book balance after recorded holds</h2>
-        <p className={`fd-hero${p.availableToOperate < 0 ? " fd-hero-bad" : ""}`}>{usd(p.availableToOperate)}</p>
+        <h2>Bank balance after recorded holds</h2>
+        <p className={`fd-hero${p.availableToOperate < 0 ? " fd-hero-bad" : ""}`}>{usd(p.availableToOperate,true)}</p>
         <p className="app-muted">
           {p.availableToOperate < 0
             ? "More is already spoken for than is in the bank. Spending now uses customers' money or money owed to others."
             : "Recorded balances only. Unposted payments, future job costs and upcoming tax holds can reduce what is available."}
         </p>
         <ul className="fd-fall">
-          <li><span>In the bank</span><b>{usd(p.totalCash)}</b></li>
-          <li><span>Already spoken for</span><b>-{usd(spoken)}</b></li>
-          <li className="fd-fall-total"><span>Left on the books</span><b>{usd(p.availableToOperate)}</b></li>
+          <li><span>In the bank</span><b>{usd(p.totalCash,true)}</b></li>
+          <li><span>Already spoken for</span><b>-{usd(spoken,true)}</b></li>
+          <li className="fd-fall-total"><span>Left on the books</span><b>{usd(p.availableToOperate,true)}</b></li>
         </ul>
         <details className="app-details">
           <summary><span>See what is spoken for</span></summary>
@@ -134,9 +142,9 @@ export default async function PositionPage() {
             <li><span>Payroll and payroll taxes owed</span><b>{usd(p.payrollAndTaxesOwed)}</b></li>
             <li><span>Set aside for income tax<small>{Math.round(settings.taxReserve.rate * 100)}% of {usd(v.ytdNetIncome)} profit this year</small></span><b>{usd(p.taxSetAside)}</b></li>
             <li><span>Safety cushion<small>The minimum the owners keep untouched</small></span><b>{usd(p.reserves)}</b></li>
-            <li className="fd-fall-total"><span>Spoken for</span><b>{usd(spoken)}</b></li>
+            <li className="fd-fall-total"><span>Spoken for</span><b>{usd(spoken,true)}</b></li>
           </ul>
-          <p className="app-muted fd-pad">In the bank: {usd(v.cash.operating)} operating, {usd(v.cash.taxReserve)} tax account, {usd(v.cash.operatingReserve)} reserve account, {usd(v.cash.undeposited)} not yet deposited.</p>
+          <p className="app-muted fd-pad">Bank accounts include {usd(v.cash.operating,true)} operating, {usd(v.cash.taxReserve,true)} for tax and {usd(v.cash.operatingReserve,true)} in reserve. We exclude {usd(v.cash.undeposited,true)} waiting for deposit. The CFO also protects savings and payments that have not posted.</p>
         </details>
       </section>
 
@@ -144,10 +152,10 @@ export default async function PositionPage() {
         <h2>Owner pay on the books</h2>
         <p className={`fd-answer${pay.ok === false ? " fd-hero-bad" : ""}`}>{pay.head}</p>
         <p className="app-muted">{pay.text}</p>
-        <div className="fd-grid">
+        {p.runwayMonths===null ? <p>Book records alone cannot show how long cash will last. <Link href="/admin/finance/cash-forecast#cfo-pay">Check the owner pay schedule</Link>.</p> : <div className="fd-grid">
           <Stat label="Months we can run" value={p.runwayMonths === null ? "Not known" : `${p.runwayMonths}`} note={`On free cash, at ${usd(p.monthlyBurn)} a month of overhead and owner pay`} tone={p.runwayMonths !== null && p.runwayMonths < 3 ? "bad" : undefined} />
           <Stat label="Owner pay" value={usd(v.monthlyOwnerPay)} note="A month" />
-        </div>
+        </div>}
       </section>
 
       <section className="app-card" data-keep>
@@ -169,21 +177,21 @@ export default async function PositionPage() {
         )}
         <p className="fd-sub">Estimate from job records</p>
         <div className="fd-grid fd-grid-3">
-          <Stat label="In 30 days" value={usd(v.outlook.at30)} tone={v.outlook.at30 < 0 ? "bad" : undefined} />
-          <Stat label="In 60 days" value={usd(v.outlook.at60)} tone={v.outlook.at60 < 0 ? "bad" : undefined} />
-          <Stat label="In 90 days" value={usd(v.outlook.at90)} tone={v.outlook.at90 < 0 ? "bad" : undefined} />
+          <Stat label="In 30 days" value={usd(bankOnly(v.outlook.at30))} tone={bankOnly(v.outlook.at30) < 0 ? "bad" : undefined} />
+          <Stat label="In 60 days" value={usd(bankOnly(v.outlook.at60))} tone={bankOnly(v.outlook.at60) < 0 ? "bad" : undefined} />
+          <Stat label="In 90 days" value={usd(bankOnly(v.outlook.at90))} tone={bankOnly(v.outlook.at90) < 0 ? "bad" : undefined} />
         </div>
         <details className="app-details">
           <summary><span>See the next 13 weeks</span></summary>
-          <p className="app-muted fd-pad">The least left at the end of a week is {usd(v.outlook.lowest.closing)} for the week of {day(v.outlook.lowest.weekStart)}.</p>
+          <p className="app-muted fd-pad">The least left at the end of a week is {usd(bankOnly(v.outlook.lowest.closing))} for the week of {day(v.outlook.lowest.weekStart)}.</p>
           <div className="fd-pad">
-            <Bars values={v.outlook.weeks.map((w) => w.closing)} label="Cash expected at the end of each of the next 13 weeks" first={`Week of ${day(v.outlook.weeks[0]?.weekStart)}`} last={`Week of ${day(v.outlook.weeks[12]?.weekStart)}`} />
+            <Bars values={v.outlook.weeks.map((w) => bankOnly(w.closing))} label="Cash expected at the end of each of the next 13 weeks" first={`Week of ${day(v.outlook.weeks[0]?.weekStart)}`} last={`Week of ${day(v.outlook.weeks[12]?.weekStart)}`} />
           </div>
           <table className="fd-table">
             <thead><tr><th>Week of</th><th className="fd-num">In</th><th className="fd-num">Out</th><th className="fd-num">Cash at week end</th></tr></thead>
             <tbody>
               {v.outlook.weeks.map((w) => (
-                <tr key={w.weekStart}><td>{day(w.weekStart)}</td><td className="fd-num">{usd(w.inflow)}</td><td className="fd-num">{usd(w.outflow)}</td><td className="fd-num">{usd(w.closing)}</td></tr>
+                <tr key={w.weekStart}><td>{day(w.weekStart)}</td><td className="fd-num">{usd(w.inflow)}</td><td className="fd-num">{usd(w.outflow)}</td><td className="fd-num">{usd(bankOnly(w.closing))}</td></tr>
               ))}
             </tbody>
           </table>
@@ -338,7 +346,7 @@ export default async function PositionPage() {
       )}
 
       <p className="fd-foot">
-        <a className="fd-link" href="/api/admin/finance/export?report=position">Download this page as a spreadsheet</a>
+        <a className="fd-link" href="/api/admin/finance/export?report=position">Download the book report including undeposited funds</a>
       </p>
     </main>
   );
