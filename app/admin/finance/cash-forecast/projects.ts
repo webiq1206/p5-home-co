@@ -64,7 +64,7 @@ export function collectIssues(d:Snapshot, jobs:ForecastJob[], selected:Set<numbe
             add("Check finish date","Undated work is estimated over 13 weeks.",j.remaining-j.committed,"setup","Set job dates");
         if(j.stage==="Upcoming" && (!j.start || j.start<d.today))
             add("Start date needed","Undated costs can begin too early.",j.remaining,"setup","Set job dates");
-        const scheduled=events.filter(m=>m.job===j.id && !m.optionalScope && !m.simulation &&
+        const scheduled=events.filter(m=>m.job===j.id && !m.optionalScope && (!m.simulation || m.splitOf) &&
             (m.source==="Milestone"||m.source==="Invoice note"||m.source==="Progress plan"||m.source==="Operating plan")).reduce((s,m)=>s+(m.amount>0?(m.progress?.gross??m.amount):0),0);
         if(room>scheduled && !preview)
             add("Missing payment schedule","This unbilled amount is outside projected receipts. Add the contract milestones.",room-scheduled,"payments","Add milestones");

@@ -78,6 +78,11 @@ export type Book = {
     budget?: OperatingBudget;
 };
 export type Move = {
+    /** Scenario installment that replaces part of an existing payment. */
+    splitOf?:string;
+    splitDate?:string;
+    issuedOn?:string;
+    paymentCostKey?:string;
     progress?:{gross:number;direct:number;credit:number;phase:string;condition:string;ref:string};
     projection?:string; optionalScope?:boolean; planPhase?:string;
     salaryRemaining?:number; laborRemaining?:number;
@@ -113,8 +118,10 @@ export type ProjectGuide = {
     statements:[string,number,number,number][];
 };
 export type Job = {
+    progressOriginals?:{id:string; amount:number}[];
+    officePlan?:{management:number;admin:number;accounting:number;rate:number;total:number;included:number;draft:boolean;basis:string};
     guide?:ProjectGuide;advanceBalance?:number;
-    costLines?:{docId?:string;lineId?:string;division:string;price:number|null;budget:number|null;actual:number;committed:number;complete:boolean}[];
+    costLines?:{priorIssued?:number;documentKeys?:string[];docId?:string;lineId?:string;division:string;price:number|null;budget:number|null;actual:number;committed:number;complete:boolean}[];
     estimates?:{url:string;number:string;amount:number;status:string}[];
     registryKey?:string; uniqueCustomer?:boolean;
     progressBasis?:"bank"|"advance"|"fixed"|"invoice";
@@ -252,6 +259,51 @@ export function assumptions(d: Snapshot, r: Rules, budget?:OperatingBudget, deci
     const gross = r.gross || (value ? Math.round(10000 * known.reduce((s, j) => s + (j.gross ?? 0), 0) / value) / 100 : 0);
     return { size, gross, burn: r.burn ?? (budget?budgetTotal(budget):d.burn), reserve: r.reserve ?? d.reserve };
 }
+// Existing saved plans express a split as a reduced payment and one extra
+// installment. Recognize it only on a unique, cent-exact match, in both
+// directions, within a job. All unrelated what-if entries stay incremental.
+function scenarioPayments(d:Snapshot, b:Book, scenario:Scenario|undefined, selected:Set<number>,
+    adjust:Map<string,Change>, errors:string[]):Move[] {
+    if (!scenario?.entries.length) return [];
+    const added:Move[]=scenario.entries.map(e=>({...e,simulation:true,source:"What-if"}));
+    const originals=new Map(d.jobs.flatMap(job=>(job.progressOriginals??[])
+        .map(row=>[row.id,{...row,job:job.id}] as const)));
+    const current=new Map(d.moves.filter(m=>m.source==="Progress plan").map(m=>[m.id,m]));
+    const pairs=scenario.changes.flatMap(edit=>{
+        const original=originals.get(edit.id);
+        if(!original || edit.skip || !edit.amount || Math.sign(edit.amount)!==Math.sign(original.amount))return [];
+        const part=original.amount-edit.amount;
+        if(Math.sign(part)!==Math.sign(original.amount))return [];
+        const candidates=added.filter(e=>e.job===original.job && e.repeat==="Once" && e.amount===part &&
+            (part>0 ? e.kind==="Client payment" : ["Materials","Contractor","Project cost","Equipment","Job labor"].includes(e.kind)));
+        if(candidates.length>1)
+            errors.push("More than one added payment fits the same split. All are included. Check the amounts in Plans before spending.");
+        return candidates.length===1?[{entry:candidates[0],original}]:[];
+    });
+    return added.flatMap(entry=>{
+        const matches=pairs.filter(p=>p.entry===entry);
+        if(matches.length>1)
+            errors.push(entry.label+" · This payment fits more than one split. It is included as extra money. Check the amounts in Plans.");
+        if(matches.length!==1)return [entry];
+        const {original}=matches[0];
+        const source=current.get(original.id);
+        if(!source || source.amount!==original.amount || !selected.has(entry.job)){
+            // QBO already replaced all or part of this payment. Fall back to
+            // the operating plan's remaining balance, never the old two halves.
+            const base=b.base.changes.find(c=>c.id===original.id);
+            if(base && base.amount===undefined)adjust.set(original.id,base);
+            else adjust.delete(original.id);
+            adjust.delete(entry.id);
+            errors.push(entry.label+" · The original payment changed or is no longer active. The split was left out. Check the remaining amount in Plans.");
+            return [];
+        }
+        // Count this installment toward the contract and the existing job
+        // budget. Lender payments or credits stay on the original part only.
+        return [{...entry,source:source.source,splitOf:original.id,splitDate:source.date,planPhase:source.planPhase,
+            optionalScope:source.optionalScope,
+            progress:source.progress?{...source.progress,gross:entry.amount,direct:0,credit:0}:undefined}];
+    });
+}
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const r = b.rules, { reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
     const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
@@ -296,6 +348,13 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if (adjust.has(id)) errors.push("Issued owner draws cannot be changed in a forecast. Reset the saved edit.");
         events.push({id,job:0,date:start,original:draw.date,label:"Issued owner draws · awaiting QuickBooks",
             amount:-draw.remaining,kind:"Distribution",source:"Owner draw",committed:true,estimated:false});
+    }
+    // Money already sent stays out of spendable cash even if a scenario
+    // removes the job, changes the payment date or skips a future expense.
+    for(const m of d.moves) if((m.source==="Issued payment"||m.issuedOn)&&!seen.has(m.id)){
+        seen.add(m.id);
+        if(adjust.has(m.id))errors.push("A payment already sent cannot be edited here. Check the bank record.");
+        events.push({...m,date:start});
     }
     const override = (m: Move) => {
         const amount = adjust.get(m.id)?.amount;
@@ -347,7 +406,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
             item.date = shifted < start ? start : shifted;
         }
-        if (item.amount < 0 && item.estimated && !protectedMove(item) && change?.amount === undefined &&
+        if (item.amount < 0 && item.estimated && !item.splitOf && !protectedMove(item) && change?.amount === undefined &&
             !["Owner pay", "Debt service", "Card payment", "Distribution", "Tax"].includes(item.kind)) {
             const rate = mode === "Expected" ? 0 : mode === "Conservative" ? r.overrun : -r.savings;
             if ((projectOverrun || rate) && (item.job || item.source === "Scenario job")) {
@@ -362,7 +421,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         }
         if (item.date < start || item.date > end) return;
         const available = room.get(item.job);
-        if (available !== undefined && item.amount > 0 && !item.simulation && !item.optionalScope && item.source !== "QuickBooks") {
+        if (available !== undefined && item.amount > 0 && (!item.simulation || item.splitOf) && !item.optionalScope && item.source !== "QuickBooks") {
             const applied=item.progress?.gross??item.amount;
             if (applied > available) {
                 pending.push({...item, source:"Possible duplicate"});
@@ -388,7 +447,10 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     }
     // Project timing edits move the planning milestones and their costs together.
     // Posted documents and individual date overrides retain their own dates.
-    const shifted=d.moves.map(m=>{
+    const splitWarnings:string[]=[];
+    const additions=scenarioPayments(d,b,scenario,selected,adjust,splitWarnings);
+    errors.push(...splitWarnings);
+    const shifted=d.moves.filter(m=>m.source!=="Issued payment"&&!m.issuedOn).map(m=>{
         if(m.source!=="Progress plan"||!m.date||!windows.has(m.job)||adjust.get(m.id)?.date)return m;
         const old=originalJobs.find(x=>x.id===m.job);
         const window=windows.get(m.job)!;
@@ -397,7 +459,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if(span<=0)return m;
         return {...m,date:day(window.start,Math.round(between(old.start,m.date)*between(window.start,window.finish)/span))};
     });
-    const input: Move[] = [...shifted, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...(scenario?.entries ?? []).map(e => ({ ...e, simulation: true, source: "What-if" }))];
+    const input: Move[] = [...shifted, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...additions];
     // Budget lines are allowances, never evidence of a duplicate payment.
     const eligible = input.filter(e=>{
         if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
@@ -676,7 +738,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         ||jobs.some(j=>selected.has(j.id)&&j.unbilled>0&&!events.some(e=>e.job===j.id&&e.amount>0)&&j.progressBasis!=="advance");
     return { start, end, jobs, selected, issues, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
-        safe: incompleteReceipts||conditionalReceipts?0:Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
+        safe: incompleteReceipts||conditionalReceipts||splitWarnings.length?0:Math.max(0, Math.min(free, low - floor)), runway: zero ? monthsUntil(start, zero) : null };
 }
 export type Day = {
     date: string;

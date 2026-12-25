@@ -90,3 +90,16 @@ test("a partial schedule warns about missing payments",()=>{
     const f=forecast([],[]);
     assert.match(reserveCheck({...f,incompleteReceipts:true}).caveat??"",/incomplete/);
 });
+
+import {lenderDelay} from "../app/admin/finance/cash-forecast/cash-bridge.ts";
+test("a split lender payment protects its original cost group and a late deposit cannot pay same-day bills",()=>{
+ const split={...move(1,5000,1),simulation:true,splitOf:"draw",splitDate:day(today,4)};
+ const f=forecast([bank],[split,move(3,-7500),move(5,-5000,1),move(31,-1000)]);
+ const r=reserveCheck(f);
+ assert.equal(r.low.available,1500);
+ assert.equal(lenderDelay(f)?.lowest,-3500);
+ assert.equal(lenderDelay(f)?.first,day(today,5));
+ assert.equal(lenderDelay(f)?.date,day(today,31));
+ assert.equal(lenderDelay(f)?.amount,5000);
+ assert.equal(lenderDelay(forecast([project],[move(1,5000)])),null);
+});

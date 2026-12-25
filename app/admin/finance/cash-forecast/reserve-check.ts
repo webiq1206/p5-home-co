@@ -14,7 +14,7 @@ export type ReserveCheck = {
 
 type Hold = (from:string, until:string, amount:number)=>void;
 type Warn = (text:string)=>void;
-const original = (m:Move)=>m.original || m.date;
+const original = (m:Move)=>m.splitDate || m.original || m.date;
 
 // Pair each draw with the next ORIGINAL group of trade costs on its job.
 // A late receipt cannot fund work already paid or take the next stage's costs.
@@ -30,7 +30,7 @@ function lender(rows:Move[], end:string, hold:Hold, warn:Warn) {
     }
     const dates=[...costs.keys()].sort();
     const allocated=new Map<Move,number>();
-    const deposits=rows.filter(m=>m.amount>0 && !m.simulation &&
+    const deposits=rows.filter(m=>m.amount>0 && (!m.simulation||m.splitOf) &&
         (m.progress || m.kind==="Lender draw" || m.kind==="Client payment" || m.kind==="Invoice"));
     for(const deposit of deposits.sort((a,b)=>a.date.localeCompare(b.date))) {
         const key=dates.find(d=>d>=original(deposit));

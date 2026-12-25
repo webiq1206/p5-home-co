@@ -3,13 +3,14 @@ import { between, type Forecast, type Mode, type Move, type Rules, type Scenario
 
 type Budget = {revenue:number; cost:number; office:number};
 type Earnings = Budget & {key:string; name:string; profit:number; before:number};
-const settlements = new Set(["Debt service", "Distribution", "Card payment", "Tax", "Bill"]);
+const settlements = new Set(["Debt service", "Distribution", "Card payment", "Tax", "Bill", "Issued payment"]);
 const receiptKinds = new Set(["Invoice","Client payment","Lender draw"]);
 
 // A signed price or an open QuickBooks balance gives us an amount. Neither
 // turns an expected settlement date into a payment that has already posted.
 export function forecastAmountBasis(m:Move){
   const phase=m.progress?.phase??m.planPhase;
+  if(m.issuedOn)return "Paid · match open bill";
   if(m.simulation)return "What if";
   if(m.source==="QuickBooks"){
     if(m.kind==="Invoice")return "Open invoice";
@@ -17,7 +18,7 @@ export function forecastAmountBasis(m:Move){
     if(m.kind==="Purchase order")return "Open purchase order";
     return "QuickBooks balance";
   }
-  if(m.source==="Owner draw")return "Issued · awaiting posting";
+  if(m.source==="Owner draw"||m.source==="Issued payment")return "Issued · awaiting posting";
   if(m.source==="Reserve hold")return "Set aside";
   if(m.source==="Tracker")return "Tracker estimate";
   if(m.amount<0){
@@ -141,6 +142,7 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
   }
   for (const j of f.jobs) {
     if (!f.selected.has(j.id)) continue;
+    if(j.officePlan?.draft)issues.add(j.name+" · Office hours are a draft. Verify the labor split before using the job margin.");
     if (j.stale) issues.add(j.name+" · Project details changed. Review its status.");
     if (j.capped) issues.add(j.name+" · Scheduled receipts exceed the contract balance. Excess cash excluded.");
     if (j.stage==="Potential") issues.add(j.name+" · Potential work is conditional.");

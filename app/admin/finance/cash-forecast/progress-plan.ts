@@ -2,7 +2,7 @@ import {createDecipheriv,hkdfSync} from "node:crypto";
 import {gunzipSync} from "node:zlib";
 import {z} from "zod";
 import {sealed} from "./progress-sealed.ts";
-import type {Job,Snapshot} from "./model.ts";
+import {day,type Job,type Snapshot} from "./model.ts";
 
 const cents=z.number().int().nonnegative().safe();
 const date=z.iso.date();
@@ -61,7 +61,8 @@ export function openSchedule(material:string,bytes=sealed):ProgressPlan{
 
 const projected=(phase:string)=>phase==="invoice"?"Expected invoice date":phase==="change"?"Pending approval":
   phase==="lender"?"Estimated timing":phase==="garage"||phase==="house"?"Estimated construction":"Expected";
-const numberOf=(ref:string)=>ref.split("!").at(-1)!;
+const drawId=(job:number,ref:string)=>"stage:"+job+":"+ref.split("!").at(-1)!;
+const workId=(job:number,ref:string,index:number)=>"work:"+job+":"+ref.replace("!",":")+":"+index;
 export function progressSnapshot(input:Snapshot,plan:ProgressPlan):Snapshot{
   const d={...input,jobs:input.jobs.map(j=>({...j,notes:[...j.notes]})),moves:input.moves.map(m=>({...m})),warnings:[...input.warnings],progressDate:plan.asOf,progressFailed:false};
   const flag=(s:string)=>{d.progressFailed=true;d.warnings.push(s)};
@@ -69,6 +70,14 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan):Snapshot{
     const rows=d.jobs.filter(j=>j.registryKey===p.key);
     if(rows.length!==1){flag(p.key+" · Match this payment schedule to one project.");continue}
     const j:Job=rows[0];
+    // Keep the original amounts even when invoices, purchases or completion
+    // remove an installment. Saved splits must be checked against both the
+    // original installment and what is still outstanding.
+    j.progressOriginals=[
+      ...p.draws.map(r=>({id:drawId(j.id,r[5]),amount:r[2]})),
+      ...p.costs.map((r,i)=>({id:workId(j.id,r[4],i),amount:-r[2]}))
+    ];
+    const baseline=p.spent-outstandingPayment(d,j,p,flag);
     if(["Closed","Warranty","Cancelled"].includes(j.status))continue;
     if(j.status!=="Active"||j.contract!==p.contract||j.uniqueCustomer===false){
       flag(j.name+" · Project status, price or customer link changed. Review the payment plan.");continue
@@ -88,12 +97,59 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan):Snapshot{
       // Invoiced jobs never get a second placeholder receipt.
       if(!exact.length&&j.collected>=p.contract&&!p.costs.length)continue;
     }
-    applyProject(d,j,p,plan.asOf,invoiceTotal,flag);
+    applyProject(d,j,p,plan.asOf,invoiceTotal,baseline,flag);
   }
   return d;
 }
 
-function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,flag:(s:string)=>void){
+// A payment reported by the owner is already in the job cost baseline.
+// Until the books catch up, protect the cash without creating another bill.
+function outstandingPayment(d:Snapshot,j:Job,p:ScheduleRow,flag:(s:string)=>void){
+  if(!p.issued)return 0;
+  const [when,vendor,amount]=p.issued;
+  if(when>d.today){flag(j.name+" · Check the issue date for "+vendor+".");return 0}
+  const vendorName=vendor.toLowerCase().trim();
+  const candidates=[...d.actuals,...d.moves].filter(m=>{
+    const name=(m.party||m.label).toLowerCase().trim();
+    const on=m.kind==="Bill"?m.invoiceOn??m.date:m.date;
+    return m.source==="QuickBooks"&&m.amount===-amount&&
+      ["BillPayment","Bill","Purchase","Split purchase","Payment to review"].includes(m.kind)&&
+      on>=(m.kind==="Bill"?day(when,-45):when)&&on<=day(when,45)&&
+      (name===vendorName||name.startsWith(vendorName+" "));
+  });
+  const matches=candidates.filter(m=>m.job===j.id&&["BillPayment","Bill","Purchase"].includes(m.kind)&&
+    (m.kind==="Bill"||m.date<=d.today));
+  if(candidates.length!==matches.length||matches.length>1)
+    flag(j.name+" · Check the "+vendor+" payment. The amount matches but the job, split or number of records needs review.");
+  if(matches.length===1){
+    const payment=matches[0];
+    if(payment.kind==="Bill"){
+      // This is still included in QBO accounts payable. Only the cash date
+      // moves to today, and a scenario cannot move or skip that payment.
+      payment.issuedOn=when;payment.original=payment.date;payment.date=d.today;
+      flag(j.name+" · "+vendor+" was reported paid. The open bill already holds this cash. Match the payment before paying anything.");
+    }
+    // The schedule included this payment in total spend, outside the line
+    // subtotals. Coding it later must not absorb a different trade's increase.
+    const key=payment.paymentCostKey??payment.id;
+    const lines=j.costLines?.filter(l=>l.documentKeys?.includes(key))??[];
+    if(lines.length===1&&p.lines&&p.spent-p.lines.reduce((s,l)=>s+l[3],0)>=amount)
+      j.costLines=j.costLines?.map(l=>l===lines[0]?{...l,priorIssued:amount}:l);
+    return 0;
+  }
+  if(matches.length>1)return 0;
+  if(when<day(d.today,-365)){
+    flag(j.name+" · Check the old payment to "+vendor+" outside the bank history before using this plan.");
+    return 0;
+  }
+  const id="issued:"+j.id+":"+when;
+  if(!d.moves.some(m=>m.id===id))d.moves.push({id,job:j.id,date:d.today,original:when,amount:-amount,
+    label:vendor+" · paid "+when+" · awaiting QuickBooks",kind:"Issued payment",source:"Issued payment",committed:true,estimated:false});
+  d.warnings.push(j.name+" · Check the "+vendor+" payment from "+when+" against the bank. Do not pay it again.");
+  return amount;
+}
+
+function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,baseline:number,flag:(s:string)=>void){
   const job=j.id;
   const additions=p.draws.filter(a=>a[4]==="change").reduce((n,a)=>n+a[3],0);
   const changed=!!j.approved && j.approved!==additions;
@@ -165,7 +221,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
     const override=candidates.length===1&&p.draws.filter(a=>a[3]===gross).length===1?candidates[0]:undefined;
     if(override)published.add(override.id);
     const mode=phase==="change"&&!proposal?"base":phase;
-    d.moves.push({id:"stage:"+job+":"+numberOf(ref),label,amount,job,kind:"Client payment",source:"Progress plan",
+    d.moves.push({id:drawId(job,ref),label,amount,job,kind:"Client payment",source:"Progress plan",
       estimated:true,date:override?.date||date,projection:projected(mode),optionalScope:separate,
       progress:{phase:mode,ref,condition,gross:grossLeft,direct,credit}});
   }
@@ -196,20 +252,6 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   j.plannedReserve={start:p.held,entries:p.holds.map(([date,amount])=>({date,amount}))};
   const other=d.moves.filter(m=>m.job===job&&m.included&&m.amount<0&&m.kind!=="Bill"&&m.source!=="Job budget");
   const committed=Math.max(j.committed,-other.reduce((n,m)=>n+m.amount,0));
-  let baseline=p.spent;
-  if(p.issued){
-    const [when,vendor,amount]=p.issued;
-    const matches=[...d.actuals,...d.moves].filter(m=>m.job===job&&m.source==="QuickBooks"&&
-      ["BillPayment","Bill","Purchase"].includes(m.kind)&&m.date>=when&&m.amount===-amount&&
-      (m.party||m.label).toLowerCase().includes(vendor.toLowerCase()));
-    if(!matches.length){
-      // Already issued and included in the private cost baseline. A later
-      // unrelated charge must reduce its own allowance immediately.
-      baseline-=amount;
-      d.warnings.push(j.name+" · Check the "+vendor+" payment from "+when+" against the bank. Do not pay it again.");
-    }
-    if(matches.length>1)flag(j.name+" · Several possible matches for "+vendor+". Review the bank record.");
-  }
   let absorbed=Math.max(0,j.actual-baseline)+committed;
   // A newly recorded vendor bill replaces the same future expense, even
   // when it belongs to a later stage. Never consume its bank payment twice.
@@ -235,7 +277,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
   });
   for(const {indices,spent,line} of allocations){
     if(!line||allocations.filter(a=>a.line===line).length!==1)continue;
-    const increase=Math.max(0,line.actual+line.committed-spent);
+    const increase=Math.max(0,line.actual+line.committed-spent-(line.priorIssued??0));
     // A real overrun belongs to this line. Never use it to shrink a
     // different trade's estimate. Outstanding bills remain in d.moves.
     let reduction=Math.min(absorbed,increase);
@@ -271,7 +313,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,fla
     const estimate=residual.get(index)??amount;
     const covered=Math.min(estimate,absorbed);absorbed-=covered;
     if(covered===estimate)continue;
-    d.moves.push({id:"work:"+job+":"+ref.replace("!",":")+":"+index,job,label,date,amount:covered-estimate,projection:projected(phase),
+    d.moves.push({id:workId(job,ref,index),job,label,date,amount:covered-estimate,projection:projected(phase),
       kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:phase});
   }
   if(absorbed>0)flag(j.name+" · Recorded costs exceed the remaining cost plan.");

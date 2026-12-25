@@ -83,7 +83,7 @@ function Rows({list,render}:{list:Move[];render:(m:Move)=>React.ReactNode}){
 function Timing({m,change,job,previous,trial}:{m:Move;trial:boolean;previous?:number;job?:string;change:(m:Move,v:string,skip:boolean,amount?:number)=>void}){
  const [v,set]=useState(m.date);
  const [amount,adjust]=useState("");
- if(m.source==="Owner draw")return <p>Already paid · {money(-m.amount)} set aside until QuickBooks shows it. No new payment is due.</p>;
+ if(m.source==="Owner draw"||m.source==="Issued payment"||m.issuedOn)return <p>{m.label} · {money(-m.amount)} already sent. Set aside until QuickBooks shows the payment. Do not pay again. {m.link&&<a href={m.link}>Check in QuickBooks</a>}</p>;
  const fixed=protectedMove(m);
  const priceLock=contractReceipt(m)&&!trial;
  const valid=amount===""||(/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=100_000_000_000);
