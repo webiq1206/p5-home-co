@@ -1,0 +1,86 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {committedView,decisions} from "../app/admin/finance/cash-forecast/cfo.ts";
+import {defaults,day,plan,type Snapshot,type Move,type Job} from "../app/admin/finance/cash-forecast/model.ts";
+
+const start="2031-01-01";
+const book=defaults();
+const d:Snapshot={today:start,bank:200000,operating:200000,savings:0,tax:0,reserve:0,cards:0,
+ ar:0,ap:0,held:0,overdue:0,ytd:0,undeposited:0,taxDue:0,burn:0,connected:true,fresh:true,sync:start,
+ warnings:[],accounts:[{name:"Bank",balance:200000}],actuals:[],moves:[],pipeline:[],jobs:[],balanceSync:start,
+ taxBasis:{rate:.30,confirmed:true,calculated:0,book:0,source:"Test"}};
+const job:Job={id:8,name:"Fixture",brand:"test",status:"Active",stage:"Active",start,finish:"2031-07-15",signed:true,
+ contract:9000,approved:0,actual:0,committed:0,unbilled:0,collected:9000,open:0,pending:0,budget:0,earned:0,held:0,
+ remaining:0,paid:0,net:0,gross:0,notes:[]};
+const move=(kind:string,amount:number,n=0):Move=>({id:kind+amount+n,label:kind,source:"Registry",estimated:true,date:day(start,n),kind,amount,job:0});
+const read=(info:Partial<Snapshot>={})=>{
+ const snap={...d,...info};return decisions(snap,plan(snap,book,"Expected"),book,"Expected",undefined,false)
+};
+test("avoid any spending assurance with an empty schedule, missing updates or unmatched advances",()=>{
+ assert.equal(read().safe,0);
+ assert.equal(read({integrityChecks:["Missing balance"]}).safe,0);
+ const test=read({held:20000,jobs:[{...job,advanceBalance:5000}]});
+ assert.equal(test.expected.unmatched,15000);
+ assert.equal(test.expected.yearEnd.left,180000);
+ assert.equal(test.expected.monthly.length,15);
+});
+test("use only identified principal to reduce the financing hold, once, on the date paid",()=>{
+ const receipt=move("Financing",10000),principal={...move("Debt service",-7000,4),principalOnly:true};
+ const test=read({moves:[receipt,principal,move("Debt service",-500,5)]});
+ assert.equal(test.expected.daily[0].left,200000);
+ assert.equal(test.expected.daily[4].ownRoom,200000);
+ assert.equal(test.expected.yearEnd.debt,3000);
+ assert.equal(test.expected.yearEnd.left,199500);
+ assert.equal(test.expected.yearEnd.bank,202500);
+ assert.equal(test.safe,0);
+});
+test("tax is estimated from operating earnings, separately held across years and never recorded as cash paid",()=>{
+ const r=read({tax:1000,moves:[move("Other income",20000),move("Other expense",-2000),move("Other income",1000,365)]});
+ assert.equal(r.expected.daily[0].tax,6400);
+ assert.equal(r.expected.yearEnd.tax,6400);
+ assert.equal(r.expected.yearEnd.bank,218000);
+ assert.equal(r.expected.yearEnd.left,211600);
+ assert.equal(r.expected.end.tax,6700);
+ assert.equal(r.expected.end.left,212300);
+});
+test("delayed lender cash cannot cover a trade bill before receipt, holds do not move the bank",()=>{
+ const lender={...move("Lender draw",300000),label:"ICCU"};
+ const test=read({held:5000,moves:[lender,move("Contractor",-210000,5)]});
+ assert.equal(test.expected.firstBank,undefined);
+ assert.equal(test.late.firstBank?.date,day(start,5));
+ assert.equal(test.late.least.low,-15000);
+ assert.equal(test.expected.yearEnd.bank,test.late.yearEnd.bank);
+ assert.equal(test.expected.yearEnd.left,285000);
+ assert.equal(test.late.monthly.reduce((a,v)=>a+v.inflow-v.outflow,0),90000);
+});
+test("keep funded planning and committed work, switch both sides of optional construction",()=>{
+ const client={...move("Client payment",40000),job:8,source:"Progress plan",progress:{phase:"garage",gross:42000,condition:"Pending",direct:0,credit:2000,ref:"stage"},optionalScope:true};
+ const cost={...move("Project cost",-32000),source:"Progress plan",job:8,planPhase:"garage"};
+ const bill={...move("Bill",-750),source:"QuickBooks",job:8,committed:true,planPhase:"garage"};
+ const prep={...cost,id:"prep",planPhase:"planning"};
+ const info:Snapshot={...d,jobs:[{...job,progressBasis:"advance",plannedReserve:{start:6000,entries:[]},guide:{statements:[[day(start,3),2000,1000,1000]],labor:[],agreement:"",notes:[],terms:""}}],moves:[client,cost,bill,prep]};
+ const clean=committedView(info);
+ assert.deepEqual(clean.moves,[bill,prep]);
+ assert.equal(clean.jobs[0].constructionExcluded,true);
+ assert.equal(clean.jobs[0].plannedReserve?.entries[0].amount,-4000);
+ assert.equal(committedView(info,true).moves.length,4);
+ assert.equal(info.jobs[0].constructionExcluded,undefined);
+ assert.equal(info.moves.length,4);
+});
+test("review stops pay recommendations but preserves the exact cash schedule",()=>{
+ const a=read({moves:[move("Owner pay",-9500,14)],warnings:["Unresolved"]});
+ assert.equal(a.paydays[0].capacity,null);
+ assert.equal(a.paydays[0].pay,9500);
+ assert.equal(a.expected.yearEnd.bank,190500);
+ assert.equal(a.expected.daily[14].low,190500);
+});
+test("include the last day of a 13-week pay review across a short February",()=>{
+ const last="2029-02-01",deadline=day(last,90);
+ const r=read({today:"2028-02-02",moves:[
+  {...move("Owner pay",-2500),date:last},
+  {...move("Bill",-300000),date:deadline}
+ ]});
+ assert.equal(r.paydays.at(-1)?.date,last);
+ assert.equal(r.paydays.at(-1)?.tight.date,deadline);
+ assert.ok(r.paydays.at(-1)!.tight.ownRoom<0);
+});

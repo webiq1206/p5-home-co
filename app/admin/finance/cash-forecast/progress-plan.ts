@@ -63,6 +63,33 @@ const projected=(phase:string)=>phase==="invoice"?"Expected invoice date":phase=
   phase==="lender"?"Estimated timing":phase==="garage"||phase==="house"?"Estimated construction":"Expected";
 const drawId=(job:number,ref:string)=>"stage:"+job+":"+ref.split("!").at(-1)!;
 const workId=(job:number,ref:string,index:number)=>"work:"+job+":"+ref.replace("!",":")+":"+index;
+
+// An advance is a payment, not evidence of work performed. The statements
+// price preconstruction. A later credit only reduces the cash still due.
+// Keep these budgets independent of payment-date edits and posted invoices.
+function phaseBudgets(p:ScheduleRow,j:Job):NonNullable<Job["phasePlans"]>{
+  const result:NonNullable<Job["phasePlans"]>=[];
+  if(p.mode==="advance"&&p.guide){
+    for(const [date,direct,fee,office] of p.guide.statements){
+      const revenue=direct+fee+office;
+      if(revenue)result.push({phase:"planning",start:date,finish:date,revenue,direct,office,draft:true});
+    }
+  }
+  for(const phase of ["garage","house","change"] as const){
+    if(phase==="change"?!!j.approved:p.mode!=="advance")continue;
+    const installments=p.draws.filter(r=>r[4]===phase);
+    const trades=p.costs.filter(r=>r[3]===phase);
+    const labor=p.guide?.labor.filter(r=>r[0]===phase)??[];
+    if(!installments.length||!trades.length)continue;
+    const dates=[...installments,...trades].map(r=>r[0]).sort();
+    result.push({phase,start:dates[0],finish:dates[dates.length-1],
+      revenue:installments.reduce((n,r)=>n+r[3],0),
+      direct:trades.reduce((n,r)=>n+r[2],0),
+      office:labor.reduce((n,r)=>n+r[1],0),draft:true});
+  }
+  return result;
+}
+
 export function progressSnapshot(input:Snapshot,plan:ProgressPlan):Snapshot{
   const d={...input,jobs:input.jobs.map(j=>({...j,notes:[...j.notes]})),moves:input.moves.map(m=>({...m})),warnings:[...input.warnings],progressDate:plan.asOf,progressFailed:false};
   const flag=(s:string)=>{d.progressFailed=true;d.warnings.push(s)};
@@ -166,6 +193,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   j.signed=true;
   j.progressBasis=p.mode;
   j.guide=p.guide;
+  j.phasePlans=phaseBudgets(p,j);
   if((p.mode==="bank"||p.mode==="advance")&&j.estimates&&
       !j.estimates.some(e=>e.status!=="Pending"&&e.amount===p.contract))
     flag(j.name+" · Check the accepted QuickBooks amount against this schedule.");
@@ -235,9 +263,16 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     j.notes.push(p.draws.some(a=>a[2]!==a[3])?
       "The bank pays some trades directly. Verify the split.":
       "Full draws and costs are included. Confirm who receives each lender check before spending.");
-    if(!j.incomePlan&&j.actual===0&&j.earned===0&&(!j.budget||j.budget===p.budget)){
-      j.incomePlan={revenue:p.contract,cost:p.budget,office:0};
-      j.incomeIssue="Estimated using the project tracker. Confirm the bank draw schedule and office costs.";
+    if(!j.incomePlan&&!j.approved&&p.budget>0&&j.actual<=p.budget&&
+        ((!j.actual&&!j.earned)||(j.actual>0&&j.earned>0&&j.earned<=j.contract))&&
+        (!j.budget||j.budget===p.budget)){
+      // The lender schedule already reserves the entire trade budget.
+      // A proposed office allocation splits the same contribution between
+      // labor and profit. It must never release vendor cash or raise earnings.
+      const office=j.officePlan?.total??p.guide?.labor.reduce((n,[phase,v])=>phase==="lender"?n+v:n,0)??0;
+      j.incomePlan={revenue:p.contract,cost:p.budget+office,office};
+      j.incomeIssue=office?"Estimated from the lender budget. Verify the P5 labor split and remaining trade costs.":
+        "Estimated from the lender budget. P5 labor has not been split out of profit.";
     }
     if(j.budget&&j.budget!==p.budget)flag(j.name+" · Cost budget changed. Review lender payments.");
   }

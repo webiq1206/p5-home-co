@@ -93,11 +93,13 @@ export default async function AttentionPage() {
     <main className="admin-main">
       <h1 className="admin-h1">Finance alerts</h1>
       <p className="admin-sub">
-        See your cash, upcoming bills and project profits in the financial dashboard.
+        Check your cash and paydays in the CFO dashboard. Review exceptions here by urgency.
       </p>
 
       <nav className="staff-quick" aria-label="Finance shortcuts">
         <a className="lead-action-primary" href="/admin/finance/cash-forecast">Financial dashboard</a>
+        <a href="/admin/finance/cash-forecast#cfo-pay">Check owner pay</a>
+        <a href="/admin/finance/cash-forecast#advisor">Ask the CFO</a>
         <Link href="/admin/finance/projects" prefetch={false}>Jobs</Link>
         <a href="/admin/finance/customers">Collections</a>
         <a href="/admin/finance/bills">Bills</a>
@@ -155,9 +157,23 @@ export default async function AttentionPage() {
             One record can have several alerts. Closing one here leaves QuickBooks unchanged.
             If the issue remains, the alert can come back.
           </p>
-          {items.map((item) => (
-            <Item key={item.id} item={item} />
-          ))}
+          {(["critical","urgent","warning","info"] as const).map(level=>{
+            const group=items.filter(item=>item.severity===level);
+            if(!group.length)return null;
+            const kinds=Array.from(new Set(group.map(item=>item.kind)));
+            return <details key={level} open={level==="critical"||undefined}>
+              <summary style={{minHeight:48,cursor:"pointer",padding:"12px 0",fontWeight:650}}>
+               {{critical:"Critical",urgent:"Urgent",warning:"Warnings",info:"Information"}[level]} · {group.length}
+              </summary>
+              {kinds.map(kind=>{
+                const rows=group.filter(item=>item.kind===kind);
+                return <details key={kind} open={level==="critical"||undefined}>
+                 <summary style={{padding:"14px 10px",cursor:"pointer"}}>{kind.replaceAll("_"," ")} · {rows.length}{rows[0].dueOn?" · Earliest due "+rows[0].dueOn:""}</summary>
+                 {rows.map(item=><Item key={item.id} item={item}/>)}
+                </details>;
+              })}
+            </details>;
+          })}
         </div>
       )}
     </main>

@@ -1,19 +1,23 @@
 import {validDay} from "../margins/model.ts";
-import {assumptions, day, goalOn, money, month, plan, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
+import {assumptions, between, day, goalOn, money, month, plan, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
 import {incomeFor,receiptChecks} from "./income.ts";
 import {revenueGoal} from "./insights.ts";
+import type {DecisionReport} from "./cfo.ts";
+import {receiptDelay,type ReceiptScope} from "./receipt-delay.ts";
 import {protectedMove} from "./matching.ts";
 
 // Decision inputs and monetary outputs are integer cents. Only burden and margin
 // are percentage points. No remote calls, private notes or changes to the plan.
+export const windows=["30 days","90 days","365 days","24 months"] as const;
+export type WindowName=typeof windows[number];
 export type Decision={
     kind:"priorities"|"hire"|"delay"|"marketing"|"overhead"|"spend"|"distribute"|"reserve"|"vendors"|"revenue"|"profit";
-    amount?:number; days?:number; start?:string; burden?:number; nextOnly?:boolean;
+    amount?:number; days?:number; start?:string; burden?:number; nextOnly?:boolean;scope?:ReceiptScope;
 };
 export type Horizon={
     mode:Mode; label:string; through:string; low:number; lowDate:string; close:number;
     gap:number; gapDate:string; gapGoal:number; headroom:number; firstShort?:string;
-    baselineLow:number; net:number; incoming:number; outgoing:number;
+    baselineLow:number; baselineClose:number; net:number; incoming:number; outgoing:number;
 };
 export type Advice={
     kind:Decision["kind"]; title:string; recommendation:string; provisional:boolean;
@@ -28,18 +32,25 @@ const titles:Record<Decision["kind"],string>={
     distribute:"Owner distribution",reserve:"Money to set aside",vendors:"Upcoming vendor payments",
     revenue:"Sales needed to cover regular bills",profit:"Profit and sales targets"
 };
-const clientReceipt=(m:Move)=>m.amount>0&&["Client payment","Lender draw","Invoice"].includes(m.kind);
 const ad=(m:Move)=>!m.job&&m.kind==="Advertising"&&m.amount<0;
 const modes:Mode[]=["Expected","Conservative","Optimistic"];
 const targetPct=18;
 const fmt=(n:number)=>money(n);
 
-export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined,input:Decision):Advice{
+export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined,input:Decision,
+    view:{mode?:Mode;horizon?:WindowName;report?:DecisionReport}={}):Advice{
+    const outlook=view.mode??"Expected",horizon=view.horizon??"24 months";
+    const report=view.report;
     const parameters=assumptions(d,book.rules,book.budget,book.decisions);
     const expected=plan(d,book,"Expected",scenario);
-    const kind=input.kind,start=input.start??d.today;
+    const kind=input.kind;
+    // Never insert another full month of ads into a month already underway.
+    const start=input.start??(kind==="marketing"&&!d.today.endsWith("-01")?month(d.today.slice(0,7)+"-01",1):d.today);
     const checks=new Set<string>(),calculations:string[]=[],actions:string[]=[];
     const warn=(s:string)=>checks.add(s);
+    for(const issue of report?.issues??[])warn(issue);
+    if(expected.events.some(m=>m.amount>0&&m.optionalScope))
+        warn("Some receipts depend on unsigned work. Use confirmed work before approving extra spending.");
     if(expected.incompleteReceipts)warn("Some payments are missing. Check the project schedule before relying on these numbers.");
     if(expected.conditionalReceipts)warn("Some payments depend on approvals or bank draws. Confirm them before committing money.");
     const amount=input.amount??0;
@@ -59,15 +70,19 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         problem="Specify a whole number of days from 1 to 730.";
     else if(kind==="reserve"&&duration&&input.amount!==undefined)problem="Choose how many days to cover or how much to save.";
     else if(kind==="reserve"&&duration&&!parameters.burn)problem="Enter our monthly costs to see how many days our savings would cover.";
-    const receipts=expected.events.filter(m=>clientReceipt(m)&&m.date>=start);
+    const label=input.scope==="iccu"?"ICCU":input.scope==="lender"?"lender":"customer";
+    const delay=kind==="delay"&&!problem?receiptDelay(expected,input.scope??"all",duration,scenario?.name):null;
+    const receipts=delay?.moves.filter(m=>m.date>=start)??[];
+    for(const w of delay?.warnings??[])warn(w);
     const dated=input.nextOnly?receipts.filter(m=>m.date===receipts[0]?.date):receipts;
     const delayed=dated.filter(m=>!amount||m.amount===amount);
     if(!problem&&kind==="delay"&&(!delayed.length||((input.nextOnly||amount)&&delayed.length!==1)))
-        problem=!delayed.length?"No matching dated customer receipts. Check when the customer will pay and how much.":
+        problem=!delayed.length?"No matching dated "+label+" receipts. Check the payment dates, source and amounts. No dates were moved.":
             input.nextOnly?"Several customer payments share the earliest date. Choose a specific payment in the calendar.":
             "Several payments match that amount. Choose the specific payment in the calendar.";
     if(problem)warn(problem);
     if(!d.connected||!d.fresh)warn("Refresh QuickBooks before relying on these amounts.");
+    if(d.taxBasis&&!d.taxBasis.confirmed)warn("The tax amount is an estimate. Verify the amount and payment dates with your accountant.");
     if(!d.balanceSync)warn("Check that the starting cash matches the bank accounts on the balance sheet.");
     if(!parameters.burn)warn("Check our regular monthly costs.");
     if(!parameters.reserve)warn("Confirm how much we want to keep in savings.");
@@ -101,7 +116,10 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         calculations.push("Posted operating expenses were "+fmt(latest.overhead)+" in "+latest.month+
             (difference?" ("+fmt(Math.abs(difference))+(difference>0?" higher":" lower")+" than "+prior.month+").":" (unchanged from "+prior.month+")."));
     }else calculations.push("We need two full months in a row to compare regular costs.");
-    const deadlines=d.moves.filter(m=>m.date&&!m.needsDate&&!m.estimated&&!m.simulation&&m.date<=day(today,89)&&
+    const periods={"30 days":day(today,29),"90 days":day(today,89),"365 days":day(today,364),"24 months":expected.end};
+    const throughDate=periods[horizon];
+    const deadlineEnd=view.horizon?throughDate:periods["90 days"];
+    const deadlines=d.moves.filter(m=>m.date&&!m.needsDate&&!m.estimated&&!m.simulation&&m.date<=deadlineEnd&&
         (m.kind==="Deadline"||m.source==="QuickBooks"&&["Bill","Purchase order","Invoice"].includes(m.kind)))
         .filter(m=>kind!=="vendors"||m.amount<0)
         .map(({date,label,kind,amount})=>({date,label,kind,amount}))
@@ -112,16 +130,21 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     const horizons:Horizon[]=[];
     const breaches=new Map<Mode,string>();
     let yearChange=0,baseAds=0,beyond=0;
-    const windows=[["30 days",day(today,29)],["90 days",day(today,89)],["365 days",day(today,364)],["24 months",expected.end]] as const;
+    // The shared report already checks taxes, restricted cash, principal and
+    // an ICCU delay. New spending may lower that limit but never raise it.
+    let ceiling=report?.safe??Infinity;
+    const exactIccu=kind==="delay"&&input.scope==="iccu"&&duration===30&&!amount&&!input.nextOnly&&start===today&&!problem;
+    let selected=expected;
     for(const mode of modes){
         const f:Forecast=mode==="Expected"?expected:plan(d,book,mode,scenario);
+        if(mode===outlook)selected=f;
         for(const error of f.errors)warn(error);
         const adjustments=new Map<string,{incoming:number;outgoing:number}>();
         function change(date:string,incoming:number,outgoing:number){
             const delta=adjustments.get(date)??{incoming:0,outgoing:0};
             delta.incoming+=incoming;delta.outgoing+=outgoing;
             adjustments.set(date,delta);
-            if(mode==="Expected"&&date<=firstYear)yearChange+=outgoing;
+            if(mode===outlook&&date<=firstYear)yearChange+=outgoing;
         }
         if(!problem){
             if(kind==="hire"||kind==="overhead"||kind==="marketing"){
@@ -132,7 +155,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
                     if(kind==="marketing"){
                         const ads=f.events.filter(m=>ad(m)&&m.date>=date&&m.date<next);
                         const fixed=-sum(ads.filter(protectedMove));
-                        if(mode==="Expected"&&i<12)baseAds-=sum(ads);
+                        if(mode===outlook&&i<12)baseAds-=sum(ads);
                         for(const e of ads)if(!protectedMove(e))change(e.date,0,e.amount);
                         if(fixed>amount)warn("Existing advertising commitments exceed the target and remain scheduled.");
                         change(date,0,Math.max(0,amount-fixed));
@@ -142,7 +165,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
             else if(kind==="delay"){
                 for(const e of f.events)if(ids.has(e.id)){
                     change(e.date,-e.amount,0);
-                    const arrival=day(e.date,duration);
+                    const arrival=delay!.arrival(e);
                     if(arrival<=f.end)change(arrival,e.amount,0);
                     else if(mode==="Expected")beyond+=e.amount;
                 }
@@ -158,6 +181,14 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
             const delta=adjustments.get(row.date);
             const paid=row.outgoing+(delta?.outgoing??0),received=row.incoming+(delta?.incoming??0);
             const trough=cash-paid;
+            if(report&&mode===outlook&&kind!=="delay"){
+                const i=between(today,row.date);
+                const onTime=report.expected.daily[i],late=report.late.daily[i];
+                if(onTime&&late){
+                    const difference=trough-row.low;
+                    ceiling=Math.min(ceiling,onTime.ownRoom+difference,late.ownRoom+difference);
+                }
+            }
             const target=Math.max(protectedNow,goalOn(d,reserve,row.date));
             if(trough<target&&!breaches.has(mode))breaches.set(mode,row.date);
             if(trough<0&&!firstShort)firstShort=row.date;
@@ -171,18 +202,19 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
             cash=trough+received;
             incoming+=received;
             outgoing+=paid;
-            for(const [label,through] of windows)if(row.date===through)
-                horizons.push({mode,label,through,low,lowDate,baselineLow,net:incoming-outgoing,close:cash,
+            for(const label of windows)if(row.date===periods[label])
+                horizons.push({mode,label,through:row.date,low,lowDate,baselineLow,baselineClose:row.cash,net:incoming-outgoing,close:cash,
                     gap:Math.max(0,-headroom),gapDate,gapGoal,headroom,firstShort,incoming,outgoing});
         }
     }
 
-    const projected=incomeFor(expected,scenario,today,firstYear,"Expected",book.rules);
+    const projected=incomeFor(selected,scenario,today,firstYear,outlook,book.rules);
     for(const issue of projected.issues)warn(issue);
     const coverage=receiptChecks(expected);
     if(coverage.incomplete)warn("Some project payments are missing or need a date. Check Income.");
     if(coverage.conditional)warn(fmt(coverage.conditional)+" of the full forecast depends on work or payments still to be confirmed.");
-    const missingWork=projected.missingEarnings.length>0||coverage.incomplete||coverage.conditional>0;
+    const missingWork=projected.estimatedOnly||projected.missingEarnings.length>0||coverage.incomplete||coverage.conditional>0||
+        (!projected.earningsComplete&&projected.jobs.length>0);
     const incomplete=missingWork||!projected.earningsComplete;
     if(incomplete){
         warn("Check the job schedule and costs before relying on profit or extra spending.");
@@ -201,22 +233,47 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     const monthlyBurn=Math.max(0,parameters.burn+(problem?0:kind==="hire"?Math.round(annual/12):kind==="overhead"?amount:kind==="marketing"?amount-annualAds:0));
     const full=horizons.find(h=>h.mode==="Expected"&&h.label==="24 months")!;
     const stress=horizons.find(h=>h.mode==="Conservative"&&h.label==="24 months")!;
-    const near=horizons.find(h=>h.mode==="Expected"&&h.label==="90 days")!;
+    const primary=horizons.find(h=>h.mode===outlook&&h.label===horizon)!;
+    const downside=horizons.find(h=>h.mode==="Conservative"&&h.label===horizon)!;
+    if(report&&kind==="delay"&&!exactIccu)
+        warn("This timing test compares bank balances. Recheck project holds and taxes in a saved plan before committing funds.");
+    if(report&&(exactIccu||["priorities","profit","revenue","vendors"].includes(kind))){
+        const daily=(exactIccu?report.late:report.expected).daily.filter(r=>r.date<=throughDate);
+        if(daily.length){
+            const worst=daily.reduce((a,z)=>a.ownRoom<=z.ownRoom?a:z);
+            calculations.unshift("After protecting customer funds, estimated taxes, loan principal and savings through "+daily.at(-1)!.date+
+                ", the smallest cushion is "+fmt(worst.ownRoom)+" on "+worst.date+".");
+            if(worst.ownRoom<0)actions.push("Find "+fmt(-worst.ownRoom)+" by "+worst.date+
+                " to protect the plan. Verify earned draws, update trade dates by agreement and pause optional purchases.");
+        }
+    }
+    if(outlook!=="Expected")warn("Alternate outlook selected. Review the operating plan and underlying assumptions before acting.");
+    if(!problem&&timed&&start>throughDate)warn("The change begins after the selected period. Choose a longer view.");
+    if(!problem&&timed&&kind!=="delay"&&start<=throughDate)calculations.push(
+        "Through "+throughDate+", this changes the ending bank balance from "+fmt(primary.baselineClose)+" to "+fmt(primary.close)+
+        ". The lowest bank balance changes from "+fmt(primary.baselineLow)+" to "+fmt(primary.low)+".");
     if(!problem){
         if(kind==="hire"){
             calculations.push(fmt(amount)+" in pay plus "+burden+"% employer costs gives "+fmt(annual)+" a year. Set aside about "+fmt(Math.round(annual/12))+" monthly from "+start+".");
             if(input.burden===undefined)warn("Only base pay is included. Confirm payroll taxes, benefits and other employer costs.");
-            if(margin&&!incomplete)calculations.push("Covering this hire requires about "+fmt(Math.ceil(annual*100/margin))+" in extra sales a year if we keep "+margin+"% after job costs.");
+            if(margin)calculations.push("At the assumed margin, covering this hire requires about "+fmt(Math.ceil(annual*100/margin))+" in extra sales a year if we keep "+margin+"% after job costs.");
             actions.push("Verify payroll dates, benefits and new signed work before making an offer.");
         }else if(kind==="marketing"){
             calculations.push("Replace planned company advertising with "+fmt(amount)+" every month from "+start+". Existing commitments stay. No new leads or sales are assumed.");
             if(book.rules.burn!==null||!book.budget&&!d.overhead?.length)warn("Check if ads are already part of the monthly budget.");
-            if(margin&&!incomplete&&amount>annualAds)calculations.push("The increase needs "+fmt(Math.ceil((amount-annualAds)*100/margin))+" in extra sales a month if we keep "+margin+"% after job costs.");
+            if(margin)calculations.push("At "+margin+"% after job costs, "+fmt(amount)+" in ads needs "+fmt(Math.ceil(amount*100/margin))+" of paid sales per month to cover this line alone."+
+                (amount>annualAds?" Compared with "+fmt(annualAds)+" monthly, the increase needs "+fmt(Math.ceil((amount-annualAds)*100/margin))+" more in paid monthly sales.":""));
             actions.push("Check the profit on signed jobs that came from these ads before spending more.");
         }else if(kind==="overhead")calculations.push("Add "+fmt(amount)+" monthly from "+start+". No existing bill is removed.");
         else if(kind==="delay"){
-            calculations.push((delayed.length===1?"Move the "+fmt(delayed[0].amount)+" customer payment from "+delayed[0].date+" to "+day(delayed[0].date,duration):
-                "Move "+delayed.length+" customer payments totaling "+fmt(sum(delayed))+" back "+duration+" days")+". All other dates stay the same.");
+            const changed=delayed.filter(m=>delay!.arrival(m)!==m.date);
+            const first=changed[0];
+            calculations.unshift(changed.length?
+                "Test "+duration+" days from the original dates. Move "+changed.length+" "+label+" payment"+(changed.length===1?"":"s")+" totaling "+fmt(sum(changed))+
+                ". First change is "+fmt(first.amount)+" from "+first.date+" to "+delay!.arrival(first)+". Keep bills and other receipts on their existing dates.":
+                "The selected "+label+" payments already include this delay or a later date. No second delay was added.");
+            if(input.scope&&input.scope!=="all")calculations.push("Lender receipts roll forward past weekends and standard bank holidays. Check actual funding dates with the lender.");
+            if(!changed.some(m=>m.date<=throughDate)&&changed.length)calculations.push("The first change is outside this period. Select a longer view to see it.");
             if(beyond)calculations.push(fmt(beyond)+" in payments would arrive beyond the end of this forecast.");
             actions.push("Confirm the work and inspection milestones that release the next payments.");
         }else if(kind==="reserve"){
@@ -243,7 +300,14 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     }else calculations.push("We aim to keep "+fmt(floor)+" for savings and taxes.");
     if(d.held)calculations.push(fmt(d.held)+" of the bank balance is set aside for customers. We leave it out of what we can spend.");
     const tightest=(h:Horizon)=>h.low<0?"we’d be short by "+fmt(-h.low)+" on "+h.lowDate:"we’d have as little as "+fmt(h.low)+" left on "+h.lowDate;
-    calculations.push("In the next 90 days, "+tightest(near)+". If things go worse over 24 months, "+tightest(stress)+".");
+    calculations.push("Through "+throughDate+", "+tightest(primary)+" before deposits. This checks the bank balance. The cash available after customer funds and other commitments can be lower.");
+    if(primary.through!==full.through&&stress.low<0&&stress.lowDate>throughDate)
+        calculations.push("Looking further out, in the downside case "+tightest(stress)+". Spending is checked over the full 24 months.");
+    if(projected.jobs.length&&(kind==="profit"||kind==="priorities"||kind==="revenue")){
+        calculations.push("For priced work over 12 months, "+fmt(projected.profit)+" in job profit plus "+fmt(projected.office)+
+            " for P5 labor leaves "+fmt(projected.before)+" before company payroll and expenses. These amounts are inside customer payments. "+
+            (incomplete?"Only jobs with an earnings schedule are included. Check unpriced work before using this subtotal.":"We count payroll once."));
+    }
     if(due.length||kind==="vendors")calculations.push(fmt(dueAmount)+" in bills and orders is due by "+day(today,6)+", including past due balances. Open bills total "+fmt(d.ap)+".");
     if(kind==="revenue"||kind==="profit"||kind==="priorities"){
         if(incomplete){
@@ -262,7 +326,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         if(oldest)actions.push("Check "+oldest.label+" ("+fmt(-oldest.amount)+") "+(oldest.date<today?"now. The recorded date was ":"before ")+oldest.date+". Confirm payment terms and any partial payments.");
         const undated=d.moves.filter(m=>m.source==="QuickBooks"&&m.amount<0&&(!m.date||m.needsDate));
         if(undated.length)warn("Check due dates for "+fmt(-sum(undated))+" we owe vendors.");
-        if(!oldest)actions.push("No verified bill or order date is available in the next 90 days. Reconcile the vendor list with open bills before scheduling payments.");
+        if(!oldest)actions.push("No verified bill or order date is available through "+deadlineEnd+". Reconcile the vendor list with open bills before scheduling payments.");
     }
     if(kind==="profit"||kind==="priorities"){
         const signed=expected.jobs.filter(j=>j.signed&&expected.selected.has(j.id));
@@ -283,10 +347,14 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     }
     if(d.overdue)actions.push("Follow up on "+fmt(d.overdue)+" of overdue invoices. Confirm when funds will clear.");
     if(expected.pending.length)actions.push("Resolve "+expected.pending.length+" undated or potentially duplicated entries before relying on future receipts.");
-    const breach=[breaches.get("Expected"),breaches.get("Conservative")].filter(Boolean).sort()[0];
+    const breach=[breaches.get(outlook),breaches.get("Conservative")].filter((date):date is string=>!!date&&date<=throughDate).sort()[0];
     if(breach)actions.unshift("Check customer payments and extra spending "+(breach===today?"today":"before "+breach)+
         (d.reserveBuild?". We may fall behind on savings. Cover bills and keep taxes and existing savings protected first.":". That’s when we might start using money set aside for savings and taxes."));
-    if(d.reserveBuild&&full.firstShort)actions.unshift("Confirm deposits and payment dates "+(full.firstShort===today?"today":"before "+full.firstShort)+". We could run out of cash for bills even if we pause new savings.");
+    if(primary.firstShort&&(d.reserveBuild||!breach||breach>=primary.firstShort))actions.unshift("Confirm deposits and payment dates "+(primary.firstShort===today?"today":"before "+primary.firstShort)+". We could run out of cash for bills even if we pause new savings.");
+    if(!problem&&kind==="delay"&&delayed.length){
+        const next=delayed[0];
+        actions.push("Verify "+fmt(next.amount)+" on "+delay!.arrival(next)+" before promising those funds to trades. Request written changes before any earlier bill is due.");
+    }
     if(!actions.length)actions.push("Check the bank against our next payday, job bills and customer payments.");
     const firstMonth=horizons.find(h=>h.mode==="Expected"&&h.label==="30 days")!;
     const baseDue=expected.days.slice(0,30).reduce((n,row)=>n+row.outgoing,0);
@@ -295,8 +363,9 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     // A larger future goal cannot release more spending money today.
     const nowAvailable=expected.free+(d.reserveBuild?0:expected.floor-floor)-extraDue;
     if(extraDue>0&&nowAvailable<0)warn("This would use cash reserved for taxes, project advances or upcoming payments.");
+    if(report&&ceiling<0)warn("This choice could consume protected money or take P5 below its savings schedule.");
     const provisional=checks.size>0;
-    const immediate=Math.min(nowAvailable,full.headroom,stress.headroom);
+    const immediate=Math.min(nowAvailable,full.headroom,stress.headroom,ceiling);
     const safeSpend=provisional?null:Math.max(0,immediate);
     if((kind==="spend"||kind==="distribute")&&safeSpend!==null)
         calculations.push("We check what’s free to spend today. Then we check how much stays above each day’s goal over 24 months, even if things go worse. We use the smaller amount.");
@@ -305,12 +374,13 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         "Scheduled bills are covered, but we could be "+fmt(h.gap)+" below the "+fmt(h.gapGoal)+" savings and tax goal on "+h.gapDate+". "+
         (d.reserveBuild?"Save less that month and check again when deposits clear.":"Hold off on extra spending.");
     const recommendation=problem||(
-        full.low<0?"Hold off on extra spending. For scheduled bills over the next 24 months, "+tightest(full)+" before deposits.":
+        primary.low<0?"Hold off on extra spending. Through "+throughDate+", "+tightest(primary)+" before deposits.":
+        report&&ceiling<0?"Hold off. This plan needs "+fmt(-ceiling)+" more to protect project cash, taxes, debt and savings over the extended cash check.":
         incomplete?"Wait before committing extra money. Check the payments and job costs in Income. These cash figures are estimates.":
-        full.low<protectedNow?savingsRisk(full):
-        stress.low<0?"Keep money available. If things go worse, "+tightest(stress)+" before deposits.":
-        full.gap>0?savingsRisk(full):
-        stress.gap>0?"Check the downside plan. "+savingsRisk(stress):
+        primary.low<protectedNow?savingsRisk(primary):
+        downside.low<0?"Keep money available. If things go worse, "+tightest(downside)+" before deposits.":
+        primary.gap>0?savingsRisk(primary):
+        downside.gap>0?"Check the downside plan. "+savingsRisk(downside):
         provisional?"Check the missing items before you count on these numbers.":
         safeSpend===0?"Keep this money for bills, taxes and savings.":
         "This plan meets our savings and tax goal. Check when bills are due before spending more.");

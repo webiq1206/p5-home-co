@@ -43,8 +43,8 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  },[]);
  const valid=[kinds.some(k=>k===e.kind),!!e.label.trim(),/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=1e11,e.date>="2000-01-01"&&e.date<="2100-12-31",(!e.end||(e.end>=e.date&&e.end<="2100-12-31")),!e.job||jobList.some(j=>j.id===e.job),true,true];
  const messages=["Choose a type.","Add a short description.","Enter a positive amount with up to two decimals.","Choose a date.","End date must follow the start.","Choose a current project."];
- const trimmed={...e,label:e.label.trim(),included:canInclude&&e.included,amount:cents(amount)*(plus?1:-1)};
- const labels=[e.kind,e.label,money(trimmed.amount),e.date,e.repeat+(e.end?" to "+e.end:""),jobList.find(j=>j.id===e.job)?.name??"Company", (e.estimated?"Estimated":"Committed")+(trimmed.included?" · In budget":" · Additional")];
+ const trimmed={...e,principalOnly:e.kind==="Debt service"&&!e.job&&e.principalOnly?true:undefined,label:e.label.trim(),included:canInclude&&e.included,amount:cents(amount)*(plus?1:-1)};
+ const labels=[trimmed.principalOnly?"Principal only":e.kind,e.label,money(trimmed.amount),e.date,e.repeat+(e.end?" to "+e.end:""),jobList.find(j=>j.id===e.job)?.name??"Company", (e.estimated?"Estimated":"Committed")+(trimmed.included?" · In budget":" · Additional")];
  const summary=<div className="cp-review">{labels.map((item,i)=>i<step&&<button key={i} type="button" aria-label={"Edit "+titles[i]+": "+item} onClick={()=>{review(step===7);show(false);touch(false);to(i)}}>{item.length>20?titles[i]:item} <span>{item.length>20?"View & edit":"Edit"}</span></button>)}</div>;
  const clear=()=>{try{sessionStorage.removeItem(key)}catch{}};
  const next=()=>{
@@ -72,6 +72,7 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  {e.repeat!=="Once"&&<label>Last date (optional)<input type="date" min={e.date} max="2100-12-31" value={e.end} onChange={a=>update({end:a.target.value})}/></label>}</>}
  {step===5&&<label>Apply to<select value={e.job} onChange={a=>update({job:+a.target.value})}><option value={0}>Company</option>{jobList.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>}
  {step===6&&<><label><input type="checkbox" checked={e.estimated} onChange={a=>update({estimated:a.target.checked})}/> Estimated amount</label>
+ {e.kind==="Debt service"&&!e.job&&<label><input type="checkbox" checked={!!e.principalOnly} onChange={a=>update({principalOnly:a.target.checked})}/> Repays principal on financing in this plan only. Record interest and fees separately.</label>}
  {canInclude&&<label><input type="checkbox" checked={e.included} onChange={a=>update({included:a.target.checked})}/> Already in {e.job?"remaining job budget":"monthly overhead"}</label>}
  <small>{simulation?"This changes only the scenario.":"Included costs use the existing category or job budget. Leave unchecked for additional spending."}</small></>}
  {step===7&&summary}

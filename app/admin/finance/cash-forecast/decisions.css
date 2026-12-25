@@ -1,0 +1,42 @@
+.cp .cfo{margin:1.1rem 0 1.4rem;border:1px solid #d8d6cc;border-radius:18px;background:#fffefa;overflow-wrap:anywhere}
+.cp .cfo-hero{background:#20372f;color:#fffdf8;padding:clamp(16px,2.4vw,28px);border-radius:17px 17px 0 0}
+.cp .cfo-meta,.cp .cfo-title{display:flex;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;align-items:center}
+.cp .cfo-meta{padding-bottom:16px;font-size:.93rem;color:#e8eee6}
+.cp .cfo-meta strong{color:#ffdbad}
+.cp .cfo-cards,.cp .cfo-pair{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.cp .cfo-cards a,.cp .cfo-pair a{display:flex;flex-direction:column;align-items:flex-start;text-decoration:none;color:inherit;gap:4px;padding:10px 0;border-radius:0;border-top:1px solid #90a79b;font-weight:500}
+.cp .cfo-cards a:hover,.cp .cfo-pair a:hover{text-decoration:underline}
+.cp .cfo-cards a:focus-visible{outline-color:#ffd69a}
+.cp .cfo-cards b,.cp .cfo-pair b{font-size:clamp(1.1rem,1.8vw,1.6rem);line-height:1.32;letter-spacing:-.035em}
+.cp .cfo-cards small{color:#d3e3d9}
+.cp .cfo-main{padding:clamp(14px,2vw,26px)}
+.cp .cfo-title :is(h2,h3){margin:0}
+.cp .cfo-main ol{list-style:none;padding:0;margin:0 0 22px;counter-reset:cfo}
+.cp .cfo-main ol li{display:flex;align-items:center;gap:12px;counter-increment:cfo;max-width:none;border-bottom:1px solid #dedfd8;padding:12px 0;margin:0}
+.cp .cfo-main ol li:before{content:counter(cfo);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#f5ecde;color:#684321;flex-shrink:0;font-weight:700}
+.cp .cfo-main ol li div{flex:1}.cp .cfo-main small{color:#505e53}
+.cp .cfo-pair{grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.cp .cfo-pair a{background:#edf2eb;padding:16px;border:0;border-radius:12px}
+.cp .cfo-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.cp .cfo-main details{border-top:1px solid #dbded5;padding:6px 0;scroll-margin-top:8rem}
+.cp .cfo-main details>summary{padding:12px 4px}
+.cp .cfo-month{display:grid;grid-template-columns:1.2fr repeat(4,1fr);gap:6px;text-align:right;align-items:center}
+.cp .cfo-month>:first-child{text-align:left}.cp .cfo-line summary{display:block;font-size:.95rem}
+.cp .cfo-head{font-size:.87rem;color:#504f44;padding:12px 4px}
+.cp .cfo-line[open]{background:#faf8f2;padding:8px}
+.cp .cfo-fold{background:#fffefa;border:1px solid #dedbd3;border-radius:12px;margin:12px 0;padding:10px 16px;scroll-margin-top:8rem}
+.cp .cfo-fold>summary{padding:12px 0}
+@media(max-width:1000px){.cp .cfo-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){
+ .cp .cfo-main ol li{flex-wrap:wrap;align-items:start;gap:4px 10px}
+ .cp .cfo-main ol li div{flex:1 1 calc(100% - 44px)}.cp .cfo-main ol li a{margin-left:42px}
+ .cp .cfo-head{display:none}.cp .cfo-month:not(.cfo-head){grid-template-columns:repeat(2,minmax(0,1fr));text-align:left}
+ .cp .cfo-month strong{grid-column:span 2}
+ .cp .cfo-line .cfo-month>span:before{display:block;font-size:.82rem;font-weight:500;color:#49594d}
+ .cp .cfo-line .cfo-month>span:nth-child(2):before{content:"In"}
+ .cp .cfo-line .cfo-month>span:nth-child(3):before{content:"Out"}
+ .cp .cfo-line .cfo-month>span:nth-child(4):before{content:"Bank at end"}
+ .cp .cfo-line .cfo-month>span:nth-child(5):before{content:"Ours at end"}
+ .cp .cfo-pair{grid-template-columns:1fr}.cp .cfo-cards{gap:10px}
+}
+@media(max-width:400px){.cp .cfo-cards{grid-template-columns:1fr}.cp .cfo-cards a{display:grid;grid-template-columns:1fr auto}.cp .cfo-cards small{grid-column:span 2}}

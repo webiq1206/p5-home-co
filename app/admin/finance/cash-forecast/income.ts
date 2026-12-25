@@ -98,6 +98,9 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     throw new RangeError("Choose dates within the forecast.");
   const jobs:Earnings[]=[];
   const missingEarnings:string[]=[];
+  const provisional=new Set<string>();
+  const unsplit=new Set<string>();
+  const phaseLabels:Record<string,string>={planning:"Preconstruction",garage:"Garage",house:"House",change:"Proposed change"};
   const paymentsDue=paymentDetail(f,scenario,from,through);
   const issues=new Set(f.errors);
   const rate=(mode==="Conservative" ? rules.overrun : mode==="Optimistic" ? -rules.savings : 0)+(f.projectOverrun??0);
@@ -109,7 +112,7 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     if (m.committed || !m.estimated)
       fixedByJob.set(m.job, (fixedByJob.get(m.job) ?? 0) - m.amount);
   }
-  function project(key:string,name:string,start:string,finish:string,plan:Budget|null|undefined,earned:number,problem?:string,fixed=0) {
+  function project(key:string,name:string,start:string,finish:string,plan:Budget|null|undefined,earned:number,problem?:string,fixed=0,draft=false) {
     if (validDay(start) && start>through) return;
     if (validDay(finish) && finish>=f.start && finish<from) return;
     if (plan && plan.revenue>0 && earned===plan.revenue) return;
@@ -133,11 +136,14 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     const revenue=portion(unearned);
     const office=portion(remaining(plan.office));
     const direct=remaining(plan.cost-plan.office);
-    if (fixed > direct)
+    if (fixed > direct){
       issues.add(name+" · Fixed commitments exceed the estimated direct cost remaining. Check the job budget.");
+      draft=true;
+    }
     const variable=Math.max(0,direct-fixed);
     const cost=office+portion(fixed+Math.round(variable*(100+rate)/100));
     const profit=revenue-cost;
+    if(draft)provisional.add(key);
     jobs.push({key,name,revenue,cost,office,profit,before:profit+office});
   }
   for (const j of f.jobs) {
@@ -146,8 +152,67 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     if (j.stale) issues.add(j.name+" · Project details changed. Review its status.");
     if (j.capped) issues.add(j.name+" · Scheduled receipts exceed the contract balance. Excess cash excluded.");
     if (j.stage==="Potential") issues.add(j.name+" · Potential work is conditional.");
-    project("job:"+j.id,j.name,j.start,j.finish,j.incomePlan,j.earned,j.incomeIssue,
-      Math.max(j.committed || 0, fixedByJob.get(j.id) ?? 0));
+    const advance=j.progressBasis==="advance";
+    if(!advance){
+      if(j.incomePlan&&j.incomeIssue)issues.add(j.name+" · "+j.incomeIssue);
+      if(j.progressBasis==="bank"&&j.incomeIssue&&j.incomePlan?.office===0)
+        unsplit.add("job:"+j.id);
+      project("job:"+j.id,j.name,j.start,j.finish,j.incomePlan,j.earned,j.incomeIssue,
+        Math.max(j.committed || 0, fixedByJob.get(j.id) ?? 0),
+        !!j.officePlan?.draft||!!j.incomeIssue||j.stage==="Potential"||j.stale||!!j.capped);
+    }
+    const phases=j.phasePlans??[];
+    const cash=f.events.filter(m=>m.job===j.id);
+    const visiblePhase=(phase:string)=>cash.some(m=>m.progress?.phase===phase||m.planPhase===phase);
+    const missing=(name:string,reason:string)=>{
+      if(!missingEarnings.includes(name))missingEarnings.push(name);
+      issues.add(name+" · "+reason+" Earnings excluded.");
+    };
+    if(advance&&!phases.some(r=>r.phase==="planning")&&!j.guide?.statements.length)
+      missing(j.name+" · Preconstruction","Check cost-plus statements and labor.");
+    for(const phase of ["garage","house","change"]){
+      if(phase!=="change"&&j.constructionExcluded)continue;
+      if(visiblePhase(phase)&&!phases.some(r=>r.phase===phase))
+        missing(j.name+" · "+phaseLabels[phase],"Confirm the phase price and direct budget.");
+    }
+    // Work dates belong to the phase. Changing when the client pays does
+    // not re-earn a deposit. Apply a construction credit only in cash.
+    const statements={revenue:0,cost:0,office:0};
+    for(const part of phases){
+      const {phase,start,finish,revenue,direct,office}=part;
+      if(finish<from||start>through)continue;
+      const name=j.name+" · "+(phaseLabels[phase]??phase);
+      if(phase==="planning"){
+        if(j.advanceBalance!==undefined&&j.plannedReserve&&j.advanceBalance!==j.plannedReserve.start){
+          missing(name,"The advance changed. Reconcile statements to the new credit first.");
+          continue;
+        }
+        // A cost-plus statement includes its own trade reimbursements.
+        // Do not apply the fixed-price overrun factor to its fee or labor.
+        statements.revenue+=revenue;
+        statements.cost+=direct+office;
+        statements.office+=office;
+        continue;
+      }
+      if((phase==="garage"||phase==="house")&&j.constructionExcluded)continue;
+      if(phase==="change"&&!visiblePhase("change"))continue;
+      if(!visiblePhase(phase)){
+        missing(name,"Check which work is still scheduled.");
+        continue;
+      }
+      if(!j.guide?.labor.some(([key])=>key===phase)){
+        unsplit.add("phase:"+j.id+":"+phase);
+        issues.add(name+" · P5 labor is not split out. Review the allowance.");
+      }
+      project("phase:"+j.id+":"+phase,name,start,finish,{revenue,cost:direct+office,office},
+        0,undefined,0,true);
+    }
+    if(statements.revenue){
+      const key="phase:"+j.id+":planning";
+      const profit=statements.revenue-statements.cost;
+      provisional.add(key);
+      jobs.push({key,name:j.name+" · Preconstruction",...statements,profit,before:profit+statements.office});
+    }
   }
   for (const j of scenario?.trialJobs??[])
     project("trial:"+j.id,j.name,j.start,j.finish,j,0);
@@ -187,7 +252,12 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
   if (incoming!==paymentsDue.projectCash+paymentsDue.unassignedCash+paymentsDue.otherCash)
     issues.add("Payment details differ from the cash forecast. Refresh before using these totals.");
   const checks=receiptChecks(f);
-  const earningsComplete=missingEarnings.length===0 && !paymentsDue.unassignedCash && !checks.incomplete && !checks.conditional;
+  const provisionalLabor=jobs.reduce((n,j)=>n+(provisional.has(j.key)?j.office:0),0);
+  const unsplitKeys=jobs.filter(j=>unsplit.has(j.key)).map(j=>j.key);
+  const estimatedOnly=provisional.size>0;
+  const earningsComplete=!estimatedOnly && missingEarnings.length===0 && !paymentsDue.unassignedCash &&
+    !checks.incomplete && !checks.conditional && !f.errors.length;
   return {jobs,revenue,cost,office,profit,before,other,expenses,net:before+other-expenses,
-    categories,cashOnly,incoming,outgoing,closing,issues:[...issues],...paymentsDue,missingEarnings,earningsComplete};
+    categories,cashOnly,incoming,outgoing,closing,issues:[...issues],...paymentsDue,missingEarnings,
+    earningsComplete,estimatedOnly,provisionalLabor,provisionalKeys:[...provisional],unsplitKeys};
 }

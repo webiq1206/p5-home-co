@@ -12,7 +12,7 @@ const cash=z.number().int().min(0).max(100_000_000_000);
 const project=z.number().int().nonnegative();
 const timing=z.number().int().min(0).max(730);
 const pct=z.number().min(0).max(100);
-const entry=z.strictObject({id,label:name,date,amount:z.number().int().min(-100_000_000_000).max(100_000_000_000),job:project,kind:z.enum(kinds),repeat:z.enum(cadences),end:z.union([date,z.literal("")]),estimated:z.boolean(),included:z.boolean()}).refine(v=>v.amount!==0&&(!v.end||v.end>=v.date)&&((v.amount>0)===["Client payment","Financing","Other income"].includes(v.kind)));
+const entry=z.strictObject({id,principalOnly:z.boolean().optional(),label:name,date,amount:z.number().int().min(-100_000_000_000).max(100_000_000_000),job:project,kind:z.enum(kinds),repeat:z.enum(cadences),end:z.union([date,z.literal("")]),estimated:z.boolean(),included:z.boolean()}).refine(v=>(!v.principalOnly||v.kind==="Debt service"&&v.job===0)&&v.amount!==0&&(!v.end||v.end>=v.date)&&((v.amount>0)===["Client payment","Financing","Other income"].includes(v.kind)));
 const trialJob=z.strictObject({id,name,start:date,finish:date,collect:date,
   revenue:cash.positive(),cost:cash,office:cash
 }).refine(j=>j.finish>=j.start && j.office<=j.cost && Date.parse(j.finish)-Date.parse(j.start)<=731*86400000);

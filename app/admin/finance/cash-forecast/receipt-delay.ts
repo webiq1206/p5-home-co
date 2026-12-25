@@ -1,0 +1,66 @@
+import {day,type Forecast,type Move} from "./model.ts";
+
+export type ReceiptScope="all"|"lender"|"iccu";
+export const clientReceipt=(m:Move)=>m.amount>0&&["Client payment","Lender draw","Invoice"].includes(m.kind);
+const mentionsBank=(value:string)=>/\b(?:iccu|idaho central credit union)\b/i.test(value);
+const weekday=(date:string)=>new Date(date+"T12:00:00Z").getUTCDay();
+
+// Planning dates for standard FedACH closures, not a promise of availability.
+// https://www.frbservices.org/about/holiday-schedules/
+export function bankingDay(date:string):string {
+    const fixed=["01-01","06-19","07-04","11-11","12-25"];
+    for(;;date=day(date,1)){
+        const dow=weekday(date),md=date.slice(5),m=+md.slice(0,2),n=+md.slice(3);
+        if(dow===0||dow===6||fixed.includes(md))continue;
+        if(dow===1&&(fixed.includes(day(date,-1).slice(5))||
+            ((m===1||m===2)&&n>=15&&n<=21)||(m===5&&n>=25)||
+            (m===9&&n<=7)||(m===10&&n>=8&&n<=14)))continue;
+        if(dow===4&&m===11&&n>=22&&n<=28)continue;
+        return date;
+    }
+}
+
+// No lender ID is stored on some imported milestones. Only a unique bank plan
+// can be used as a provisional fallback. Never silently pick among lenders.
+export function receiptDelay(f:Forecast,scope:ReceiptScope="iccu",days=30,scenarioName=""){
+    const warnings:string[]=[];
+    const bankJobs=new Set(f.jobs.filter(j=>j.progressBasis==="bank").map(j=>j.id));
+    const linked=new Set(f.jobs.filter(j=>mentionsBank([j.name,j.guide?.terms,...(j.guide?.notes??[])].join(" "))).map(j=>j.id));
+    const receipts=f.events.filter(clientReceipt);
+    const namesBank=(m:Move)=>mentionsBank([m.label,m.party,m.progress?.condition,m.progress?.ref].join(" "));
+    const lender=(m:Move)=>m.kind==="Lender draw"||m.progress?.phase==="lender"||bankJobs.has(m.job)||namesBank(m);
+    const candidates=receipts.filter(lender);
+    for(const m of candidates)if(m.job&&namesBank(m)&&bankJobs.has(m.job))linked.add(m.job);
+    let moves=scope==="all"?receipts:candidates;
+    if(scope==="iccu"){
+        moves=candidates.filter(m=>namesBank(m)||linked.has(m.job));
+        if(!moves.length&&bankJobs.size===1&&candidates.length&&
+            candidates.every(m=>bankJobs.has(m.job)&&!m.party&&
+                !/\b(?:[a-z]+ bank|credit union)\b/i.test(m.label))){
+            moves=candidates;
+            warnings.push("ICCU is not identified on these payments. This test assumes the only bank-funded job uses ICCU. Confirm the lender.");
+        }
+        if(!moves.length)warnings.push("No dated draw is linked to ICCU. Verify the lender and draw schedule before using this test.");
+    }
+    // Explicit date history beats a scenario label. Some legacy cases supply
+    // replacement installments with the delay already in the supplied date.
+    const legacy=(s:string)=>mentionsBank(s)&&/(?:\+\s*30\b|\b30[ -]?(?:days?|d)\b)/i.test(s);
+    const selected=new Set(moves.map(m=>m.id));
+    const dates=new Map<string,string>();
+    let presumed=false;
+    for(const m of moves){
+        const original=m.original||m.date;
+        const tagged=scope!=="all"&&original===m.date&&
+            (legacy(m.label)||(legacy(scenarioName)&&(m.simulation||m.source==="What-if")));
+        if(tagged)presumed=true;
+        const raw=day(original,Math.max(0,days-(tagged?30:0)));
+        const target=scope==="all"?raw:bankingDay(raw);
+        dates.set(m.id,target>m.date?target:m.date);
+    }
+    if(presumed)warnings.push("This plan labels some ICCU dates as already 30 days late. Check the original schedule. Those 30 days are counted once.");
+    const arrival=(m:Move)=>dates.get(m.id)??m.date;
+    const changed=moves.filter(m=>arrival(m)!==m.date);
+    const events=f.events.map(m=>selected.has(m.id)&&arrival(m)!==m.date?{...m,date:arrival(m),original:m.original||m.date}:m)
+        .filter(m=>m.date<=f.end).sort((a,b)=>a.date.localeCompare(b.date)||a.amount-b.amount);
+    return {events,moves,changed,warnings,arrival};
+}

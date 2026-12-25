@@ -94,10 +94,10 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
    <div className="cp-line"><h2>Cash flow</h2><div className="fl-quick">{spans.map(s=><button key={s} aria-pressed={span===s}
     onClick={()=>{setSpan(s);select(0);if(s==="13 weeks")setUnit("Week");if(s==="12 months"||s==="All dates")setUnit("Month");if(s==="Custom"){from(first);until(last)}}}>{s}</button>)}</div></div>
    <div className="fl-top">
-     <span><b>{name}</b><small>{stamp(a)} to {stamp(b)} · {sheet?"Left after set-asides":"Expected bank balance"}</small></span>
+     <span><b>{name}</b><small>{stamp(a)} to {stamp(b)} · {sheet?"Left after set-asides":"Bank balance before protected funds"}</small></span>
      <select aria-label="Group cash flow" value={unit} onChange={e=>{setUnit(e.target.value as WindowUnit);select(0)}}>{views.map(v=><option key={v}>{v}</option>)}</select>
    </div>
-   <small>Payment dates are estimates, even when a contract sets the price or QuickBooks shows a due date. Actual payments appear in posted QuickBooks activity.</small>
+   <small>Dates are estimates until payments post. The bank chart uses the selected schedule. See the CFO check for delayed ICCU draws, customer funds and future tax estimates.</small>
    {span==="Custom"&&<div className="fl-fields"><label>From<input type="date" min={first} max={last} value={start} onChange={e=>{from(e.target.value);select(0)}}/></label>
     <label>Through<input type="date" min={first} max={last} value={finish} onChange={e=>{until(e.target.value);select(0)}}/></label></div>}
    {sheet&&<div className="fl-alert"><b>Tracker only · read {niceTime(sheet.readAt)}</b>
@@ -112,8 +112,8 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
     </button>
     <small>We count bills before deposits each day. {firstShort?
       "We may first run short on "+stamp(firstShort.date)+". We’d need "+money(-firstShort.low)+" more that day to cover bills.":
-      !sheet&&view.low.low<(view.low.goal??f.floor)?"We may still cover bills, but we’d fall "+money((view.low.goal??f.floor)-view.low.low)+" below our savings and tax goal.":
-      provisional||sheet?"Check all costs and dates before you count on this money.":"This plan covers the bills shown."}</small>
+      !sheet&&view.low.low<(view.low.goal??f.floor)?"We may still cover bills, but we’d fall "+money((view.low.goal??f.floor)-view.low.low)+" below the bank target before additional holds.":
+      provisional||sheet?"Check all costs and dates before you count on this money.":"Scheduled bills fit in the bank balance. Check the CFO estimate before spending."}</small>
     <FlowChart rows={view.rows} index={index} onPick={select} through={view.through} floor={sheet?null:f.floor}/>
     <div className="fl-focus">
       <div className="cp-line"><strong>{stamp(row.date)}{unit!=="Day"?" to "+stamp(view.rows[index+1]?day(view.rows[index+1].date,-1):b):""}</strong>
@@ -177,7 +177,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
    <LensDetails d={d} f={f} detail={detail} inspect={inspect} exportReport={exportReport} marginTarget={target&&+target>=0&&+target<=100?+target:18}/>
    <details className="fl-expand"><summary>Matched payments <span>{f.matches.length} adjustments</span></summary>
      <p>When a payment matches, we subtract it from the plan once. Check any unclear matches before removing a payment.</p>
-     {f.matches.map(m=><p key={m.planned.id}>{m.planned.label} · {money(m.planned.amount)} planned. {m.actual.date} · {m.actual.label} · {money(m.actual.amount)}. Remaining {money(m.remaining)} · {m.reason}</p>)}
+     {f.matches.map(m=><p key={m.planned.id+":"+m.actual.id}>{m.planned.label} · {money(m.planned.amount)} planned. {m.actual.date} · {m.actual.label} · {money(m.actual.amount)}. Remaining {money(m.remaining)} · {m.reason}</p>)}
    </details>
  </section>;
 }

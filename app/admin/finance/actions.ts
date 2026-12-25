@@ -306,7 +306,7 @@ export async function refreshFinanceAlerts(): Promise<string> {
     const result = await runQboAudit(settings, "manual");
     const skipJobs = !!(sync.counts.BudgetChecksFailed || sync.counts.TimeUnavailable);
     const open = await runAttentionScan(settings, skipJobs ? "skip" : "required");
-    const missingReports = !sync.counts.Report || !sync.counts.BalanceSheet;
+    const missingReports = !sync.counts.Report || !sync.counts.BalanceSheet || !sync.counts.RecurringReport;
     await audit(user.id, "refresh_finance_alerts", "finance_job", "alerts", null,
       {open, skipJobs, missingReports, resolvedByAudit: result.resolved}, null);
     return [
