@@ -17,6 +17,7 @@
  * somebody fixes it. Nobody has to remember to clear anything.
  */
 
+import {billCoveredSql} from "./shared-cost.ts";
 import { query, queryOne } from "../../db.ts";
 import type { FinanceSettings } from "../settings.ts";
 import {
@@ -168,13 +169,7 @@ async function loadTxns(txnType: string): Promise<TxnRecord[]> {
             t.raw ->> 'DocNumber' AS vendor_doc_number,
             -- A single bill may cover several jobs. Never treat an empty
             -- header as missing work when the individual lines reconcile.
-            t.txn_type = 'Bill' AND EXISTS (
-              SELECT 1 FROM qbo_txn_line l
-               WHERE l.txn_type = t.txn_type AND l.qbo_id = t.qbo_id
-               GROUP BY l.qbo_id
-              HAVING bool_and(NULLIF(trim(l.customer_qbo_id), '') IS NOT NULL)
-                 AND sum(l.amount) = t.total
-            ) AS all_bill_lines_assigned,
+            t.txn_type = 'Bill' AND ${billCoveredSql} AS all_bill_lines_assigned,
 
             -- Any line flagged to be re-billed to a customer. On a fixed-price
             -- job this is a double charge waiting to happen.
@@ -414,7 +409,7 @@ async function resolveFixed(liveKeysByCode: Map<string, string[]>): Promise<numb
     const rows = await query<{ id: string }>(
       `UPDATE attention_item
        SET resolved_at = now(),
-           resolution = 'Fixed in QuickBooks - the daily check no longer sees this problem.'
+           resolution = 'The latest check no longer finds this problem.'
        WHERE kind = $1 AND resolved_at IS NULL AND NOT (subject_key = ANY($2::text[]))
        RETURNING id::text`,
       [code, live],

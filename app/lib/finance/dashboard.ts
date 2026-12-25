@@ -1,3 +1,4 @@
+import {sharedLineSql} from "./qbo/shared-cost.ts";
 import { currentFinanceAccounts } from "./qbo/balance.ts";
 import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
 /**
@@ -544,8 +545,11 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
          LEFT JOIN qbo_vendor v ON v.qbo_id = t.vendor_qbo_id
         WHERE t.txn_type='Bill' AND COALESCE(t.balance,0) > 0`),
     queryOne<{ unplaced: string; owners: string }>(
-      `SELECT (SELECT count(*) FROM qbo_txn_line l WHERE l.txn_type IN ('Bill','Purchase') AND l.amount<>0 AND l.customer_qbo_id IS NULL
-                  AND l.account_qbo_id IN (SELECT qbo_id FROM qbo_account WHERE account_type = 'Cost of Goods Sold')) AS unplaced,
+      `SELECT (SELECT count(*) FROM qbo_txn_line l
+                  LEFT JOIN qbo_txn t ON t.txn_type=l.txn_type AND t.qbo_id=l.qbo_id
+                  WHERE l.txn_type IN ('Bill','Purchase') AND l.amount<>0 AND l.customer_qbo_id IS NULL
+                  AND l.account_qbo_id IN (SELECT qbo_id FROM qbo_account WHERE account_type = 'Cost of Goods Sold')
+                  AND NOT ${sharedLineSql}) AS unplaced,
               (SELECT count(*) FROM owner_record WHERE effective_to IS NULL) AS owners`).catch(() => null),
   ]);
 
@@ -666,8 +670,9 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
   if (!options.forecast && noBudget) gaps.push(`${noBudget} job${noBudget === 1 ? " has" : "s have"} no budget, so ${noBudget === 1 ? "its" : "their"} profit cannot be worked out. Open ${noBudget === 1 ? "it" : "each"} and set one.`);
   const noContract = projects.filter((p) => p.result.revisedContract === 0).length;
   if (!options.forecast && noContract) gaps.push(`${noContract} job${noContract === 1 ? " has" : "s have"} no contract amount. Mark the estimate accepted in QuickBooks, or enter it on the job.`);
-  if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} cost ${n(counts?.unplaced) === 1 ? "line has" : "lines have"} no customer on the QuickBooks line. Check existing job links before assigning costs.`);
-  if (n(counts?.owners) === 0) gaps.push("Owner pay has not been entered yet (Company, then Owners).");
+  if (n(counts?.unplaced) > 0) gaps.push(`${n(counts?.unplaced)} cost ${n(counts?.unplaced) === 1 ? "line has" : "lines have"} no job or shared expense decision. Check the receipt before choosing a job or marking it shared.`);
+  if (!counts) gaps.push("We couldn’t check missing jobs or owner records. Refresh before relying on these totals.");
+  else if (n(counts.owners) === 0) gaps.push("Owner pay has not been entered yet (Company, then Owners).");
   if (!settings.reserves.minimumOperatingReserveConfirmed) gaps.push("The safety cushion has not been set, so it counts as zero.");
   if (!settings.taxReserve.rateConfirmedByCpa) gaps.push(`The tax set-aside uses ${Math.round(settings.taxReserve.rate * 100)}% of profit until the CPA confirms the rate.`);
 

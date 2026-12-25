@@ -387,7 +387,10 @@ test("paid and open bills split across jobs clear only with a complete line tie-
     await db.exec(`
       CREATE TABLE qbo_txn (txn_type text, qbo_id text, doc_number text, txn_date date, due_date date,
         total numeric, balance numeric, customer_qbo_id text, vendor_qbo_id text, po_status text, raw jsonb);
-      CREATE TABLE qbo_txn_line (txn_type text, qbo_id text, customer_qbo_id text, amount numeric);
+      CREATE TABLE qbo_txn_line (txn_type text, qbo_id text, customer_qbo_id text, amount numeric, line_no integer DEFAULT 1);
+      CREATE TABLE finance_audit(id bigint,action text,object_kind text,object_id text,next jsonb);
+      CREATE TABLE qbo_connection(id int,realm_id text);
+      CREATE TABLE qbo_account(qbo_id text,name text,raw jsonb);
       INSERT INTO qbo_txn(txn_type,qbo_id,total,balance,raw) VALUES
         ('Bill','1',100.08,0,'{}'),('Bill','2',100.08,100.08,'{}'),
         ('Bill','3',100.08,0,'{}'),('Bill','4',100.08,100.08,'{}'),('Bill','5',100.08,0,'{}');
@@ -400,6 +403,22 @@ test("paid and open bills split across jobs clear only with a complete line tie-
     assert.deepEqual(missing.map(f => f.entityId).sort(), ["3", "4", "5"]);
     assert.equal(missing.find(f => f.entityId === "3")?.rule.severity, "warning");
     assert.equal(missing.find(f => f.entityId === "4")?.rule.severity, "urgent");
+    // One shared line and one assigned line. Changing the QBO memo or billable
+    // status must immediately bring an unresolved line back for review.
+    const bill={Id:"4",SyncToken:"0",Line:[{Id:"43",Amount:60.08,DetailType:"AccountBasedExpenseLineDetail",
+      Description:"Shared supplies",AccountBasedExpenseLineDetail:{AccountRef:{value:"7",name:"Materials"},BillableStatus:"NotBillable"}},
+      {Id:"7",Amount:40,DetailType:"AccountBasedExpenseLineDetail",AccountBasedExpenseLineDetail:{CustomerRef:{value:"job1"}}}]};
+    const flagged=async()=>{
+      await db.query("UPDATE qbo_txn SET raw=$1::jsonb WHERE qbo_id='4'",[JSON.stringify(bill)]);
+      return auditQbo(await buildSnapshot(DEFAULT_FINANCE_SETTINGS)).some(f=>f.rule.code==="bill_no_project"&&f.entityId==="4");
+    };
+    await db.exec("UPDATE qbo_txn_line SET line_no=2 WHERE qbo_id='4' AND customer_qbo_id IS NOT NULL");
+    assert.equal(await flagged(),false);
+    bill.Line[0].AccountBasedExpenseLineDetail.BillableStatus="Billable";
+    assert.equal(await flagged(),true);
+    bill.Line[0].AccountBasedExpenseLineDetail.BillableStatus="NotBillable";
+    bill.Line[0].Description="Not shared supplies";
+    assert.equal(await flagged(),true);
     await db.exec("UPDATE qbo_txn_line SET customer_qbo_id='job2' WHERE qbo_id='4' AND customer_qbo_id IS NULL");
     const corrected = await buildSnapshot(DEFAULT_FINANCE_SETTINGS);
     assert.ok(!auditQbo(corrected).some(f => f.rule.code === "bill_no_project" && f.entityId === "4"));

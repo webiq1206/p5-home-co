@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {randomBytes} from "node:crypto";
 import {PGlite} from "@electric-sql/pglite";
 import {encryptSecret} from "../app/lib/finance/crypto.ts";
-import {decideReview,listReviews,reviewRows,type Choice} from "../app/lib/finance/qbo/review.ts";
+import {decideSharedCost,decideReview,listReviews,reviewRows,type Choice} from "../app/lib/finance/qbo/review.ts";
 
 const accounts=[
   {id:"10",name:"Uncategorized expense",type:"Expense"},
@@ -226,6 +226,46 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       assert.ok(!(await decideReview(1,c)).updated);
       assert.equal(writes.length,n+1);
       assert.equal(reports.length,prior);
+    });
+    await t.test("shared costs are line-specific, reversible, and never change QuickBooks",async()=>{
+      const original=writes.length;
+      const doc=purchase("901");
+      doc.Line=[line("4",30.12,"11"),line("7",51.21,"11")];
+      doc.Line[0].Description="Supply Store, Example City. General handyman supplies for use across jobs.";
+      const save=async()=>db.query(`INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,total,raw) VALUES('Purchase',$1,$2,$3,$4::jsonb)
+        ON CONFLICT (txn_type,qbo_id) DO UPDATE SET raw=EXCLUDED.raw`,[doc.Id,doc.TxnDate,doc.TotalAmt,JSON.stringify(doc)]);
+      await save();
+      const read=async()=>(await listReviews()).rows.filter(r=>r.id===doc.Id);
+      const [auto,open]=await read();
+      assert.equal(auto.shared,"note");
+      assert.equal(auto.flag,"");
+      assert.ok(open.flag&&open.shareToken);
+      const mark={kind:"Purchase",id:doc.Id,line:"7",version:"3",prior:"",shared:true,token:open.shareToken};
+      assert.ok(!(await decideSharedCost(1,{...mark,line:"4"})).updated);
+      assert.ok(!(await decideSharedCost(1,{...mark,kind:"Deposit"})).updated);
+      assert.ok((await decideSharedCost(1,mark)).updated);
+      assert.ok(!(await decideSharedCost(1,mark)).updated);
+      const both=await read();
+      assert.deepEqual(both.map(r=>r.shared),["note","confirmed"]);
+      assert.equal(both.reduce((n,r)=>n+r.amount,0),8133);
+      assert.ok((await decideSharedCost(1,{...mark,line:"4",prior:"note",shared:false,token:auto.shareToken})).updated);
+      assert.ok((await read())[0].flag);
+      assert.ok((await decideSharedCost(1,{...mark,prior:"confirmed",shared:false,token:both[1].shareToken})).updated);
+      assert.ok((await read())[1].flag);
+      assert.ok((await decideSharedCost(1,{...mark,token:(await read())[1].shareToken})).updated);
+      doc.SyncToken="4";
+      await save();
+      assert.ok((await read())[1].flag);
+      assert.ok(!(await decideSharedCost(1,mark)).updated);
+      doc.Line[0].AccountBasedExpenseLineDetail.AccountRef.value="10";
+      doc.Line[1].Description="General business use";
+      doc.Line[1].AccountBasedExpenseLineDetail.BillableStatus="Billable";
+      await save();
+      const unsafe=await read();
+      assert.equal(unsafe[0].flag,"Choose a category");
+      assert.ok(unsafe.every(r=>r.flag&&!r.shared&&!r.shareToken));
+      assert.equal(writes.length,original);
+      assert.deepEqual((await db.query("SELECT raw FROM qbo_txn WHERE qbo_id='901'")).rows[0].raw,doc);
     });
     assert.deepEqual(unexpected,[]);
   }finally{
