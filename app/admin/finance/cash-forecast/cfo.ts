@@ -114,7 +114,11 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
 }
 
 export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|undefined,review:boolean){
- const through=day(month(f.start,12),-1),end=day(month(f.start,15),-1);
+ const through=day(month(f.start,12),-1);
+ // A three-month span can be shorter than 90 days. Include the entire
+ // 13-week test even if the last payday is the final day of year one.
+ const quarter=day(month(f.start,15),-1);
+ const end=quarter<day(through,90)?day(through,90):quarter;
  const earnings=incomeFor(f,s,f.start,through,mode,b.rules);
  const {known,byMonth}=provisions(f,d,b,mode,s,end);
  const expected=evaluate(f,d,byMonth,end);
@@ -159,7 +163,7 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
   const before=expected.daily.slice(0,i).filter(m=>m.date.slice(0,7)===r.date.slice(0,7));
   const lateBefore=late.daily.slice(0,i).filter(m=>m.date.slice(0,7)===r.date.slice(0,7));
   const capacity=[...before,...lateBefore].some(m=>m.ownRoom<Math.ceil(cut*rate))?null:r.pay-cut;
-  return [{date:r.date,pay:r.pay,tight,capacity:issues.size?null:capacity}];
+  return [{date:r.date,pay:r.pay,tight,capacity:issues.size||a.length<91||z.length<91?null:capacity}];
  });
  const dated=f.events.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)).sort((a,z)=>a.date.localeCompare(z.date)||a.amount-z.amount);
  return {expected,late,delay,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated};

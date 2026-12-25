@@ -74,3 +74,13 @@ test("review stops pay recommendations but preserves the exact cash schedule",()
  assert.equal(a.expected.yearEnd.bank,190500);
  assert.equal(a.expected.daily[14].low,190500);
 });
+test("include the last day of a 13-week pay review across a short February",()=>{
+ const last="2029-02-01",deadline=day(last,90);
+ const r=read({today:"2028-02-02",moves:[
+  {...move("Owner pay",-2500),date:last},
+  {...move("Bill",-300000),date:deadline}
+ ]});
+ assert.equal(r.paydays.at(-1)?.date,last);
+ assert.equal(r.paydays.at(-1)?.tight.date,deadline);
+ assert.ok(r.paydays.at(-1)!.tight.ownRoom<0);
+});
