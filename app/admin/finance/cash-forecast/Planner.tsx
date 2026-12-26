@@ -474,7 +474,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <ProgressPayments funds={book.funds} f={f} items={items} goJobs={()=>openSection("Jobs")}/>
  </details>
  {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#cash-checks">Check each payment</a></p>}
- <CashChecks d={d} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
+ <CashChecks d={d} admin={reviews?.canPost} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||!!delayDays||construction||changes||mode!=="Expected"}/>
  <BookReview data={reviews} d={d} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={needsReview||!!reportFor.issues.length}/>

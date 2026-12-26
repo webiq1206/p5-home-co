@@ -1,3 +1,4 @@
+import type {PoolClient} from "pg";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import {query,transaction} from "../../db.ts";
@@ -89,6 +90,32 @@ export function reviewRows(kind:Kind,raw:Source,accounts:Option[],jobs:Option[],
       shared,shareToken,link:link(kind,raw.Id),...decision}];
   });
 }
+// The displayed queue, P5 answer path and both stages of a QuickBooks edit
+// must agree even when another transaction appeared since the page loaded.
+type ReviewLine=ReturnType<typeof reviewRows>[number];
+const repeatKey=(r:ReviewLine)=>JSON.stringify([r.title.trim().toLowerCase(),r.date,Math.abs(r.amount)]);
+function countKeys(rows:ReviewLine[]){
+  const counts=new Map<string,number>();
+  for(const row of rows){
+    const key=repeatKey(row);
+    counts.set(key,(counts.get(key)??0)+1);
+  }
+  return counts;
+}
+async function checkUnique(lines:ReviewLine[],db?:PoolClient){
+  const sql=`SELECT txn_type AS kind,raw FROM qbo_txn
+        WHERE txn_type IN ('Purchase','Bill','Deposit') AND total>0
+          AND raw->>'TxnDate'=ANY($1::text[])`;
+  const dates=[...new Set(lines.map(r=>r.date))];
+  type RecordLine={kind:Kind;raw:Source};
+  const records=db?(await db.query<RecordLine>(sql,[dates])).rows:await query<RecordLine>(sql,[dates]);
+  const current=records.flatMap(r=>reviewRows(r.kind,r.raw,[],[]));
+  const counts=countKeys(current);
+  return lines.every(row=>counts.get(repeatKey(row))===1&&current.some(r=>
+    r.kind===row.kind&&r.id===row.id&&r.line===row.line&&r.version===row.version&&repeatKey(r)===repeatKey(row)));
+}
+const repeatWarning={message:"This line changed or matches another entry for the same date, amount and name. Check both in QuickBooks before continuing."};
+
 async function options(){
   const [accounts,jobs]=await Promise.all([
     query<Option>("SELECT qbo_id AS id, COALESCE(raw->>'FullyQualifiedName',name) AS name,account_type AS type FROM qbo_account WHERE active ORDER BY name"),
@@ -108,10 +135,8 @@ export async function listReviews(user?:ReviewViewer){
       FROM finance_audit WHERE (object_kind IN ('book_review','shared_cost')
         AND next->>'realm'=(SELECT realm_id FROM qbo_connection WHERE id=1)) ORDER BY id DESC LIMIT 12`)]);
   const rows=records.flatMap(r=>reviewRows(r.kind,r.raw,accounts,picks.jobs,r));
-  const repeats=new Map<string,number>();
-  const groupKey=(r:typeof rows[number])=>JSON.stringify([r.title.trim().toLowerCase(),r.date,Math.abs(r.amount)]);
-  for(const r of rows)repeats.set(groupKey(r),(repeats.get(groupKey(r))??0)+1);
-  for(const r of rows)if(repeats.get(groupKey(r))!>1)r.possibleRepeat=true;
+  const repeats=countKeys(rows);
+  for(const r of rows)if(repeats.get(repeatKey(r))!>1)r.possibleRepeat=true;
   return {...picks,rows,history,canPost:canPostReview(user)};
 }
 export async function getInboxCounts(){
@@ -141,6 +166,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
   if(!raw||!local[0]||local[0].raw.SyncToken!==c.version||raw.SyncToken!==c.version||identity(raw)!==identity(local[0].raw))return stale;
   const row=reviewRows(c.kind,raw,picks.accounts,picks.jobs,local[0]).find(r=>r.line===c.line);
   if(!row?.allowed||row.id!==c.id||!raw.Line)return stale;
+  if(!await checkUnique([row]))return repeatWarning;
   const category=(c.kind==="Deposit"?picks.income:picks.expenses).find(a=>a.id===c.account);
   const project=picks.jobs.find(j=>j.id===c.job);
   if((row.item?!!c.account:!category)||(!c.job&&!!row.job)||(c.job&&(!project||c.kind==="Deposit"))||
@@ -151,7 +177,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
     "/preferences",{cache:"no-store",signal:AbortSignal.timeout(12000)},ctx.realm);
   const prefs=Preferences?.AccountingInfoPrefs,closed=prefs?.BookCloseDate;
   if(!prefs||typeof prefs!=="object"||Array.isArray(prefs)||
-    (closed!==undefined&&(!z.iso.date().safeParse(closed).success||closed>=row.date))){
+    typeof closed!=="string"||!z.iso.date().safeParse(closed).success||closed>=row.date){
     return {message:"This period is closed or could not be checked. Review the original in QuickBooks."};
   }
   const before=row.cat+(c.kind==="Deposit"?"":" · "+row.jobName);
@@ -168,6 +194,10 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
   const label=c.kind+" #"+c.id+" · line "+c.line;
   const claimed=await transaction(async db=>{
     await checkCompany(db,ctx);
+    // Mirror inserts, corrections and deletion share this lock. Recheck the
+    // full day under it, before claiming the write and without holding it
+    // during any provider request.
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('p5_qbo_ledger'))");
     // Serialize local answers and write requests for the same document.
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",["book:"+c.kind+":"+c.id]);
     const latest=await db.query<ReviewRecord>(reviewSql+" WHERE t.txn_type=$1 AND t.qbo_id=$2 FOR SHARE OF t",[c.kind,c.id]);
@@ -176,6 +206,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
        JSON.stringify(check.states)!==JSON.stringify(local[0].states)||
        !(await db.query("SELECT id FROM app_user WHERE id=$1 AND is_active AND role='administrator' FOR SHARE",[actor])).rows.length)
       return false;
+    if(!await checkUnique([row],db))return "repeat";
     const intent=await db.query(`INSERT INTO qbo_write_intent(idempotency_key,entity,operation,payload,requested_by,attempts,status)
       VALUES($1,$2,'update',$3::jsonb,$4,1,'pending') ON CONFLICT DO NOTHING RETURNING id`,[key,c.kind,JSON.stringify(payload),actor]);
     if(!intent.rows.length)return false;
@@ -183,6 +214,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
       VALUES($1,'review_requested','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before,version:c.version}),JSON.stringify({after,amount:row.amount,key,realm:ctx.realm,closed,standalone:c.standalone}),c.reason]);
     return true;
   });
+  if(claimed==="repeat")return repeatWarning;
   if(!claimed)return {message:"This version is already being checked. Refresh QuickBooks before doing anything else."};
   try{
     const ack=(await qboRequest<Record<string,Source>>("/"+c.kind.toLowerCase()+"?requestid="+requestId(key),
@@ -232,6 +264,7 @@ export async function decideCostAnswers(actor:number,input:unknown):Promise<Revi
     // Lock in consistent order even when two users select overlapping groups.
     const keys=new Set(lines.map(c=>[c.kind,c.id,c.line].join(":")));
     if(keys.size!==lines.length)return changed;
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('p5_qbo_ledger'))");
     for(const key of [...new Set(lines.map(c=>"book:"+c.kind+":"+c.id))].sort())
       await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",[key]);
     const pending=[];
@@ -258,9 +291,11 @@ export async function decideCostAnswers(actor:number,input:unknown):Promise<Revi
       if(!evidence)return changed;
       const label=row.title+" · "+c.kind+" #"+c.id+" · Line "+c.line;
       const key=[c.kind,c.id,c.line].join(":");
-      pending.push({key,c,next:{realm:current.realm,label,shared:answer==="shared",amountCents:row.amount,
+      pending.push({key,c,row,next:{realm:current.realm,label,shared:answer==="shared",amountCents:row.amount,
         job:job??"",version:c.version,...evidence}});
     }
+    // Check against the entire mirror, including rows the user did not select.
+    if(!await checkUnique(pending.map(x=>x.row),db))return repeatWarning;
     const answerIds:string[]=[];
     for(const {key,c,next} of pending){
       const saved=await db.query<{id:string}>(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)

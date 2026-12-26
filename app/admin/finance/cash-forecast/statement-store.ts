@@ -21,14 +21,14 @@ async function extract(db:PoolClient,p:Range){
  const rows=(await db.query<Txn>(`SELECT txn_type,qbo_id,txn_date::text AS date,total::text AS amount,raw FROM qbo_txn
    WHERE txn_date BETWEEN $1::date AND $2::date AND txn_type NOT IN ('Estimate','PurchaseOrder','Bill','Invoice','CreditMemo','VendorCredit')
    ORDER BY txn_date,txn_type,qbo_id LIMIT 5001`,[p.from,p.to])).rows;
- const lines:Ledger["lines"]=[];
+ const lines:Ledger["lines"]=[],affected:Txn[]=[];
  let unsupported=0;
  for(const row of rows){
    const line=ledgerLine(row,p.account,a.card);
-   if(line)lines.push(line);
-   else if(JSON.stringify(row.raw,(k,v)=>k.endsWith("AccountRef")&&v?.value===p.account?"__check_this_account__":v).includes("__check_this_account__"))unsupported++;
+   if(line){lines.push(line);affected.push(row)}
+   else if(JSON.stringify(row.raw,(k,v)=>k.endsWith("AccountRef")&&v?.value===p.account?"__check_this_account__":v).includes("__check_this_account__")){unsupported++;affected.push(row)}
  }
- const ledger:Ledger={revision:hash([a.realm,p.account,p.from,p.to,rows]),lines,unsupported,limited:rows.length>5000};
+ const ledger:Ledger={revision:hash([a.realm,p.account,p.from,p.to,affected]),lines,unsupported,limited:rows.length>5000};
  return {ledger,realm:a.realm};
 }
 export async function ledgerFor(raw:unknown){
@@ -58,11 +58,29 @@ export async function logFeed(actor:number,count:number,prior:string|null){
  return transaction(async db=>{
    await db.query("SELECT pg_advisory_xact_lock(hashtext('feed-check'))");
    const r=(await db.query<{realm:string;at:Date|null}>(`SELECT realm_id AS realm,(SELECT created_at FROM finance_audit
-     WHERE object_kind='feed_check' AND object_id=realm_id ORDER BY id DESC LIMIT 1) AS at FROM qbo_connection
+     WHERE object_kind='feed_check' AND object_id=realm_id AND created_at>=qbo_connection.connected_at ORDER BY id DESC LIMIT 1) AS at FROM qbo_connection
      WHERE refresh_expires_at>now() FOR SHARE`)).rows[0];
    if(!r||(r.at?new Date(r.at).toISOString():null)!==prior)return false;
    await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,next,reason)
     VALUES($1,'feed_checked','feed_check',$2,jsonb_build_object('count',$3::int),'Finance reported the pending count in QuickBooks. No transactions changed.')`,[actor,r.realm,count]);
+   return true;
+ });
+}
+export async function reportChecked(actor:number,raw:unknown){
+ const r=period.extend({revision:key,digest:key,closing:dollars,difference:z.literal(0),
+   report:z.string().trim().min(4).max(90).refine(v=>!/(?:\d[ -]?){8}/.test(v))}).parse(raw);
+ return transaction(async db=>{
+   await db.query("SELECT pg_advisory_xact_lock(hashtext('statement-check'))");
+   const {ledger,realm}=await extract(db,r);
+   if(ledger.limited||ledger.revision!==r.revision)return false;
+   const id=realm+":"+r.account;
+   const old=(await db.query<{data:CheckLog}>(`SELECT next AS data FROM finance_audit
+     WHERE object_kind='statement_check' AND object_id=$1 AND next->>'from'=$2 AND next->>'to'=$3
+     ORDER BY id DESC LIMIT 1`,[id,r.from,r.to])).rows[0]?.data;
+   if(!old||old.digest!==r.digest||old.revision!==r.revision||old.closing!==r.closing||old.report)return false;
+   await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
+      VALUES($1,'report_reviewed','statement_check',$2,$3::jsonb,$4::jsonb,'Administrator checked a zero-difference QuickBooks report. Manual evidence only.')`,
+     [actor,id,JSON.stringify(old),JSON.stringify({...old,report:r.report})]);
    return true;
  });
 }
@@ -79,6 +97,17 @@ export async function readBankCheck(today:string):Promise<BankCheck>{
  const feed=row?{at:new Date(row.at).toISOString(),count:row.data.count}:undefined;
  const checks=logs.filter(l=>l.kind==="statement_check").map(r=>({...r.data,at:new Date(r.at).toISOString()}));
  const issues:string[]=[];
+ // Past-period edits invalidate the comparison even if the ending amount
+ // stays the same. Keep the historical report reference intact.
+ for(const check of checks){
+   const ledger=await ledgerFor(period.parse({account:check.account,from:check.from,to:check.to})).catch(()=>null);
+   if(!ledger||ledger.limited||ledger.revision!==check.revision){
+     check.stale=true;
+     issues.push("Recheck the statement ending "+check.to+". The entries changed or could not be checked.");
+   }else if(!check.report&&(check.unresolved||check.delta)){
+     issues.push("Review statement differences through "+check.to+" and confirm the final report in QuickBooks.");
+   }
+ }
  if(row?.day!==today)issues.push("Check today’s pending bank transactions in QuickBooks.");
  if(feed?.count)issues.push(feed.count+" pending bank items at the last check. Review them in QuickBooks.");
  return {feed,checks,issues};

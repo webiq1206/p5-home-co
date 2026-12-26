@@ -48,6 +48,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     const start=input.start??(kind==="marketing"&&!d.today.endsWith("-01")?month(d.today.slice(0,7)+"-01",1):d.today);
     const checks=new Set<string>(),calculations:string[]=[],actions:string[]=[];
     const warn=(s:string)=>checks.add(s);
+    for(const issue of d.integrityChecks??[])warn(issue);
     for(const issue of report?.issues??[])warn(issue);
     if(expected.events.some(m=>m.amount>0&&m.optionalScope))
         warn("Some receipts depend on unsigned work. Use confirmed work before approving extra spending.");

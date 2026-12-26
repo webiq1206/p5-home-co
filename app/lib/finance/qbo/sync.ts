@@ -237,6 +237,16 @@ export type SyncSummary = {
   error?: string;
 };
 
+// Restricted to event types whose normal webhook does nothing beyond
+// mirroring a record and refreshing the registry. Vendor profile creation,
+// estimate status/deletion, invoice and payment stage changes, and budget
+// discovery belong to webhook.ts. A future event type stays pending by default.
+const mirrorOnlyEvents=new Set<string>([
+  "Account","Class","Customer","TimeActivity","SalesReceipt","RefundReceipt",
+  "Bill","BillPayment","PurchaseOrder","CreditMemo","VendorCredit","Purchase",
+  "Deposit","JournalEntry","Transfer",
+]);
+
 type Trigger="manual"|"daily"|"webhook";
 type Context=Awaited<ReturnType<typeof mirrorContext>>;
 
@@ -364,11 +374,12 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
       }
       for(const row of time)await upsertTimeActivity(row,save);
       for(const [sql,args] of reports)await save(sql,args);
-      // Only acknowledge events covered by this exact snapshot. Budget
-      // discovery and other unsupported events retain their own handlers.
+      // Importing a record is not evidence that its workflow ran. Preserve
+      // those events even when recovery commits before the live webhook.
       if(scheduled){
         for(const [name,rows] of [...names.map(([n,r])=>[n,r] as const),["TimeActivity",time] as const,
             ...groups.map(g=>[g.entity,[...g.rows,...g.removed.map(k=>({Id:k.qbo_id}))]] as const)]){
+          if(!mirrorOnlyEvents.has(name))continue;
           const ack=await client.query(`UPDATE qbo_webhook_event SET processed_at=clock_timestamp(),error=NULL
             WHERE realm_id=$1 AND received_at<=$2::timestamptz AND processed_at IS NULL
               AND entity_name=$3 AND entity_id=ANY($4::text[]) RETURNING id`,[ctx.realm,ctx.started,name,rows.map(r=>r.Id)]);

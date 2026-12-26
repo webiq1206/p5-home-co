@@ -24,7 +24,7 @@ const line=(Id:string,Amount:number,account:string,job="")=>({
 });
 const purchase=(Id:string)=>({
   Id,SyncToken:"3",TxnDate:"2030-02-03",DocNumber:"TEST-"+Id,TotalAmt:81.33,PaymentType:"Cash",
-  CurrencyRef:{value:"USD"},AccountRef:{value:"14"},EntityRef:{value:"92",name:"Synthetic vendor",type:"Vendor"},
+  CurrencyRef:{value:"USD"},AccountRef:{value:"14"},EntityRef:{value:"92",name:"Synthetic vendor "+Id,type:"Vendor"},
   Line:[line("4",30.12,"10"),line("7",51.21,"12","21")]
 });
 const deposit={Id:"120",SyncToken:"3",TxnDate:"2030-02-03",TotalAmt:80,DepositToAccountRef:{value:"14"},
@@ -63,6 +63,7 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
   const docs=new Map<string,Doc>();
   const unexpected:string[]=[];
   let fault="";
+  let onPeriodCheck:(()=>Promise<void>)|undefined;
   const counts=async()=> (await db.query(`SELECT
     (SELECT count(*)::int FROM qbo_write_intent) AS intents,
     (SELECT count(*)::int FROM finance_audit WHERE object_kind='book_review') AS audits`)).rows[0];
@@ -93,7 +94,10 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
     globalThis.fetch=async (url,init)=>{
       const target=new URL(String(url)),path=target.pathname;
       const method=init?.method??"GET";
-      if(method==="GET"&&path.endsWith("/preferences"))return Response.json(fault==="unknown-period"?{}:{Preferences:{AccountingInfoPrefs:{BookCloseDate:fault==="closed"?"2030-02-03":"2029-01-01"}}});
+      if(method==="GET"&&path.endsWith("/preferences")){
+        await onPeriodCheck?.();
+        return Response.json(fault==="unknown-period"?{}:fault==="missing-close"?{Preferences:{AccountingInfoPrefs:{}}}:{Preferences:{AccountingInfoPrefs:{BookCloseDate:fault==="closed"?"2030-02-03":"2029-01-01"}}});
+      }
       const endpoint=path.match(/^\/v3\/company\/fixture\/(purchase|deposit)\/(\d+)$/);
       if(method==="GET" && endpoint) {
         if(endpoint[1]==="deposit")return Response.json({Deposit:{...deposit,LinkedTxn:linked}});
@@ -282,7 +286,7 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       await db.exec("UPDATE app_user SET is_active=false WHERE id=2");
       assert.equal((await decideReview(2,input)).preview,undefined);
       const reviewed=await confirmable(input);
-      for(const issue of ["closed","unknown-period"]){
+      for(const issue of ["closed","unknown-period","missing-close"]){
         fault=issue;
         assert.match((await decideReview(1,reviewed)).message,/period/);
         assert.equal((await decideReview(1,input)).preview,undefined);
@@ -359,6 +363,49 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       assert.equal(writes.length,n);
     });
 
+    await t.test("another matching line blocks preview, stale confirmation and final claim even if added mid-check",async()=>{
+      const before=await counts(),n=writes.length;
+      const c=await confirmable(await load("930"));
+      const dupe=purchase("931");
+      dupe.EntityRef.name="   SYNTHETIC VENDOR 930 ";
+      const insert=async()=>{
+        await db.query("INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,total,raw) VALUES('Purchase',$1,$2,$3,$4::jsonb)",
+          [dupe.Id,dupe.TxnDate,dupe.TotalAmt,JSON.stringify(dupe)]);
+      };
+      // Arrive after the final GET and before the intent is claimed.
+      onPeriodCheck=insert;
+      const reply=await decideReview(1,c);
+      onPeriodCheck=undefined;
+      assert.match(reply.message,/matches another entry/);
+      assert.ok(!reply.updated);
+      assert.equal((await decideReview(1,choice("930"))).preview,undefined);
+      assert.ok(!(await decideReview(1,c)).updated);
+      assert.equal(writes.length,n);
+      assert.deepEqual(await counts(),before);
+    });
+    await t.test("a possible duplicate outside a selected group blocks all P5 answers",async()=>{
+      const before=writes.length;
+      const save=async(id:string,date:string)=>{
+        const doc=purchase(id);
+        doc.TxnDate=date;
+        doc.EntityRef.name="Local merchant";
+        doc.Line=[line("4",30.12,"11"),line("7",51.21,"11")];
+        await db.query("INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,total,raw) VALUES('Purchase',$1,$2,$3,$4::jsonb)",
+          [doc.Id,doc.TxnDate,doc.TotalAmt,JSON.stringify(doc)]);
+      };
+      await save("932","2030-03-01");
+      await save("933","2030-03-02");
+      const read=async()=>(await listReviews()).rows.filter(r=>["932","933"].includes(r.id)&&r.line==="4");
+      const lines=(await read()).map(r=>({kind:r.kind,id:r.id,line:r.line,version:r.version,prior:r.shared,token:r.shareToken}));
+      assert.equal(lines.length,2);
+      await save("934","2030-03-02");
+      assert.equal((await read()).filter(r=>r.possibleRepeat).length,1);
+      const decision=await decideCostAnswers(3,{lines,answer:"shared"});
+      assert.match(decision.message,/matches another entry/);
+      assert.ok(!decision.updated);
+      assert.ok((await read()).every(r=>!r.answerId&&!r.shared));
+      assert.equal(writes.length,before);
+    });
     await t.test("notes preserve the alert until the source check confirms a fix",async()=>{
       await db.exec(`INSERT INTO attention_item(kind,subject_key,severity,title,detail)
        VALUES('write_needs_review','write:1','critical','Check transaction','Synthetic provider check')`);

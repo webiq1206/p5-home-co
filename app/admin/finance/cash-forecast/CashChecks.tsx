@@ -3,7 +3,7 @@ import {useEffect,useState} from "react";
 import {useRouter} from "next/navigation";
 import {currentBookRevision} from "./actions.ts";
 import {readPosted,recordBankCheck} from "./statement-actions.ts";
-import {compareStatement,readStatement,readMoney,type Ledger,type StatementLine} from "./statement.ts";
+import {compareStatement,readStatement,readMoney,type Ledger,type StatementLine,type CheckLog} from "./statement.ts";
 import {money,day,type Snapshot} from "./model.ts";
 import "./cash-checks.css";
 
@@ -26,7 +26,27 @@ export function DraftStatus({revision}:{revision?:string}){
  return changed?<p role="status" className="cp-bad">The books changed or couldn’t be checked. Your draft is safe. Save or discard it, then review the updated totals.</p>:null;
 }
 
-export function CashChecks({d,locked}:{d:Snapshot;locked:boolean}){
+function RecordReport({check:c,locked}:{check:CheckLog;locked:boolean}){
+ const [amount,set]=useState(""),[report,note]=useState(""),[diff,difference]=useState(""),[status,say]=useState("");
+ const router=useRouter();
+ return <details><summary>Confirm a completed QuickBooks reconciliation</summary>
+  <p>Use the final reconciliation report for this account and period. This records your review in P5 only.</p>
+  <label>Report reference without account numbers<input maxLength={90} value={report} onChange={e=>note(e.target.value)}/></label>
+  <label>Statement ending balance on report<input value={amount} onChange={e=>set(e.target.value)} inputMode="decimal"/></label>
+  <label>Difference shown on report<input value={diff} onChange={e=>difference(e.target.value)} inputMode="decimal"/></label>
+  <button disabled={locked||status==="Saving…"||readMoney(amount)!==c.closing||readMoney(diff)!==0||report.trim().length<4||/(?:\d[ -]?){8}/.test(report)}
+   onClick={async()=>{
+    say("Saving…");
+    const ok=await recordBankCheck("report",{account:c.account,from:c.from,to:c.to,digest:c.digest,revision:c.revision,report,
+       closing:readMoney(amount),difference:readMoney(diff)},null).catch(()=>false);
+    say(ok?"Review recorded in P5.":"Couldn’t verify the period. Refresh and compare it again.");
+    router.refresh();
+   }}>Record my review in P5</button>
+   <small role="status">{status}</small>
+ </details>
+}
+
+export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;admin?:boolean}){
  const router=useRouter();
  const [pending,count]=useState(""),[message,say]=useState(""),[busy,wait]=useState(false);
  const [account,choose]=useState(""),[from,start]=useState(day(d.today,-30)),[to,end]=useState(d.today);
@@ -84,7 +104,7 @@ export function CashChecks({d,locked}:{d:Snapshot;locked:boolean}){
     <p>Bank clearance reported for {money(d.ownerDraw.cleared)} in total. Confirm each withdrawal against checking. Don’t pay either owner again for this period.</p>
     <a href="#book-review">Review the owner draw note in Finance</a>
    </details>}
-   <h3>What’s still waiting at the bank?</h3>
+   <h3>What’s waiting in the QuickBooks bank feed?</h3>
    <p>{feed?feed.count+" pending when Finance checked "+when(feed.at)+".":"No bank feed check on file."} The pending list is separate from posted transactions.</p>
    <a href="https://qbo.intuit.com/app/banking" target="_blank" rel="noreferrer">Open bank transactions in QuickBooks</a>
    {locked&&<p>Return to the saved operating plan to record a check.</p>}
@@ -124,13 +144,15 @@ export function CashChecks({d,locked}:{d:Snapshot;locked:boolean}){
       {limit<Math.max(comparison.items.length,comparison.extra.length)&&<button onClick={()=>more(limit+30)}>See more rows</button>}
       <button disabled={!ties||ref.trim().length<2||/(?:\d[ -]?){8}/.test(ref)} onClick={()=>save("statement")}>Save comparison in P5</button>
      </>}
-     <p>Possible matches are suggestions. Complete reconciliation in QuickBooks and keep the dated report.</p>
+     <p>Possible matches are suggestions. Some card payments and journal entries may be missing here. Complete reconciliation in QuickBooks and keep the dated report.</p>
     </details>
    </fieldset>
    <p role="status">{busy?"Checking…":message}</p>
    {b&&b.checks.length>0&&<details><summary>Statement comparisons · latest check for each period</summary>
-     {b.checks.map((c,i)=><p key={i}>{d.reconciliation?.find(a=>a.id===c.account)?.name??"Previous account"} · {c.from} to {c.to} · {c.reference}
-      <small>{money(c.opening)} to {money(c.closing)} · {c.count} rows · {money(c.delta)} difference · {c.unresolved} to check as of {when(c.at)}</small></p>)}</details>}
+     {b.checks.map(c=><div key={c.account+c.from+c.to+c.at}><p>{d.reconciliation?.find(a=>a.id===c.account)?.name??"Previous account"} · {c.from} to {c.to} · {c.reference}
+      <small>{money(c.opening)} to {money(c.closing)} · {c.count} rows · {money(c.delta)} difference · {c.unresolved} to check as of {when(c.at)}</small></p>
+       {c.stale?<p className="cp-bad">The entries changed. Compare the same dates again.</p>:c.report?<p>Administrator checked the report · {c.report}</p>:admin?<RecordReport check={c} locked={locked}/>:<p>Finance can record its review of the final QuickBooks report.</p>}
+     </div>)}</details>}
    <a href="#cash-proof">Compare today’s account balances</a>
  </details>
 }

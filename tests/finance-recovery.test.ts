@@ -61,7 +61,9 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
         }
         return Response.json({QueryResponse:{[type]:(docs[type]??[]).filter(r=>!id||r.Id===id)}});
       }
-      if(u.pathname.endsWith("/cdc"))return Response.json({CDCResponse:[{QueryResponse:[{Bill:removed?[{Id:"99",status:"Deleted"}]:[]}]}]});
+      if(u.pathname.endsWith("/cdc"))return Response.json({CDCResponse:[{QueryResponse:[{
+        Bill:removed?[{Id:"99",status:"Deleted"}]:[],Estimate:[{Id:"199",status:"Deleted"}]
+      }]}]});
       if(u.pathname.endsWith("/BalanceSheet"))
         return Response.json({Header:{EndPeriod:fault==="date"?"2000-01-01":date},Rows:{Row:[{ColData:[{id:"1"},{value:"700"}]}]}});
       if(u.pathname.endsWith("/ProfitAndLoss"))
@@ -107,12 +109,16 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
     });
     await t.test("scheduled catch-up bypasses throttle for new changes without running vendor workflow",async()=>{
       await age();
-      await storeWebhookEvents([event("Vendor","1")]);
-      assert.equal((await financeSyncEvidence()).pending,1);
+      await storeWebhookEvents([event("Vendor","1"),event("Account","1")]);
+      assert.equal((await financeSyncEvidence()).pending,2);
       assert.equal((await catchUpFinance())?.counts.Recovered,1);
-      assert.equal((await financeSyncEvidence()).pending,0);
+      assert.equal((await financeSyncEvidence()).pending,1);
       assert.equal((await db.query("SELECT id FROM vendor_profile")).rows.length,0);
       assert.equal(posts,0);
+      // Only the ordinary worker may consume Vendor and run its hook.
+      assert.deepEqual(await processPendingWebhookEvents(),{processed:1,failed:0});
+      assert.equal((await db.query("SELECT id FROM vendor_profile")).rows.length,1);
+      assert.equal((await financeSyncEvidence()).pending,0);
     });
     await t.test("drain 51 plus one missing bill, skip other companies, hold newer revisions",async()=>{
       docs.Class=Array.from({length:51},(_,n)=>({Id:String(n+1),Name:"Example"}));
@@ -139,6 +145,23 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
       assert.equal(await bill(),undefined);
       docs.Bill=[];
       assert.equal((await processPendingWebhookEvents()).processed,1);
+    });
+    await t.test("recovery preserves operational hooks, including a confirmed estimate deletion",async()=>{
+      await age();
+      for(const type of ["Invoice","Estimate","Payment"])
+        docs[type]=[{Id:"111",TotalAmt:300,TxnDate:date,SyncToken:"1"}];
+      await db.exec(`INSERT INTO qbo_txn(txn_type,qbo_id,total,raw) VALUES('Estimate','199',20,'{"Id":"199"}')`);
+      await storeWebhookEvents([event("Estimate","199","Delete"),event("Estimate","111"),
+        event("Invoice","111"),event("Payment","111"),event("Customer","1"),event("Vendor","1","Create")]);
+      docs.Customer=[{Id:"1",DisplayName:"Client"}];
+      const result=await catchUpFinance();
+      assert.equal(result?.status,"succeeded");
+      assert.equal(result?.counts.Deleted,1);
+      assert.equal(result?.counts.Recovered,1);
+      assert.equal((await db.query("SELECT qbo_id FROM qbo_txn WHERE txn_type='Estimate' AND qbo_id='199'")).rows.length,0);
+      const pending=await db.query("SELECT entity_name||':'||entity_id AS ref FROM qbo_webhook_event WHERE processed_at IS NULL ORDER BY ref");
+      assert.deepEqual(pending.rows.map(r=>r.ref),["Estimate:111","Estimate:199","Invoice:111","Payment:111","Vendor:1"]);
+      assert.equal(posts,0);
     });
     await t.test("only a confirmed duplicate name permits a single corrected customer suffix",async()=>{
       const input={entity:"Customer" as const,naturalKey:"duplicate",payload:{DisplayName:"Staff"}};

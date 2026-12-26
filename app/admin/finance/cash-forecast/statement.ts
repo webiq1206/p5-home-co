@@ -1,7 +1,7 @@
 /** Amounts are cents. Bank balances increase on a deposit, card debt on a charge. */
 export type StatementLine={date:string;label:string;amount:number};
 export type PostedLine=StatementLine&{key:string};
-export type CheckLog={at:string;account:string;from:string;to:string;opening:number;closing:number;count:number;unresolved:number;delta:number;reference:string;digest:string};
+export type CheckLog={report?:string;stale?:boolean;revision:string;at:string;account:string;from:string;to:string;opening:number;closing:number;count:number;unresolved:number;delta:number;reference:string;digest:string};
 export type BankCheck={feed?:{at:string;count:number};issues:string[];checks:CheckLog[]};
 export type Ledger={revision:string;lines:PostedLine[];limited:boolean;unsupported:number};
 export function readMoney(raw:string){

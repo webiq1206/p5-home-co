@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {PGlite} from "@electric-sql/pglite";
 import {compareStatement,ledgerLine,readStatement,readMoney} from "../app/admin/finance/cash-forecast/statement.ts";
-import {ledgerFor,logFeed,logStatement,readBankCheck} from "../app/admin/finance/cash-forecast/statement-store.ts";
+import {ledgerFor,logFeed,logStatement,readBankCheck,reportChecked} from "../app/admin/finance/cash-forecast/statement-store.ts";
 test("posted CSV supports quoted dollars, US dates and alternate card signs, rejects ambiguous or missing data",()=>{
  const raw='Date,Description,Amount\r\n12/23/2026,"Vendor, Inc","($1,003.21)"\r\n';
  assert.deepEqual(readStatement(raw),[{date:"2026-12-23",amount:-100321,label:"Vendor, Inc"}]);
@@ -46,10 +46,16 @@ test("bank evidence records a comparison only, checks dates, rejects duplicate a
   const p={from:"2024-03-01",to:"2024-03-31",account:"1"};
   const l=await ledgerFor(p);
   assert.equal(l.lines[0].amount,-1000);
-  const r={...p,revision:l.revision,opening:10000,closing:9000,net:-1000,unresolved:0,digest:"a".repeat(64),count:1,reference:"March statement"};
+  const r={...p,revision:l.revision,opening:10000,closing:9000,net:-1000,unresolved:2,digest:"a".repeat(64),count:1,reference:"March statement"};
   assert.equal(await logStatement(1,{...r,opening:9999}),false);
   assert.equal(await logStatement(1,r),true);
   assert.equal(await logStatement(1,r),false);
+  assert.ok((await readBankCheck("2024-04-01")).issues.some(x=>x.includes("statement differences")));
+  const check={...p,digest:r.digest,revision:l.revision,report:"March close",closing:r.closing,difference:0};
+  assert.equal(await reportChecked(1,{...check,closing:1}),false);
+  assert.equal(await reportChecked(1,check),true);
+  assert.equal(await reportChecked(1,check),false);
+  assert.ok(!(await readBankCheck("2024-04-01")).issues.some(x=>x.includes("statement differences")));
   await db.exec("UPDATE qbo_txn SET total=20");
   assert.equal(await logStatement(1,{...r,digest:"b".repeat(64)}),false);
   assert.equal(await logFeed(1,2,null),true);
@@ -58,6 +64,9 @@ test("bank evidence records a comparison only, checks dates, rejects duplicate a
   assert.equal(data.feed?.count,2);
   assert.equal(data.checks[0].delta,0);
   assert.equal(data.checks.length,1);
+  assert.ok(data.checks[0].stale);
+  await db.exec("UPDATE qbo_connection SET connected_at=clock_timestamp()");
+  assert.equal(await logFeed(1,0,null),true);
   await db.exec("UPDATE qbo_connection SET realm_id='other'");
   assert.equal((await readBankCheck("2024-04-01")).checks.length,0);
   assert.equal((await db.query("SELECT total::int AS amount FROM qbo_txn")).rows[0].amount,20);

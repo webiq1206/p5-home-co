@@ -42,13 +42,13 @@ export async function monitorForecast(){
   const result=snapshot.parse({checked:new Date().toISOString(),source:d.sync,revision:saved.version,date:near.lowDate,
     iccu,history:historySample(d,expected.days),
     gap:near.gap,low:near.low,stress:downside.low,breach:hit&&hit<=near.through?hit:"",
-    provisional:advice.provisional||test.warnings.length>0||!detail.months.length||detail.jobs.some(j=>j.flags.length>0)});
+    provisional:!!d.integrityChecks?.length||advice.provisional||test.warnings.length>0||!detail.months.length||detail.jobs.some(j=>j.flags.length>0)});
   await query(`INSERT INTO finance_audit(action,object_kind,object_id,next,reason)
       SELECT 'forecast_watch','cash_watch','company',$1::jsonb,'Scheduled forecast check'
       WHERE NOT EXISTS(SELECT 1 FROM qbo_sync_run WHERE greatest(started_at,finished_at)>$2::timestamptz)
         AND NOT EXISTS(SELECT 1 FROM qbo_txn WHERE synced_at>$2::timestamptz)
         AND NOT EXISTS(SELECT 1 FROM qbo_webhook_event WHERE greatest(received_at,processed_at)>$2::timestamptz)
-        AND NOT EXISTS(SELECT 1 FROM finance_audit WHERE action='cash_plan_saved' AND created_at>$2::timestamptz)
+        AND NOT EXISTS(SELECT 1 FROM finance_audit WHERE (action='cash_plan_saved' OR object_kind IN ('feed_check','statement_check','owner_clearance','book_review','shared_cost')) AND created_at>$2::timestamptz)
         AND NOT EXISTS(SELECT 1 FROM finance_audit WHERE action='forecast_watch' AND object_kind='cash_watch'
          AND object_id='company' AND next->>'source'=$1::jsonb->>'source' AND next->>'revision'=$1::jsonb->>'revision'
          AND next-'checked'=$1::jsonb-'checked' AND created_at>now()-interval '15 minutes')`,[JSON.stringify(result),start.stamp]);
@@ -66,8 +66,7 @@ export async function latestWatch(){
       OR EXISTS(SELECT 1 FROM qbo_report WHERE synced_at>finance_audit.created_at
         AND (report_key IN ('cash-balance','pnl-monthly-accrual') OR report_key LIKE 'cash-recurring:%'
          OR report_key LIKE 'project-budget:%')) OR EXISTS(
-      SELECT 1 FROM finance_audit newer WHERE newer.object_kind='cash_plan' AND newer.object_id='company'
-        AND newer.action='cash_plan_saved' AND newer.id>finance_audit.id
+      SELECT 1 FROM finance_audit newer WHERE ((newer.object_kind='cash_plan' AND newer.object_id='company' AND newer.action='cash_plan_saved') OR newer.object_kind IN ('feed_check','statement_check','owner_clearance','book_review','shared_cost')) AND newer.id>finance_audit.id
     )) AS stale FROM finance_audit WHERE action='forecast_watch' AND object_kind='cash_watch' AND object_id='company'
     ORDER BY id DESC LIMIT 1`);
   if(!row)return null;
