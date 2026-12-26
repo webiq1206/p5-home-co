@@ -48,6 +48,9 @@ export type TrialJob = {
     revenue:number; cost:number; office:number;
 };
 export type Scenario = {
+    /** Private comparison only. Draft preferences never enter persisted plan data. */
+    origin?:import("./scenario-origin.ts").ScenarioOrigin;
+    keepOrigin?:boolean;
     trialJobs?:TrialJob[];
     dates?: {job:number; start:string; finish:string}[];
     overrun?: number;
@@ -77,7 +80,14 @@ export type Rules = {
 };
 export type Payer={id:string;job:number;amount:number;label:string;payer:"ICCU"|"Client"|"Other";lead?:number};
 export type Verification={id:string;asOf:string;balance:number;external:number;add:number;subtract:number;proof:string};
+export type TaxLink={id:string;label:string;date:string;amount:number;hold:number;proof:string};
+export const isProvisionPayment=(m:Move)=>m.source==="Operating plan"&&!m.job&&!m.simulation&&!m.estimated&&m.kind==="Tax"&&m.amount<0;
+export function provisionMatch(m:Move,link:TaxLink,hold:number){
+    return isProvisionPayment(m)&&m.id===link.id&&m.label===link.label&&m.date===link.date&&
+        m.amount===-link.amount&&link.hold===hold&&link.proof.trim().length>=2;
+}
 export type Book = {
+    taxLinks?:TaxLink[];
     funds?:Payer[];
     verified?:Verification[];
     renewals?:{key:string;status:"Already included"|"Ended"|"Not applicable";until:string;last:string}[];
@@ -176,6 +186,7 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    collectionHistory?:import("./collection-history.ts").CollectionHistory;
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
     selectedDelay?:0|30|60|90;
     integrityChecks?:string[];
@@ -813,6 +824,35 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const target=build&&r.savingsBy&&r.savingsBy>build.start?{...d,reserveBuild:{...build,finish:r.savingsBy}}:d;
     const floor = Math.max(minimum,reserve,build?.protected??0) + d.tax;
     const protectedToday=Math.max(minimum,build?.protected??reserve)+d.tax;
+    // A verified tax payment consumes its share of the opening hold on
+    // its own scheduled day. A changing tax estimate invalidates the link.
+    const releases=new Set<string>();
+    const possibleTaxDuplicates=new Set<string>();
+    for(const payment of events){
+        if(payment.source!=="Operating plan"||payment.job||payment.kind!=="Tax"||payment.amount>=0)continue;
+        const posted=d.actuals.find(m=>m.source==="QuickBooks"&&m.amount===payment.amount&&m.date<=d.today&&
+            m.date>=day(payment.date,-14)&&m.date<=day(payment.date,14));
+        if(posted){
+            possibleTaxDuplicates.add(payment.id);
+            errors.push(payment.label+" · "+money(-payment.amount)+" may already be recorded on "+posted.date+
+                " ("+posted.label+"). Check the original before paying. If verified, exclude this occurrence in Calendar and review its tax hold.");
+        }
+    }
+    let provisionPaid=0;
+    for(const link of b.taxLinks??[]){
+        if(possibleTaxDuplicates.has(link.id)||!events.some(m=>provisionMatch(m,link,d.tax))){
+            errors.push("Review a changed or settled tax payment in Check the numbers.");
+            continue;
+        }
+        if(releases.has(link.id)||provisionPaid+link.amount>d.tax){
+            errors.push("The linked tax payments exceed the opening hold or repeat an item. Check the numbers.");
+            releases.clear();
+            break;
+        }
+        releases.add(link.id);
+        provisionPaid+=link.amount;
+    }
+    let taxUsed=0;
     let roomForGoal=Infinity;
     let cash = d.bank, low = cash, lowDate = start, breach = "", zero = cash <= 0 ? start : "";
     const days: Day[] = [];
@@ -827,18 +867,19 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             low = trough;
             lowDate = date;
         }
-        const goal=Math.max(minimum+d.tax,goalOn(target,reserve,date));
+        taxUsed-=sum(items.filter(m=>releases.has(m.id)));
+        const goal=Math.max(minimum+d.tax,goalOn(target,reserve,date))-taxUsed;
         roomForGoal=Math.min(roomForGoal,trough-goal);
         if (!breach && trough < goal)
             breach = date;
         if (!zero && trough <= 0)
             zero = date;
-        days.push({ date, opening, goal, incoming, outgoing, low: trough, lowDate: date, cash, items });
+        days.push({ date, opening, goal, ...(taxUsed?{taxUsed}:{}), incoming, outgoing, low: trough, lowDate: date, cash, items });
     }
     const gap = Math.max(0, -roomForGoal), salesNeeded = gross > 0 && gross <= 100 ? Math.ceil(gap * 100 / gross) : null;
     const sign = breach ? day(breach, -r.start - r.collection) : "";
     const lead = sign ? day(sign, -r.sales) : "";
-    const plannedHolds = Math.abs(sum(events.filter(m => m.amount < 0 && (!m.estimated||m.source==="Pay review") && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
+    const plannedHolds = Math.abs(sum(events.filter(m => !releases.has(m.id) && m.amount < 0 && (!m.estimated||m.source==="Pay review") && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
     const free = d.bank - d.held - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
@@ -882,6 +923,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         runway: zero ? monthsUntil(start, zero) : null };
 }
 export type Day = {
+    taxUsed?:number;
     goal?:number;
     date: string;
     opening: number;

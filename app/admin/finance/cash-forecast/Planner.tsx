@@ -13,6 +13,7 @@ import {DecisionBoard} from "./DecisionBoard.tsx";
 import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
+import {comparisonChanges,markNewScenarios,prepareOrigins,type OriginalTotals} from "./scenario-origin.ts";
 import {ScenarioView} from "./ScenarioView.tsx";
 import {combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
@@ -161,6 +162,37 @@ function DecisionDialog({prompt,dismiss}:{prompt:DecisionPrompt;dismiss:()=>void
  </dialog>
 }
 
+function SavedComparison({scenario,baseline,f,d,update,preview,existing}:{
+ scenario:Scenario;baseline:Forecast;f:Forecast;d:Snapshot;update:(patch:Partial<Scenario>)=>void;preview:boolean;existing:boolean;
+}){
+ const ref=scenario.origin;
+ const notes=useMemo(()=>ref?comparisonChanges(ref,baseline,f,d.sync,preview):[],[ref,baseline,f,d.sync,preview]);
+ if(!ref)return <div>
+   <label><input type="checkbox" checked={!!scenario.keepOrigin} onChange={event=>update({keepOrigin:event.target.checked||undefined})}/> Keep a copy of both forecasts when I save</label>
+   <small>{existing?"No earlier comparison was recorded. ":""}Captures expected dates and costs for 24 months. Temporary delays and optional work stay out. Future changes still update the live view.</small>
+ </div>;
+ const show=(s:string)=>s?date(s,true):"None in this period";
+ const totals=(title:string,r:OriginalTotals)=><div className="cp-compare">
+   <b>{title}</b>
+   <Line label="Money in" value={money(r.incoming)}/>
+   <Line label="Money out" value={money(r.outgoing)}/>
+   <Line label="Least cash before deposits" value={money(r.low)+" · "+show(r.lowDate)}/>
+   <Line label="First day at $0 or below" value={show(r.zero)}/>
+   <Line label="First day below goal" value={show(r.breach)}/>
+   <Line label="Cash at the end" value={money(r.closing)}/>
+ </div>;
+ return <details className="sv-comparison">
+   <summary>Saved comparison · {date(ref.start,true)}{notes.length?" · "+notes[0]:""}</summary>
+   {notes.slice(1).map(note=><p key={note}>{note}</p>)}
+   <p>{ref.when} · {show(ref.start)} to {show(ref.end)} · Expected dates. Both started with {money(ref.opening)} in the books.</p>
+   <small>QuickBooks data from {new Date(ref.sync).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. These are original estimates. Use the live forecast for decisions today.</small>
+   {ref.provisional&&<p className="cp-bad">Some amounts needed review or depended on approval when saved.</p>}
+   {totals("Operating plan when saved",ref.operating)}
+   {totals("Scenario when saved",ref.alternative)}
+   <Line label="Original change in ending cash" value={money(ref.alternative.closing-ref.operating.closing)}/>
+ </details>;
+}
+
 export default function Planner({data:raw,initial,detail=null,reviews=null,history:forecastHistory=null}:{history?:HistoryRow[]|null;data:Snapshot;reviews?:ReviewData|null;initial:Saved;detail?:FinancialDetails|null}){
  const router=useRouter();
  const [construction,build]=useState(false),[changes,propose]=useState(false);
@@ -177,10 +209,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const handleHash=()=>{
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cash-proof"].includes(location.hash)){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof"].includes(location.hash)){
        const target=location.hash;
        go("Overview");setQuick(false);
-       requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){el.open=true;el.scrollIntoView({block:"start"})}});
+       requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){if(target==="#cfo-holds")document.querySelector<HTMLDetailsElement>("#cfo-now")?.setAttribute("open","");el.open=true;el.scrollIntoView({block:"start"})}});
      }
      else return;
      history.replaceState(history.state,"",location.pathname+location.search);
@@ -279,14 +311,17 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=""};
    window.addEventListener("beforeunload",warn);return ()=>window.removeEventListener("beforeunload",warn);
  },[dirty]);
- const apply=(b:Book)=>{setBook(b);say("Unsaved forecast changes")};
+ const apply=(b:Book)=>{setBook(markNewScenarios(book,b));say("Unsaved forecast changes")};
  const update=(patch:Partial<Scenario>)=>apply(scenario?{...book,cases:book.cases.map(s=>s.id===current?{...s,...patch}:s)}:{...book,base:{...active,...patch}});
  const save=async()=>{
    wait(true);say("Saving…");
-   try{const result=await savePlan({version:saved.version,book});
+   try{
+   const prepared=prepareOrigins(committedView(raw),saved.book,book);
+   if(!prepared.ok){say(prepared.error);window.scrollTo(0,0);return}
+   const result=await savePlan({version:saved.version,book:prepared.book});
    if(!result.ok){say(result.error);window.scrollTo(0,0);return}
    try{sessionStorage.removeItem(cacheKey)}catch{}
-   setSaved({viewer:initial.viewer,book,version:result.version,history:[result.version+" · Just saved",...saved.history].slice(0,10)});say("Saved to P5 Finance");router.refresh()}
+   setBook(prepared.book);setSaved({viewer:initial.viewer,book:prepared.book,version:result.version,history:[result.version+" · Just saved",...saved.history].slice(0,10)});say("Saved to P5 Finance");router.refresh()}
    catch{say("Save failed. Try again.")}finally{wait(false)}
  };
  const refreshBalance=async()=>{
@@ -399,7 +434,9 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <div className="cp-actions">
  {dirty&&<button className="cp-primary" onClick={save} aria-label="Save scenario">Save</button>}
  <button aria-label="Return to baseline" onClick={()=>choose("base")}>Baseline</button></div>
- <details className="sv-comparison"><summary>Compare both plans over 24 months</summary>
+ <SavedComparison scenario={scenario} baseline={baseline} f={f} d={d} update={update}
+   existing={saved.book.cases.some(s=>s.id===scenario.id)} preview={mode!=="Expected"||!!delayDays||construction||changes}/>
+ <details className="sv-comparison"><summary>Live comparison over 24 months</summary>
  <div className="cp-compare">
  <Line label="Least cash in our usual plan" value={money(baseline.low)}/>
  <Line label="Least cash with this change" value={money(f.low)}/>
@@ -546,7 +583,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {saved.history.map((s,i)=><div className="cp-line" key={i}><span>{s}</span>
  {i>0&&<button disabled={busy||dirty} onClick={()=>ask({title:"Load previous plan?",message:"This loads the earlier forecast and its scenarios into a draft.",action:"Load draft",run:async()=>{
    wait(true);
-   try{const old=await restoreRevision(s.split(" ")[0]);if(old){apply(old);choose("base");say("Previous revision loaded. Verify and save the draft.")}else say("Revision unavailable. No changes made.")}
+   try{const old=await restoreRevision(s.split(" ")[0]);if(old){setBook(old);choose("base");say("Previous revision loaded. Verify and save the draft.")}else say("Revision unavailable. No changes made.")}
    catch{say("Could not load this revision.")}finally{wait(false)}
  }})}>Restore draft</button>}</div>)}</details>
  </section></>}

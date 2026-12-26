@@ -1,4 +1,6 @@
 import {startingValues,startingPlan} from "./starting-plan.ts";
+import {isDeepStrictEqual} from "node:util";
+import {prepareOrigins,validOrigin} from "./scenario-origin.ts";
 import {stages} from "./projects.ts";
 import {budgetKinds,validPayday,type OperatingBudget} from "./cost-rules.ts";
 import {z} from "zod";
@@ -16,7 +18,17 @@ const entry=z.strictObject({id,principalOnly:z.boolean().optional(),label:name,d
 const trialJob=z.strictObject({id,name,start:date,finish:date,collect:date,
   revenue:cash.positive(),cost:cash,office:cash
 }).refine(j=>j.finish>=j.start && j.office<=j.cost && Date.parse(j.finish)-Date.parse(j.start)<=731*86400000);
-const scenario=z.strictObject({id,name,
+const marker=z.string().regex(/^[0-9a-f]{16}$/);
+const originalTotals=z.strictObject({
+  incoming:z.number().int().nonnegative(),outgoing:z.number().int().nonnegative(),closing:z.number().int(),
+  low:z.number().int(),lowDate:date,zero:z.union([date,z.literal("")]),breach:z.union([date,z.literal("")]),
+  timing:marker,schedule:marker
+});
+const origin=z.strictObject({
+  start:date,end:date,sync:z.iso.datetime(),opening:z.number().int(),provisional:z.boolean(),
+  when:z.enum(["First save","Later comparison"]),operating:originalTotals,alternative:originalTotals
+}).refine(validOrigin);
+const scenario=z.strictObject({id,name,origin:origin.optional(),
   overrun:pct.optional(),
   excludeKinds:z.array(z.string().trim().min(1).max(80)).max(80).optional(),
   dates:z.array(z.strictObject({job:project.positive(),start:date,finish:date}).refine(v=>v.finish>=v.start)).max(250).optional(),
@@ -40,6 +52,7 @@ export function configuredBudget(value:string|undefined):OperatingBudget|undefin
 }
 const signed=z.number().int().min(-100_000_000_000).max(100_000_000_000);
 export const schema=z.strictObject({
+  taxLinks:z.array(z.strictObject({id:z.string().min(1).max(250),label:name,date,amount:cash.positive(),hold:cash.positive(),proof:z.string().trim().min(2).max(180)})).max(100).refine(rows=>new Set(rows.map(r=>r.id)).size===rows.length).optional(),
   funds:z.array(z.strictObject({id:z.string().min(1).max(250),job:project,amount:cash.positive(),label:z.string().max(500),
     payer:z.enum(["ICCU","Client","Other"]),lead:timing.optional()})).max(600).optional(),
   verified:z.array(z.strictObject({id:name,asOf:date,balance:signed,external:signed,add:cash,subtract:cash,proof:z.string().trim().min(2).max(180)})).max(200).optional(),
@@ -47,7 +60,7 @@ export const schema=z.strictObject({
   budget:budgetSchema.optional(),
   decisions:z.array(z.strictObject({id:project.positive(),stage:z.enum(stages),basis:z.string().min(1).max(180)})).max(500).optional(),base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
   const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
-  if (b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
+  if (b.base.origin || b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
   if(all.some(s=>new Set([...s.cancel,...s.include??[]]).size!==s.cancel.length+(s.include?.length??0)))return false;
   if (all.some(s=>new Set(s.dates?.map(d=>d.job)).size!==(s.dates?.length??0))) return false;
   if (b.base.overrun || b.base.excludeKinds?.length) return false;
@@ -75,6 +88,30 @@ export async function planAtRevision(id:string):Promise<Book|null>{
 export async function commitPlan(actor:number,version:string,book:Book){
   const parsed=schema.safeParse(book);
   if(!parsed.success||JSON.stringify(book).length>350000)return {ok:false,error:"Check dates, values and plan limits."} as const;
+  // A restored comparison must already exist for this scenario in the
+  // append-only audit. Recalculate any new pair from the server's current
+  // books and saved plan revision before accepting a browser preview.
+  const origins=parsed.data.cases.filter(s=>s.origin).map(s=>({id:s.id,origin:s.origin}));
+  if(origins.length){
+    const prior=await readPlan();
+    if(version!==prior.version)return {ok:false,error:"The plan changed elsewhere. Reload before saving."} as const;
+    const changed=origins.filter(o=>!isDeepStrictEqual(prior.book.cases.find(s=>s.id===o.id)?.origin,o.origin));
+    if(changed.length){
+      const saved=await query<{id:string}>(`SELECT item->>'id' AS id FROM jsonb_array_elements($1::jsonb) AS item
+        WHERE EXISTS (SELECT 1 FROM finance_audit WHERE ${filter} AND (next->'cases') @> jsonb_build_array(item))`,[JSON.stringify(changed)]);
+      const fresh=new Set(changed.filter(o=>!saved.some(row=>row.id===o.id)).map(o=>o.id));
+      if(fresh.size){
+        const error="The comparison changed. Reload the current data before keeping a new comparison.";
+        if(prior.book.cases.some(s=>s.origin&&fresh.has(s.id)))return {ok:false,error} as const;
+        const {readSources}=await import("./sources.ts");
+        const {committedView}=await import("./cfo.ts");
+        const draft:Book={...parsed.data,cases:parsed.data.cases.map(s=>fresh.has(s.id)?{...s,origin:undefined,keepOrigin:true}:s)};
+        const verified=prepareOrigins(committedView(await readSources()),prior.book,draft);
+        if(!verified.ok||changed.some(o=>fresh.has(o.id)&&!isDeepStrictEqual(o.origin,verified.book.cases.find(s=>s.id===o.id)?.origin)))
+          return {ok:false,error} as const;
+      }
+    }
+  }
   return transaction(async client=>{
     await client.query("SELECT pg_advisory_xact_lock(501204, 1)");
     const prev=await client.query<{id:string}>(`SELECT id FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 1`);

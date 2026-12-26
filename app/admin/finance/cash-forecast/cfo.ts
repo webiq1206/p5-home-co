@@ -74,20 +74,21 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
  const check=reserveCheck(f,undefined,end);
  // If company-level deposit liabilities exceed the customer ledger, protect
  // the difference continuously. Never release it to the first matching job.
- const mapped=f.jobs.reduce((n,j)=>{
-  if(!f.selected.has(j.id))return n;
+ const jobHolds=f.jobs.map(j=>{
+  const included=f.selected.has(j.id);
   const ledger=j.plannedReserve;
   const opening=ledger?ledger.entries.filter(t=>t.date<f.start).reduce((v,t)=>v+t.amount,ledger.start):0;
   const accounted=ledger&&(ledger.start||ledger.entries.length)
    ?Math.max(0,opening,j.advanceBalance??0)
    :(!ledger||j.progressBasis==="advance")?Math.max(j.held,j.advanceBalance??0):0;
-  return n+accounted;
- },0);
+  return {id:j.id,name:j.name,held:j.held,collected:j.collected,earned:j.earned,mapped:included?accounted:0};
+ }).filter(j=>j.held||j.mapped);
+ const mapped=jobHolds.reduce((n,j)=>n+j.mapped,0);
  const unmatched=Math.max(0,d.held-mapped);
  let debt=0;
  const daily:PositionDay[]=check.daily.map(({date,held,closingHeld},i)=>{
-  const pt=f.days[i],tax=d.tax+(extra.get(date.slice(0,7))??0);
-  const goal=Math.max(0,(pt.goal??f.floor)-d.tax);
+  const pt=f.days[i],unpaidTax=d.tax-(pt.taxUsed??0),tax=unpaidTax+(extra.get(date.slice(0,7))??0);
+  const goal=Math.max(0,(pt.goal??f.floor)-unpaidTax);
   const priorDebt=Math.max(0,debt+sum(pt.items.filter(m=>m.kind==="Debt service"&&m.principalOnly&&!m.job&&m.amount<0)));
   // Unlinked debt service may include unrelated payments or interest.
   // Only explicitly identified financing returns can release principal.
@@ -109,7 +110,7 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
   else monthly[monthly.length-1]={...r,inflow:m.inflow+r.inflow,outflow:m.outflow+r.outflow,pay:m.pay+r.pay,
    low:Math.min(m.low,r.low),room:Math.min(m.room,r.room),ownRoom:Math.min(m.ownRoom,r.ownRoom),bankLow:Math.min(m.bankLow,r.bankLow)};
  }
- return {daily,monthly,unmatched,check,yearEnd:year.at(-1)!,end:daily.at(-1)!,
+ return {daily,monthly,unmatched,jobHolds,mapped,check,yearEnd:year.at(-1)!,end:daily.at(-1)!,
    first:year.find(t=>t.low<0),firstBank:year.find(t=>t.bankLow<0),firstGoal:year.find(t=>t.ownRoom<0),
    least:worst(year,"low"),bankLow:worst(year,"bankLow"),gap:worst(year,"ownRoom"),throughQuarter:worst(daily,"ownRoom")};
 }
@@ -145,7 +146,8 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
   issues.add("Verify payment dates, funding conditions and missing job costs.");
  if(!earnings.earningsComplete||earnings.issues.length)issues.add("Some earnings or job budgets still need review.");
  if(f.events.some(m=>m.kind==="Financing"&&m.amount>0))issues.add("Verify loan principal, repayment dates and interest. Borrowing is excluded from savings.");
- if(f.events.some(m=>m.kind==="Tax"&&m.amount<0))issues.add("Check whether scheduled tax payments use the existing provision. No release is assumed.");
+ if(-sum(f.events.filter(m=>m.kind==="Tax"&&m.amount<0))>(f.days.at(-1)?.taxUsed??0))
+    issues.add("Some tax payments are separate from the opening tax hold. Review them in Check the numbers.");
  if((delay.moves.length||f.jobs.some(j=>j.progressBasis==="bank"&&f.selected.has(j.id)))&&delay.warnings.length)
   for(const w of delay.warnings)issues.add(w);
  if(expected.check.caveat||late.check.caveat)issues.add("Verify the job money set aside and when it may be used.");

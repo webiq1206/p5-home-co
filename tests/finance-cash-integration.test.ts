@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { readSources } from "../app/admin/finance/cash-forecast/sources.ts";
 import { readPlan, commitPlan, authorized } from "../app/admin/finance/cash-forecast/store.ts";
-import { defaults, plan, sum } from "../app/admin/finance/cash-forecast/model.ts";
+import { prepareOrigins } from "../app/admin/finance/cash-forecast/scenario-origin.ts";
+import { committedView } from "../app/admin/finance/cash-forecast/cfo.ts";
+import { blank, defaults, plan, sum } from "../app/admin/finance/cash-forecast/model.ts";
 import { loadCompany } from "../app/lib/finance/dashboard.ts";
 import { loadFinanceSettings } from "../app/lib/finance/settings.ts";
 test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited plan", async t => {
@@ -79,6 +81,20 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         assert.equal((await readPlan()).book.rules.burn, 100000);
         assert.equal((await db.query("SELECT * FROM qbo_txn")).rows.length, 6);
         assert.equal((await db.query("SELECT * FROM finance_audit")).rows.length, 1);
+        await t.test("verify saved scenario comparisons against the server and restore an audited pair",async()=>{
+            const saved=await readPlan();
+            const caseDraft={...saved.book,cases:[{...blank("Timing review","review-case"),keepOrigin:true}]};
+            const computed=prepareOrigins(committedView(await readSources()),saved.book,caseDraft);
+            assert.ok(computed.ok);
+            const altered=structuredClone(computed.book);
+            altered.cases[0].origin!.operating.schedule="0000000000000000";
+            assert.equal((await commitPlan(1,saved.version,altered)).ok,false);
+            assert.equal((await commitPlan(1,saved.version,computed.book)).ok,true);
+            assert.equal((await commitPlan(1,(await readPlan()).version,altered)).ok,false);
+            assert.equal((await commitPlan(1,(await readPlan()).version,saved.book)).ok,true);
+            assert.equal((await commitPlan(1,(await readPlan()).version,computed.book)).ok,true);
+            assert.equal((await commitPlan(1,(await readPlan()).version,saved.book)).ok,true);
+        });
         await db.exec(`
           UPDATE p5_project SET contract_amount=0;
           UPDATE qbo_txn SET due_date=null WHERE txn_type='Bill';

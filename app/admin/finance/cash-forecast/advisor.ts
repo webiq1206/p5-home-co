@@ -189,7 +189,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
                     ceiling=Math.min(ceiling,onTime.ownRoom+difference,late.ownRoom+difference);
                 }
             }
-            const target=Math.max(protectedNow,d.tax+(book.rules.minimum??0),goalOn(d.reserveBuild&&book.rules.savingsBy?{...d,reserveBuild:{...d.reserveBuild,finish:book.rules.savingsBy}}:d,reserve,row.date));
+            const target=Math.max(protectedNow,d.tax+(book.rules.minimum??0),goalOn(d.reserveBuild&&book.rules.savingsBy?{...d,reserveBuild:{...d.reserveBuild,finish:book.rules.savingsBy}}:d,reserve,row.date))-(row.taxUsed??0);
             if(trough<target&&!breaches.has(mode))breaches.set(mode,row.date);
             if(trough<0&&!firstShort)firstShort=row.date;
             if(trough-target<headroom){
