@@ -319,7 +319,7 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
     counts.Report=await syncReports(asOf,stage,ctx.realm);
     if(!counts.Report)throw Error(source);
     source="balance sheet";
-    counts.BalanceSheet=await syncBalance(asOf,stage,ctx.realm);
+    counts.BalanceSheet=await syncBalance(asOf,stage,ctx.realm,reason=>{source="balance sheet, "+reason});
     if(!counts.BalanceSheet)throw Error(source);
     source="recurring expenses";
     const recurring=normalizeRecurring(await qboQueryAll<Parameters<typeof normalizeRecurring>[0][number]>("RecurringTransaction","",ctx.realm));
@@ -376,13 +376,22 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
       for(const [sql,args] of reports)await save(sql,args);
       // Importing a record is not evidence that its workflow ran. Preserve
       // those events even when recovery commits before the live webhook.
-      if(scheduled){
-        for(const [name,rows] of [...names.map(([n,r])=>[n,r] as const),["TimeActivity",time] as const,
-            ...groups.map(g=>[g.entity,[...g.rows,...g.removed.map(k=>({Id:k.qbo_id}))]] as const)]){
+      if(!operations){
+        for(const [name,live] of [...names.map(([n,r])=>[n,r] as const),["TimeActivity",time] as const,
+            ...groups.map(g=>[g.entity,g.rows] as const)]){
           if(!mirrorOnlyEvents.has(name))continue;
+          const batch=groups.find(g=>g.entity===name);
+          const gone=batch?.removed.map(k=>k.qbo_id)??live.filter(r=>r.Active===false).map(r=>r.Id);
+          const voided=live.filter(r=>/^void(ed)?$/i.test(String(r.TxnStatus??r.status??""))).map(r=>r.Id);
+          // A visible row alone does not prove a deletion, merge or void.
+          // Only settle the exact records proved by this complete import.
           const ack=await client.query(`UPDATE qbo_webhook_event SET processed_at=clock_timestamp(),error=NULL
             WHERE realm_id=$1 AND received_at<=$2::timestamptz AND processed_at IS NULL
-              AND entity_name=$3 AND entity_id=ANY($4::text[]) RETURNING id`,[ctx.realm,ctx.started,name,rows.map(r=>r.Id)]);
+              AND entity_name=$3 AND (
+                (operation IN ('Create','Update') AND entity_id=ANY($4::text[])) OR
+                (operation IN ('Delete','Merge') AND entity_id=ANY($5::text[])) OR
+                (operation='Void' AND entity_id=ANY($6::text[]))
+              ) RETURNING id`,[ctx.realm,ctx.started,name,live.map(r=>r.Id),gone,voided]);
           counts.Recovered=(counts.Recovered??0)+ack.rows.length;
         }
       }

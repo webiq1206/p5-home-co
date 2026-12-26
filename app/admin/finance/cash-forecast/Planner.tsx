@@ -420,7 +420,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
  {(dirty||editor)&&<DraftStatus revision={d.evidence?.revision}/>}
- <header className="cp-line"><div><h1>Financial dashboard</h1><small>{d.fresh&&!d.integrityChecks?.length?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT":""}</small></div>
+ <header className="cp-line"><div><h1>Financial dashboard</h1><small>{d.evidence?.lastComplete?<>{d.fresh&&!d.evidence.problems?.length?"Reports updated":"Last complete check"} {new Date(d.evidence.lastComplete).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT"}{(!d.fresh||!!d.evidence.problems?.length)&&" · Check QuickBooks"}</>:"QuickBooks check needed"}</small></div>
  <div className="cp-actions">
  <button disabled={!d.connected||dirty||checking||busy} onClick={async()=>{
     check(true);say("Refreshing QuickBooks…");

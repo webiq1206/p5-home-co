@@ -17,20 +17,28 @@ export function balanceByAccount(raw: RawReport) {
     visit(raw.Rows?.Row);
     return amounts;
 }
-export async function syncBalance(today=new Date(),save:ReportWriter=query,realm?:string) {
-    const {end:asOf}=pnlWindow(today);
+type SheetProblem="wrong date"|"wrong accounting basis"|"no account balances"|"request timed out"|"report unavailable"|"could not save";
+export async function syncBalance(today=new Date(),save:ReportWriter=query,realm?:string,onProblem?:(why:SheetProblem)=>void) {
+    const {start,end:asOf}=pnlWindow(today);
+    const stop=(why:SheetProblem)=>{onProblem?.(why);return 0};
+    let saving=false;
     try {
-        const raw = await qboRequest<RawReport>("/reports/BalanceSheet?end_date=" + asOf + "&accounting_method=Accrual",
+        // Ask for an explicit window on both reports. A provider default may
+        // still be on yesterday when the books roll over in Boise.
+        const raw = await qboRequest<RawReport>("/reports/BalanceSheet?start_date="+start+"&end_date=" + asOf + "&accounting_method=Accrual",
           {cache:"no-store",signal:AbortSignal.timeout(30000)},realm);
-        if (!raw.Rows?.Row || (raw.Header?.ReportBasis && raw.Header.ReportBasis!=="Accrual") || raw.Header?.EndPeriod !== asOf || !balanceByAccount(raw).size)
-            return 0;
+        if(!raw.Header?.EndPeriod)return stop("report unavailable");
+        if(raw.Header.EndPeriod!==asOf)return stop("wrong date");
+        if(raw.Header.ReportBasis&&raw.Header.ReportBasis!=="Accrual")return stop("wrong accounting basis");
+        if(!Array.isArray(raw.Rows?.Row)||!balanceByAccount(raw).size)return stop("no account balances");
+        saving=true;
         await save(`INSERT INTO qbo_report(report_key,period_end,basis,raw,synced_at)
       VALUES ('cash-balance',$1,'Accrual',$2::jsonb,now()) ON CONFLICT(report_key) DO UPDATE SET
-      period_end=EXCLUDED.period_end,raw=EXCLUDED.raw,synced_at=now()`, [asOf, JSON.stringify(raw)]);
+      period_end=EXCLUDED.period_end,basis=EXCLUDED.basis,raw=EXCLUDED.raw,synced_at=now()`, [asOf, JSON.stringify(raw)]);
         return 1;
     }
-    catch {
-        return 0;
+    catch (error) {
+        return stop(saving?"could not save":error instanceof Error&&error.name==="TimeoutError"?"request timed out":"report unavailable");
     }
 }
 

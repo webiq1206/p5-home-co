@@ -5,18 +5,19 @@ const show=(v:number|null)=>v===null?"Not confirmed":money(v);
 
 export function BudgetCoverage({d}:{d:Snapshot}){
  const result=d.budgetCoverage;
- const title=!result?.current?"Refresh QuickBooks":!result.total?"No job activity found":
+ const waiting=!!d.evidence?.pending;
+ const title=!result?.current?waiting?"Waiting on QuickBooks":"Refresh QuickBooks":!result.total?"No job activity found":
    result.review?result.review+" to check":result.caps?"Fixed prices and caps checked separately":"All included jobs match";
  return <details id="job-coverage">
    <summary>Job budgets · {title}</summary><div data-guide-return=""/>
-   {!result?.current&&<p className="cp-bad">Refresh QuickBooks before using job amounts. Any numbers below are from the last available records.</p>}
+   {!result?.current&&<p className="cp-bad">{waiting?"A QuickBooks change is still open. See the note above.":"Refresh QuickBooks before using job amounts."} These are the last available numbers. Check the original before using them.</p>}
    {result&&<>
      {result.current&&<p>{result.matched} matched · {result.review} to check · {result.caps} billed by cost and time</p>}
      <p>We compare each accepted estimate with the saved P5 job. This check includes completed work. It leaves out jobs without a contract or activity ({result.other}).</p>
      {result.rows.map(r=>{
        const docs=d.jobs.find(j=>j.id===r.id)?.estimates?.filter(e=>["Accepted","Closed"].includes(e.status))??[];
        return <details key={r.id}>
-         <summary>{r.name} · {!result.current?"Refresh first":r.amountIssue?"Check amounts":r.cap?"Cost plus":r.matched?"Matched":"Check codes"}</summary>
+         <summary>{r.name} · {!result.current?"Unverified":r.amountIssue?"Check amounts":r.cap?"Cost plus":r.matched?"Matched":"Check codes"}</summary>
          {r.issues.length>0&&<ul>{r.issues.map(s=><li key={s}>{s}</li>)}</ul>}
          <div className="cp-line"><span>{r.cap?"QuickBooks limit":"QuickBooks accepted price"}</span><b>{show(r.price)}</b></div>
          <div className="cp-line"><span>{r.cap?"P5 limit":"P5 price with approved changes"}</span><b>{show(r.plan||null)}</b></div>

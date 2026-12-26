@@ -9,6 +9,7 @@ import {refreshForecastMirror} from "../app/lib/finance/qbo/sync.ts";
 import {storeWebhookEvents,processPendingWebhookEvents} from "../app/lib/finance/qbo/webhook.ts";
 import {qboWrite,unresolvedWrites} from "../app/lib/finance/qbo/write.ts";
 import {pnlWindow} from "../app/lib/finance/qbo/reports.ts";
+import {syncBalance} from "../app/lib/finance/qbo/balance.ts";
 import {qboQueryAll} from "../app/lib/finance/qbo/client.ts";
 
 test("Boise midnight determines both report windows",()=>{
@@ -33,7 +34,7 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
       Bill:[{Id:"99",TotalAmt:300,TxnDate:date,SyncToken:"4"}]
     };
     let fault="",removed=false,posts=0,reads=0;
-    const requests:string[]=[];
+    const requests:string[]=[],sheets:URL[]=[];
     const held={Id:"50",DisplayName:"Staff",SyncToken:"0"};
     const event=(entityName:string,entityId:string,operation="Update")=>({realmId:"test",entityName,entityId,operation,lastUpdated:"2026-11-02T11:00:00Z"});
     globalThis.fetch=async (url,opts)=>{
@@ -64,14 +65,35 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
       if(u.pathname.endsWith("/cdc"))return Response.json({CDCResponse:[{QueryResponse:[{
         Bill:removed?[{Id:"99",status:"Deleted"}]:[],Estimate:[{Id:"199",status:"Deleted"}]
       }]}]});
-      if(u.pathname.endsWith("/BalanceSheet"))
-        return Response.json({Header:{EndPeriod:fault==="date"?"2000-01-01":date},Rows:{Row:[{ColData:[{id:"1"},{value:"700"}]}]}});
+      if(u.pathname.endsWith("/BalanceSheet")){
+        sheets.push(u);
+        if(fault==="provider")return new Response("sensitive message",{status:400});
+        return Response.json({Header:{EndPeriod:fault==="date"?"2000-01-01":u.searchParams.get("end_date"),
+          ReportBasis:fault==="cash"?"Cash":"Accrual"},Rows:{Row:fault==="empty"?[]:[{ColData:[{id:"1"},{value:"700"}]}]}});
+      }
       if(u.pathname.endsWith("/ProfitAndLoss"))
         return Response.json({Header:{ReportBasis:fault==="basis"?"Cash":"Accrual"},Columns:{Column:[{}, {ColType:"Money",MetaData:[{Name:"StartDate",Value:date}]}]},
           Rows:{Row:["Income","GrossProfit","NetIncome"].map(group=>({group,Summary:{ColData:[{},{value:"20"}]}}))}});
       throw Error("Unexpected provider call");
     };
     const age=()=>db.exec("UPDATE qbo_sync_run SET finished_at=now()-interval '2 minutes'");
+    await t.test("balance and profit windows roll together at Boise midnight and reject incomplete reports",async()=>{
+      const writes:string[]=[],problems:string[]=[];
+      const check=(when:string)=>syncBalance(new Date(when),async(_,args)=>writes.push(String(args[0])),"test",r=>problems.push(r));
+      for(const [stamp,expected] of [["2026-12-26T06:59:59Z","2026-12-25"],["2026-12-26T07:00:00Z","2026-12-26"],
+          ["2027-01-01T07:00:00Z","2027-01-01"],["2027-06-01T06:00:00Z","2027-06-01"]]){
+        assert.equal(await check(stamp),1);
+        const q=sheets.at(-1)!.searchParams;
+        assert.equal(q.get("start_date"),pnlWindow(new Date(stamp)).start);
+        assert.equal(q.get("end_date"),expected);
+        assert.equal(q.get("accounting_method"),"Accrual");
+        assert.equal(writes.at(-1),expected);
+      }
+      for(fault of ["date","cash","empty","provider"])assert.equal(await check("2026-12-26T07:00:00Z"),0);
+      assert.deepEqual(problems,["wrong date","wrong accounting basis","no account balances","report unavailable"]);
+      assert.equal(writes.length,4);
+      fault="";
+    });
     const bill=async()=>(await db.query("SELECT total FROM qbo_txn WHERE txn_type='Bill' AND qbo_id='99'")).rows[0]?.total;
     await t.test("full pull, short throttle and a 1,001 row result",async()=>{
       assert.equal((await qboQueryAll("Item")).length,1001);
@@ -119,6 +141,18 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
       assert.deepEqual(await processPendingWebhookEvents(),{processed:1,failed:0});
       assert.equal((await db.query("SELECT id FROM vendor_profile")).rows.length,1);
       assert.equal((await financeSyncEvidence()).pending,0);
+    });
+    await t.test("manual updates confirm only proven changes and describe any unresolved items without exposing records",async()=>{
+      await age();
+      assert.equal(await storeWebhookEvents([{...event("Account","1"),lastUpdated:"2026-11-04T11:00:00Z"},
+        event("Bill","99","Delete"),event("Vendor","1","Create")]),3);
+      assert.equal((await refreshForecastMirror()).counts.Recovered,1);
+      const state=await financeSyncEvidence();
+      assert.equal(state.pending,2);
+      assert.match(state.problems.join(" "),/bill deletion since/);
+      assert.match(state.problems.join(" "),/vendor change since/);
+      assert.equal(posts,0);
+      await db.exec("DELETE FROM qbo_webhook_event WHERE processed_at IS NULL");
     });
     await t.test("drain 51 plus one missing bill, skip other companies, hold newer revisions",async()=>{
       docs.Class=Array.from({length:51},(_,n)=>({Id:String(n+1),Name:"Example"}));
