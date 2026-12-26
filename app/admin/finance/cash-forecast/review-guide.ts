@@ -31,7 +31,7 @@ export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:Decis
  const current=coverage?.current&&!stale;
  return {title:"Money review",steps:[
   {title:"Are the books up to date?",attention:stale||preview,
-    status:!d.connected?"QuickBooks is disconnected.":stale?"Refresh the books first.":preview?"Preview or draft. Check the saved plan before editing.":"Last complete update "+stamp(d.evidence!.lastComplete!),
+    status:!d.connected?"QuickBooks is disconnected.":stale?(d.evidence?.problems?.[0]||"Refresh the books first."):preview?"Preview or draft. Check the saved plan before editing.":"Last complete update "+stamp(d.evidence!.lastComplete!),
     help:"A sync brings in posted entries. Bank items waiting for review and project files need their own checks.",
     href:!d.connected?"/admin/finance/health":"#cash-checks",action:!d.connected?"Check connections":"See the source checks"},
   {title:"Anything waiting at the bank?",attention:!today||!!feed?.count,
@@ -55,7 +55,7 @@ export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:Decis
     help:proof?.awaiting?"Open the activity log. Review the original before trying again.":reviews?.canPost?"Preview only a real correction with a receipt. After approval, P5 reads it back from QuickBooks. Never edit a good entry as a test.":"An administrator can approve eligible corrections. Bank matching stays in QuickBooks.",
     href:proof?.awaiting?"/admin/finance/health?tab=activity":"#finance-review",action:proof?.awaiting?"Check activity":"Review corrections"},
   {title:"Does every job have a budget?",attention:!current||!coverage?.total||!!coverage?.review,
-    status:!coverage?"Budget check unavailable.":!current?"Refresh before relying on budgets.":!coverage.total?"No jobs checked.":coverage.matched+" matched · "+coverage.caps+" cost plus · "+coverage.review+" to check",
+    status:!coverage?"Budget check unavailable.":!current?d.evidence?.pending?"QuickBooks still has an open change. See step 1.":"Refresh before relying on budgets.":!coverage.total?"No jobs checked.":coverage.matched+" matched · "+coverage.caps+" cost plus · "+coverage.review+" to check",
     help:"Check the signed price, original cost and cost code on each line. A cost-plus limit is the most we can bill, not a promised deposit.",
     href:"#job-coverage",action:"Check jobs one by one"},
   {title:"What if ICCU pays late?",attention:true,

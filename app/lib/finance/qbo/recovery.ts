@@ -16,12 +16,31 @@ export type FinanceSyncEvidence={
 type State={
   connected:boolean;connection:string;last_status:string;last_run:string;last_error:string|null;
   last_complete:string|null;is_old:boolean;latest_event:string|null;pending:number;
+  waiting:{kind:string;op:string;count:number;oldest:string;retry:boolean}[]|null;
   uncertain:number;latest_write:string|null;latest_local:string|null;txns:string|null;
   profit:string|null;balance:string|null;recurring:string|null;reports:string|null;
   labor:string|null;budget:string|null;budget_count:number;unregistered:boolean;
   stale_report:boolean;recurring_error:boolean;activity:boolean;
 };
 const iso=(d:string|null)=>d?new Date(d).toISOString():null;
+const kinds=new Map(Object.entries({
+  Account:"account",Customer:"customer",Vendor:"vendor",Class:"class",TimeActivity:"time entry",
+  Budget:"budget",Estimate:"estimate",Invoice:"invoice",Payment:"customer payment",Deposit:"deposit",
+  Bill:"bill",BillPayment:"bill payment",CreditMemo:"credit memo",VendorCredit:"vendor credit",
+  SalesReceipt:"sales receipt",RefundReceipt:"refund",PurchaseOrder:"purchase order",
+  Purchase:"purchase",JournalEntry:"journal entry",Transfer:"transfer"
+}));
+function describeWaiting(rows:State["waiting"],pending:number){
+  const items=(rows??[]).slice(0,3).map(r=>{
+    const action=r.op==="Delete"?"deletion":r.op==="Merge"?"merge":r.op==="Void"?"void":"change";
+    const day=new Date(r.oldest).toLocaleDateString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric"});
+    return r.count+" "+(kinds.get(r.kind)??"record")+" "+action+(r.count===1?"":"s")+" since "+day;
+  });
+  const tried=rows?.some(r=>r.retry);
+  return pending+" QuickBooks change"+(pending===1?" is":"s are")+" waiting to be checked."+
+    (items.length?" "+items.join(", ")+(Number(rows?.length)>3?" and more.":"."):"")+
+    (tried?" The last check could not confirm the change. Check the original in QuickBooks before entering anything again.":"");
+}
 
 export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
   // One MVCC snapshot. Never poll Intuit to refresh the header. Only runs
@@ -37,7 +56,12 @@ export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
       AND entities->>'Account' ~ '^[1-9][0-9]*$' AND entities ? 'TimeActivity'
       AND coalesce(entities->>'TimeUnavailable','0')='0' AND entities->>'BudgetChecksFailed'='0'
       AND entities ? 'ProjectBudget' ORDER BY id DESC LIMIT 1),
-    events AS (SELECT count(*) FILTER(WHERE processed_at IS NULL)::int AS pending,
+    waiting AS (
+      SELECT entity_name AS kind,operation AS op,count(*)::int AS count,min(received_at) AS oldest,
+        bool_or(error IS NOT NULL) AS retry FROM qbo_webhook_event e JOIN company c ON c.realm_id=e.realm_id
+      WHERE processed_at IS NULL GROUP BY entity_name,operation
+    ), events AS (SELECT count(*) FILTER(WHERE processed_at IS NULL)::int AS pending,
+        (SELECT jsonb_agg(w ORDER BY w.oldest,w.kind,w.op) FROM waiting w) AS waiting,
         greatest(max(received_at),max(processed_at)) AS stamp FROM qbo_webhook_event e
         JOIN company c ON c.realm_id=e.realm_id),
     writes AS (SELECT count(*) FILTER(WHERE status IN ('failed','needs_review')
@@ -55,7 +79,7 @@ export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
     transactions AS (SELECT max(synced_at) AS stamp FROM qbo_txn)
     SELECT c.live AS connected,c.connected_at::text AS connection,r.status AS last_status,r.id::text AS last_run,
       r.error AS last_error,g.finished_at::text AS last_complete,g.finished_at<now()-interval '30 minutes' AS is_old,
-      ev.stamp::text AS latest_event,ev.pending,w.uncertain,w.stamp::text AS latest_write,t.stamp::text AS txns,
+      ev.stamp::text AS latest_event,ev.pending,ev.waiting,w.uncertain,w.stamp::text AS latest_write,t.stamp::text AS txns,
       (SELECT max(id)::text FROM finance_audit WHERE action NOT IN ('forecast_watch','export')) AS latest_local,
       b.profit::text,b.balance::text,b.recurring::text,b.stamp::text AS reports,b.budget::text,
       (SELECT max(synced_at)::text FROM qbo_time_activity) AS labor,(g.entities->>'ProjectBudget')::int AS budget_count,
@@ -75,7 +99,7 @@ export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
   if(s.last_status==="running")problems.push("QuickBooks is updating. Wait for the check to finish.");
   if(s.last_status==="failed")problems.push(s.last_error?.startsWith("QuickBooks check incomplete (")
     ?s.last_error:"The last QuickBooks check failed. Review the connection and check again.");
-  if(s.pending)problems.push(s.pending+" QuickBooks change"+(s.pending===1?" is":"s are")+" waiting to be checked.");
+  if(s.pending)problems.push(describeWaiting(s.waiting,s.pending));
   else if(s.activity)problems.push("New entries arrived. Reports and totals need another check.");
   if(s.uncertain)problems.push(s.uncertain+" unverified QuickBooks save"+(s.uncertain===1?"":"s")+". Check before resubmitting.");
   if(s.stale_report||s.recurring_error)problems.push("Check today's balance, profit and recurring expenses.");

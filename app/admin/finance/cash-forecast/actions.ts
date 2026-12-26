@@ -63,7 +63,10 @@ export async function refreshBooks(){
         if(result.status==="succeeded"){
             const missing=missingReports(result.counts);
             if(missing.length)return {ok:false,partial:true,message:"Transactions updated. Still waiting for "+missing.join(", ")+". Review these before spending."};
-            return {ok:true,message:"QuickBooks refresh complete. Review the report dates and exceptions below."};
+            const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
+            const evidence=await financeSyncEvidence();
+            if(evidence.problems.length)return {ok:false,partial:true,message:"Reports received. "+evidence.problems[0]};
+            return {ok:true,message:"QuickBooks reports updated. Check bank balances and job budgets separately."};
         }
     }catch{}
     return {ok:false,message:"QuickBooks refresh incomplete. Check sync health before using these figures."};
