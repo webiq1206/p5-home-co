@@ -48,7 +48,11 @@ export function Walkthrough({guide,storageKey,label,listen=false,lockLinks=false
    }}>{!listen&&<span aria-hidden="true">?</span>}<span>{listen&&resume?"Resume review":label}</span></button>
   {holder&&resume&&createPortal(<button className="pg-continue" type="button" onClick={()=>dialog.current?.showModal()}>Return to guide · Step {i+1} of {guide.steps.length}</button>,holder)}
   <dialog ref={dialog} className="pg-walk" aria-labelledby={title} aria-describedby={desc} data-keep=""
-    onClose={()=>start.current?.focus({preventScroll:true})}>
+    onClose={()=>{
+      // Let the browser restore the exact opener, including an inline return link.
+      if(document.activeElement===document.body)
+        (holder?.querySelector<HTMLButtonElement>(".pg-continue")??start.current)?.focus({preventScroll:true});
+    }}>
     <div className="pg-top"><strong id={title}>{guide.title}</strong>
      <button type="button" onClick={()=>dialog.current?.close()} aria-label="Close guide">✕</button></div>
     <div className="pg-body">

@@ -113,7 +113,18 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
     </details>)}
     <p>“Ours at end” includes savings but excludes customer money, estimated tax and borrowed principal. A negative amount can mean reliance on borrowing even when the bank stays positive.</p>
    </details>
-   <details><summary>What changes if ICCU pays late?</summary>
+   <details id="cfo-compare"><summary>What changes if ICCU pays late?</summary><div data-guide-return=""/>
+    {books&&delay.changed.length>0&&<>
+      <p>Bank balance before setting money aside · {d.selectedDelay||30} days late. Each row compares the same dates. Open a month for the lowest balance before deposits.</p>
+      {expected.monthly.map((m,i)=>{
+        const other=late.monthly[i];
+        if(!other||other.date!==m.date)return <p key={m.date}>Check the dates for {label(m.date)}.</p>;
+        return <details key={m.date}><summary>{label(m.date)} · {money(m.bank)} planned · {money(other.bank)} if late</summary>
+          <p>Before deposits, the bank could get down to {money(m.bankLow)} as planned or {money(other.bankLow)} if late. With the delay, we expect {money(other.inflow)} in and {money(other.outflow)} out.</p>
+          <small>Through {stamp(other.date)}. With the delay, after job funds, taxes and borrowing, {fund(other.left)}. Savings goal {money(other.goal)}.</small>
+        </details>;
+      })}
+    </>}
     <p>Over 12 months the smallest amount after job and tax holds is {fund(expected.least.low)} as planned{delay.moves.length?" and "+fund(late.least.low)+" with the delay":""}. We use the planned date and count any delay already included only once.</p>
     {delay.warnings.map(w=><p key={w}>{w}</p>)}
     {delay.moves.map(m=><div key={m.id} className="cp-line"><span>{m.label}<small>{stamp(m.date)} to {stamp(delay.arrival(m))}</small></span>{amount(m.amount)}</div>)}

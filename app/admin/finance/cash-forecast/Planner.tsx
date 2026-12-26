@@ -214,7 +214,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
      if(location.hash==="#guided-review"){go("Overview");return}
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers"].includes(location.hash)){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers","#cfo-compare"].includes(location.hash)){
        const target=location.hash;
        go("Overview");setQuick(false);
        requestAnimationFrame(()=>{

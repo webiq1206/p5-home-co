@@ -18,7 +18,7 @@ export function correctionProof(data:ReviewData|null){
 
 export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:DecisionReport,preview:boolean):Guide{
  const bank=d.bankCheck,feed=bank?.feed;
- const stale=!d.fresh||!d.connected||!d.sync||!d.evidence?.lastComplete;
+ const stale=!d.fresh||!d.connected||!d.sync||!d.evidence?.lastComplete||d.sync!==d.evidence.lastComplete||!!d.evidence.problems?.length;
  const today=feed&&new Date(feed.at).toLocaleDateString("sv-SE",{timeZone:"America/Boise"})===d.today;
  const balances=reconciliations(d,book),open=balances.filter(b=>b.reason).length;
  const reports=bank?.checks.filter(c=>c.report&&!c.stale).length;
@@ -48,7 +48,7 @@ export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:Decis
     action:"Open statement guide",href:"#bank-statement"},
   {title:"Which job was it for?",attention:!reviews||!d.connected||!!questions||!!finance,
     status:!reviews||!d.connected?"Inbox unavailable.":questions+" quick questions · "+finance+" for Finance",
-    help:"Choose the job, Shared for the whole company or Unsure. These answers stay in P5 until an administrator reviews a change.",
+    help:"Choose the job, Shared for the whole company or Unsure. An answer only saves a note in P5. QuickBooks changes need separate approval.",
     href:"#book-review",action:"Open the inbox"},
   {title:"Did QuickBooks get the change?",attention:!proof||proof.mode!=="production"||!proof.confirmed||!!proof.awaiting,
     status:correctionProof(reviews),
@@ -61,7 +61,7 @@ export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:Decis
   {title:"What if ICCU pays late?",attention:true,
     status:!hasDelay?"No payments moved in this test. Check the payer.":stale?"Refresh before relying on this test.":risk?timing+" days late · "+money(-risk.bankLow)+" short before deposits on "+date(risk.date)+".":"No negative bank day in the next year in this test.",
     help:!hasDelay?"Check which draws ICCU pays. The test needs a dated lender payment.":risk&&!stale?"Aim to have funds cleared by "+date(workingBack(risk.date,1))+". Confirm the work qualifies before requesting a draw. Savings and job money need separate protection.":"Compare the monthly plan and the delay test. Check the reserve and job funds even when the bank stays positive.",
-    href:hasDelay?"#cfo-months":"#draw-payers",action:hasDelay?"Compare cash by month":"Check who pays each draw"},
+    href:hasDelay?"#cfo-compare":"#draw-payers",action:hasDelay?"Compare cash by month":"Check who pays each draw"},
   {title:"What can we spend?",attention:preview||stale||r.issues.length>0||r.safe<=0,
     status:preview||stale?"Check the saved, current plan first.":r.issues.length?"Extra spending is on hold.":money(r.safe)+" estimated room after both tests.",
     help:r.issues[0]||"Review job funds, taxes, bills and the reserve before committing. A forecast is an estimate.",
