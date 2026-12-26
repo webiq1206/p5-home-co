@@ -21,6 +21,7 @@ export type BudgetItem = {key:string; label:string; item:string; account:string;
 export type NativeBudget = {id:string; project:string; state:string; items:BudgetItem[]; updated:string; archived?:boolean};
 type Source = {type:string; id:string; doc:string; amount:number; label:string};
 export type Item = BudgetItem & {
+  nativeKey?:string;
   itemName:string; estimateUnit:number|null; estimateCost:number|null; reportedMarkup:number|null;
   costCheck:string; division:string;
   source:string; docId:string; lineId:string; code:string; quantity:number|null; rate:number|null; detail:string;
@@ -55,10 +56,13 @@ function sales(doc:SalesDoc){
   const qty=decimal(d?.Qty);
   const estimate=doc.txn_type==="Estimate";
   const unit=estimate?decimal(d?.UnitCostPrice):null;
-  const total=estimate?cents(decimal(l.CostAmount??d?.CostAmount)):null;
+  const outer=estimate?cents(decimal(l.CostAmount)):null;
+  const nested=estimate?cents(decimal(d?.CostAmount)):null;
+  const total=outer||nested||null;
   // Multiply the original unit amount before rounding. Never backsolve costs from sales or markup.
   const product=qty!==null&&unit!==null?cents(qty*unit):null;
-  const conflict=total!==null&&total!==0&&product!==null&&product!==0&&Math.abs(total-product)>1;
+  const differentTotals=!!outer&&!!nested&&outer!==nested;
+  const conflict=differentTotals||total!==null&&product!==null&&product!==0&&Math.abs(total-product)>1;
   const cost=conflict?null:total||product||null;
   const v=empty({key:doc.txn_type+":"+doc.qbo_id+":"+i,label:label.split("\n")[0].slice(0,165),item:d?.ItemRef?.value??"",account:"",
    cost:cost===0?null:cost,price:l.Amount==null?null:amount(l)},name);
@@ -67,7 +71,7 @@ function sales(doc:SalesDoc){
   v.division=divOf(v.itemName)||v.division||v.code.slice(0,2);
   v.estimateUnit=unit;v.estimateCost=total||product||null;
   v.reportedMarkup=estimate?decimal(d?.MarkupInfo?.Percent??l.MarkupInfo?.Percent):null;
-  if(conflict)v.costCheck="Unit cost times quantity differs from the line cost. Check the estimate.";
+  if(conflict)v.costCheck=differentTotals?"The two QuickBooks line cost fields differ. Check the estimate.":"Unit cost times quantity differs from the line cost. Check the estimate.";
   return {v,l};
  });
  const diff=cash(doc.total)-rows.reduce((a,b)=>a+(b.v.price??0),0);
@@ -146,7 +150,11 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
    const covered=priced.filter(v=>v.cost!==null).length;
    const conflict=rows.some(v=>!!v.costCheck)||(header!==null&&header>0&&header!==sum);
    if(conflict)notes.add("QuickBooks estimate costs do not reconcile. Review the unit, line and estimate totals.");
-   return {rows,header,sum,conflict,covered,count:priced.length,id:doc.qbo_id,doc:doc.doc_number||doc.qbo_id};
+   // Capture the original evidence before any P5 overrides or locked budget
+   // amounts are applied. A balancing row is not a verified price line.
+   const project=doc.raw.ProjectRef?.value??"";
+   const prices=decimal(doc.total)!==null&&rows.length>0&&rows.every(v=>v.price!==null&&v.key.startsWith("Estimate:"));
+   return {rows,header,sum,conflict,covered,count:priced.length,id:doc.qbo_id,doc:doc.doc_number||doc.qbo_id,project,prices};
  });
  const lines:Item[]=estimates.flatMap(d=>d.rows);
  const localRows=new Map<number,Item>();
@@ -182,7 +190,7 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
        if(localRows.size&&[...localRows.values()].includes(hit)&&hit.cost!=null&&hit.cost!==b.cost){
          notes.add("A P5 cost differs from the QuickBooks budget. P5 overrides are preserved.");continue;
        }
-       nativeCost.add(hit);hit.cost=b.cost;hit.source+=" · QuickBooks budget";
+       nativeCost.add(hit);hit.cost=b.cost;hit.nativeKey=b.key;hit.source+=" · QuickBooks budget";
      }
    }
  }
@@ -293,6 +301,6 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
      (balanced||independent)?source.reduce((n,v)=>n+v.cost!,0):null;
    return {division,price,cost,actual:list.reduce((n,v)=>n+v.actual,0),committed:list.reduce((n,v)=>n+v.committed,0)};
  });
- return {divisions,independent,estimates:estimates.map(({id,doc,count,covered,header,sum,conflict})=>({id,doc,count,covered,header,sum,conflict})),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ return {divisions,independent,estimates:estimates.map(({rows,...facts})=>facts),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 

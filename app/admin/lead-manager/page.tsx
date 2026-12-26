@@ -1,3 +1,4 @@
+import {InfoTip} from "../InfoTip.tsx";
 /**
  * Needs Your Attention: the lead manager board.
  *
@@ -161,7 +162,7 @@ export default async function LeadManagerBoard() {
       <AdminChrome user={user} active="leads" subtitle="Lead manager" />
 
       <main className="admin-main">
-        <h1 className="admin-h1">Needs your attention</h1>
+        <h1 className="admin-h1">Needs your attention <InfoTip term="lead reminders">Start with leads waiting for a reply. Open the record to see its owner and the next follow-up date.</InfoTip></h1>
         <p className="admin-sub">
           {restrictTo ? "Your assigned leads" : "Every open lead"} ·{" "}
           {new Intl.DateTimeFormat("en-US", {

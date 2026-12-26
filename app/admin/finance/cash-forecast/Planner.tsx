@@ -4,6 +4,8 @@ import {Monthly, Corrections, JobSelection, SourceCheck} from "./CashView.tsx";
 import {confirmed, stages, type ForecastJob, type Stage} from "./projects.ts";
 import {useRouter} from "next/navigation";
 import {BookReview} from "./BookReview.tsx";
+import {Walkthrough} from "../../Walkthrough.tsx";
+import {reviewGuide} from "./review-guide.ts";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {committedView,decisions} from "./cfo.ts";
 import {CashChecks,DraftStatus} from "./CashChecks.tsx";
@@ -209,12 +211,21 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,24),-1)]);
  useEffect(()=>{
    const handleHash=()=>{
+     if(location.hash==="#guided-review"){go("Overview");return}
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks"].includes(location.hash)){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers","#cfo-compare"].includes(location.hash)){
        const target=location.hash;
        go("Overview");setQuick(false);
-       requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){if(target==="#cfo-holds")document.querySelector<HTMLDetailsElement>("#cfo-now")?.setAttribute("open","");el.open=true;el.scrollIntoView({block:"start"})}});
+       requestAnimationFrame(()=>{
+         const el=document.getElementById(target==="#finance-review"?"book-review":target.slice(1));
+         if(!el)return;
+         for(let node:HTMLElement|null=el;node;node=node.parentElement)if(node instanceof HTMLDetailsElement)node.open=true;
+         if(target==="#finance-review"||target==="#book-review")
+           window.dispatchEvent(new CustomEvent("p5:inbox",{detail:target==="#finance-review"?"finance":"questions"}));
+         const heading=el instanceof HTMLDetailsElement?el.querySelector("summary"):el;
+         heading?.focus({preventScroll:true});el.scrollIntoView({block:"start"});
+       });
      }
      else return;
      history.replaceState(history.state,"",location.pathname+location.search);
@@ -387,7 +398,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
  if(comparison&&combined&&tab==="Overview"){
     const readOnly=(list:Move[])=><Rows list={list} render={m=><div className="cp-line"><span>{m.label}<small>{date(m.date,true)}</small></span><b>{money(m.amount)}</b></div>}/>;
-    return <main data-keep className="admin-main cp">
+    return <main data-guide-busy="" data-keep className="admin-main cp">
      <header className="cp-line"><h1>Combined preview</h1><button onClick={()=>choose("base")}>Return to operating plan</button></header>
      <small>Read only · {mode} · {d.sync?"QuickBooks checked "+new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":"Check QuickBooks"}. Turn off a scenario to see its effect. Return to one plan to edit it.</small>
      <DecisionBoard minimum={r.minimum} onDelay={setDelay} combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
@@ -396,7 +407,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
      <ProgressPayments funds={book.funds} f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
     </main>;
  }
- if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{showJob(true);go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
+ if(quick&&!editor)return <main data-guide-busy="" data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{showJob(true);go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
     if(scenario)update({entries:[...scenario.entries,entry]});
     else {
      const next={...blank(entry.label+" · "+date(entry.date),uid()),entries:[entry]};
@@ -404,7 +415,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     }
     showJob(false);go(tab==="Income"||entry.kind==="Other income"?"Income":"Overview");setQuick(false);window.scrollTo(0,0);
  }}/></main>;
- if(editor)return <main data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Plans");window.scrollTo(0,0)}}/></main>;
+ if(editor)return <main data-guide-busy="" data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Plans");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
@@ -465,7 +476,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       }
     }}/>}
  {tab==="Overview"&&<>
- <nav className="cc-nav" aria-label="Finance checks"><a href="#book-review">{reviews?"Inbox · "+reviews.rows.filter(needsOwner).length+" quick questions · "+reviews.rows.filter(x=>x.flag&&!needsOwner(x)).length+" with Finance":"Check inbox"}</a>
+ <nav className="cc-nav" aria-label="Finance checks">
+ <Walkthrough guide={reviewGuide(d,book,reviews,reportFor,!!(scenario||dirty||delayDays||construction||changes||mode!=="Expected"))}
+   label="Guide me" listen storageKey={"p5.finance.review.v1."+initial.viewer} lockLinks={dirty||busy}/>
+ <a href="#book-review">{reviews?"Inbox · "+reviews.rows.filter(needsOwner).length+" quick questions · "+reviews.rows.filter(x=>x.flag&&!needsOwner(x)).length+" with Finance":"Check inbox"}</a>
  <a href="#cash-checks">{d.integrityChecks?.length?"Books and bank · "+d.integrityChecks.length+" to check":"Books and bank"}</a></nav>
  <DecisionBoard minimum={r.minimum} onDelay={setDelay} d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")}/>

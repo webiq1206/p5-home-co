@@ -674,3 +674,14 @@ html:has(.staff-app .staff-dialog[open]) {
 }
 .staff-app #drive .drive-validity { font-size: .875rem; color: #55574f; margin: .7rem 0; }
 .staff-app #drive .drive-retry { margin-block: .4rem 0; }
+
+/* Keep Help and the other staff actions in one row before a guide opens. */
+.admin-body .admin-bar .pg-help{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;font-weight:620;line-height:1.35;padding:8px 12px;min-width:44px;min-height:44px;border-radius:12px;border:1px solid #ffffff42;background:#ffffff12;color:#fff}
+.admin-body .admin-bar .pg-help:hover{background:#ffffff29}
+.pg-help span:first-child{display:inline-grid;place-content:center;height:18px;width:18px;border:1.4px solid currentColor;border-radius:50%;font:bold 13px/1 system-ui}
+@media(max-width:600px){
+ .admin-body .admin-bar .pg-help{padding:6px}
+ .pg-help span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .admin-body.staff-app .admin-bar-right{gap:5px}
+}
+@media(max-width:400px){.admin-body .admin-brand-text{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}

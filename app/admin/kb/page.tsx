@@ -1,3 +1,4 @@
+import {InfoTip} from "../InfoTip.tsx";
 import { requireStaffViewer } from "../page-access.ts";
 /**
  * Knowledge Center home: search, Ask P5, the section grid, and an honest
@@ -18,7 +19,7 @@ export default async function KbHome() {
 
   return (
     <main className="admin-main kb-wide">
-      <h1 className="admin-h1">Knowledge Center</h1>
+      <h1 className="admin-h1">Knowledge Center <InfoTip term="Knowledge Center">Search by task. Check the date and any review warning before using an article to change a live record.</InfoTip></h1>
       <p className="admin-sub">
         How P5 Home Co runs: QuickBooks, HubSpot, and the P5 panel - written for
         someone who has never used any of them. Documentation is checked

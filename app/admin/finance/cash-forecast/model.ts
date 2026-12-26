@@ -187,6 +187,7 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    budgetCoverage?:import("./budget-coverage.ts").BudgetCoverage;
     evidence?: import("../../../lib/finance/qbo/recovery.ts").FinanceSyncEvidence;
     bankCheck?: import("./statement.ts").BankCheck;
     collectionHistory?:import("./collection-history.ts").CollectionHistory;
