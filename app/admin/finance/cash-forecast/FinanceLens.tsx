@@ -3,7 +3,7 @@
 import {useEffect,useState} from "react";
 import {assumptions,day,money,month,views,type Book,type Forecast,type Move,type Snapshot,type Mode,type Scenario} from "./model.ts";
 import {cashWindow,percent,revenueGoal,type WindowUnit,type Tracker} from "./insights.ts";
-import {compareTracker} from "./actions.ts";
+import {compareTracker,logFinanceExport} from "./actions.ts";
 import {forecastAmountBasis,incomeFor,receiptChecks} from "./income.ts";
 import {FlowChart,stamp} from "./FlowChart.tsx";
 import {LensDetails,Stat,show} from "./LensDetails.tsx";
@@ -67,6 +67,10 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
  const exportReport=async(format:"pdf"|"xlsx",sections:Section[],note:string)=>{
    wait(true);tell("Preparing report…");
    try{
+    const source=sections[0]?.title==="Cash outlook"?(sheet?"tracker":"cash"):"detail";
+    if(!await logFinanceExport(format,d.evidence?.revision??"unknown",source,!!provisional)){
+      tell("The export could not be logged. Check your Finance access and try again.");return;
+    }
     const {exportFinance}=await import("./reports.ts");
     await exportFinance(format,{name:sections[0]?.title==="Cash outlook"?name:"Financial detail",period:note,notes:[
       "QuickBooks sync "+niceTime(d.sync)+"."+(provisional?" Some numbers still need a check.":""),
@@ -76,7 +80,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
       ]:[]),
       "Money in and out tracks cash. Profit depends on the work earned. We count bills before deposits each day. A negative balance means we need more cash.",
       ...(sheet&&sections[0]?.title==="Cash outlook"?["Tracker read "+niceTime(sheet.readAt)+". Money left includes changes in how much we set aside."]:[]),
-      ...d.warnings,...f.errors,...f.issues.map(x=>x.title+" · "+x.detail)
+      ...(d.integrityChecks??[]),...d.warnings,...f.errors,...f.issues.map(x=>x.title+" · "+x.detail)
     ],sections});tell("Report prepared. Keep financial exports private.");
    }catch{tell("Report could not be created. Try a shorter date range.")}
    finally{wait(false)}

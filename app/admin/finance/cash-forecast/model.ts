@@ -143,6 +143,7 @@ export type ProjectGuide = {
     statements:[string,number,number,number][];
 };
 export type Job = {
+  drawLedger?:import("./draw-ledger.ts").DrawLedger;
     constructionExcluded?:boolean;
     phasePlans?:{phase:string;start:string;finish:string;revenue:number;direct:number;office:number;draft?:boolean}[];
     progressOriginals?:{id:string; amount:number}[];
@@ -186,6 +187,8 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    evidence?: import("../../../lib/finance/qbo/recovery.ts").FinanceSyncEvidence;
+    bankCheck?: import("./statement.ts").BankCheck;
     collectionHistory?:import("./collection-history.ts").CollectionHistory;
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
     selectedDelay?:0|30|60|90;
@@ -197,7 +200,7 @@ export type Snapshot = {
     today: string;
     /** Issued draws. Remaining is unposted to the opening QuickBooks balance.
      * Bank clearance is separate and must not reduce that amount a second time. */
-    ownerDraw?: {date:string; total:number; remaining:number; cleared:number};
+    ownerDraw?: {postedOwners?:string[];date:string; total:number; remaining:number; cleared:number};
     sync: string;
     balanceSync?: string;
     connected: boolean;
@@ -911,7 +914,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     }
     const conditionalReceipts=sum(events.filter(m=>m.amount>0&&m.progress&&["change","garage","house","lender"].includes(m.progress.phase)));
     const incompleteReceipts=!!d.progressFailed||pending.some(m=>m.amount>0)||issues.some(i=>
-        ["Missing payment schedule","Check milestone amounts","Project details changed","Check signed scope","Contract amount missing"].includes(i.title))
+        ["Missing payment schedule","Check contract balance","Check remaining costs","Check milestone amounts","Project details changed","Check signed scope","Contract amount missing"].includes(i.title))
         ||jobs.some(j=>selected.has(j.id)&&j.unbilled>0&&!events.some(e=>e.job===j.id&&e.amount>0)&&j.progressBasis!=="advance");
     const stretch=r.stretch&&r.stretch>reserve?r.stretch:undefined;
     if(r.stretch!=null&&r.stretch<=reserve)errors.push("The stretch savings goal must exceed the first goal. Check Plans.");

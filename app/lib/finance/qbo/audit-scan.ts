@@ -17,6 +17,7 @@
  * somebody fixes it. Nobody has to remember to clear anything.
  */
 
+import {financeSyncEvidence} from "./recovery.ts";
 import {billCoveredSql} from "./shared-cost.ts";
 import { query, queryOne } from "../../db.ts";
 import type { FinanceSettings } from "../settings.ts";
@@ -305,9 +306,8 @@ async function loadUnresolvedWrites(): Promise<
   const rows = await query<{ id: string; entity: string; reason: string | null }>(
     `SELECT id::text, entity, last_error AS reason
      FROM qbo_write_intent
-     WHERE status = 'needs_review'
-     ORDER BY created_at DESC
-     LIMIT 50`,
+     WHERE status IN ('needs_review','failed') OR (status='pending' AND created_at<now()-interval '10 minutes')
+     ORDER BY created_at DESC`,
   );
   return rows.map((r) => ({
     id: r.id,
@@ -443,6 +443,7 @@ export async function runQboAudit(
   );
 
   try {
+    const before=await financeSyncEvidence();
     const snapshot = await buildSnapshot(settings);
     const findings = auditQbo(snapshot);
 
@@ -467,7 +468,11 @@ export async function runQboAudit(
       list.push(findingKey(finding));
       liveKeysByCode.set(finding.rule.code, list);
     }
-    const resolved = await resolveFixed(liveKeysByCode);
+    // An incomplete or changing source can add warnings but cannot prove
+    // that any existing issue is gone. Keep unresolved write rows visible.
+    const after=await financeSyncEvidence();
+    const resolved = before.revision===after.revision && !before.problems.length && !after.problems.length
+      ? await resolveFixed(liveKeysByCode) : 0;
 
     const counts = summariseFindings(findings);
     await query(

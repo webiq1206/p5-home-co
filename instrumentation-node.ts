@@ -156,6 +156,35 @@ async function startFinanceDaily(): Promise<void> {
   // Check legacy connection flags once using the current grant. Recent
   // Accounting-only connections never request or assume new permissions.
   if(process.env.NODE_ENV==="production"&&process.env.REPLIT_DEPLOYMENT==="1"){
+    // No credentials, amounts or provider responses in timer logs. This job
+    // never runs workflows, sends notifications or posts entries to QuickBooks.
+    let checking=false;
+    const tickFinance=async()=>{
+      if(checking)return;
+      checking=true;
+      try{
+        const {catchUpFinance}=await import("./app/lib/finance/qbo/recovery.ts");
+        const result=await catchUpFinance();
+        if(result?.status==="succeeded"){
+          const {loadFinanceSettings}=await import("./app/lib/finance/settings.ts");
+          const {runQboAudit}=await import("./app/lib/finance/qbo/audit-scan.ts");
+          const {financeSyncEvidence}=await import("./app/lib/finance/qbo/recovery.ts");
+          const checked=await financeSyncEvidence();
+          if(!checked.problems.length){
+            const settings=await loadFinanceSettings();
+            await runQboAudit(settings).catch(()=>console.warn("[finance] Book review pending."));
+            const {runAttentionScan}=await import("./app/lib/finance/attention.ts");
+            await runAttentionScan(settings,"required").catch(()=>console.warn("[finance] Alert review pending."));
+          }
+        }
+        const {latestWatch,monitorForecast}=await import("./app/lib/finance/forecast-watch.ts");
+        const last=await latestWatch().catch(()=>null);
+        if(result?.status==="succeeded"||(!result&&(!last||last.stale)))await monitorForecast();
+      }catch{console.warn("[finance] Background check incomplete. Review sync health.")}
+      finally{checking=false}
+    };
+    setTimeout(tickFinance,25_000).unref();
+    setInterval(tickFinance,60_000).unref();
     const tickProjects=()=>void import("./app/lib/finance/qbo/project-directory.ts")
       .then(m=>m.projectTick(false,"legacy")).catch(()=>console.warn("[finance] budget refresh pending"));
     setTimeout(tickProjects,12_000).unref();

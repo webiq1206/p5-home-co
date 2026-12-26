@@ -10,6 +10,12 @@
 
 import { getFreshAccessToken, qboApiHost } from "./oauth.ts";
 
+// Only the provider's explicit validation rejection proves a customer
+// was not created. A timeout or a 5xx cannot authorize another submission.
+export class QboDuplicateName extends Error {
+  constructor(){super("QuickBooks rejected this customer name (6240).");}
+}
+
 const MINOR_VERSION = "75";
 const MAX_ATTEMPTS = 4;
 
@@ -53,16 +59,24 @@ export async function qboRequest<T>(
       continue;
     }
     const body = await res.text();
+    if(res.status===400 && init.method==="POST" && path.startsWith("/customer?")){
+      let rejected=false;
+      try{
+        const fault=JSON.parse(body)?.Fault;
+        rejected=fault?.type==="ValidationFault" && fault.Error?.length===1 && String(fault.Error[0]?.code)==="6240";
+      }catch{ /* An unreadable response is ambiguous. */ }
+      if(rejected)throw new QboDuplicateName();
+    }
     // Intuit stamps every response with a transaction id. It is the handle
     // their support team asks for first, and it is worthless if we only learn
     // of a failure from a stack trace that never captured it.
     const tid = res.headers.get("intuit_tid") ?? res.headers.get("intuit-tid");
     const trace = tid ? ` [intuit_tid ${tid}]` : "";
 
-    // 429 and 5xx are retryable; anything else is a real error to surface.
-    if ((!expectedRealm || (init.method??"GET")==="GET") && (res.status === 429 || res.status >= 500)) {
+    // A failed POST might have committed. Only a read can be replayed here.
+    if ((init.method??"GET").toUpperCase()==="GET" && (res.status === 429 || res.status >= 500)) {
       lastError = new Error(`QBO ${res.status}${trace}: ${body.slice(0, 200)}`);
-      await sleep(500 * 2 ** attempt);
+      if(attempt<MAX_ATTEMPTS) await sleep(500 * 2 ** attempt);
       continue;
     }
     throw new Error(`QBO ${res.status} on ${path}${trace}: ${body.slice(0, 500)}`);
@@ -77,6 +91,7 @@ export async function qboRequest<T>(
 export async function qboQueryAll<T>(
   entity: string,
   where: string = "",
+  realm?: string,
 ): Promise<T[]> {
   const out: T[] = [];
   const pageSize = 1000;
@@ -84,13 +99,20 @@ export async function qboQueryAll<T>(
     const sql = `SELECT * FROM ${entity}${where ? ` WHERE ${where}` : ""} STARTPOSITION ${start} MAXRESULTS ${pageSize}`;
     const data = await qboRequest<{
       QueryResponse: Record<string, unknown> & { maxResults?: number };
-    }>(`/query?query=${encodeURIComponent(sql)}`,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(30000)});
-    const rows = (data.QueryResponse[entity] as T[] | undefined) ?? [];
+    }>(`/query?query=${encodeURIComponent(sql)}`,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(30000)},realm);
+    const page = data.QueryResponse;
+    if (!page || typeof page!=="object" || Array.isArray(page) ||
+        Object.keys(page).some(key=>key!==entity && !["startPosition","maxResults","totalCount"].includes(key)))
+      throw Error("Unexpected QuickBooks page.");
+    const rows = (page[entity] as T[] | undefined) ?? [];
     if (!Array.isArray(rows) || rows.length>pageSize ||
         (data.QueryResponse.startPosition!=null && data.QueryResponse.startPosition!==start && rows.length) ||
         (data.QueryResponse.maxResults!=null && data.QueryResponse.maxResults!==rows.length))
       throw Error("Incomplete QuickBooks page.");
     out.push(...rows);
-    if (rows.length < pageSize) return out;
+    if (rows.length < pageSize) {
+      if (page.totalCount!=null && page.totalCount!==out.length) throw Error("Incomplete QuickBooks result.");
+      return out;
+    }
   }
 }

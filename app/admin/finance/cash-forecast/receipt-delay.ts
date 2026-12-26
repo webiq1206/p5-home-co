@@ -33,14 +33,38 @@ export function bankingDay(date:string):string {
 export function payerFor(m:Move,funds:Payer[]=[]){
     return funds.find(x=>x.id===m.id&&x.job===m.job&&x.amount===m.amount&&x.label===m.label);
 }
+// A saved split preserves the original payer only when the complete family
+// is still present and balances to the documented amount. A partial invoice
+// may inherit a stage payer only through its verified link to the same draw.
+export function receiptPayer(m:Move,f:{jobs:Job[];events:Move[]},funds:Payer[]=[]){
+    const exact=payerFor(m,funds);
+    if(exact||!funds.length||funds.some(x=>x.id===m.id&&(x.job!==m.job||m.source==="QuickBooks")))return exact;
+    const parent=m.splitOf??m.id;
+    const root=f.events.find(e=>e.id===parent&&e.job===m.job&&clientReceipt(e));
+    const family=f.events.filter(e=>e.job===m.job&&(e.id===parent||e.splitOf===parent)&&clientReceipt(e));
+    if(root&&family.length>1){
+        const original=family.reduce((n,e)=>n+e.amount,0);
+        const payer=payerFor({...root,amount:original},funds);
+        if(payer&&root.baseAmount===original&&family.every(e=>!e.splitOf||e.progress?.ref===root.progress?.ref))return payer;
+    }
+    if(m.source!=="QuickBooks"||m.kind!=="Invoice"||!m.progress?.ref)return;
+    const job=f.jobs.find(j=>j.id===m.job);
+    const draws=job?.drawLedger?.stages.filter(s=>s.ref===m.progress!.ref&&
+        s.invoices.some(i=>i.id===m.id&&i.face===m.faceAmount&&i.open===m.amount))??[];
+    if(draws.length!==1||job?.drawLedger?.unlinked||job?.drawLedger?.original!==job?.contract)return;
+    const draw=draws[0];
+    const id="stage:"+m.job+":"+draw.ref.split("!").at(-1)!;
+    return funds.find(x=>x.id===id&&x.job===m.job&&x.label===draw.label&&x.amount===draw.cash);
+}
 export function receiptDelay(f:{jobs:Job[];events:Move[];end:string},scope:ReceiptScope="iccu",days=30,scenarioName="",funds:Payer[]=[]){
     const warnings:string[]=[];
     const bankJobs=new Set(f.jobs.filter(j=>j.progressBasis==="bank").map(j=>j.id));
     const linked=new Set(f.jobs.filter(j=>mentionsBank([j.name,j.guide?.terms,...(j.guide?.notes??[])].join(" "))).map(j=>j.id));
     const receipts=f.events.filter(clientReceipt);
     const namesBank=(m:Move)=>mentionsBank([m.label,m.party,m.progress?.condition,m.progress?.ref].join(" "));
-    const source=(m:Move)=>payerFor(m,funds)?.payer;
-    const direct=(m:Move)=>/\b(?:direct (?:from )?(?:the )?(?:client|customer|owner)|(?:customer|client|owner)[ -](?:funded|paid|direct|deposit|portion|down payment)|paid by (?:the )?(?:customer|owner|client)|non[- ]lender)\b/i.test([m.label,m.party,m.progress?.condition].join(" "));
+    const payers=new Map(receipts.map(m=>[m.id,receiptPayer(m,f,funds)?.payer]));
+    const source=(m:Move)=>payers.get(m.id);
+    const direct=(m:Move)=>/\b(?:direct (?:from )?(?:the )?(?:client|customer|owner)|(?:client|customer|owner) (?:pays|cash|check|cheque|wire)\b|(?:cash|wire|check) from (?:the )?(?:client|customer|owner)|(?:customer|client|owner)[ -](?:funded|paid|direct|deposit|portion|down payment)|paid by (?:the )?(?:customer|owner|client)|non[- ]lender)\b/i.test([m.label,m.party,m.progress?.condition].join(" "));
     const lender=(m:Move)=>source(m)?source(m)!=="Client":!direct(m)&&
       (m.kind==="Lender draw"||m.progress?.phase==="lender"||bankJobs.has(m.job)||namesBank(m));
     if(receipts.some(m=>!source(m)&&funds.some(x=>x.id===m.id)))warnings.push("A draw changed. Check the payer again before relying on the delay test.");
@@ -48,10 +72,10 @@ export function receiptDelay(f:{jobs:Job[];events:Move[];end:string},scope:Recei
     for(const m of candidates)if(m.job&&namesBank(m)&&bankJobs.has(m.job))linked.add(m.job);
     let moves=scope==="all"?receipts:candidates;
     if(scope==="iccu"){
-        moves=candidates.filter(m=>source(m)?source(m)==="ICCU":namesBank(m)||(!m.party&&linked.has(m.job)&&!/other lender/i.test(m.label)));
+        moves=candidates.filter(m=>source(m)?source(m)==="ICCU":namesBank(m)||(!m.party&&linked.has(m.job)&&!/other lender|\b[a-z]+ bank\b|credit union/i.test(m.label)));
         if(!moves.length&&bankJobs.size===1&&candidates.length&&
             candidates.every(m=>!source(m)&&bankJobs.has(m.job)&&!m.party&&
-                !/\b(?:[a-z]+ bank|credit union)\b/i.test(m.label))){
+                !/\b(?:[a-z]+ bank|credit union|other lender)\b/i.test(m.label))){
             moves=candidates;
             warnings.push("ICCU is not identified on these payments. This test assumes the only bank-funded job uses ICCU. Confirm the lender.");
         }

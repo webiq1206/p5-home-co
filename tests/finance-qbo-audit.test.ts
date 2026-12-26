@@ -435,7 +435,9 @@ test("Today has a separate administrator-only refresh and an informational count
   const page = read("page.tsx");
   const body = read("actions.ts").split("export async function refreshFinanceAlerts()")[1].split("export async function")[0];
   assert.match(page, /counts\.info/);
-  assert.match(page, /Close in P5 only/);
+  assert.match(page, /Save note in P5/);
+  assert.doesNotMatch(page, /Close in P5 only|resolveAttentionItem/);
+  assert.doesNotMatch(read("actions.ts"), /UPDATE attention_item SET resolved_at|export async function resolveAttentionItem/);
   assert.match(page, /user\.role === "administrator" \? <RefreshAlerts/);
   assert.match(body, /!user\?\.isActive \|\| user\.role !== "administrator"/);
   assert.match(body, /await refreshForecastMirror\(\)[\s\S]*sync\.status !== "succeeded"[\s\S]*return "[^"]+";[\s\S]*await runQboAudit[\s\S]*await runAttentionScan/);
@@ -663,7 +665,7 @@ test("the sync asks QuickBooks for inactive records too", () => {
   const sync = read("../app/lib/finance/qbo/sync.ts");
   assert.match(sync, /export const EVERY_RECORD = "Active IN \(true, false\)";/);
   for (const entity of ["Account", "Class", "Customer", "Vendor"]) {
-    assert.ok(sync.includes(`qboQueryAll<QboRow>("${entity}", EVERY_RECORD)`), `${entity} is read in both states`);
+    assert.ok(sync.replace(/\s/g,"").includes(`qboQueryAll<QboRow>("${entity}",EVERY_RECORD,ctx.realm)`), `${entity} is read in both states in the verified company`);
   }
   // The scope platform refreshes customers before it offers one to link; a
   // customer deleted since the last refresh must stop being offered.

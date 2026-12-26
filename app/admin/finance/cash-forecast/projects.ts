@@ -37,6 +37,35 @@ export function enabled(j:ForecastJob, scenario?:Scenario) {
 export function keepObligation(m:Move) {
     return m.source === "QuickBooks" || m.committed || m.simulation;
 }
+// Cover the whole forecast, even when the visible calendar is only 13 weeks.
+// The customer owes the gross price. Only the net portion reaches our bank.
+// Posted bills are inside actual costs, and orders are inside costs to finish.
+export function jobCoverage(j:Job,events:Move[]){
+    const rows=events.filter(m=>m.job===j.id&&(!m.simulation||m.splitOf));
+    const invoices=rows.filter(m=>m.source==="QuickBooks"&&m.kind==="Invoice"&&m.amount>0);
+    const scheduled=rows.filter(m=>m.amount>0&&!m.optionalScope&&
+        ["Milestone","Invoice note","Progress plan","Operating plan","Registry"].includes(m.source)&&
+        ["Client payment","Lender draw"].includes(m.kind));
+    const invoiceBalance=invoices.reduce((s,m)=>s+(m.documentBalance??m.amount),0);
+    const invoiceCash=invoices.reduce((s,m)=>s+m.amount,0);
+    const direct=scheduled.reduce((s,m)=>s+(m.progress?.direct??0),0);
+    const gross=scheduled.reduce((s,m)=>s+(m.progress?.gross??m.amount),0);
+    const toBank=scheduled.reduce((s,m)=>s+m.amount,0);
+    const price=j.contract+j.approved;
+    const unbilled=Math.max(0,Math.min(j.unbilled,price-j.collected-j.open));
+    const discrepancy=price-j.collected-j.open-j.unbilled;
+    const costs=rows.filter(m=>m.amount<0&&m.kind!=="Bill"&&!m.issuedOn&&m.source!=="Issued payment"&&
+        (m.committed||m.included||m.source==="Progress plan"||m.source==="Allowance"||m.source==="Job budget")&&
+        !["change","garage","house"].includes(m.planPhase??""));
+    const costsDated=-costs.reduce((s,m)=>s+m.amount,0);
+    const openBills=-rows.filter(m=>m.kind==="Bill"&&m.amount<0&&m.source==="QuickBooks").reduce((s,m)=>s+m.amount,0);
+    const reservedToday=-costs.filter(m=>m.needsDate&&!m.retimed).reduce((s,m)=>s+m.amount,0);
+    const coveredByPayroll=Math.min(j.remaining,Math.max(0,j.salaryRemaining??0));
+    return {price,discrepancy,unbilled,gross,toBank,direct,invoiceCash,invoiceBalance,openBills,costsDated,reservedToday,
+        missingInvoices:Math.max(0,j.open-invoiceBalance),missingDraws:Math.max(0,unbilled-gross),
+        uncoveredCosts:Math.max(0,j.remaining-coveredByPayroll-costsDated-direct)};
+}
+
 export type Issue = { job:number; title:string; detail:string; amount:number; action?:string; link?:string; move?:Move };
 export function collectIssues(d:Snapshot, jobs:ForecastJob[], selected:Set<number>, pending:Move[],
                               exceptions:Move[], events:Move[], removed:Move[]) {
@@ -64,10 +93,13 @@ export function collectIssues(d:Snapshot, jobs:ForecastJob[], selected:Set<numbe
             add("Check finish date","Undated work is estimated over 13 weeks.",j.remaining-j.committed,"setup","Set job dates");
         if(j.stage==="Upcoming" && (!j.start || j.start<d.today))
             add("Start date needed","Undated costs can begin too early.",j.remaining,"setup","Set job dates");
-        const scheduled=events.filter(m=>m.job===j.id && !m.optionalScope && (!m.simulation || m.splitOf) &&
-            (m.source==="Milestone"||m.source==="Invoice note"||m.source==="Progress plan"||m.source==="Operating plan")).reduce((s,m)=>s+(m.amount>0?(m.progress?.gross??m.amount):0),0);
-        if(room>scheduled && !preview)
-            add("Missing payment schedule","This unbilled amount is outside projected receipts. Add the contract milestones.",room-scheduled,"payments","Add milestones");
+        const coverage=jobCoverage(j,events);
+        if(coverage.missingDraws&&!preview)
+            add("Missing payment schedule","This unbilled amount is outside projected receipts. Add or check the contract milestones.",coverage.missingDraws,"payments","Review milestones");
+        if(coverage.discrepancy&&!preview&&j.signed&&j.progressBasis!=="advance")
+            add("Check contract balance","The revised price differs from recorded receipts, open invoices and work left to bill. Check credits or missing records.",Math.abs(coverage.discrepancy),"payments","Review invoices");
+        if(coverage.uncoveredCosts&&!preview&&j.gross!==null)
+            add("Check remaining costs","Some budgeted work has no matching cost in this forecast. Check dated costs and P5 payroll.",coverage.uncoveredCosts,"costs","Review costs");
         if(j.capped)
             add("Check milestone amounts","Scheduled payments exceed the amount still to bill. Excess excluded.",j.capped,"payments","Reconcile draws");
         if(preview && !events.concat(pending).some(m=>m.job===j.id && m.amount>0 && m.source!=="QuickBooks"))

@@ -20,6 +20,8 @@ export function money(n: number | string | null | undefined): string {
 export type AttentionRow = {
   id: number;
   kind: string;
+  subjectKey?: string;
+  lastNote?: string | null;
   severity: "info" | "warning" | "urgent" | "critical";
   title: string;
   detail: string;
@@ -29,14 +31,30 @@ export type AttentionRow = {
   recommendedAction: string | null;
 };
 
+// Keep comments outside the alert. They can never close or overwrite a source check.
+export async function recordAttentionNote(actor:number,id:number,note:unknown){
+  if(!Number.isSafeInteger(id)||id<=0||typeof note!=="string"||!note.trim()||note.trim().length>500)return false;
+  const saved=await query(
+    `INSERT INTO finance_audit(actor_id,action,object_kind,object_id,next,reason)
+      SELECT u.id,'attention_note','attention_item',a.id::text,jsonb_build_object('kind',a.kind),$3
+        FROM attention_item a,app_user u
+       WHERE u.id=$1 AND u.is_active AND u.role IN ('administrator','manager')
+         AND a.id=$2 AND a.resolved_at IS NULL
+       FOR SHARE OF a,u RETURNING id`,[actor,id,note.trim()]);
+  return saved.length===1;
+}
+
 export async function openAttention(): Promise<AttentionRow[]> {
   const rows = await query<{
-    id: string; kind: string; severity: AttentionRow["severity"];
+    id: string; kind: string; subject_key:string; last_note:string|null; severity: AttentionRow["severity"];
     title: string; detail: string; amount: string | null;
     entity_url: string | null; due_on: string | null; recommended_action: string | null;
   }>(
-    `SELECT id, kind, severity, title, detail, amount, entity_url, due_on::text, recommended_action
-     FROM attention_item WHERE resolved_at IS NULL
+    `SELECT id, kind, subject_key, severity, title, detail, amount, entity_url, due_on::text, recommended_action,
+       (SELECT a.reason FROM finance_audit a
+         WHERE a.object_kind='attention_item' AND a.object_id=i.id::text AND a.action='attention_note'
+         ORDER BY a.id DESC LIMIT 1) AS last_note
+     FROM attention_item i WHERE resolved_at IS NULL
      ORDER BY CASE severity
        WHEN 'critical' THEN 0 WHEN 'urgent' THEN 1 WHEN 'warning' THEN 2 ELSE 3 END,
        due_on NULLS LAST, created_at`,
@@ -44,6 +62,8 @@ export async function openAttention(): Promise<AttentionRow[]> {
   return rows.map((r) => ({
     id: Number(r.id),
     kind: r.kind,
+    subjectKey:r.subject_key,
+    lastNote:r.last_note,
     severity: r.severity,
     title: r.title,
     detail: r.detail,

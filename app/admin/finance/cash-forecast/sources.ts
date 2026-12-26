@@ -1,8 +1,9 @@
-import {startingValues,drawPosition} from "./starting-plan.ts";
+import {startingValues,drawPosition,ownerIdentity} from "./starting-plan.ts";
 import {collectionHistory} from "./collection-history.ts";
 import {cache} from "react";
 import {officeTotal,rateFor} from "../../../lib/finance/office-budget.ts";
 import {estimateRow} from "../margins/model.ts";
+import {closedStageInvoices,registryLedger,isHoldback} from "./draw-ledger.ts";
 import {openSchedule,progressSnapshot} from "./progress-plan.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
 import { currentFinanceAccounts } from "../../../lib/finance/qbo/balance.ts";
@@ -45,6 +46,20 @@ const forecastSettings=cache(loadFinanceSettings);
 const forecastCompany=cache(async()=>loadCompany(await forecastSettings(),{forecast:true}));
 const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
+    const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
+    const first=await financeSyncEvidence().catch(()=>null);
+    const snapshot=await loadSnapshot();
+    const {readBankCheck}=await import("./statement-store.ts");
+    const bankCheck=await readBankCheck(snapshot.today).catch(()=>undefined);
+    const evidence=await financeSyncEvidence().catch(()=>undefined);
+    const problems=[...(evidence?.problems??["Could not check the time of the last complete QuickBooks update."])];
+    if(evidence&&first?.revision!==evidence.revision)problems.push("The books changed while we calculated. Refresh for new totals.");
+    if(!bankCheck)problems.push("Bank activity checks are unavailable.");
+    else problems.push(...bankCheck.issues);
+    return {...snapshot,evidence,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]};
+}
+
+async function loadSnapshot():Promise<Snapshot> {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const historyFrom=day(today,-760);
     const [c, balances, rows, scheduled, deals, connection, evidence, orders, templates, posted, history, notesByInvoice, documents] = await Promise.all([
@@ -269,9 +284,9 @@ export async function readSources(): Promise<Snapshot> {
             continue;
         }
         if (kind === "Invoice") {
-            const linked=c.projects.find(p=>p.head.id===job)?.milestones.filter(m=>m.qboInvoiceId===t.qbo_id)??[];
-            const milestone=linked.length===1?linked[0]:undefined;
-            if(linked.length>1)warnings.push(label+" · Several milestones share this invoice. Confirm the stage and date.");
+            const linked=c.projects.flatMap(p=>p.milestones.filter(m=>m.qboInvoiceId===t.qbo_id).map(m=>({job:p.head.id,m})));
+            const milestone=linked.length===1&&linked[0].job===job&&!target?.split?linked[0].m:undefined;
+            if(linked.length&&!milestone)warnings.push(label+" · Check the project and milestone links before using this invoice date.");
             const planned=milestone?.expectedOn;
             moves.push({ ...item, date: planned && planned>=today ? planned : t.due ?? "", amount: cents(t.balance),
                 milestoneName:milestone?.name, invoiceOn:t.posted, needsDate:!t.due && !planned });
@@ -341,6 +356,17 @@ export async function readSources(): Promise<Snapshot> {
     }
     for (const j of jobs) {
         const project = c.projects.find(q => q.head.id === j.id)!;
+        if(project.milestones.length)j.drawLedger=registryLedger(today,j.contract,project.milestones,id=>{
+            const doc=targets.get("Invoice:"+id);
+            const linked=c.projects.flatMap(p=>p.milestones.filter(m=>m.qboInvoiceId===id));
+            if(!doc||doc.split||!doc.customer||doc.customer!==project.head.qboCustomerId||j.uniqueCustomer===false||
+                !doc.total||doc.balance==null||linked.length!==1){
+                check(j.name+" · Check the invoice linked to the milestone.");
+                return;
+            }
+            return {id:"Invoice:"+id,number:doc.doc_number||id,link:qboLink("Invoice",id)??undefined,
+                face:cents(doc.total),open:cents(doc.balance),on:doc.posted??undefined};
+        });
         if (j.remaining>0) {
             for (const l of project.lines) {
                 const amount=cents(l.remaining)-cents(l.committed);
@@ -362,7 +388,7 @@ export async function readSources(): Promise<Snapshot> {
             if (amt) {
                 // A recorded milestone date is useful even without a collection
                 // date. Never fabricate a missing milestone or revive late AR.
-                moves.push({ id: "ms:" + m.id, label: m.name, date: m.expectedOn ?? "", invoiceOn:m.invoiceOn??undefined,
+                moves.push({ id: "ms:" + m.id, label: m.name, date: m.expectedOn ?? "", invoiceOn:isHoldback(m.name)?undefined:m.invoiceOn??undefined,
                     amount: amt, job: j.id, kind: "Client payment", source: "Milestone", estimated: true });
             }
             room -= amt;
@@ -435,7 +461,7 @@ export async function readSources(): Promise<Snapshot> {
         warnings.push("Check owner draws. QuickBooks matching is unavailable.");
         return {date:start.issued,total:start.paid*start.each,remaining:start.paid*start.each,cleared:start.cleared*start.each};
     }):undefined;
-    const ownerPayPosted=await query<{id:string;date:string;amount:string;owner:string}>(`SELECT t.qbo_id AS id,t.txn_date::text AS date,t.total AS amount,equity.name AS owner
+    const ownerPayPosted=await query<{id:string;date:string;amount:string;owner:string}>(`SELECT t.qbo_id AS id,t.txn_date::text AS date,t.total AS amount,concat_ws(' ',t.raw#>>'{EntityRef,name}',equity.name) AS owner
       FROM qbo_txn t JOIN qbo_account bank ON bank.qbo_id=t.raw#>>'{AccountRef,value}'
       JOIN qbo_account equity ON equity.qbo_id=t.raw#>>'{Line,0,AccountBasedExpenseLineDetail,AccountRef,value}'
       WHERE t.txn_type='Purchase' AND t.txn_date BETWEEN (date_trunc('year',$1::date)-interval '1 year')::date-3 AND $1::date
@@ -443,6 +469,14 @@ export async function readSources(): Promise<Snapshot> {
         AND coalesce(t.raw->>'Credit','false')='false' AND jsonb_array_length(t.raw->'Line')=1
         AND lower(equity.name) ~ '(draw|distribution)' AND t.total>0
         AND bank.synced_at>=t.synced_at-interval '5 minutes'`,[today]);
+    const identifiedDraws=ownerPayPosted.flatMap(x=>{
+        const owner=ownerIdentity(x.owner);
+        if(!owner){
+            check("Confirm who received checking withdrawal #"+x.id+" on "+x.date+". Check the payee before counting it toward owner pay.");
+            return [];
+        }
+        return [{id:x.id,date:x.date,amount:cents(x.amount),owner}];
+    });
     // Fixed plan year. Do not move the deadline each time QuickBooks syncs.
     // A separate funded account or protected amount is unavailable now.
     const {reserves:reserved,taxReserve}=await forecastSettings();
@@ -457,10 +491,14 @@ export async function readSources(): Promise<Snapshot> {
     const checks=accounts.filter(a=>banks.includes(a)||a.account_type==="Credit Card").map(a=>({
         id:a.qbo_id,name:a.name,balance:a.current_balance==null?null:cents(a.current_balance),card:a.account_type==="Credit Card"
     }));
-    const snapshot:Snapshot={ reconciliation:checks,today,taxBasis,reserveBuild,integrityChecks:[...new Set(integrityChecks)],ownerPayPosted:ownerPayPosted.map(x=>({id:x.id,date:x.date,amount:cents(x.amount),owner:x.owner})), ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    const snapshot:Snapshot={ reconciliation:checks,today,taxBasis,reserveBuild,integrityChecks:[...new Set(integrityChecks)],ownerPayPosted:identifiedDraws, ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     snapshot.collectionHistory=collectionHistory(rows,documents,historyFrom,today);
     if(start){
-        try{return progressSnapshot(snapshot,openSchedule(start.salt))}
+        try{
+            const schedule=openSchedule(start.salt);
+            const settled=closedStageInvoices(documents,c.projects,schedule.asOf,today,id=>qboLink("Invoice",id)??undefined);
+            return progressSnapshot(snapshot,schedule,settled);
+        }
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}
     }
     if(process.env.P5_OBJECT_STORAGE_ENABLED==="true"){

@@ -17,6 +17,7 @@
 
 import Link from "next/link";
 import {dollars as amountText,percent as marginText} from "./finance/margins/model.ts";
+import {getInboxCounts} from "../lib/finance/qbo/review.ts";
 import {latestWatch} from "../lib/finance/forecast-watch.ts";
 import { LiveBooks } from "./finance/projects/LiveBooks.tsx";
 import "./owner.css";
@@ -474,7 +475,7 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
 // Owner priorities use the same sources as their detail screens.
 function OwnerToday({p,leads,asOf}:{p:FinancePulse;leads:LeadPulse|null;asOf:number}){
  const count=p.attention.critical+p.attention.urgent;
- const stale=!p.qboConnected||!p.lastSyncAt||asOf-Date.parse(p.lastSyncAt)>36*3600000;
+ const stale=!p.qboConnected||!p.lastSyncAt||asOf-Date.parse(p.lastSyncAt)>30*60000;
  const urgent=[
    ...(stale?[{label:"Review the QuickBooks connection",value:"Check sync",href:"/admin/finance/health"}]:[]),
    ...(count?[{label:"Finance decisions",value:String(count),href:"/admin/finance"}]:[]),
@@ -531,10 +532,11 @@ export default async function AdminDashboard() {
   const timeZone = settings.calendar.timeZone;
   const restrictTo = seesAllLeads(user.role) ? null : user.id;
 
-  const [leads, finances, watch] = await Promise.all([
+  const [leads, finances, watch, inbox] = await Promise.all([
     leadPulse(restrictTo, timeZone),
     finance ? financePulse() : Promise.resolve(null),
     finance ? latestWatch().catch(()=>null) : Promise.resolve(null),
+    finance ? getInboxCounts().catch(()=>null) : Promise.resolve(null),
   ]);
 
   const now = new Date();
@@ -561,11 +563,11 @@ export default async function AdminDashboard() {
 
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk} asOf={now.getTime()}/>}
         {finance&&<section className="app-card" data-keep>
-          <div className="app-row"><h2>Money for the next 90 days</h2><Link prefetch={false} href="/admin/finance/cash-forecast#book-review">Review payments</Link><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
-          {watch&&!watch.stale?<><p>{watch.provisional?"Provisional · ":""}Least cash we expect · <strong>{money(watch.low/100)}</strong> on {watch.date}. If things go worse, the least we may have is {money(watch.stress/100)}.</p>
+          <div className="app-row"><h2>Money for the next 90 days</h2><Link prefetch={false} href="/admin/finance/cash-forecast#book-review">{inbox?"Inbox · "+inbox.questions+" quick questions · "+inbox.finance+" for Finance":"Check inbox"}</Link><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
+          {watch&&!watch.stale?<><p>{watch.provisional?"Provisional · ":""}The bank may drop to <strong>{money(watch.low/100)}</strong> on {watch.date}.</p><p>{watch.iccu?<>If ICCU pays 30 days late, the bank may drop to <strong>{money(watch.iccu.low/100)}</strong> on {watch.iccu.date}.</>:"No dated ICCU payments to test. Check the draw schedule."}</p>
             {watch.breach&&<p role="status">We may dip below our savings goal on {watch.breach}. We would need up to {money(watch.gap/100)} to keep it intact.</p>}
-            <small>Last daily check {new Date(watch.checked).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. Open the financial dashboard for the latest plan.</small></>:
-            <p>{watch?"Daily check is out of date.":"Daily check pending."} <Link prefetch={false} href="/admin/finance/cash-forecast">Review balances, payments and the forecast</Link></p>}
+            <small>Forecast checked {new Date(watch.checked).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. Open the financial dashboard for the latest plan.</small></>:
+            <p>{watch?"Forecast needs an update.":"Forecast check pending."} <Link prefetch={false} href="/admin/finance/cash-forecast">Review balances, payments and the forecast</Link></p>}
         </section>}
         {finance&&<section className="app-card" data-keep>
           <div className="app-row"><h2>Job margins</h2><Link href="/admin/finance/margins" prefetch={false}>All jobs, dates &amp; PDF</Link></div>

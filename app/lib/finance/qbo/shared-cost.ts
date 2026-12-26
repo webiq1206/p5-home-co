@@ -1,14 +1,34 @@
 // One read-only rule for the review list, company warnings and both bill scans.
 // t is the mirrored transaction. l.line_no is one-based, not the QBO line ID.
 // Grouped and non-posting rows would make the ordinal ambiguous. Leave them open.
-export type CostState = "open" | "note" | "confirmed" | "review";
+// Cost answers persist across an edit to a *different* line only if the original
+// line ID and its financial context are unchanged. No receipt text is copied to
+// the audit evidence. An unexplained version change still needs a fresh check.
+export type CostState=string;
+const digest=(expression:string)=>"encode(sha256(convert_to(("+expression+")::text,'UTF8')),'hex')";
+export const costLineEvidenceSql=digest(`jsonb_build_array(
+  t.raw - ARRAY['SyncToken','MetaData','TotalAmt','Balance','Line']::text[],x,
+  ac.name,to_jsonb(ac)->'account_type',to_jsonb(ac)->'active')`);
+export const costSiblingsSql=digest(`(t.raw->'Line') - (l.line_no::int-1)`);
 export const safeLinesSql = `CASE WHEN jsonb_typeof(t.raw->'Line')='array' THEN t.raw->'Line' ELSE '[]'::jsonb END`;
 export const costStateSql = `(
   SELECT COALESCE(
-    (SELECT CASE a.action WHEN 'cost_shared' THEN 'confirmed' ELSE 'review' END
+    (SELECT CASE
+        WHEN a.next ? 'basis' AND (
+          a.next->>'basis' IS DISTINCT FROM ${costLineEvidenceSql}
+          OR (a.next->>'version' IS DISTINCT FROM t.raw->>'SyncToken'
+              AND (a.next->>'siblings' IS NOT DISTINCT FROM ${costSiblingsSql}
+                OR (a.next->>'version')::numeric >= (t.raw->>'SyncToken')::numeric)))
+        THEN 'changed'
+        WHEN a.action='cost_shared' THEN 'confirmed'
+        WHEN a.action='cost_job' THEN 'job:'||(a.next->>'job')
+        WHEN a.action='cost_unsure' THEN 'unsure'
+        ELSE 'review' END||'#'||a.id::text
        FROM finance_audit a
        WHERE a.object_kind='shared_cost'
-         AND a.object_id=concat_ws(':',t.txn_type,t.qbo_id,x->>'Id',t.raw->>'SyncToken')
+         AND a.object_id IN (
+           concat_ws(':',t.txn_type,t.qbo_id,x->>'Id'),
+           concat_ws(':',t.txn_type,t.qbo_id,x->>'Id',t.raw->>'SyncToken'))
          AND a.next->>'realm'=(SELECT realm_id FROM qbo_connection WHERE id=1)
        ORDER BY a.id DESC LIMIT 1),
     CASE WHEN lower(btrim(coalesce(x->>'Description',''))) ~
@@ -39,7 +59,7 @@ export const costStateSql = `(
 
 // Null means there is no safe classification. In particular, bool_and must not
 // silently discard an unknown line, even if every other line has a customer.
-export const sharedLineSql = `coalesce(${costStateSql} IN ('note','confirmed'),false)`;
+export const sharedLineSql = `coalesce(split_part(${costStateSql},'#',1) IN ('note','confirmed'),false)`;
 export const billCoveredSql = `EXISTS (
   SELECT 1 FROM qbo_txn_line l
   WHERE l.txn_type=t.txn_type AND l.qbo_id=t.qbo_id

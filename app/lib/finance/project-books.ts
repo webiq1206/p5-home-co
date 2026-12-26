@@ -77,9 +77,17 @@ function sales(doc:SalesDoc){
 const one=<T>(a:T[])=>a.length===1?a[0]:undefined;
 function match(list:Item[],item:string,description:string,account="",code=codeOf(description)){
  const byCode=code?list.filter(v=>v.code===code):[];
- if(byCode.length===1)return byCode[0];
  const byId=item?list.filter(v=>v.item===item):[];
- if(byId.length===1)return byId[0];
+ if(byCode.length===1){
+   const hit=byCode[0];
+   if(item&&hit.item&&item!==hit.item)return;
+   return hit;
+ }
+ if(byId.length===1){
+   const hit=byId[0];
+   if(code&&hit.code&&code!==hit.code)return;
+   return hit;
+ }
  const word=normalize(description);
  // QuickBooks may prepend the cost-book division or append draw notes to an
  // otherwise identical line. Only a unique, substantial description can break a tie.
@@ -94,23 +102,42 @@ function match(list:Item[],item:string,description:string,account="",code=codeOf
   const exact=one((byId.length?byId:list).filter(v=>(!item||!v.item||v.item===item)&&(normalize(v.detail)===word||normalize(v.label)===word)));
   if(exact)return exact;
  }
- return account?one(list.filter(v=>v.account===account)):undefined;
+ return account?one(list.filter(v=>v.account===account&&(!item||!v.item||v.item===item)&&(!code||!v.code||v.code===code))):undefined;
 }
 /** Allocate a partial payment proportionally, rounding cumulative shares so every invoice balances. */
 export function allocate(lines:number[],total:number,received:number){
  let current=0,prior=0;
  return lines.map(value=>{
    current+=value;
-   const next=total?Math.round(current*received/total):0;
+   // Construction invoices can exceed the exact range for a cents product.
+   // Round the cumulative fraction once. Ties round toward positive infinity.
+   let next=0;
+   if(total&&[current,received,total].every(Number.isSafeInteger)){
+     const divisor=BigInt(Math.abs(total));
+     const product=BigInt(current)*BigInt(received)*BigInt(Math.sign(total));
+     const numerator=product*BigInt(2)+divisor;
+     const denominator=divisor*BigInt(2);
+     next=Number(numerator/denominator-(numerator%denominator<BigInt(0)?BigInt(1):BigInt(0)));
+   }else if(total)next=Math.round(current*received/total);
    const share=next-prior;prior=next;return share;
  });
 }
 // Invalidate manual matches when the corresponding source changes.
 const fingerprint=(...fields:unknown[])=>createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineView[],native:NativeBudget|null=null,finished=false,choices:Record<string,string>={}){
+ const notes=new Set<string>();
+ const unique=new Map<string,SalesDoc>();
+ let duplicateConflict=false;
+ for(const doc of docs){
+   const key=doc.txn_type+":"+doc.qbo_id+(doc.txn_type==="Estimate"&&doc.raw.TxnStatus==="Pending"?":quote":"");
+   const prior=unique.get(key);
+   if(!prior){unique.set(key,doc);continue}
+   if(JSON.stringify(prior)!==JSON.stringify(doc))duplicateConflict=true;
+   notes.add("Repeated QuickBooks document. Counted once. Check the source and sync again.");
+ }
+ docs=[...unique.values()];
  const accepted=docs.filter(d=>d.txn_type==="Estimate"&&["Accepted","Closed"].includes(d.raw.TxnStatus??""));
  const quotes=docs.filter(d=>d.txn_type==="Estimate"&&d.raw.TxnStatus==="Pending").map(d=>({id:d.qbo_id,doc:d.doc_number??d.qbo_id,total:cash(d.total),lines:sales(d).map(l=>l.v)}));
- const notes=new Set<string>();
  const estimates=accepted.map(doc=>{
    const rows=sales(doc).map(({v})=>v);
    const header=cents(decimal(doc.raw.TotalCostAmount));
@@ -211,8 +238,12 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
    const amounts=rows.map(({v})=>v.price??0);
    const applied=allocate(amounts,total,paid),due=allocate(amounts,total,open);
    for(const [{l,v},i] of rows.map((x,i)=>[x,i] as const)){
-     const ref=l.LinkedTxn?.find(t=>t.TxnType==="Estimate"&&t.TxnLineId);
-     const auto=ref?one(priced.filter(x=>x.docId===ref.TxnId&&x.lineId===String(ref.TxnLineId))):match(priced,v.item,v.detail);
+     const refs=l.LinkedTxn?.filter(t=>t.TxnType==="Estimate")??[];
+     const ref=one(refs);
+     // A combined invoice can cover multiple estimates. Never pick its first
+     // link, or fall back to a matching label on an unrelated estimate.
+     const auto=!refs.length?match(priced,v.item,v.detail):ref?.TxnId&&ref.TxnLineId?
+       one(priced.filter(x=>x.docId===ref.TxnId&&x.lineId===String(ref.TxnLineId))):undefined;
      const hit=auto??picked(fingerprint(d.txn_type,d.qbo_id,v.key,v.lineId,v.item,v.detail,amounts[i]),v.source+" · "+v.label,credit?-amounts[i]:amounts[i]);
      const row=hit??{...v,price:null,cost:null};
      if(!hit)lines.push(row);
@@ -240,7 +271,7 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  const known=independent?[...nativeCost]:priced.filter(r=>r.cost!=null);
  const budget=known.reduce((n,r)=>n+r.cost!,0);
  const balanced=estimates.every(d=>!d.conflict);
- const complete=(!locked||usable)&&known.length>0&&(independent||(balanced&&priced.every(x=>x.cost!==null||
+ const complete=!duplicateConflict&&(!locked||usable)&&known.length>0&&(independent||(balanced&&priced.every(x=>x.cost!==null||
     (x.key.startsWith("Estimate:")&&x.price!==null&&x.price<=0&&estimates.some(e=>e.id===x.docId&&e.header===e.sum&&e.sum>0)))))&&budget>0&&
   !docs.some(d=>d.raw.CurrencyRef?.value&&d.raw.CurrencyRef.value!=="USD")&&
   (!native||native.archived||native.state!=="LOCKED"||Date.now()-Date.parse(native.updated)<36*3600000);

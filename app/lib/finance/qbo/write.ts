@@ -20,8 +20,9 @@
  * pass - both of which will also arrive, idempotently.
  */
 
-import { query, queryOne } from "../../db.ts";
-import { qboRequest } from "./client.ts";
+import {checkCompany,mirrorContext} from "./mirror.ts";
+import { query, queryOne,transaction } from "../../db.ts";
+import { qboRequest,QboDuplicateName } from "./client.ts";
 import { idempotencyKey, requestId } from "./map.ts";
 import {
   TXN_ENTITIES,
@@ -94,7 +95,16 @@ export type QboWriteInput = {
 };
 
 export async function qboWrite(input: QboWriteInput): Promise<WriteResult> {
+  const ctx=await mirrorContext();
+  await transaction(db=>checkCompany(db,ctx));
   const operation = input.operation ?? "create";
+  if(!input.naturalKey.trim())throw Error("A unique reference is required.");
+  const payload=JSON.parse(JSON.stringify(input.payload)) as Record<string,unknown>;
+  if(operation==="update"){
+    if(typeof payload.Id!=="string"||typeof payload.SyncToken!=="string")throw Error("Check the current QuickBooks version.");
+    const before=await fetchExisting(input.entity,payload.Id,ctx.realm);
+    if(before.SyncToken!==payload.SyncToken)throw Error("This entry changed. Review it again.");
+  }
   const key = idempotencyKey(input.entity, operation, input.naturalKey);
 
   // Claim the intent. ON CONFLICT DO NOTHING means the second caller for the
@@ -106,106 +116,131 @@ export async function qboWrite(input: QboWriteInput): Promise<WriteResult> {
      VALUES ($1, $2, $3, $4::jsonb, $5, 1, 'pending')
      ON CONFLICT (idempotency_key) DO NOTHING
      RETURNING id`,
-    [key, input.entity, operation, JSON.stringify(input.payload), input.requestedBy ?? null],
+    [key, input.entity, operation, JSON.stringify(payload), input.requestedBy ?? null],
   );
 
   let intentId: number;
+  let requestKey=key;
 
   if (claimed.length) {
     intentId = Number(claimed[0].id);
   } else {
-    const existing = await queryOne<IntentRow & { age_minutes: string }>(
-      `SELECT id, status, qbo_id, sync_token, attempts,
+    const existing = await queryOne<IntentRow & { age_minutes: string; same:boolean }>(
+      `SELECT id, status, qbo_id, sync_token, attempts, payload=$2::jsonb AS same,
               EXTRACT(EPOCH FROM (now() - created_at)) / 60 AS age_minutes
          FROM qbo_write_intent WHERE idempotency_key = $1`,
-      [key],
+      [key,JSON.stringify(payload)],
     );
     if (!existing) throw new Error("Write intent vanished between insert and read.");
 
-    // Already done. This is the whole point: return the record we made before.
-    if (existing.status === "succeeded" && existing.qbo_id) {
-      const raw = await fetchExisting(input.entity, existing.qbo_id);
-      return {
-        qboId: existing.qbo_id,
-        syncToken: existing.sync_token,
-        reused: true,
-        entity: input.entity,
-        raw,
-      };
-    }
-
-    if (existing.status === "pending") {
-      if (Number(existing.age_minutes) >= PENDING_STALE_MINUTES) {
-        await query(
-          `UPDATE qbo_write_intent
-              SET status = 'needs_review',
-                  last_error = 'Left pending; a record may or may not exist in QuickBooks.'
-            WHERE id = $1`,
-          [existing.id],
-        );
-        throw new Error(
-          `A previous ${input.entity} write was left in an unknown state and needs checking in QuickBooks before retrying.`,
-        );
+    if(!existing.same && existing.status==="failed" && input.entity==="Customer" && operation==="create"){
+      // Preserve the scope platform's one name correction, only after
+      // Intuit explicitly rejected the original request with code 6240.
+      const [retry]=await query(`UPDATE qbo_write_intent SET status='pending',payload=$2::jsonb,
+          attempts=2,last_error=NULL,created_at=now() WHERE id=$1 AND status='failed' AND attempts=1
+          AND last_error='Customer name rejected by QuickBooks (6240).'
+          AND (payload-'DisplayName')=($2::jsonb-'DisplayName')
+          AND left($2::jsonb->>'DisplayName',length(left(payload->>'DisplayName',80))+2)
+              =left(payload->>'DisplayName',80)||' (' RETURNING id`,[existing.id,JSON.stringify(payload)]);
+      if(!retry)throw Error("Check the original customer request before continuing.");
+      intentId=Number(existing.id);
+      requestKey=idempotencyKey(input.entity,operation,input.naturalKey+":name-correction");
+    }else{
+      if(!existing.same)throw Error("This reference already has different details. Review the original entry.");
+      // Already done. This is the whole point: return the record we made before.
+      if (existing.status === "succeeded" && existing.qbo_id) {
+        const raw = await fetchExisting(input.entity, existing.qbo_id,ctx.realm);
+        if(!matchesRequested(payload,raw))throw Error("The original entry changed. Check QuickBooks before continuing.");
+        return {
+          qboId: existing.qbo_id,
+          syncToken: typeof raw.SyncToken==="string"?raw.SyncToken:existing.sync_token,
+          reused: true,
+          entity: input.entity,
+          raw,
+        };
       }
-      throw new Error(`A ${input.entity} write for this record is already in progress.`);
-    }
 
-    if (existing.status === "needs_review") {
-      throw new Error(
-        `This ${input.entity} write is held for review; resolve it in QuickBooks before retrying.`,
-      );
-    }
+      if (existing.status === "pending") {
+        if (Number(existing.age_minutes) >= PENDING_STALE_MINUTES) {
+          await query(
+            `UPDATE qbo_write_intent
+                SET status = 'needs_review',
+                    last_error = 'Left pending; a record may or may not exist in QuickBooks.'
+              WHERE id = $1 AND status='pending'`,
+            [existing.id],
+          );
+          throw new Error(
+            `A previous ${input.entity} write was left in an unknown state and needs checking in QuickBooks before retrying.`,
+          );
+        }
+        throw new Error(`A ${input.entity} write for this record is already in progress.`);
+      }
 
-    // 'failed' - a genuine retry, which is safe because the key is unchanged.
-    intentId = Number(existing.id);
-    await query(
-      `UPDATE qbo_write_intent
-          SET status = 'pending', attempts = attempts + 1, last_error = NULL
-        WHERE id = $1`,
-      [intentId],
-    );
+      // Legacy "failed" entries may have been interrupted after Intuit
+      // committed them. Neither those nor held requests can be resubmitted.
+      throw Error("Check the original QuickBooks request before doing anything else.");
+    }
   }
-
-  try {
-    const path = `/${input.entity.toLowerCase()}?requestid=${encodeURIComponent(requestId(key))}`;
-    const response = await qboRequest<Record<string, QboRow>>(path, {
-      method: "POST",
-      body: JSON.stringify(input.payload),
+  let qboId:string|null=null,syncToken:string|null=null;
+  try{
+    const path="/"+input.entity.toLowerCase()+"?requestid="+encodeURIComponent(requestId(requestKey));
+    const data=await qboRequest<Record<string,QboRow>>(path,{
+      method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(20000),
+    },ctx.realm);
+    const ack=data[input.entity];
+    if(!ack || typeof ack.Id!=="string" || !ack.Id)throw Error("No confirmation.");
+    qboId=ack.Id;
+    syncToken=typeof ack.SyncToken==="string"?ack.SyncToken:null;
+    if(!syncToken || !/^\d+$/.test(syncToken) || operation==="update" &&
+      (payload.Id!==qboId || !/^\d+$/.test(String(payload.SyncToken)) ||
+        BigInt(syncToken)<=BigInt(String(payload.SyncToken))))throw Error("Invalid confirmation.");
+    const row=await fetchExisting(input.entity,qboId,ctx.realm);
+    if(row.SyncToken!==syncToken || row.TotalAmt!==ack.TotalAmt || !matchesRequested(payload,row))
+      throw Error("Unverified result.");
+    await transaction(async db=>{
+      await checkCompany(db,ctx);
+      const done=await db.query(`UPDATE qbo_write_intent SET status='succeeded',qbo_id=$2,sync_token=$3,completed_at=now()
+          WHERE id=$1 AND status='pending' RETURNING id`,[intentId,qboId,syncToken]);
+      if(!done.rows.length)throw Error("Request status changed.");
     });
-
-    const row = response[input.entity];
-    const qboId = row && typeof row.Id === "string" ? row.Id : null;
-    if (!qboId) {
-      throw new Error(`QuickBooks accepted the ${input.entity} but returned no Id.`);
+    await mirrorToReadModel(input.entity,row);
+    return {qboId,syncToken,reused:false,entity:input.entity,raw:row};
+  }catch(error){
+    if(error instanceof QboDuplicateName && operation==="create" && input.entity==="Customer" && !qboId){
+      await query(`UPDATE qbo_write_intent SET status='failed',last_error='Customer name rejected by QuickBooks (6240).'
+           WHERE id=$1 AND status='pending'`,[intentId]);
+      throw error;
     }
-    const syncToken = typeof row.SyncToken === "string" ? row.SyncToken : null;
-
-    await query(
-      `UPDATE qbo_write_intent
-          SET status = 'succeeded', qbo_id = $2, sync_token = $3, completed_at = now()
-        WHERE id = $1`,
-      [intentId, qboId, syncToken],
-    );
-
-    await mirrorToReadModel(input.entity, row);
-
-    return { qboId, syncToken, reused: false, entity: input.entity, raw: row };
-  } catch (error) {
-    const message = (error as Error).message;
-    await query(
-      `UPDATE qbo_write_intent SET status = 'failed', last_error = $2 WHERE id = $1`,
-      [intentId, message],
-    ).catch(() => undefined);
-    throw error;
+    const message="QuickBooks may have saved this request. Check the original record before trying again.";
+    await query(`UPDATE qbo_write_intent SET status='needs_review',last_error=$2,qbo_id=$3,sync_token=$4
+      WHERE id=$1 AND status='pending'`,[intentId,message,qboId,syncToken]).catch(()=>undefined);
+    throw Error(message);
   }
 }
 
-/** Read a record back by id, used when returning an earlier attempt's result. */
-async function fetchExisting(entity: WriteEntity, qboId: string): Promise<QboRow> {
-  const response = await qboRequest<Record<string, QboRow>>(
-    `/${entity.toLowerCase()}/${encodeURIComponent(qboId)}`,
-  );
-  return response[entity] ?? {};
+// Only provider-added fields are optional. Ignore automatically generated
+// subtotal lines, never additional posting lines or changed account refs.
+function matchesRequested(expected:unknown,actual:unknown,field=""):boolean{
+  if(Array.isArray(expected)){
+    if(!Array.isArray(actual))return false;
+    const values=field==="Line"&&!expected.some(l=>l?.DetailType==="SubTotalLineDetail")
+      ?actual.filter(l=>l?.DetailType!=="SubTotalLineDetail"):actual;
+    return expected.length===values.length && expected.every((v,i)=>matchesRequested(v,values[i],String(i)));
+  }
+  if(expected && typeof expected==="object"){
+    if(!actual||typeof actual!=="object"||Array.isArray(actual))return false;
+    return Object.entries(expected).every(([key,v])=>
+      (!field&&(key==="SyncToken"||key==="sparse"))||matchesRequested(v,(actual as Record<string,unknown>)[key],key));
+  }
+  return expected===actual;
+}
+
+async function fetchExisting(entity:WriteEntity,qboId:string,realm:string):Promise<QboRow>{
+  const data=await qboRequest<Record<string,QboRow>>("/"+entity.toLowerCase()+"/"+encodeURIComponent(qboId),
+    {method:"GET",cache:"no-store",signal:AbortSignal.timeout(15000)},realm);
+  const item=data[entity];
+  if(!item || item.Id!==qboId)throw Error("QuickBooks did not confirm the original entry.");
+  return item;
 }
 
 /**
@@ -225,8 +260,8 @@ export async function unresolvedWrites(): Promise<
     `SELECT id, entity, operation, status, last_error
        FROM qbo_write_intent
       WHERE status IN ('needs_review','failed')
-      ORDER BY created_at DESC
-      LIMIT 50`,
+         OR (status='pending' AND created_at<now()-interval '10 minutes')
+      ORDER BY created_at DESC`,
   );
   return rows.map((r) => ({
     id: Number(r.id),

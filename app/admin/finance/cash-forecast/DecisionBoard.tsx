@@ -31,28 +31,32 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
  const outgoing=dated.filter(m=>m.amount<0);
  const imminent=outgoing.filter(m=>m.date<=day(f.start,6));
  const due=outgoing.find(m=>m.committed||m.source==="QuickBooks"||m.source==="Reserve hold");
- const actions:{title:string;body:string;link:string;href:string}[]=[];
- if(!d.fresh||!books||!d.connected||!!d.integrityChecks?.length)actions.push({title:"Check QuickBooks first",body:d.integrityChecks?.[0]??"Refresh the balances, payments and job costs before making a decision.",link:"Check connection",href:"/admin/finance/health"});
- if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"Confirm work completed and remaining costs by job. Until then, this amount stays set aside throughout the forecast.",href:"#cfo-holds",link:"See job amounts"});
+ const actions:{by?:string;impact?:number;title:string;body:string;link:string;href:string}[]=[];
+ if(!d.fresh||!books||!d.connected||!!d.integrityChecks?.length)actions.push({title:"Check QuickBooks first",body:d.integrityChecks?.[0]??"Refresh the balances, payments and job costs before making a decision.",link:"See what needs a check",href:"#cash-checks",by:d.today,impact:Number.MAX_SAFE_INTEGER});
+ if(expected.unmatched)actions.push({by:d.today,impact:expected.unmatched,title:"Protect "+money(expected.unmatched)+" for customers",body:"Confirm work completed and remaining costs by job. Until then, this amount stays set aside throughout the forecast.",href:"#cfo-holds",link:"See job amounts"});
  if(tight){
    const lateNow=tight.clear<d.today;
    const purpose=tight.bankOnly>0?"Bank could be short "+money(tight.bankOnly):"Check "+money(tight.needed)+" set aside";
    const timing=lateNow?"Check cleared funds and unpaid bills now. ":("Funds need to clear by "+stamp(tight.clear)+". ");
-   actions.push({title:purpose+(tight.date===d.today?" today":" on "+stamp(tight.date)),
+   actions.push({by:tight.clear,impact:tight.needed,title:purpose+(tight.date===d.today?" today":" on "+stamp(tight.date)),
      body:timing+(tight.bankOnly?"Confirm funding before committing to more work.":"This is a gap after protecting jobs, taxes and the operating minimum. The bank still covers that day’s bills."),href:"#cfo-fund",link:"See the payments"});
  }else if(view.firstBank||first){
    const risk=first??view.firstBank!;
    const bank=risk.bankLow<0;
-   actions.push({title:"Arrange "+money(-risk.low)+" before "+stamp(risk.date),
+   actions.push({by:workingBack(risk.date,1),impact:-risk.low,title:"Arrange "+money(-risk.low)+" before "+stamp(risk.date),
     body:(bank?"The bank may go negative. ":"Paying bills would use job or tax money. ")+"Confirm an earned draw or arrange funding before scheduling more work.",href:"#cfo-months",link:"Check dates"});
  }
- if(!tight&&view.firstGoal)actions.push({title:workingBack(view.firstGoal.date,1)<d.today?"Review savings today":"Keep savings on track by "+stamp(workingBack(view.firstGoal.date,1)),
+ if(!tight&&view.firstGoal)actions.push({by:workingBack(view.firstGoal.date,1),impact:-view.firstGoal.ownRoom,title:workingBack(view.firstGoal.date,1)<d.today?"Review savings today":"Keep savings on track by "+stamp(workingBack(view.firstGoal.date,1)),
    body:"We need "+money(-view.firstGoal.ownRoom)+" more before "+stamp(view.firstGoal.date)+". The largest gap to goal is "+money(-view.gap.ownRoom)+" on "+stamp(view.gap.date)+".",link:"Check savings",href:"#cfo-method"});
- if(d.overdue)actions.push({title:"Follow up on "+money(d.overdue)+" past due",body:"Check what has cleared. Get a payment date for each remaining invoice.",href:"/admin/finance/customers",link:"Review invoices"});
- if(due)actions.push({title:"Verify "+money(-due.amount)+" by "+stamp(due.date),body:due.label+". Match issued checks before paying again.",href:"#cfo-bills",link:"Upcoming payments"});
- if(receipt)actions.push({title:"Confirm "+money(receipt.amount)+" by "+stamp(receipt.date),body:receipt.label+". Confirm the milestone and who receives the money.",href:"#cfo-bills",link:"Check the schedule"});
+ if(d.overdue)actions.push({by:d.today,impact:d.overdue,title:"Follow up on "+money(d.overdue)+" past due",body:"Check what has cleared. Get a payment date for each remaining invoice.",href:"/admin/finance/customers",link:"Review invoices"});
+ if(due)actions.push({by:due.date,impact:-due.amount,title:"Verify "+money(-due.amount)+" by "+stamp(due.date),body:due.label+". Match issued checks before paying again.",href:"#cfo-bills",link:"Upcoming payments"});
+ if(receipt)actions.push({by:receipt.date,impact:receipt.amount,title:"Confirm "+money(receipt.amount)+" by "+stamp(receipt.date),body:receipt.label+". Confirm the milestone and who receives the money.",href:"#cfo-bills",link:"Check the schedule"});
  if(blocked)actions.push({title:"Resolve the first open check",body:r.issues[0],link:"Review checks",href:"#cfo-method"});
  if(!actions.length)actions.push({title:"Review the next month",body:"Check for missing payments or bills before approving a new cost.",href:"#cfo-bills",link:"Check payments"});
+ actions.sort((a,b)=>(a.by??"9999").localeCompare(b.by??"9999")||(b.impact??0)-(a.impact??0));
+ const more=actions.slice(3);
+ const urgent=more.filter(a=>a.by&&a.by<=d.today).length;
+ const card=(a:typeof actions[number])=><li key={a.title}><div><strong>{a.title}</strong><small>{a.body}</small></div><a href={a.href}>{a.link}</a></li>;
  const held=view.yearEnd;
  const gate=blocked||r.safe<=0;
  return <section className="cfo" aria-label="CFO decision board">
@@ -67,7 +71,8 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
   </div>
   <div className="cfo-main">
    <div className="cfo-title"><h2>What to do first</h2>{!combined&&<a href="#advisor">Ask the CFO</a>}</div>
-   <ol>{actions.slice(0,3).map(a=><li key={a.title}><div><strong>{a.title}</strong><small>{a.body}</small></div><a href={a.href}>{a.link}</a></li>)}</ol>
+   <ol>{actions.slice(0,3).map(card)}</ol>
+   {more.length>0&&<details><summary>{more.length} more actions{urgent?" · "+urgent+" need attention today":""}</summary><ol start={4}>{more.map(card)}</ol></details>}
    <div className="cfo-title"><h3>Can we cover the next year?</h3>
     <div className="cfo-tabs"><button type="button" aria-pressed={!test} onClick={()=>onDelay?onDelay(0):toggle(false)}>Plan</button>
      <button type="button" disabled={!delay.moves.length} aria-pressed={test&&(!onDelay||d.selectedDelay===30)} onClick={()=>onDelay?onDelay(30):toggle(true)}>ICCU 30 days late</button>
@@ -138,6 +143,20 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
     <p>Both owners combined. The limit tests 91 days starting on each payday, including other scheduled pay, job costs, taxes, financing, savings and the ICCU delay. It estimates how much of this planned amount fits. Earned pay must still be paid.</p>
     {blocked&&<p className="cp-bad">No new pay recommendation until the checks clear. {r.issues[0]} <a href="#cfo-method">See all checks</a>.</p>}
     {r.paydays.map(p=><div className="cp-line" key={p.date}><span>{stamp(p.date)} · {money(p.pay)} planned<small>{p.tight.ownRoom<0?money(-p.tight.ownRoom)+" below goal on "+stamp(p.tight.date):"Covers the modeled savings goal"}</small></span><b>{p.capacity===null?"Review":money(p.capacity)+" fits"}</b></div>)}
+    {f.operatingBudget?.annual?<details><summary>Owner targets and payments in QuickBooks</summary>
+     {[...new Set([d.today.slice(0,4),f.operatingBudget.payday.slice(0,4)])].filter(year=>year>=f.operatingBudget!.payday.slice(0,4)).map(year=>{
+       const rows=f.payLedger.filter(row=>row.date.startsWith(year));
+       const total=f.operatingBudget!.annual;
+       return <div key={year}><b>{year} · {rows.length} dates in this forecast</b>
+        {["Nick","Other owner"].map((owner,i)=>{
+          const goal=i?total-Math.floor(total/2):Math.floor(total/2);
+          const posted=(d.ownerPayPosted??[]).filter(x=>x.owner===owner&&x.date.startsWith(year)&&x.date>=f.operatingBudget!.payday).reduce((s,x)=>s+x.amount,0);
+          return <p key={owner}>{owner} · {money(goal)} goal · {money(posted)} in posted draws · {money(Math.abs(goal-posted))} {goal>=posted?"left to reach goal":"above goal"}</p>;
+        })}
+        <small>Check pay from other sources before making up any difference. Bank clearance is separate.</small>
+        {rows.map(row=><div key={row.date} className="cp-line"><span>{stamp(row.effective)} · {row.deferred?"Deferred":row.withheld?"Review missed pay":"Planned"}<small>{row.checks.map(x=>x.owner+" "+money(x.amount)).join(" · ")||"No linked draw"}</small></span><span>{money(row.target)} for both</span></div>)}
+       </div>
+     })}</details>:null}
     <button onClick={()=>go("Costs")}>Review pay and overhead</button>
    </details>
    <details><summary>Profit and P5 labor · {earnings.missingEarnings.length?"Partial estimate":money(earnings.before)+" before overhead"}</summary>

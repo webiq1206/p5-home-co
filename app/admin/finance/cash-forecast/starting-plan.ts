@@ -52,12 +52,19 @@ export function startingPlan(s:Start){
  return b;
 }
 
+export function ownerIdentity(label:string){
+ const a=/\b(?:nick|nicholas|perkins)\b/i.test(label);
+ const b=/\b(?:jared|brost)\b/i.test(label);
+ return a===b?null:a?"Nick":"Other owner";
+}
+
 // Only identified checking withdrawals coded to an owner draw account
 // reduce this hold. An amount alone is not evidence of a match.
 export async function drawPosition(s:Start,today:string,warnings:string[]):Promise<Snapshot["ownerDraw"]>{
  if(s.issued>today)return;
  const [matches,history]=await Promise.all([
-  query<{id:string}>(`SELECT DISTINCT t.qbo_id AS id FROM qbo_txn t
+  query<{id:string;who:string}>(`SELECT DISTINCT t.qbo_id AS id,
+        concat_ws(' ',t.raw#>>'{EntityRef,name}',equity.name) AS who FROM qbo_txn t
      JOIN qbo_account bank ON bank.qbo_id=t.raw#>>'{AccountRef,value}' AND bank.account_type='Bank'
      JOIN qbo_account equity ON equity.qbo_id=t.raw#>>'{Line,0,AccountBasedExpenseLineDetail,AccountRef,value}'
      WHERE t.txn_type='Purchase' AND t.txn_date BETWEEN $1::date AND least($2::date,$1::date+31)
@@ -69,8 +76,12 @@ export async function drawPosition(s:Start,today:string,warnings:string[]):Promi
        WHERE object_kind='owner_clearance' AND object_id=$1 AND action='clearance_checked' ORDER BY id DESC LIMIT 1`,[s.issued])
  ]);
  const count=history[0]?.n??s.cleared;
- const posted=matches.length<=s.paid?matches.length:0;
+ const identities=matches.map(m=>ownerIdentity(m.who));
+ const known=identities.filter((name):name is NonNullable<typeof name>=>!!name&&identities.filter(other=>other===name).length===1);
+ const posted=matches.length<=s.paid?known.length:0;
+ if(known.length!==matches.length)warnings.push("Verify the owner for each checking withdrawal in QuickBooks. An amount alone cannot identify a draw.");
+ const people=matches.length?{postedOwners:posted?known:[]}:{};
  if(matches.length>s.paid)warnings.push("Too many similar withdrawals. Check each owner draw against the bank.");
  if(count<s.paid)warnings.push("Check the bank for the remaining owner draw. Do not pay it again.");
- return {date:s.issued,total:s.each*s.paid,remaining:(s.paid-posted)*s.each,cleared:count*s.each};
+ return {...people,date:s.issued,total:s.each*s.paid,remaining:(s.paid-posted)*s.each,cleared:count*s.each};
 }

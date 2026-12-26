@@ -73,10 +73,18 @@ export async function refreshBooks(){
 export async function catchUpBooks(){
     const user=await getSessionUser();
     if(!user||!authorized(user))return null;
-    const recent=await queryOne(`SELECT 1 FROM qbo_sync_run WHERE started_at > now()-interval '30 minutes'
-        OR finished_at > now()-interval '30 minutes' LIMIT 1`);
-    if(recent)return null;
-    return refreshBooks();
+    const {catchUpFinance}=await import("../../../lib/finance/qbo/recovery.ts");
+    const result=await catchUpFinance();
+    if(!result)return null;
+    const ok=result.status==="succeeded"&&!missingReports(result.counts).length;
+    return {ok,message:ok?"QuickBooks refreshed.":"Check the latest update before relying on these numbers."};
+}
+
+export async function currentBookRevision(){
+    const user=await getSessionUser();
+    if(!authorized(user))return null;
+    const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
+    return (await financeSyncEvidence()).revision;
 }
 
 export async function compareTracker(){
@@ -86,4 +94,18 @@ export async function compareTracker(){
         const {readTracker}=await import("./tracker.ts");
         return await readTracker();
     }catch{return null}
+}
+
+// Record the requested export and evidence version, never the report data.
+export async function logFinanceExport(format:"pdf"|"xlsx",revision:string,source:"cash"|"detail"|"tracker",preview:boolean){
+    const user=await getSessionUser();
+    if(!user||!authorized(user)||!["pdf","xlsx"].includes(format)||!["cash","detail","tracker"].includes(source)||
+        typeof preview!=="boolean"||typeof revision!=="string"||!/^([a-f0-9]{32}|unknown)$/.test(revision))return false;
+    try{
+      const row=await queryOne(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,next,reason)
+         SELECT id,'export','finance_report',$2,$3::jsonb,'Requested a private financial report'
+         FROM app_user WHERE id=$1 AND is_active AND role IN ('administrator','manager') RETURNING id`,
+         [user.id,source,JSON.stringify({format,revision,preview})]);
+      return !!row;
+    }catch{return false}
 }
