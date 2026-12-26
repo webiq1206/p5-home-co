@@ -22,6 +22,12 @@ type Source=QboRow&{Line?:RowLine[];SyncToken?:string;TotalAmt?:number;TxnDate?:
   LinkedTxn?:unknown[];Balance?:number;CurrencyRef?:Ref;AccountRef?:Ref;DepositToAccountRef?:Ref};
 type Option={id:string;name:string;type:string};
 type Kind=Choice["kind"];
+// Pause any combination immediately at the server boundary while leaving
+// the inbox, bank evidence and saved answers available to Finance.
+function disabled(kind:Kind){
+ const list=(process.env.P5_PAUSE_BOOK_EDITS??"").toLowerCase().split(/[,\s]+/);
+ return list.includes("all")||list.includes(kind.toLowerCase());
+}
 const expense=["Cost of Goods Sold","Expense","Other Expense"];
 const income=["Income","Other Income"];
 const catchall=/uncategorized|ask my accountant|unassigned|suspense/i;
@@ -137,7 +143,9 @@ export async function listReviews(user?:ReviewViewer){
   const rows=records.flatMap(r=>reviewRows(r.kind,r.raw,accounts,picks.jobs,r));
   const repeats=countKeys(rows);
   for(const r of rows)if(repeats.get(repeatKey(r))!>1)r.possibleRepeat=true;
-  return {...picks,rows,history,canPost:canPostReview(user)};
+  const paused=(["Purchase","Bill","Deposit"] as const).filter(disabled);
+  for(const r of rows)if(paused.includes(r.kind))r.allowed=false;
+  return {...picks,rows,history,paused,canPost:canPostReview(user)};
 }
 export async function getInboxCounts(){
   const {rows}=await listReviews();
@@ -159,6 +167,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
   const choice=schema.safeParse(request);
   if(!choice.success)return {message:"Choose an entry and enter a short reason."};
   const c=choice.data;
+  if(disabled(c.kind))return {message:"QuickBooks changes for this entry type are paused. Your P5 answers remain available."};
   if(c.kind==="Deposit"&&!c.standalone)return {message:"Confirm that this is standalone income. Match payments, advances or transfers in QuickBooks."};
   const ctx=await mirrorContext();
   const read=async()=> (await qboRequest<Record<string,Source>>("/"+c.kind.toLowerCase()+"/"+c.id,{cache:"no-store",signal:AbortSignal.timeout(12000)},ctx.realm))[c.kind];
@@ -202,7 +211,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))",["book:"+c.kind+":"+c.id]);
     const latest=await db.query<ReviewRecord>(reviewSql+" WHERE t.txn_type=$1 AND t.qbo_id=$2 FOR SHARE OF t",[c.kind,c.id]);
     const check=latest.rows[0];
-    if(!check||check.blocked||identity(check.raw)!==identity(raw)||check.raw.SyncToken!==c.version||
+    if(disabled(c.kind)||!check||check.blocked||identity(check.raw)!==identity(raw)||check.raw.SyncToken!==c.version||
        JSON.stringify(check.states)!==JSON.stringify(local[0].states)||
        !(await db.query("SELECT id FROM app_user WHERE id=$1 AND is_active AND role='administrator' FOR SHARE",[actor])).rows.length)
       return false;

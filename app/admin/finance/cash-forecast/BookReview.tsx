@@ -209,6 +209,7 @@ export function BookReview({data,d,locked}:{data:ReviewData|null;d:Snapshot;lock
    </details>}
    <small>See shared costs and past answers in Finance review.</small>
  </>:<>
+ {data.paused?.length>0&&<p role="status">Direct changes paused for {data.paused.join(", ")}. Finish those corrections in QuickBooks.</p>}
  <p>Check job answers, uncertain entries and possible duplicates here. Move forecast dates in Calendar.</p>
  {!data.canPost&&<p>You can save answers in P5. A Finance administrator must approve any QuickBooks change.</p>}
  <div className="br-filter">

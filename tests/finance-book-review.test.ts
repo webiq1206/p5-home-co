@@ -157,7 +157,13 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       const c=await load("101");
       const row=(await listReviews()).rows.find(r=>r.id===c.id && r.line===c.line);
       assert.ok(row?.allowed);
-      await confirmable(c);
+      const proposal=await confirmable(c);
+      const oldPause=process.env.P5_PAUSE_BOOK_EDITS;
+      try{
+        process.env.P5_PAUSE_BOOK_EDITS="Deposit, Purchase";
+        assert.match((await decideReview(1,proposal)).message,/paused/);
+        assert.equal((await listReviews()).rows.find(r=>r.id===c.id&&r.line===c.line)?.allowed,false);
+      }finally{if(oldPause===undefined)delete process.env.P5_PAUSE_BOOK_EDITS;else process.env.P5_PAUSE_BOOK_EDITS=oldPause}
       assert.equal((await decideReview(1,{...c,job:"22"})).preview,undefined);
       assert.equal((await decideReview(1,{...c,line:"7",job:""})).preview,undefined);
       assert.equal((await decideReview(1,{...c,account:"13"})).preview,undefined);

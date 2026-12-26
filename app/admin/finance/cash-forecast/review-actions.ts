@@ -8,6 +8,9 @@ export async function reviewChange(input:unknown):Promise<ReviewAnswer>{
   const user=await getSessionUser();
   if(!user||!canPostReview(user))return {message:"Only a Finance administrator can change QuickBooks."};
   try{
+    const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
+    const evidence=await financeSyncEvidence();
+    if(!evidence.lastComplete||evidence.problems.length)return {message:"QuickBooks needs a complete check before a change. "+(evidence.problems[0]??"Refresh the books and try again.")};
     const result=await decideReview(user.id,input);
     if(result.updated){
       revalidatePath("/admin/finance","layout");

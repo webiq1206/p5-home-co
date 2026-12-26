@@ -165,6 +165,18 @@ async function startFinanceDaily(): Promise<void> {
       try{
         const {catchUpFinance}=await import("./app/lib/finance/qbo/recovery.ts");
         const result=await catchUpFinance();
+        if(result?.status==="succeeded"){
+          const {loadFinanceSettings}=await import("./app/lib/finance/settings.ts");
+          const {runQboAudit}=await import("./app/lib/finance/qbo/audit-scan.ts");
+          const {financeSyncEvidence}=await import("./app/lib/finance/qbo/recovery.ts");
+          const checked=await financeSyncEvidence();
+          if(!checked.problems.length){
+            const settings=await loadFinanceSettings();
+            await runQboAudit(settings).catch(()=>console.warn("[finance] Book review pending."));
+            const {runAttentionScan}=await import("./app/lib/finance/attention.ts");
+            await runAttentionScan(settings,"required").catch(()=>console.warn("[finance] Alert review pending."));
+          }
+        }
         const {latestWatch,monitorForecast}=await import("./app/lib/finance/forecast-watch.ts");
         const last=await latestWatch().catch(()=>null);
         if(result?.status==="succeeded"||(!result&&(!last||last.stale)))await monitorForecast();
