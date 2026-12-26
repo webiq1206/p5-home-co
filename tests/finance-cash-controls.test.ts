@@ -50,3 +50,17 @@ test("variable renewals reopen on new evidence and never post a transaction",()=
  assert.equal(renewals({...state,actuals:[{...actuals[0],id:"new",date:"2031-03-02"},...actuals],today:"2031-03-03"},b).length,1);
  assert.equal(b.base.entries.length,0);
 });
+test("turned off jobs and reviewed payment plans retain undocumented order dates",()=>{
+ const b=defaults(),job={id:4,name:"House",brand:"Fixture",signed:true,status:"Active",start:today,finish:"2031-05-01",contract:75000,
+ approved:0,pending:0,collected:2000,open:0,unbilled:73000,budget:50000,actual:1000,paid:1000,committed:25000,remaining:49000,
+ net:null,gross:null,earned:0,held:0,notes:[],progressBasis:"fixed" as const};
+ const scenario={...b.base,id:"alternate",cancel:[4]};
+ const f=plan({...d,moves:[],jobs:[job]},b,"Expected",scenario);
+ assert.equal(f.events.find(e=>e.id==="commitment:4")?.amount,-25000);
+ assert.equal(f.events.find(e=>e.id==="commitment:4")?.needsDate,true);
+});
+test("editing the operating date moves the start of the stress test",()=>{
+ const b=defaults();b.base.changes=[{id:bank.id,date:"2031-02-20",skip:false}];
+ const f=plan({...d,selectedDelay:30},b,"Expected");
+ assert.equal(f.events.find(m=>m.id===bank.id)?.date,"2031-03-24");
+});

@@ -67,7 +67,10 @@ test("skip one occurrence, preserve schedule and source amounts", () => {
     assert.equal(plan(snapshot, b, "Expected", s).events.length, 23);
     assert.equal(plan(snapshot, b, "Expected").events.length, 24);
     assert.equal(plan({ ...snapshot, moves: [move, move] }, defaults(), "Expected").events.length, 1);
-    assert.equal(plan({ ...snapshot, moves: [{ ...move, date: entry.date }] }, b, "Expected").pending.length, 1);
+    const unrelated=plan({ ...snapshot, moves: [{ ...move, date: entry.date }] }, b, "Expected");
+    assert.equal(sum(unrelated.events.filter(m=>m.date===entry.date)),-20000);
+    assert.ok(unrelated.errors.some(m=>m.includes("Possible overlap")));
+    assert.equal(plan({ ...snapshot, moves: [{ ...move, party:entry.label,date: entry.date }] }, b, "Expected").pending.length, 1);
 });
 test("no unsupported spend, zero and unbounded runway are distinct", () => {
     const base = plan({ ...snapshot, held: 90000, ap: 1500, cards: 10000, taxDue: 500 }, defaults(), "Expected");
@@ -160,7 +163,7 @@ test("automated QuickBooks purchases respect month ends, credits, limits, exclus
     const template={...move,...report.rows[0],source:"QuickBooks schedule",amount:-3548,template:"1"};
     const d={...snapshot,moves:[template],postedTemplates:[{template:"1",date:"2027-02-28"}]};
     assert.equal(plan(d,defaults(),"Expected").events[0].date,"2027-03-31");
-    const match=plan({...snapshot,moves:[template,{...move,date:template.date,amount:template.amount}]},defaults(),"Expected");
+    const match=plan({...snapshot,moves:[template,{...move,template:"1",date:template.date,amount:template.amount}]},defaults(),"Expected");
     assert.equal(match.pending.length,1);
     assert.equal(sum(match.events.filter(m=>m.date===template.date)),-3548);
 });
@@ -187,7 +190,7 @@ test("monthly operating plan starts on schedule and preserves annual gross acros
 });
 test("an issued payment uses its allowance once, and remains covered after the charge clears",()=>{
     const schedule={...move,amount:-30000,source:"QuickBooks schedule",date:"2026-12-20",kind:"Advertising",included:true,repeat:"Monthly",template:"A"} as Move;
-    const bill={...move,id:"bill",amount:-30000};
+    const bill={...move,id:"bill",template:"A",amount:-30000};
     const input={...snapshot,today:"2026-12-01",moves:[schedule,bill],overhead:[{kind:"Advertising",amount:30000}],burn:30000};
     const total=(d:Snapshot)=>sum(plan(d,defaults(),"Expected").events.filter(e=>e.date.startsWith("2026-12")));
     assert.equal(total(input),-30000);

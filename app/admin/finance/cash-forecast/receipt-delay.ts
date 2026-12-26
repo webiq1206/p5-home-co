@@ -65,7 +65,7 @@ export function receiptDelay(f:{jobs:Job[];events:Move[];end:string},scope:Recei
     const dates=new Map<string,string>();
     let presumed=false;
     for(const m of moves){
-        const original=m.original||m.date;
+        const original=m.retimed&&!legacy(scenarioName)&&!legacy(m.label)?m.date:m.original||m.date;
         const tagged=!source(m)&&scope!=="all"&&original===m.date&&
             (legacy(m.label)||(legacy(scenarioName)&&(m.simulation||m.source==="What-if")));
         if(tagged)presumed=true;

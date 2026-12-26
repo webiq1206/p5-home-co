@@ -1,5 +1,5 @@
 "use client";
-import {fundingSteps} from "./controls.ts";
+import {workingBack,fundingSteps} from "./controls.ts";
 import {useState} from "react";
 import {money,sum,day,type Snapshot,type Forecast,type Move} from "./model.ts";
 import {stamp} from "./FlowChart.tsx";
@@ -41,6 +41,8 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
    actions.push({title:"Arrange "+money(-risk.low)+" before "+stamp(risk.date),
     body:(bank?"The bank may go negative. ":"Paying bills would use job or tax money. ")+"Confirm an earned draw or arrange funding before scheduling more work.",href:"#cfo-months",link:"Check dates"});
  }
+ if(!tight&&view.firstGoal)actions.push({title:"Keep savings on track by "+stamp(workingBack(view.firstGoal.date,1)),
+   body:"We need "+money(-view.firstGoal.ownRoom)+" more before "+stamp(view.firstGoal.date)+". The largest gap to goal is "+money(-view.gap.ownRoom)+" on "+stamp(view.gap.date)+".",link:"Check savings",href:"#cfo-method"});
  if(d.overdue)actions.push({title:"Follow up on "+money(d.overdue)+" past due",body:"Check what has cleared. Get a payment date for each remaining invoice.",href:"/admin/finance/customers",link:"Review invoices"});
  if(due)actions.push({title:"Verify "+money(-due.amount)+" by "+stamp(due.date),body:due.label+". Match issued checks before paying again.",href:"#cfo-bills",link:"Upcoming payments"});
  if(receipt)actions.push({title:"Confirm "+money(receipt.amount)+" by "+stamp(receipt.date),body:receipt.label+". Confirm the milestone and who receives the money.",href:"#cfo-bills",link:"Check the schedule"});
@@ -68,7 +70,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
    <small>{test?"Only the listed payments move. Bills stay put. Check the payer before relying on these dates.":"All future dates are estimates. Bills go out before deposits arrive."}</small>
    <div className="cfo-pair" aria-live="polite">
     <a href="#cfo-months"><span>After job money and taxes</span><b>{books?fund(low.low):"Check bank"}</b><small>Smallest amount · {stamp(low.date)}</small></a>
-    <a href="#cfo-months"><span>Savings at {stamp(held.date)}</span><b>{books?fund(held.left):"Check bank"}</b><small>Goal {money(held.goal)} · after loan hold</small></a>
+    <a href="#cfo-months"><span>Savings at {stamp(held.date)}</span><b>{books?fund(held.left):"Check bank"}</b><small>Goal {money(held.goal)}{f.stretch?" · stretch "+money(f.stretch):""} · after loan hold</small></a>
    </div>
    {books&&<p>{view.firstBank?"Bank could go negative on "+stamp(view.firstBank.date)+". ":"The modeled bank balance stays above or at zero. "}{first?"We could need customer or tax money as early as "+stamp(first.date)+". ":""}{view.firstGoal?"Savings could fall behind on "+stamp(view.firstGoal.date)+".":""}</p>}
    {tight&&largest&&<details id="cfo-fund"><summary>How to cover the shortfall · up to {money(largest.needed)} by {stamp(largest.clear)}</summary>
@@ -100,6 +102,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
    <details id="cfo-now"><summary>What’s already spoken for?</summary>
     {d.accounts.map((a,i)=><div className="cp-line" key={i}><span>{a.name}</span>{amount(a.balance)}</div>)}
     {([["Customer money",d.held],["Bills",d.ap],["Credit cards",d.cards],["Tax and payroll due",d.taxDue],["Current tax reserve",d.tax],["Protected savings",f.protectedToday-d.tax],["Other commitments within 30 days",f.plannedHolds]] as const).map(([k,n])=><div className="cp-line" key={k}><span>{k}</span>{amount(-n)}</div>)}
+    {!combined&&<a href="#cash-proof">Check bank and card balances</a>}
     <p>Bank less these amounts leaves {amount(f.free)}. Longer-term payments can reduce this further. Undeposited funds are excluded.</p>
    </details>
    <details id="cfo-bills"><summary>Next 30 days · {money(-sum(imminent))} going out this week</summary>

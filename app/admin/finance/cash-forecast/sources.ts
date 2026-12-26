@@ -32,7 +32,7 @@ const scheduleSql = `
 SELECT 'sub:'||id AS id, 'Subscription' AS kind, vendor_name||' · '||product AS label, amount,
  next_renewal::text AS on_date, CASE WHEN auto_renew THEN cadence ELSE 'Once' END AS cadence,
  null::text AS stop, null::bigint AS job,null::text AS reference,null::text AS contract_ref FROM subscription_registry WHERE active
-UNION ALL SELECT 'policy:'||id,'Insurance',carrier||' · '||policy_type,premium,expires_on::text,cadence,null,null,null,null FROM insurance_policy WHERE active
+UNION ALL SELECT 'policy:'||id,'Insurance',carrier||' · '||policy_type,premium,null::text,cadence,null,null,null,null FROM insurance_policy WHERE active
 UNION ALL SELECT 'debt:'||id,CASE WHEN kind='card' THEN 'Card payment' ELSE 'Debt service' END,lender,scheduled_payment,next_payment_on::text,payment_cadence,maturity_on::text,null,qbo_account_id,null FROM debt_instrument WHERE active AND current_balance>0
 UNION ALL SELECT 'obligation:'||id,'Deadline',name,0,due_on::text,recurrence,null,null,null,null FROM corporate_obligation WHERE completed_at IS NULL
 UNION ALL SELECT 'reimburse:'||id,'Reimbursement',vendor_name,amount,null,null,null,project_id,null,null FROM owner_reimbursement WHERE status='approved' AND qbo_txn_id IS NULL
@@ -398,6 +398,7 @@ export async function readSources(): Promise<Snapshot> {
             warnings.push(s.label + " · Unknown frequency, next date only.");
         const committed = ["Contractor","Reimbursement"].includes(s.kind);
 
+        if(s.kind==="Insurance"&&!s.on_date)warnings.push(s.label+" · Check next premium date and frequency. Holding one installment today. Expiration is not a billing date.");
         const date=s.on_date??(amount>0 && s.kind!=="Lender draw"?today:"");
         moves.push({ committed, needsDate:!s.on_date, id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date, repeat: !s.on_date || s.kind === "Card payment" ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor","Debt service"].includes(s.kind) });
     }

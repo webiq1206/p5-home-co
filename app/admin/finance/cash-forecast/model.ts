@@ -745,22 +745,20 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         (e.included || e.id.startsWith("payday:") || e.id.startsWith("allowance:Owner pay:")))
         .map(e=>({date:e.date, amount:-e.amount})).sort((x,y)=>x.date.localeCompare(y.date));
     for (const j of jobs) {
-        // Dated disbursements for reviewed plans replace the generic cost
-        // spread. Neither lender-direct costs nor recovered salaries leave twice.
-        if (!selected.has(j.id) || !j.remaining || j.progressBasis) continue;
-        const {begin,finish}=schedule(j);
-        const original = windows.has(j.id) ? schedule(originalJobs.find(x => x.id === j.id)!, false) : undefined;
-        const scheduled = -sum(included.filter(e=>e.job===j.id));
-        let rest = Math.max(0,j.remaining-scheduled);
-        // Retain commitments even if individual PO dates are missing. The
-        // outstanding amount cannot take an overrun, saving or salary offset.
-        const undated = Math.min(rest,Math.max(0,j.committed-scheduled));
+        // Open order commitments remain payable even outside an active
+        // project. Only scheduled order balances cover them, never allowances.
+        const linked=-sum(events.filter(e=>e.job===j.id&&e.kind==="Purchase order"&&e.amount<0&&!e.simulation));
+        const undated=Math.max(0,j.committed-linked);
         if (undated) {
             push({id:"commitment:"+j.id,job:j.id,label:j.name+" · confirm commitment date",date:start,
                 amount:-undated,kind:"Purchase order",source:"Job budget",estimated:false,
                 included:true,committed:true,needsDate:true});
-            rest-=undated;
         }
+        if (!selected.has(j.id) || !j.remaining || j.progressBasis) continue;
+        const {begin,finish}=schedule(j);
+        const original = windows.has(j.id) ? schedule(originalJobs.find(x => x.id === j.id)!, false) : undefined;
+        const scheduled = -sum(included.filter(e=>e.job===j.id));
+        let rest = Math.max(0,j.remaining-scheduled-undated);
         let offset=drawPayroll(payroll,begin,finish,Math.min(rest,j.salaryRemaining??0));
         let labor=Math.min(rest,j.laborRemaining??0);
         const lines=d.moves.filter(e=>e.job===j.id && e.source==="Job budget" && e.amount<0)
