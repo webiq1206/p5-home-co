@@ -17,6 +17,7 @@ import { classify, confirmed, installmentHints } from "./projects.ts";
 import { day, cents, cadences, type Snapshot, type Move, type Job, type Cadence } from "./model.ts";
 import {subcontractBalance} from "./matching.ts";
 import {reportChecks} from "./sync-coverage.ts";
+import {budgetCoverage} from "./budget-coverage.ts";
 type Row = {
     id: string;
     kind: string;
@@ -48,18 +49,21 @@ const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
     const first=await financeSyncEvidence().catch(()=>null);
-    const snapshot=await loadSnapshot();
+    const {snapshot,projects,links}=await loadSnapshot();
     const {readBankCheck}=await import("./statement-store.ts");
     const bankCheck=await readBankCheck(snapshot.today).catch(()=>undefined);
     const evidence=await financeSyncEvidence().catch(()=>undefined);
     const problems=[...(evidence?.problems??["Could not check the time of the last complete QuickBooks update."])];
     if(evidence&&first?.revision!==evidence.revision)problems.push("The books changed while we calculated. Refresh for new totals.");
+    const current=!!(snapshot.fresh&&snapshot.sync&&evidence?.lastComplete===snapshot.sync&&!problems.length);
+    const coverage=budgetCoverage(projects,snapshot.jobs,links,current);
+    if(current&&coverage.activeReview)problems.push("Check job budgets before using projected profit. Open Job budgets below.");
     if(!bankCheck)problems.push("Bank activity checks are unavailable.");
     else problems.push(...bankCheck.issues);
-    return {...snapshot,evidence,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]};
+    return {...snapshot,evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]};
 }
 
-async function loadSnapshot():Promise<Snapshot> {
+async function loadSnapshot(){
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const historyFrom=day(today,-760);
     const [c, balances, rows, scheduled, deals, connection, evidence, orders, templates, posted, history, notesByInvoice, documents] = await Promise.all([
@@ -497,7 +501,7 @@ async function loadSnapshot():Promise<Snapshot> {
         try{
             const schedule=openSchedule(start.salt);
             const settled=closedStageInvoices(documents,c.projects,schedule.asOf,today,id=>qboLink("Invoice",id)??undefined);
-            return progressSnapshot(snapshot,schedule,settled);
+            return {snapshot:progressSnapshot(snapshot,schedule,settled),projects:c.projects,links};
         }
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}
     }
@@ -505,7 +509,7 @@ async function loadSnapshot():Promise<Snapshot> {
         snapshot.progressFailed=true;
         snapshot.warnings=[...new Set(warnings)];
     }
-    return snapshot;
+    return {snapshot,projects:c.projects,links};
 }
 
 export type FinancialLine = {

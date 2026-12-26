@@ -5,6 +5,7 @@ import {money,sum,day,type Snapshot,type Forecast,type Move} from "./model.ts";
 import {stamp} from "./FlowChart.tsx";
 import type {DecisionReport} from "./cfo.ts";
 import "./decisions.css";
+import {InfoTip} from "../../InfoTip.tsx";
 
 const label=(s:string)=>new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",year:"numeric",timeZone:"UTC"});
 const amount=(v:number)=> <span className={v<0?"cp-bad":undefined}>{money(v)}</span>;
@@ -63,10 +64,10 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
   <div className="cfo-hero">
    <div className="cfo-meta"><strong>{gate?"Hold extra spending":"Room for a new cost"}</strong><span>{name}</span></div>
    <div className="cfo-cards">
-    <a href="#cfo-now"><span>Cash in QuickBooks</span><b>{books?money(d.bank):"Check bank"}</b><small>{r.issues.some(i=>i.startsWith("Compare bank"))?"Check against the bank":"Book balance"}</small></a>
-    <a href="#cfo-now"><span>After commitments</span><b>{books?money(f.free):"Check bank"}</b><small>{f.free<0?"More is spoken for than we have":"Today, after setting money aside"}</small></a>
-    <a href="#cfo-method"><span>Extra we can spend</span><b>{blocked?"Check first":money(r.safe)}</b><small>{blocked?"Waiting on checks":"After both timing tests"}</small></a>
-    <a href="#cfo-pay"><span>Next owner pay</span><b>{next?money(next.pay):"Check plan"}</b><small>{next?stamp(next.date)+" · both, planned":"No scheduled owner pay"}</small></a>
+    <div className="pg-metric"><a href="#cfo-now"><span>Cash in QuickBooks</span><b>{books?money(d.bank):"Check bank"}</b><small>{r.issues.some(i=>i.startsWith("Compare bank"))?"Check against the bank":"Book balance"}</small></a><InfoTip term="Cash in QuickBooks">All bank balances recorded in the books. Pending transactions can change what has actually cleared.</InfoTip></div>
+    <div className="pg-metric"><a href="#cfo-now"><span>After commitments</span><b>{books?money(f.free):"Check bank"}</b><small>{f.free<0?"More is spoken for than we have":"Today, after setting money aside"}</small></a><InfoTip term="After commitments">Bank cash less money already set aside. A negative amount here means more is promised than we have. Check the bank balance separately.</InfoTip></div>
+    <div className="pg-metric"><a href="#cfo-method"><span>Extra we can spend</span><b>{blocked?"Check first":money(r.safe)}</b><small>{blocked?"Waiting on checks":"After both timing tests"}</small></a><InfoTip term="Extra we can spend">The most the forecast leaves after protecting obligations and testing late payments. Check first means some inputs still need review.</InfoTip></div>
+    <div className="pg-metric"><a href="#cfo-pay"><span>Next owner pay</span><b>{next?money(next.pay):"Check plan"}</b><small>{next?stamp(next.date)+" · both, planned":"No scheduled owner pay"}</small></a><InfoTip term="Next owner pay">Both owners together on the next planned date. This forecast never sends a payment.</InfoTip></div>
    </div>
   </div>
   <div className="cfo-main">
@@ -79,7 +80,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
      {onDelay&&([60,90] as const).map(days=><button type="button" key={days} disabled={!delay.moves.length} aria-pressed={d.selectedDelay===days} onClick={()=>onDelay(days)}>{days} days late</button>)}</div></div>
    <small>{test?"Only the listed payments move. Bills stay put. Check the payer before relying on these dates.":"All future dates are estimates. Bills go out before deposits arrive."}</small>
    <div className="cfo-pair" aria-live="polite">
-    <a href="#cfo-months"><span>After job money and taxes</span><b>{books?fund(low.low):"Check bank"}</b><small>Tightest day · {stamp(low.date)}</small></a>
+    <div className="pg-metric"><a href="#cfo-months"><span>After job money and taxes</span><b>{books?fund(low.low):"Check bank"}</b><small>Tightest day · {stamp(low.date)}</small></a><InfoTip term="After job money and taxes">The tightest point before deposits, after setting aside customer money and taxes. It can be negative while the bank is still positive.</InfoTip></div>
     <a href="#cfo-months"><span>Savings at {stamp(held.date)}</span><b>{books?fund(held.left):"Check bank"}</b><small>Goal {money(held.goal)}{f.stretch?" · stretch "+money(f.stretch):""} · after loan hold</small></a>
    </div>
    {books&&<p>{view.firstBank?"Bank could go negative on "+stamp(view.firstBank.date)+". ":"The modeled bank balance stays above or at zero. "}{first?"We could need customer or tax money as early as "+stamp(first.date)+". ":""}{view.firstGoal?"Savings could fall behind on "+stamp(view.firstGoal.date)+".":""}</p>}
@@ -101,7 +102,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
       {rows.filter(m=>m.date===p.date&&m.amount<0).sort((a,b)=>a.amount-b.amount).map(m=><div className="cp-line" key={m.id}><span>{m.label}</span>{amount(m.amount)}</div>)}
     </details>)}
    </details>}
-   <details id="cfo-months"><summary>Every month, including the next quarter</summary>
+   <details id="cfo-months"><summary>Every month, including the next quarter</summary><div data-guide-return=""/>
     <small>{test?"ICCU delay test":"Selected plan"} · {stamp(f.start)} to {stamp(view.end.date)}. First and last months may be partial. Open a month to check the math. Pay is already in money out.</small>
     <div className="cfo-month cfo-head"><span>Month</span><span>In</span><span>Out</span><span>Bank at end</span><span>Ours at end</span></div>
     {view.monthly.map(m=><details key={m.date} className="cfo-line">
@@ -165,7 +166,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
     {(!earnings.earningsComplete||earnings.issues.length>0)&&<small>Planning subtotal only. Open Income to check pending jobs and missing amounts.</small>}
     <button onClick={()=>go("Income")}>Check each project</button>
    </details>
-   <details id="cfo-method"><summary>How much more work do we need?</summary>
+   <details id="cfo-method"><summary>How much more work do we need?</summary><div data-guide-return=""/>
     <p>We compare both schedules through {stamp(view.end.date)}. {r.risk.ownRoom<0?"The largest shortfall against savings is "+money(-r.risk.ownRoom)+" on "+stamp(r.risk.date)+".":"Both schedules meet the modeled savings floor."}</p>
     {r.sales!==null&&r.sales>0&&<p>At {r.gross}% contribution and a {Number(((d.taxBasis?.rate??0)*100).toFixed(2))}% tax hold, that takes about {money(r.sales)} of extra paid work. This assumes bills are covered as work progresses. Near-term gaps may require funding before new work can pay.</p>}
     <p>Extra spending cannot exceed the smaller of today’s available cash and the cushion across both schedules. We also check bank lows in the full plan. Any unresolved check pauses that recommendation.</p>

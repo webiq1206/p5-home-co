@@ -4,6 +4,7 @@ import {useRouter} from "next/navigation";
 import type {ReviewData,ReviewAnswer} from "../../../lib/finance/qbo/review.ts";
 import {reviewChange,checkDraw,saveCostAnswers} from "./review-actions.ts";
 import {refreshBooks} from "./actions.ts";
+import {correctionProof} from "./review-guide.ts";
 import {money,type Snapshot} from "./model.ts";
 import {stamp} from "./FlowChart.tsx";
 import "./inbox.css";
@@ -156,6 +157,15 @@ export function BookReview({data,d,locked}:{data:ReviewData|null;d:Snapshot;lock
    return ()=>cancelAnimationFrame(frame);
  },[]);
  const waiting=saving||refreshing;
+ useEffect(()=>{
+   const jump=(event:Event)=>{
+     if(waiting||key)return;
+     const side=(event as CustomEvent).detail;
+     switchMode(side==="finance"?"finance":"questions");show("questions");find("");more(8);
+   };
+   window.addEventListener("p5:inbox",jump);
+   return ()=>window.removeEventListener("p5:inbox",jump);
+ },[key,waiting]);
  const busy=locked||waiting||!d.connected;
  const rows=data?.rows??[],flagged=rows.filter(r=>r.flag),sharedRows=rows.filter(r=>r.shared);
  const questions=flagged.filter(needsOwner);
@@ -190,7 +200,7 @@ export function BookReview({data,d,locked}:{data:ReviewData|null;d:Snapshot;lock
  };
  return <details id="book-review" className="cp-detail br in-panel">
  <summary><span>Review payments and fix mistakes<small>{data&&d.connected?
-  questions.length+" quick questions · "+(flagged.length-questions.length)+" with Finance":"Check the connection"}{draw?.remaining?" · Owner draws pending":""}</small></span></summary>
+  questions.length+" quick questions · "+(flagged.length-questions.length)+" with Finance":"Check the connection"}{draw?.remaining?" · Owner draws pending":""}</small></span></summary><div data-guide-return=""/>
  {locked&&<p>Return to Expected and save or cancel your forecast changes before editing the books.</p>}
  {!data||!d.connected?<p role="alert">We can’t verify your books right now. <a href="/admin/finance/health">Check QuickBooks access</a></p>:<>
  <div className="in-tabs" role="group" aria-label="Review inbox">
@@ -211,6 +221,11 @@ export function BookReview({data,d,locked}:{data:ReviewData|null;d:Snapshot;lock
  </>:<>
  {data.paused?.length>0&&<p role="status">Direct changes paused for {data.paused.join(", ")}. Finish those corrections in QuickBooks.</p>}
  <p>Check job answers, uncertain entries and possible duplicates here. Move forecast dates in Calendar.</p>
+ <details className="cp-detail"><summary>What reached QuickBooks?</summary>
+   <p>{correctionProof(data)}</p>
+   <small>Only corrections this dashboard has checked in QuickBooks appear in this count. A job suggestion stays in P5. Match bank transactions in QuickBooks.</small>
+   <a href="/admin/finance/health?tab=activity">Check for changes waiting on QuickBooks</a>
+ </details>
  {!data.canPost&&<p>You can save answers in P5. A Finance administrator must approve any QuickBooks change.</p>}
  <div className="br-filter">
  <div className="cp-actions" role="group" aria-label="Show entries" style={{gridColumn:"1 / -1"}}>

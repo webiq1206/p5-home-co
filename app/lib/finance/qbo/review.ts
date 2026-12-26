@@ -22,6 +22,40 @@ type Source=QboRow&{Line?:RowLine[];SyncToken?:string;TotalAmt?:number;TxnDate?:
   LinkedTxn?:unknown[];Balance?:number;CurrencyRef?:Ref;AccountRef?:Ref;DepositToAccountRef?:Ref};
 type Option={id:string;name:string;type:string};
 type Kind=Choice["kind"];
+const reviewMode=(): "production"|"sandbox"=>process.env.QBO_ENV==="sandbox"?"sandbox":"production";
+// A quiet queue is not proof that an edit ever reached QuickBooks. Require both
+// audit events and the completed intent from the same company and environment.
+// P5 answers, old saves without that evidence and generic writes never qualify.
+async function correctionEvidence(){
+  const mode=reviewMode();
+  const [result]=await query<{confirmed:number;last_confirmed:string|null;awaiting:number}>(`
+    WITH company AS (
+      SELECT realm_id FROM qbo_connection c WHERE id=1 AND refresh_expires_at>now()
+        AND NOT EXISTS(SELECT 1 FROM qbo_report WHERE report_key='finance-company'
+          AND raw->>'realm' IS DISTINCT FROM c.realm_id)
+    ), requests AS (
+      SELECT DISTINCT ON (a.next->>'key') a.*, c.realm_id
+      FROM company c JOIN finance_audit a ON a.next->>'realm'=c.realm_id
+      WHERE a.object_kind='book_review' AND a.action='review_requested' AND a.next->>'mode'=$1
+      ORDER BY a.next->>'key', a.id DESC
+    ), proof AS (
+      SELECT r.realm_id, w.completed_at,
+        coalesce(w.status='succeeded' AND w.completed_at IS NOT NULL AND w.qbo_id=w.payload->>'Id'
+          AND w.requested_by=r.actor_id AND w.payload->>'SyncToken'=r.previous->>'version'
+          AND EXISTS(SELECT 1 FROM finance_audit s WHERE s.id>r.id AND s.object_kind='book_review'
+            AND s.action='review_saved' AND s.actor_id=r.actor_id AND s.object_id=r.object_id
+            AND s.next->>'key'=w.idempotency_key AND s.next->>'version'=w.sync_token
+            AND s.next->>'realm'=r.realm_id AND s.next->>'mode'=$1),false) AS checked
+      FROM requests r LEFT JOIN qbo_write_intent w ON w.idempotency_key=r.next->>'key'
+        AND w.operation='update' AND w.entity IN ('Purchase','Bill','Deposit')
+    )
+    SELECT count(*) FILTER(WHERE p.checked)::int AS confirmed,
+      max(p.completed_at) FILTER(WHERE p.checked)::text AS last_confirmed,
+      count(*) FILTER(WHERE NOT p.checked)::int AS awaiting
+    FROM company c LEFT JOIN proof p ON c.realm_id=p.realm_id GROUP BY c.realm_id`,[mode]);
+  return result?{mode,confirmed:result.confirmed,awaiting:result.awaiting,
+    lastConfirmed:result.last_confirmed?new Date(result.last_confirmed).toISOString():null}:null;
+}
 // Pause any combination immediately at the server boundary while leaving
 // the inbox, bank evidence and saved answers available to Finance.
 function disabled(kind:Kind){
@@ -55,6 +89,7 @@ export function reviewRows(kind:Kind,raw:Source,accounts:Option[],jobs:Option[],
   const types=deposit?income:expense;
   const valid=raw.TxnDate&&z.iso.date().safeParse(raw.TxnDate).success&&typeof raw.TotalAmt==="number"&&raw.TotalAmt>0&&Math.abs(cents(raw.TotalAmt)/100-raw.TotalAmt)<1e-7&&Number.isSafeInteger(cents(raw.TotalAmt))&&raw.Credit!==true&&(!raw.CurrencyRef||raw.CurrencyRef.value==="USD")&&
     !raw.LinkedTxn?.length && !raw.TxnTaxDetail && !raw.ProjectRef && !raw.CustomerRef && !raw.RecurDataRef && !raw.sparse &&
+    (kind!=="Bill"||raw.Balance===raw.TotalAmt) &&
     !/void|deleted/i.test(String(raw.TxnStatus??raw.status??""))&&
     id.safeParse(raw.Id).success&&id.safeParse(raw.SyncToken).success&&
     lines.length===new Set(lines.map(l=>l.Id)).size&&
@@ -132,20 +167,21 @@ async function options(){
   return {accounts,jobs,expenses:choices(expense),income:choices(income)};
 }
 export async function listReviews(user?:ReviewViewer){
-  const [{accounts,...picks},records,history]=await Promise.all([options(),
+  const [{accounts,...picks},records,history,corrections]=await Promise.all([options(),
     query<ReviewRecord>(`${reviewSql} WHERE t.txn_type IN ('Purchase','Bill','Deposit')
       AND t.total>0 ORDER BY t.txn_date DESC,t.qbo_id`),
     query<{date:string;label:string;reason:string;action:string;actor:string}>(`SELECT created_at::text AS date,
       COALESCE((SELECT u.full_name FROM app_user u WHERE u.id=actor_id),'Finance') AS actor,
       CASE WHEN object_kind='shared_cost' THEN next->>'label' ELSE object_id END AS label,reason,action
       FROM finance_audit WHERE (object_kind IN ('book_review','shared_cost')
-        AND next->>'realm'=(SELECT realm_id FROM qbo_connection WHERE id=1)) ORDER BY id DESC LIMIT 12`)]);
+        AND next->>'realm'=(SELECT realm_id FROM qbo_connection WHERE id=1)) ORDER BY id DESC LIMIT 12`),
+    correctionEvidence().catch(()=>null)]);
   const rows=records.flatMap(r=>reviewRows(r.kind,r.raw,accounts,picks.jobs,r));
   const repeats=countKeys(rows);
   for(const r of rows)if(repeats.get(repeatKey(r))!>1)r.possibleRepeat=true;
   const paused=(["Purchase","Bill","Deposit"] as const).filter(disabled);
   for(const r of rows)if(paused.includes(r.kind))r.allowed=false;
-  return {...picks,rows,history,paused,canPost:canPostReview(user)};
+  return {...picks,rows,history,paused,canPost:canPostReview(user),corrections};
 }
 export async function getInboxCounts(){
   const {rows}=await listReviews();
@@ -157,6 +193,8 @@ export type ReviewAnswer={message:string;updated?:boolean;preview?:string;before
 const stale={message:"This entry changed or can’t be edited here. Refresh QuickBooks and check it again."};
 function identity(r:Source){
  return fingerprint([r.Id,r.TxnDate,r.TotalAmt,r.AccountRef?.value,r.DepositToAccountRef?.value,r.VendorRef?.value,r.EntityRef?.value,
+   ...["APAccountRef","DepartmentRef","ClassRef","SalesTermRef"].map(k=>(r[k] as Ref|undefined)?.value),
+   r.ExchangeRate,r.GlobalTaxCalculation,r.TransactionLocationType,r.PaymentRefNum,r.CashBack,
    r.Balance,r.CurrencyRef?.value,r.DocNumber,r.PaymentType,r.DueDate,r.Credit??false,r.PrivateNote,r.LinkedTxn,r.ProjectRef,r.TxnTaxDetail,r.Line?.map(l=>[l.Id,l.Amount,l.DetailType,detail(l)?.AccountRef?.value,detail(l)?.CustomerRef?.value,detail(l)?.ItemRef?.value,detail(l)?.BillableStatus,l.Description,l.LinkedTxn,detail(l)?.TaxCodeRef?.value,...["ClassRef","Qty","UnitPrice","ProjectRef"].map(k=>(detail(l) as Record<string,unknown>)?.[k])])]);
 }
 // Never accept a provider payload, price or payment instruction from the browser.
@@ -191,7 +229,8 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
   }
   const before=row.cat+(c.kind==="Deposit"?"":" · "+row.jobName);
   const after=(category?.name??row.cat)+(c.kind==="Deposit"?"":" · "+(project?.name??row.jobName));
-  const token=fingerprint([actor,ctx.realm,ctx.connection,c.kind,c.id,c.line,c.version,identity(raw),local[0].states,closed,c.standalone,c.account,c.job,c.reason,before,after]);
+  const mode=reviewMode();
+  const token=fingerprint([actor,mode,ctx.realm,ctx.connection,c.kind,c.id,c.line,c.version,identity(raw),local[0].states,closed,c.standalone,c.account,c.job,c.reason,before,after]);
   if(!c.preview)return {message:"QuickBooks company "+ctx.realm+" · Check both sides before saving.",preview:token,before,after,amount:row.amount};
   if(c.preview!==token)return stale;
   const lines=structuredClone(raw.Line);
@@ -220,7 +259,7 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
       VALUES($1,$2,'update',$3::jsonb,$4,1,'pending') ON CONFLICT DO NOTHING RETURNING id`,[key,c.kind,JSON.stringify(payload),actor]);
     if(!intent.rows.length)return false;
     await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
-      VALUES($1,'review_requested','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before,version:c.version}),JSON.stringify({after,amount:row.amount,key,realm:ctx.realm,closed,standalone:c.standalone}),c.reason]);
+      VALUES($1,'review_requested','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before,version:c.version}),JSON.stringify({after,amount:row.amount,key,mode,realm:ctx.realm,closed,standalone:c.standalone}),c.reason]);
     return true;
   });
   if(claimed==="repeat")return repeatWarning;
@@ -228,15 +267,18 @@ export async function decideReview(actor:number,request:unknown):Promise<ReviewA
   try{
     const ack=(await qboRequest<Record<string,Source>>("/"+c.kind.toLowerCase()+"?requestid="+requestId(key),
       {method:"POST",body:JSON.stringify(payload),signal:AbortSignal.timeout(16000)},ctx.realm))[c.kind];
-    if(!ack||ack.Id!==c.id||!ack.SyncToken||!id.safeParse(ack.SyncToken).success||BigInt(ack.SyncToken)<=BigInt(c.version))throw Error("Unverified");
+    if(!ack||ack.Id!==c.id||ack.TotalAmt!==raw.TotalAmt||!ack.SyncToken||!id.safeParse(ack.SyncToken).success||BigInt(ack.SyncToken)<=BigInt(c.version))throw Error("Unverified");
     const saved=await read();
     if(!saved||saved.SyncToken!==ack.SyncToken||!reviewRows(c.kind,saved,picks.accounts,picks.jobs).find(l=>l.line===c.line)?.allowed||identity(saved)!==identity({...raw,Line:lines}))throw Error("Unverified");
     await transaction(async db=>{
       await checkCompany(db,ctx);
       if(!await mirrorTransaction(db,c.kind,saved))throw Error("Newer edit");
-      await db.query("UPDATE qbo_write_intent SET status='succeeded',qbo_id=$2,sync_token=$3,completed_at=now() WHERE idempotency_key=$1",[key,c.id,saved.SyncToken]);
+      const confirmed=await db.query(`UPDATE qbo_write_intent SET status='succeeded',qbo_id=$2,sync_token=$3,completed_at=now()
+        WHERE idempotency_key=$1 AND status='pending' AND requested_by=$4 AND payload=$5::jsonb RETURNING id`,
+        [key,c.id,saved.SyncToken,actor,JSON.stringify(payload)]);
+      if(confirmed.rows.length!==1)throw Error("Request status changed.");
       await db.query(`INSERT INTO finance_audit(actor_id,action,object_kind,object_id,previous,next,reason)
-        VALUES($1,'review_saved','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before}),JSON.stringify({after,version:saved.SyncToken,realm:ctx.realm}),c.reason]);
+        VALUES($1,'review_saved','book_review',$2,$3::jsonb,$4::jsonb,$5)`,[actor,label,JSON.stringify({before}),JSON.stringify({after,version:saved.SyncToken,key,mode,realm:ctx.realm}),c.reason]);
     });
   }catch{
     await query("UPDATE qbo_write_intent SET status='needs_review',last_error='Check the transaction in QuickBooks before trying again.' WHERE idempotency_key=$1 AND status='pending'",[key]).catch(()=>null);

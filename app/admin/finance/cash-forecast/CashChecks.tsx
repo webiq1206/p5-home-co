@@ -1,14 +1,16 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useState,useRef} from "react";
 import {useRouter} from "next/navigation";
 import {currentBookRevision} from "./actions.ts";
 import {readPosted,recordBankCheck} from "./statement-actions.ts";
 import {compareStatement,readStatement,readMoney,type Ledger,type StatementLine,type CheckLog} from "./statement.ts";
 import {money,day,type Snapshot} from "./model.ts";
+import {InfoTip} from "../../InfoTip.tsx";
+import {BudgetCoverage} from "./BudgetCoverage.tsx";
 import "./cash-checks.css";
 
 const when=(at?:string|null)=>at?new Date(at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"No complete check";
-const labels={balance:"Bank and cards",transactions:"QuickBooks entries",recurring:"Repeating costs",labor:"Time entries",profit:"Profit and loss",budgets:"Job budgets"};
+const labels={balance:"Bank and cards",transactions:"QuickBooks entries",recurring:"Repeating costs",labor:"Time entries",profit:"Profit and loss"};
 
 export function DraftStatus({revision}:{revision?:string}){
  const [changed,set]=useState(false);
@@ -54,17 +56,31 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
  const [flip,reverse]=useState(false),[file,select]=useState<File|null>(null);
  const [view,show]=useState<{ledger:Ledger;rows:StatementLine[];digest:string}|null>(null);
  const [limit,more]=useState(8);
+ const [stage,step]=useState(0);
+ const title=useRef<HTMLHeadingElement>(null);
+ const fileInput=useRef<HTMLInputElement>(null);
+ const advance=(n:number)=>{
+   step(n);say("");
+   requestAnimationFrame(()=>{title.current?.focus({preventScroll:true});title.current?.scrollIntoView({block:"start"})});
+ };
  const ev=d.evidence,b=d.bankCheck,feed=b?.feed;
  const chosen=d.reconciliation?.find(a=>a.id===account);
  const comparison=view&&compareStatement(view.rows,view.ledger.lines);
  const checks=b?.checks.filter(c=>c.account===account)??[];
  const overlap=checks.some(c=>c.from<=to&&c.to>=from);
- const duplicate=view&&checks.some(c=>c.digest===view.digest);
+ const duplicate=view&&checks.some(c=>c.digest===view.digest&&c.revision===view.ledger.revision);
  const first=readMoney(opening),last=readMoney(closing);
  const ties=first!==null&&last!==null&&comparison&&first+comparison.net===last;
+ const periodOk=!!chosen&&!!from&&!!to&&from<=to&&to<=d.today&&Date.parse(to)-Date.parse(from)<100*86400000;
+ const referenceOk=ref.trim().length>=2&&!/(?:\d[ -]?){8}/.test(ref);
+ const ready=periodOk&&file&&file.size>0&&file.size<=1500000&&first!==null&&last!==null&&referenceOk;
+ function clearFile(){
+   if(fileInput.current)fileInput.current.value="";
+   select(null);reverse(false);begin("");finish("");note("");reset();
+ }
  function reset(){say("");more(8);show(null)}
  async function compare(){
-   if(!chosen||!file)return;
+   if(!chosen||!file||!ready||busy||locked)return;
    reset();wait(true);
    try{
      if(file.size>1500000)throw Error("Use a smaller CSV file, up to 1.5 MB.");
@@ -74,26 +90,29 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
      const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
      const ledger=await readPosted({account,from,to});
      if(!ledger||ledger.limited)throw Error("Check the connection and try a shorter period.");
-     show({ledger,rows,digest});
+     show({ledger,rows,digest});advance(3);
    }catch(e){say(e instanceof Error&&e.message.length<140?e.message:"Couldn’t compare this file. Check the format and try again.")}
    finally{wait(false)}
  }
  async function save(type:"statement"|"feed"){
-   if(busy||locked)return;
+   if(busy||locked||(type==="statement"&&(!ready||!ties||!view||duplicate)))return;
    wait(true);
    try{
     const values=type==="feed"?Number(pending):{account,from,to,opening:first,closing:last,reference:ref,digest:view?.digest,
       revision:view?.ledger.revision,net:comparison?.net,count:view?.rows.length,unresolved:comparison?.unresolved};
     if(await recordBankCheck(type,values,feed?.at??null)){
-      show(null);count("");say("Check saved in P5. No money moved. QuickBooks is unchanged.");router.refresh();
+      if(type==="statement"){clearFile();choose("");advance(0)}
+      else count("");
+      say("Check saved in P5. No money moved. QuickBooks is unchanged.");router.refresh();
     }else say("Couldn’t save this check. It may already be saved or the records changed. Refresh and compare again.");
    }catch{say("Check the latest history before trying again.")}
    finally{wait(false)}
  }
  return <details id="cash-checks" className="cp-panel cc">
-   <summary>Check the books and bank · {d.integrityChecks?.length?d.integrityChecks.length+" to review":"See sources"}</summary>
+   <summary>Check the books and bank · {d.integrityChecks?.length?d.integrityChecks.length+" to review":"See sources"}</summary><div data-guide-return=""/>
    <p>Last complete QuickBooks check · {when(ev?.lastComplete)}</p>
    {d.integrityChecks?.length?<ul>{d.integrityChecks.map(v=><li key={v}>{v}</li>)}</ul>:null}
+   <BudgetCoverage d={d}/>
    <details><summary>When each number was checked</summary>
     {(Object.keys(labels) as (keyof typeof labels)[]).map(k=><div className="cp-line" key={k}><span>{labels[k]}</span><b>{when(ev?.verifiedAt[k])}</b></div>)}
     <a href="/admin/finance/health">Check connection and update history</a>
@@ -104,36 +123,61 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
     <p>Bank clearance reported for {money(d.ownerDraw.cleared)} in total. Confirm each withdrawal against checking. Don’t pay either owner again for this period.</p>
     <a href="#book-review">Review the owner draw note in Finance</a>
    </details>}
-   <h3>What’s waiting in the QuickBooks bank feed?</h3>
+   <div id="bank-feed" tabIndex={-1}><div data-guide-return=""/><h3>What’s waiting in the QuickBooks bank feed? <InfoTip term="bank feed">These transactions came from the bank. Look for a matching payment or bill before adding a new entry.</InfoTip></h3></div>
    <p>{feed?feed.count+" pending when Finance checked "+when(feed.at)+".":"No bank feed check on file."} The pending list is separate from posted transactions.</p>
    <a href="https://qbo.intuit.com/app/banking" target="_blank" rel="noreferrer">Open bank transactions in QuickBooks</a>
    {locked&&<p>Return to the saved operating plan to record a check.</p>}
    <fieldset disabled={busy||locked||!b}>
     <div className="cp-line"><label>Items still pending across all accounts<input inputMode="numeric" placeholder="Enter the count after checking" value={pending} onChange={e=>count(e.target.value)}/></label>
     <button disabled={!/^\d{1,5}$/.test(pending)} onClick={()=>save("feed")}>Save count in P5</button></div>
-    <details><summary>Compare a bank or card statement</summary>
-     <p>Use a CSV with Date, Description and Amount or Debit and Credit. The file stays on this device. Only the summary and reference are saved.</p>
-     <div className="cc-grid">
-      <label>Account<select value={account} onChange={e=>{choose(e.target.value);reset()}}><option value="">Select account</option>
-       {d.reconciliation?.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-      <label>Statement CSV<input type="file" accept=".csv,text/csv" onChange={e=>{select(e.target.files?.[0]??null);reset()}}/></label>
-      <label>First day<input type="date" value={from} max={to} onChange={e=>{start(e.target.value);reset()}}/></label>
-      <label>Last day<input type="date" value={to} max={d.today} onChange={e=>{end(e.target.value);reset()}}/></label>
-      <label>Starting balance ($)<input inputMode="decimal" value={opening} onChange={e=>begin(e.target.value)}/></label>
-      <label>Ending balance ($)<input inputMode="decimal" value={closing} onChange={e=>finish(e.target.value)}/></label>
-      <label>File signs<select value={String(flip)} onChange={e=>{reverse(e.target.value==="true");reset()}}>
-        <option value="false">{chosen?.card?"Charges are positive":"Deposits are positive"}</option>
-        <option value="true">{chosen?.card?"Charges are negative":"Deposits are negative"}</option></select></label>
-      <label>Reference without account numbers<input value={ref} maxLength={90} placeholder="Example, December statement" onChange={e=>note(e.target.value)}/></label>
+    <details id="bank-statement"><summary>Compare a bank or card statement</summary><div data-guide-return=""/>
+     <div className="cc-step">
+     <h3 ref={title} tabIndex={-1}>Step {stage+1} of 4 · {["Choose the account and dates","Choose the statement file","Enter the statement balances","Check the result"][stage]}</h3>
+     {stage>0&&<small>{chosen?.name||"Check account"} · {from} to {to}</small>}
+     {stage===0&&<>
+      <div className="cc-grid">
+       <label>Account<select value={account} onChange={e=>{choose(e.target.value);clearFile()}}><option value="">Select account</option>
+        {d.reconciliation?.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+       <label>First day<input type="date" value={from} max={d.today} onChange={e=>{start(e.target.value);reset()}}/></label>
+       <label>Last day<input type="date" value={to} max={d.today} onChange={e=>{end(e.target.value);reset()}}/></label>
+      </div>
+      {!periodOk&&<small>{chosen?"Use the dates printed on the statement, up to 100 days ending today or earlier.":"Select one bank or card account to continue."}</small>}
+      {overlap&&<small>These dates overlap an earlier check. Each comparison stays separate.</small>}
+      <button type="button" className="cp-primary" disabled={!periodOk} onClick={()=>advance(1)}>Next, choose file</button>
+     </>}
+     <div hidden={stage!==1}>
+      <p>Use a CSV with Date, Description and Amount or Debit and Credit. The file stays on this device. Only the summary and reference are saved.</p>
+      <div className="cc-grid">
+       <label>Statement CSV<input ref={fileInput} type="file" accept=".csv,text/csv" onChange={e=>{select(e.target.files?.[0]??null);reset()}}/></label>
+       <label>File signs<select value={String(flip)} onChange={e=>{reverse(e.target.value==="true");reset()}}>
+         <option value="false">{chosen?.card?"Charges are positive":"Deposits are positive"}</option>
+         <option value="true">{chosen?.card?"Charges are negative":"Deposits are negative"}</option></select></label>
+      </div>
+      <small>{!file||!file.size||file.size>1500000?"Choose a CSV up to 1.5 MB.":"Check one known transaction. With separate columns, credits start positive. Reverse signs for card charges in Debit."}</small>
+      <div className="cp-actions"><button type="button" onClick={()=>advance(0)}>Back</button>
+      <button type="button" className="cp-primary" disabled={!periodOk||!file||!file.size||file.size>1500000} onClick={()=>advance(2)}>Next, balances</button></div>
      </div>
-     <small>Use positive amounts for card debt. Debit and Credit files start with credits positive. For a card, reverse signs if debits are charges.</small>
-     {overlap&&<p className="cp-bad">These dates overlap a previous check. Compare separately. Totals are never added together.</p>}
-     <button onClick={compare} disabled={!chosen||!file||!from||!to||from>to||to>d.today||Date.parse(to)-Date.parse(from)>100*86400000}>Compare up to 100 days</button>
-     {comparison&&view&&<>
-      {duplicate&&<p>We’ve seen this file before. Save again only after the books change.</p>}
+     {stage===2&&<>
+      <small>{file?.name}{chosen?.card?" · Enter debt as a positive amount.":""}</small>
+      <div className="cc-grid">
+       <label>Starting balance ($)<input inputMode="decimal" value={opening} onChange={e=>{begin(e.target.value);reset()}}/></label>
+       <label>Ending balance ($)<input inputMode="decimal" value={closing} onChange={e=>{finish(e.target.value);reset()}}/></label>
+       <label>Reference without account numbers<input value={ref} maxLength={90} placeholder="Example, December statement" onChange={e=>note(e.target.value)}/></label>
+      </div>
+      {!ready&&<small>{!periodOk?"Check the account and dates again.":first===null||last===null?"Enter both balances in dollars and cents.":!referenceOk?"Use a short name, such as December checking. Leave out numbers.":"Check the file."}</small>}
+      <div className="cp-actions"><button type="button" onClick={()=>advance(1)}>Back</button>
+      <button type="button" className="cp-primary" onClick={compare} disabled={!ready}>Compare with QuickBooks</button></div>
+     </>}
+     {stage===3&&comparison&&view&&<>
+      <small>{ref} · {first!==null&&money(first)} to {last!==null&&money(last)} · {file?.name}</small>
+      {duplicate&&<p>This comparison is already saved. Check again if the books change.</p>}
       <p>{view.rows.length} statement rows · Change {money(comparison.net)} · QuickBooks change {money(comparison.change)} · Difference {money(comparison.net-comparison.change)}</p>
       <p>{ties?"Statement balances add up.":first===null||last===null?"Enter both statement balances.":"Statement differs by "+money(last-first-comparison.net)+". Check file signs and missing rows."}</p>
       <p>{comparison.unresolved+view.ledger.unsupported} lines need review, including {view.ledger.unsupported} entries to check directly in QuickBooks. Posting dates can cross periods.</p>
+      <div className="cp-actions"><button type="button" onClick={()=>advance(2)}>Back</button>
+       <button type="button" className="cp-primary" disabled={!ties||!ready||!!duplicate} onClick={()=>save("statement")}>Save comparison in P5</button>
+      </div>
+      <small>Saving keeps open differences for review. Only QuickBooks can finish the reconciliation.</small>
       {comparison.items.slice(0,limit).map(({row,reason,list,many},i)=><details key={i}><summary>{row.date} · {row.label} · {money(row.amount)} · {reason}</summary>
        {list.map(l=><p key={l.key}>{l.date} · {l.key} · {l.label} · {money(l.amount)}</p>)}
        {many&&<small>More candidates in QuickBooks.</small>}
@@ -142,12 +186,12 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
       {comparison.extra.length>0&&<details><summary>{comparison.extra.length} entries without a unique statement match</summary>
        {comparison.extra.slice(0,limit).map(l=><p key={l.key}>{l.date} · {l.key} · {l.label} · {money(l.amount)}</p>)}</details>}
       {limit<Math.max(comparison.items.length,comparison.extra.length)&&<button onClick={()=>more(limit+30)}>See more rows</button>}
-      <button disabled={!ties||ref.trim().length<2||/(?:\d[ -]?){8}/.test(ref)} onClick={()=>save("statement")}>Save comparison in P5</button>
      </>}
-     <p>Possible matches are suggestions. Some card payments and journal entries may be missing here. Complete reconciliation in QuickBooks and keep the dated report.</p>
+     <p role="status">{busy?"Checking…":message}</p>
+     </div>
     </details>
    </fieldset>
-   <p role="status">{busy?"Checking…":message}</p>
+   <p className="cc-outside" role="status">{busy?"Checking…":message}</p>
    {b&&b.checks.length>0&&<details><summary>Statement comparisons · latest check for each period</summary>
      {b.checks.map(c=><div key={c.account+c.from+c.to+c.at}><p>{d.reconciliation?.find(a=>a.id===c.account)?.name??"Previous account"} · {c.from} to {c.to} · {c.reference}
       <small>{money(c.opening)} to {money(c.closing)} · {c.count} rows · {money(c.delta)} difference · {c.unresolved} to check as of {when(c.at)}</small></p>

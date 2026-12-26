@@ -80,6 +80,8 @@ async function soft<T>(run: () => Promise<T>, fallback: T): Promise<T> {
 
 export type DriveStatus = {
   on: boolean;
+  /** Absence of a saved account is meaningful only after a successful lookup. */
+  storageError?: boolean;
   /** How the site signs in, or null when it cannot. */
   mode: "account" | "service" | null;
   account: string | null;
@@ -95,7 +97,21 @@ async function connection(): Promise<ConnectionRow | null> {
 }
 
 export async function driveStatus(env: Env = process.env): Promise<DriveStatus> {
-  const row = clientFoldersOn(env) ? await connection().catch(() => null) : null;
+  // Read metadata only. Do not offer to replace a grant if the database or
+  // migration is unavailable, or silently fall back to a different identity.
+  let row: Pick<ConnectionRow, "account_email"> | null = null;
+  if (clientFoldersOn(env)) {
+    try {
+      row = await queryOne<Pick<ConnectionRow, "account_email">>(
+        "SELECT account_email FROM drive_connection WHERE id = 1",
+      );
+    } catch {
+      return {
+        on: true, mode: null, account: null, canConnect: false, storageError: true,
+        parentUrl: driveFolderUrl(clientsFolderId(env)),
+      };
+    }
+  }
   const mode = row ? "account" : driveServiceAccountConfigured(env) ? "service" : null;
   return {
     on: clientFoldersOn(env),

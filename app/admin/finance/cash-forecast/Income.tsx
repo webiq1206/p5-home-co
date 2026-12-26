@@ -1,4 +1,5 @@
 "use client";
+import {InfoTip} from "../../InfoTip.tsx";
 import {useEffect,useRef,useState} from "react";
 import {cents,day,money,periods,type Forecast,type Mode,type Move,type Rules,type Scenario,type TrialJob} from "./model.ts";
 import {forecastAmountBasis,incomeFor,receiptChecks} from "./income.ts";
@@ -173,7 +174,7 @@ export function Income(p:Props){
     return [j.name+(r.provisionalKeys.includes(j.key)?" · estimate to check":""),...values];
   });
   return <section className="ci-income" ref={section}>
-    <div className="cp-line"><h2>Income &amp; expenses</h2><button className="ci-screen" onClick={()=>window.print()}>Print / Save PDF</button></div>
+    <div className="cp-line"><h2>Income &amp; expenses <InfoTip term="profit and labor">Job profit plus identified P5 labor helps pay company costs. That labor is already part of client pricing. Never add a second cash receipt.</InfoTip></h2><button className="ci-screen" onClick={()=>window.print()}>Print / Save PDF</button></div>
     {controls}
     <p><b>{scenario?.name??"Operating plan"}</b> · {mode}{f.selectedDelay?" · ICCU +"+f.selectedDelay+" days":""} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
     <h3>Money in and out</h3>

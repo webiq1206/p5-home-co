@@ -472,6 +472,8 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
 }
 
 // ---------------------------------------------------------------------------
+import {InfoTip} from "./InfoTip.tsx";
+
 // Owner priorities use the same sources as their detail screens.
 function OwnerToday({p,leads,asOf}:{p:FinancePulse;leads:LeadPulse|null;asOf:number}){
  const count=p.attention.critical+p.attention.urgent;
@@ -490,12 +492,12 @@ function OwnerToday({p,leads,asOf}:{p:FinancePulse;leads:LeadPulse|null;asOf:num
  return <div className="ow-grid" data-keep>
    <LiveBooks/>
    <section className="ow-next">
-    <h2>Needs attention</h2>
+    <h2>Needs attention <InfoTip term="needs attention">Open a row to see the source. A warning may need a check even if nothing is overdue.</InfoTip></h2>
     {urgent.length?urgent.slice(0,3).map(line):<p>No urgent items in the available data.</p>}
     {urgent.length>3&&<details className="ow-rest"><summary>Show {urgent.length-3} more</summary>{urgent.slice(3).map(line)}</details>}
    </section>
    <section className="ow-cash">
-    <h2>Bank cash</h2>
+    <h2>Bank cash <InfoTip term="bank cash">This is the book balance before bills, job money and savings. Check the bank for cleared funds before spending.</InfoTip></h2>
     <b>{p.cash.hasData?money(p.cash.total):"Unavailable"}</b>
     <small>{stale?"Check sync before planning":p.cash.asOf?"Before holds · "+new Date(p.cash.asOf).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"Before holds"}</small>
     <div><Link prefetch={false} href="/admin/finance/cash-forecast">Financial dashboard</Link>
@@ -570,7 +572,7 @@ export default async function AdminDashboard() {
             <p>{watch?"Forecast needs an update.":"Forecast check pending."} <Link prefetch={false} href="/admin/finance/cash-forecast">Review balances, payments and the forecast</Link></p>}
         </section>}
         {finance&&<section className="app-card" data-keep>
-          <div className="app-row"><h2>Job margins</h2><Link href="/admin/finance/margins" prefetch={false}>All jobs, dates &amp; PDF</Link></div>
+          <div className="app-row"><h2>Job margins <InfoTip term="job margins">The share of the job price left after job costs. A missing budget can make this look too high.</InfoTip></h2><Link href="/admin/finance/margins" prefetch={false}>All jobs, dates &amp; PDF</Link></div>
           {financeOk?.projects.margins&&financeOk.projects.margins.count>0?
             <div style={{display:"flex",gap:"1rem 2rem",flexWrap:"wrap",fontVariantNumeric:"tabular-nums"}}>
               {(["profit","before"] as const).map(k=>{

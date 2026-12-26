@@ -1,3 +1,4 @@
+import {InfoTip} from "../admin/InfoTip.tsx";
 /**
  * Project list: every saved scope, searchable by client, project name or
  * address, filterable by scope and estimate status, sortable, with archived
@@ -69,7 +70,7 @@ export default async function ScopeList({ searchParams }: { searchParams: Promis
     <>
       <ScopesChrome user={user} />
       <main className="admin-main sc-main">
-        <h1 className="admin-h1">{archived ? "Archived projects" : "Projects"}</h1>
+        <h1 className="admin-h1">{archived ? "Archived projects" : "Projects"} <InfoTip term="project status">Scope status tracks the work description. Estimate status tracks the quote. Confirm the project address before editing either one.</InfoTip></h1>
 
         <NewProject />
 

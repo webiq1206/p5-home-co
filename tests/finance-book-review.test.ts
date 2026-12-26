@@ -46,7 +46,9 @@ test("financial review blocks billable, linked, credited, ambiguous and special 
     {...raw,Line:[raw.Line[0],{...raw.Line[1],Id:"4"}]},
     {...raw,Line:[raw.Line[0],{...raw.Line[1],LinkedTxn:linked}]}];
   for(const kind of ["Purchase","Bill"] as const) for(const doc of unsafe)
-    assert.ok(!reviewRows(kind,doc,accounts,jobs).some(row=>row.allowed));
+    assert.ok(!reviewRows(kind,kind==="Bill"?{...doc,Balance:doc.TotalAmt}:doc,accounts,jobs).some(row=>row.allowed));
+  for(const Balance of [undefined,0,25])
+    assert.ok(!reviewRows("Bill",{...raw,Balance},accounts,jobs).some(row=>row.allowed));
   const item=deposit.Line[0];
   for(const doc of [{...deposit,LinkedTxn:linked},{...deposit,Line:[{...item,LinkedTxn:linked}]},
     {...deposit,Line:[{...item,DepositLineDetail:{...item.DepositLineDetail,Entity:{Type:"Customer",EntityRef:{value:"20"}}}}]},
@@ -61,6 +63,7 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
   const writes:{path:string;request:string|null;payload:{Id:string;SyncToken:string;Line:Doc["Line"]}}[]=[];
   const reports:string[]=[];
   const docs=new Map<string,Doc>();
+  const additional=new Map<string,Record<string,unknown>>();
   const unexpected:string[]=[];
   let fault="";
   let onPeriodCheck:(()=>Promise<void>)|undefined;
@@ -98,6 +101,20 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
         await onPeriodCheck?.();
         return Response.json(fault==="unknown-period"?{}:fault==="missing-close"?{Preferences:{AccountingInfoPrefs:{}}}:{Preferences:{AccountingInfoPrefs:{BookCloseDate:fault==="closed"?"2030-02-03":"2029-01-01"}}});
       }
+      const other=path.match(/^\/v3\/company\/fixture\/(bill|deposit)(?:\/(\d+))?$/);
+      if(other){
+        const kind=other[1]==="bill"?"Bill":"Deposit";
+        const payload=method==="POST"?JSON.parse(String(init?.body)):null;
+        const key=kind+":"+(payload?.Id??other[2]);
+        const current=additional.get(key);
+        if(current&&method==="GET")return Response.json({[kind]:current});
+        if(current&&payload&&!other[2]){
+          writes.push({path,request:target.searchParams.get("requestid"),payload});
+          const saved={...current,SyncToken:"4",Line:structuredClone(payload.Line)};
+          additional.set(key,fault==="account-switched"?{...saved,[kind==="Bill"?"APAccountRef":"DepositToAccountRef"]:{value:"88"}}:saved);
+          return Response.json({[kind]:saved});
+        }
+      }
       const endpoint=path.match(/^\/v3\/company\/fixture\/(purchase|deposit)\/(\d+)$/);
       if(method==="GET" && endpoint) {
         if(endpoint[1]==="deposit")return Response.json({Deposit:{...deposit,LinkedTxn:linked}});
@@ -113,6 +130,9 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
         const saved:Doc={...docs.get(payload.Id)!,SyncToken:"4",Line:structuredClone(payload.Line)};
         const response=structuredClone(saved);
         if(fault==="wrong-ack-id")response.Id="999";
+        if(fault==="wrong-ack-amount")response.TotalAmt+=1;
+        if(fault==="held-during-readback")
+          await db.query("UPDATE qbo_write_intent SET status='needs_review' WHERE payload->>'Id'=$1",[payload.Id]);
         if(fault==="missing-ack")return Response.json({});
         if(fault==="older-ack")saved.SyncToken=response.SyncToken="2";
         if(fault==="invalid-ack")saved.SyncToken=response.SyncToken="bad";
@@ -154,6 +174,7 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       [deposit.Id,deposit.TxnDate,deposit.TotalAmt,JSON.stringify({...deposit,LinkedTxn:linked})]);
 
     await t.test("preview never posts, changes the journal or creates an intent",async()=>{
+      assert.deepEqual((await listReviews()).corrections,{mode:"sandbox",confirmed:0,awaiting:0,lastConfirmed:null});
       const c=await load("101");
       const row=(await listReviews()).rows.find(r=>r.id===c.id && r.line===c.line);
       assert.ok(row?.allowed);
@@ -214,6 +235,9 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       const review=await listReviews();
       assert.equal(review.rows.find(r=>r.id===c.id&&r.line===c.line)?.version,"4");
       assert.deepEqual(review.history.map(h=>h.action),["review_saved","review_requested"]);
+      assert.equal(review.corrections?.confirmed,1);
+      assert.equal(review.corrections?.awaiting,0);
+      assert.ok(review.corrections?.lastConfirmed);
       assert.ok(review.history.every(h=>h.reason===reason));
       assert.ok(!(await decideReview(1,c)).updated);
       assert.equal(writes.length,1);
@@ -221,7 +245,7 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
     });
 
     const failures=["missing","unavailable","timeout","wrong-project","wrong-category","wrong-amount","wrong-document","same-version",
-      "wrong-ack-id","missing-ack","older-ack","invalid-ack","newer-readback","class-changed","billable"];
+      "wrong-ack-id","wrong-ack-amount","missing-ack","older-ack","invalid-ack","newer-readback","class-changed","billable","held-during-readback"];
     for(const [i,name] of failures.entries())await t.test(name+" holds the write for review, never retries or replaces a verified mirror",async()=>{
       fault=name;
       const c=await confirmable(await load(String(200+i)));
@@ -231,13 +255,70 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       assert.equal(writes.length,n+1);
       const intent=await db.query("SELECT status,attempts FROM qbo_write_intent WHERE payload->>'Id'=$1",[c.id]);
       assert.deepEqual(intent.rows,[{status:"needs_review",attempts:1}]);
-      const local=await db.query("SELECT raw FROM qbo_txn WHERE qbo_id=$1 AND txn_type='Purchase'",[c.id]);
+      const local=await db.query<{raw:unknown}>("SELECT raw FROM qbo_txn WHERE qbo_id=$1 AND txn_type='Purchase'",[c.id]);
       assert.deepEqual(local.rows[0].raw,purchase(c.id));
       // Even a provider still showing the old revision cannot trigger another POST.
       docs.set(c.id,purchase(c.id));
       assert.ok(!(await decideReview(1,c)).updated);
       assert.equal(writes.length,n+1);
       assert.equal(reports.length,prior);
+    });
+    for(const kind of ["Bill","Deposit"] as const)for(const scenario of ["ok","account-switched"]){
+      await t.test(kind+" "+scenario+" checks the original, applies one change and verifies the mirrored record",async()=>{
+        fault=scenario;
+        const id=String((kind==="Bill"?310:320)+(fault==="ok"?0:1));
+        const raw=kind==="Bill"?{Id:id,SyncToken:"3",TxnDate:"2030-02-03",DueDate:"2030-02-25",
+          Balance:81.33,TotalAmt:81.33,APAccountRef:{value:"9"},VendorRef:{value:"92",name:"Bill supplier "+id},
+          Line:[line("4",30.12,"10"),line("7",51.21,"12","21")]}:{...deposit,Id:id};
+        additional.set(kind+":"+id,raw);
+        const input:Choice=kind==="Deposit"?{...choice(id),kind,job:"",standalone:true,account:"13"}:{...choice(id),kind};
+        await db.query("INSERT INTO qbo_txn(txn_type,qbo_id,txn_date,total,raw) VALUES($1,$2,$3,$4,$5::jsonb)",
+          [kind,id,raw.TxnDate,raw.TotalAmt,JSON.stringify(raw)]);
+        const n=writes.length, prior=reports.length;
+        if(kind==="Deposit"){
+          assert.ok(!(await decideReview(1,{...input,standalone:undefined})).preview);
+          assert.ok(!(await decideReview(1,{...input,job:"20"})).preview);
+        }
+        const preview=await decideReview(1,input);
+        assert.ok(preview.preview,preview.message);
+        assert.equal(writes.length,n);
+        const approved={...input,preview:preview.preview};
+        const result=await decideReview(1,approved);
+        assert.equal(!!result.updated,scenario==="ok",result.message);
+        assert.equal(writes.length,n+1);
+        assert.ok(writes[n].request);
+        const mirror=(await db.query<{raw:unknown}>("SELECT raw FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2",[kind,id])).rows[0];
+        const lines=(await db.query("SELECT account_qbo_id,customer_qbo_id FROM qbo_txn_line WHERE txn_type=$1 AND qbo_id=$2 ORDER BY line_no",[kind,id])).rows;
+        if(scenario==="ok"){
+          assert.deepEqual(mirror.raw,additional.get(kind+":"+id));
+          assert.deepEqual(lines,kind==="Bill"?[{account_qbo_id:"11",customer_qbo_id:"20"},{account_qbo_id:"12",customer_qbo_id:"21"}]:
+            [{account_qbo_id:"13",customer_qbo_id:null}]);
+          assert.equal(reports.length,prior+2);
+        }else{
+          assert.deepEqual(mirror.raw,raw);
+          assert.deepEqual(lines,[]);
+          assert.equal(reports.length,prior);
+        }
+        assert.ok(!(await decideReview(1,approved)).updated);
+        assert.equal(writes.length,n+1);
+      });
+    }
+    await t.test("only verified corrections count and sandbox results never certify a live company",async()=>{
+      fault="";
+      const evidence=(await listReviews()).corrections;
+      assert.equal(evidence?.confirmed,3);
+      assert.equal(evidence?.awaiting,failures.length+2);
+      assert.equal(evidence?.mode,"sandbox");
+      process.env.QBO_ENV="production";
+      try{
+        assert.deepEqual((await listReviews()).corrections,{mode:"production",confirmed:0,awaiting:0,lastConfirmed:null});
+      }finally{process.env.QBO_ENV="sandbox"}
+      await db.exec("UPDATE qbo_connection SET realm_id='unrelated'");
+      assert.deepEqual((await listReviews()).corrections,{mode:"sandbox",confirmed:0,awaiting:0,lastConfirmed:null});
+      await db.exec("UPDATE qbo_connection SET realm_id='fixture',refresh_expires_at=now()-interval '1 hour'");
+      assert.equal((await listReviews()).corrections,null);
+      await db.exec("UPDATE qbo_connection SET refresh_expires_at=now()+interval '3 days'");
+      assert.deepEqual((await listReviews()).corrections,evidence);
     });
     await t.test("shared costs are line-specific, reversible, and never change QuickBooks",async()=>{
       const original=writes.length;
@@ -277,7 +358,7 @@ test("isolated bookkeeping decisions use fresh snapshots, one intent and verifie
       assert.equal(unsafe[0].flag,"Choose a category");
       assert.ok(unsafe.every(r=>r.flag&&!r.shared&&!r.shareToken));
       assert.equal(writes.length,original);
-      assert.deepEqual((await db.query("SELECT raw FROM qbo_txn WHERE qbo_id='901'")).rows[0].raw,doc);
+      assert.deepEqual((await db.query<{raw:unknown}>("SELECT raw FROM qbo_txn WHERE qbo_id='901'")).rows[0].raw,doc);
     });
 
     await t.test("only active administrators can preview or post, and confirmation rechecks the period",async()=>{

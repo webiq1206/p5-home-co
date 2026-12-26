@@ -40,3 +40,18 @@
  .cp .cfo-pair{grid-template-columns:1fr}.cp .cfo-cards{gap:10px}
 }
 @media(max-width:400px){.cp .cfo-cards{grid-template-columns:1fr}.cp .cfo-cards a{display:grid;grid-template-columns:1fr auto}.cp .cfo-cards small{grid-column:span 2}}
+
+.cp .pg-metric{position:relative;display:grid;min-width:0}
+.cp .pg-metric>a>span:first-child{padding-inline-end:36px}
+.cp .pg-metric .pg-tip{position:absolute;top:0;right:-5px}
+.cp .cfo-pair .pg-metric .pg-tip{top:4px;right:2px}
+.cp .pg-metric .pg-tip:focus-visible{outline-color:currentColor}
+.cp .cc-nav{gap:4px 12px}
+.cp :is(#bank-feed,#job-coverage,#draw-payers){scroll-margin-top:7rem}
+@media(max-width:400px){
+ .cp .cfo-cards .pg-metric a{padding-inline-end:42px;grid-template-columns:minmax(0,1fr) auto}
+ .cp .cfo-cards .pg-metric a>span:first-child{padding-inline-end:0}
+}
+@media(max-width:355px){
+ .cp .cfo-cards .pg-metric a{display:flex}
+}

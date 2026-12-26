@@ -1,3 +1,4 @@
+import {InfoTip} from "../InfoTip.tsx";
 /**
  * Pricing releases. Administrators preview the P5 Cost Book, see every rate and
  * rule that would change, stage an immutable version, publish it, or restore an
@@ -20,7 +21,7 @@ export default async function PricingReleasePage() {
     <>
     <AdminChrome user={user} active="pricing" subtitle="Pricing" />
     <main className="admin-main" style={{ maxWidth: 720 }}>
-      <h1 className="app-title">Pricing</h1>
+      <h1 className="app-title">Pricing <InfoTip term="pricing releases">A preview shows the difference. Staging saves a version. Publishing makes it the price list for new estimates.</InfoTip></h1>
       <p className="app-lede">
         One cost book prices all five sites. Nothing changes until you publish here, and estimates already saved keep their prices.
       </p>

@@ -1,3 +1,4 @@
+import {InfoTip} from "../InfoTip.tsx";
 import Link from "next/link";
 import GroupTracker from "./GroupTracker.tsx";
 import "./groups.css";
@@ -56,7 +57,7 @@ function Today({m,review,minutes}:{m:GrowthMetrics;review:number|null;minutes:nu
           {m.monthByBrand.map(r=><div className="growth-line" key={r.brand}>{r.brand}<b>{r.qualified}{targets[r.brand]?" / "+targets[r.brand]:""}</b></div>)}
         </details>
       </section>
-      <section className="app-card"><h2>Capacity and pipeline</h2>
+      <section className="app-card"><h2>Capacity and pipeline <InfoTip term="pipeline">Open quotes are possible work. They do not count as cash received. Check crew availability before scheduling.</InfoTip></h2>
         <p className="app-big">{m.activeProjects===null?"Project count unavailable":m.activeProjects+(m.activeProjects===1?" active project":" active projects")}</p>
         <p>{dollars(m.openValue)} in estimated open work across {m.openValueKnown} priced {m.openValueKnown===1?"deal":"deals"}. Confirm available crew time before expanding.</p>
         <details className="growth-row"><summary>Pipeline stages</summary>
@@ -95,7 +96,7 @@ function Results({m,week,data}:{m:GrowthMetrics;week:string;data:Records}){
       </details>
     </section>
     <section className="app-card">
-      <h2>Cost and results by source</h2>
+      <h2>Cost and results by source <InfoTip term="cost by source">Compare spending and staff time with inquiries that became jobs. A submitted form alone is not a sale.</InfoTip></h2>
       <p>{data.efforts.length?dollars(cash/100)+" cash and "+dollars((total-cash)/100)+" in staff time recorded.":"No marketing costs recorded for this week."} Enter only costs actually incurred. Missing entries stay unknown.</p>
       {[...groups.entries()].sort((a,b)=>(b[1].result?.leads??0)-(a[1].result?.leads??0)).map(([key,{channel,code,result}])=>{
         const e=data.efforts.find(r=>keyOf(r.channel,r.code)===key);

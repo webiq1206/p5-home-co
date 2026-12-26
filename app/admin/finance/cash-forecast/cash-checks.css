@@ -10,3 +10,10 @@
 .cc input,.cc select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font-size:16px}
 .cc p:empty{display:none}
 .cp .cc-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;column-gap:18px}
+
+.cc .cc-step{padding:12px 0;overflow-wrap:anywhere}
+.cc .cc-step>h3{scroll-margin-top:7rem}
+.cc .cc-step [hidden]{display:none}
+.cc .cc-step small{margin:6px 0 12px}
+.cc:has(#bank-statement[open])>.cc-outside{display:none}
+.cc .cc-step .cp-actions{gap:8px}

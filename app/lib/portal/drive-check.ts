@@ -9,7 +9,6 @@ import { portalRoot } from "./files.ts";
 import { encryptSecret, decryptSecret } from "../finance/crypto.ts";
 import { query, queryOne, transaction } from "../db.ts";
 import { saveDriveConnection, clientFoldersOn } from "../scopes/drive.ts";
-import { linkEmptyProjects } from "./stage.ts";
 
 export const ownerMailbox = "hello@p5homeco.com";
 type Phase = "exchange" | "refresh" | "folder" | "storage";
@@ -54,10 +53,10 @@ export function failureCode(error: unknown, phase: Phase) {
   if (e?.status === 403) return "access";
   return phase;
 }
-export function checkParent(root: DriveFile | null) {
+export function checkParent(root: DriveFile | null, expected = portalRoot) {
   if (
     !root ||
-    root.id !== portalRoot ||
+    root.id !== expected ||
     root.trashed ||
     root.mimeType !== DRIVE_FOLDER_MIME
   )
@@ -136,12 +135,9 @@ export async function reviewGrant(
     }
     return result;
   }
-  try {
-    const { skipped } = await linkEmptyProjects(actor);
-    return skipped ? "review-folders" : "connected";
-  } catch {
-    return "review-folders";
-  }
+  // Signing in authorizes the connection, not edits to Drive. Admins can
+  // still choose "Link matching folders" in Portal access after review.
+  return "connected";
 }
 
 // Only retry the still-valid, encrypted approval for a temporary setup failure.

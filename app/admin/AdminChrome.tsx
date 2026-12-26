@@ -12,6 +12,7 @@
 
 import Link from "next/link";
 import StaffFind from "./StaffFind.tsx";
+import {StaffHelp} from "./Walkthrough.tsx";
 
 import type { SessionUser } from "../lib/auth.ts";
 
@@ -55,6 +56,7 @@ export default function AdminChrome({
           <span className="admin-brand-text"><span className="sr-only">P5 </span><small>{subtitle ?? "Operations"}</small></span>
         </Link>
         <div className="admin-bar-right">
+          <StaffHelp section={active} admin={user.role==="administrator"} finance={finance} viewer={user.id}/>
           <StaffFind finance={finance} admin={user.role==="administrator"}/>
           <span className="admin-who">
             {user.fullName} · {user.role.replace(/_/g, " ")}
