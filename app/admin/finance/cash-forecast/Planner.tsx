@@ -565,7 +565,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <details id="expenses"><summary>Expenses and owner pay</summary><ExpensePlanner key={current} {...options}/>
    <button onClick={()=>openSection("Costs")}>Review budget and other costs</button></details>
  <details id="reserves"><summary>Reserve plan</summary>
-   <ReservePlanner key={current} view={view} book={book} scenario={scenario} apply={apply} update={update}/>
+   <ReservePlanner returnToForm={()=>navigate("reserves")} key={current} view={view} book={book} scenario={scenario} apply={apply} update={update}/>
    <button onClick={()=>openSection("Plans")}>Plan settings</button></details>
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||construction||changes||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>

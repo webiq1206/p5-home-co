@@ -3,9 +3,9 @@ import {money,type Book,type Scenario} from "./model.ts";
 import type {MapView,ReservePlan} from "./map-reserves.ts";
 import {readMoney} from "./statement.ts";
 
-type Props={view:MapView;book:Book;scenario?:Scenario;apply:(b:Book)=>void;update:(s:Partial<Scenario>)=>void};
+type Props={returnToForm:()=>void;view:MapView;book:Book;scenario?:Scenario;apply:(b:Book)=>void;update:(s:Partial<Scenario>)=>void};
 const dollars=(v?:number)=>v==null?"":(v/100).toFixed(2);
-export default function ReservePlanner({view,book,scenario,apply,update}:Props){
+export default function ReservePlanner({view,book,scenario,apply,update,returnToForm}:Props){
   const {policy:p,days}=view;
   const due=days.filter(v=>v.due);
   const [start,select]=useState(due[0].date);
@@ -27,7 +27,7 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
   const at=(date:string)=>{select(date);until(date);choose(date.slice(0,4));error("")};
   return <section className="mp-reserves">
     <div className="mp-options-row">{["Transfers","Settings","Schedule"].map(v=><button key={v} aria-pressed={viewMode===v} onClick={()=>{show(v);error("")}}>{v}</button>)}</div>
-    {err&&<p role="alert">{err}</p>}
+    {err&&viewMode==="Settings"&&<p role="alert">{err}</p>}
     <div hidden={viewMode!=="Settings"}>
     <form key={JSON.stringify(p)} onSubmit={e=>{
       e.preventDefault();
@@ -49,7 +49,7 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
       e.preventDefault();
       const form=new FormData(e.currentTarget);
       const entries=["tax","operating"].map(key=>{const str=String(form.get(key)).trim();return str?readMoney(str):undefined});
-      if(entries.some(n=>n===null||n!==undefined&&(n<0||n>1e11)))return error("Use a positive limit, 0 to pause or leave blank for Auto.");
+      if(entries.some(n=>n===null||n!==undefined&&(n<0||n>1e11)))return error("Enter $0 to $1 billion, or clear.");
       // Normalize overrides per transfer day. Splitting a range keeps earlier
       // dates unchanged and allows a later return to Auto.
       const caps=p.caps.filter(c=>c.end<days[0].date||c.date>days.at(-1)!.date);
@@ -60,7 +60,7 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
       }
       change({...p,caps});
     }}>
-    <small>Blank for Auto. Use 0 to pause.</small>
+    {err?<small role="alert">{err}</small>:<small>Blank for Auto. Use 0 to pause.</small>}
     <div className="mp-fields">
       <label>From<select value={start} onChange={e=>at(e.target.value)}>{due.map(v=><option key={v.date}>{v.date}</option>)}</select></label>
       <label>Through<select value={end} onChange={e=>until(e.target.value)}>{due.filter(v=>v.date>=start).map(v=><option key={v.date}>{v.date}</option>)}</select></label>
@@ -74,7 +74,7 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
     <details><summary>How transfers work</summary><p>Test transfers after bills with {p.lookAhead} days of coverage. Cash between P5 accounts stays in the bank. Pausing a transfer never changes tax due.</p></details>
     {viewMode==="Schedule"&&<>
     <div className="cp-actions">{view.years.map(y=><button key={y.start} aria-pressed={year===y.start.slice(0,4)} onClick={()=>choose(y.start.slice(0,4))}>{y.start.slice(0,4)}</button>)}</div>
-    {due.filter(v=>v.date.startsWith(year)).map(v=><button key={v.date} className="mp-limit" onClick={()=>{at(v.date);show("Transfers");document.getElementById("reserves")?.scrollIntoView({block:"start"})}}>
+    {due.filter(v=>v.date.startsWith(year)).map(v=><button key={v.date} className="mp-limit" onClick={()=>{at(v.date);show("Transfers");returnToForm()}}>
       <b>{v.date}</b><span>Tax {money(v.toTax)}<small>Still needed {money(v.taxGap)}</small></span>
       <span>Operating {money(v.toOperating)}<small>Still needed {money(v.opGap)}</small></span>
       <span>{!v.covered?"Check coverage":v.short?"Below minimum":v.cap.tax===0&&v.cap.operating===0?"Paused":v.cap.tax!==undefined||v.cap.operating!==undefined?"Limited":"Auto"}</span>

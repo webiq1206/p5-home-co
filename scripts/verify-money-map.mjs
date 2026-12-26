@@ -74,6 +74,15 @@ try{
   await p.locator("#mp-options").getByRole("button",{name:"Reserve plan",exact:true}).click();
   await p.locator("#reserves[open]").waitFor();
   await capture("reserves");
+  const reserves=p.locator("#reserves");
+  await reserves.getByRole("button",{name:"Schedule",exact:true}).click();
+  await reserves.locator(".mp-limit").nth(1).click();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  assert.equal(await reserves.locator("select").filter({has:p.locator("option", {hasText:"2031-01-15"})}).first().inputValue(),"2031-01-15");
+  if(width===320){
+    const submit=await reserves.getByRole("button",{name:"Preview transfers"}).boundingBox();
+    assert.ok(submit.y>=0&&submit.y+submit.height<=height-64,"Transfer action must fit above the phone navigation");
+  }
   await p.locator('[name="tax"]').fill("0");
   await p.locator('[name="operating"]').fill("0");
   await p.getByRole("button",{name:"Preview transfers"}).click();
