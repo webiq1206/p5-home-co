@@ -1,4 +1,5 @@
 import {startingValues,startingPlan} from "./starting-plan.ts";
+import {validOrigin} from "./scenario-origin.ts";
 import {stages} from "./projects.ts";
 import {budgetKinds,validPayday,type OperatingBudget} from "./cost-rules.ts";
 import {z} from "zod";
@@ -16,7 +17,17 @@ const entry=z.strictObject({id,principalOnly:z.boolean().optional(),label:name,d
 const trialJob=z.strictObject({id,name,start:date,finish:date,collect:date,
   revenue:cash.positive(),cost:cash,office:cash
 }).refine(j=>j.finish>=j.start && j.office<=j.cost && Date.parse(j.finish)-Date.parse(j.start)<=731*86400000);
-const scenario=z.strictObject({id,name,
+const marker=z.string().regex(/^[0-9a-f]{16}$/);
+const originalTotals=z.strictObject({
+  incoming:z.number().int().nonnegative(),outgoing:z.number().int().nonnegative(),closing:z.number().int(),
+  low:z.number().int(),lowDate:date,zero:z.union([date,z.literal("")]),breach:z.union([date,z.literal("")]),
+  timing:marker,schedule:marker
+});
+const origin=z.strictObject({
+  start:date,end:date,sync:z.iso.datetime(),opening:z.number().int(),provisional:z.boolean(),
+  when:z.enum(["First save","Later comparison"]),operating:originalTotals,alternative:originalTotals
+}).refine(validOrigin);
+const scenario=z.strictObject({id,name,origin:origin.optional(),
   overrun:pct.optional(),
   excludeKinds:z.array(z.string().trim().min(1).max(80)).max(80).optional(),
   dates:z.array(z.strictObject({job:project.positive(),start:date,finish:date}).refine(v=>v.finish>=v.start)).max(250).optional(),
@@ -40,6 +51,7 @@ export function configuredBudget(value:string|undefined):OperatingBudget|undefin
 }
 const signed=z.number().int().min(-100_000_000_000).max(100_000_000_000);
 export const schema=z.strictObject({
+  taxLinks:z.array(z.strictObject({id:z.string().min(1).max(250),label:name,date,amount:cash.positive(),hold:cash.positive(),proof:z.string().trim().min(2).max(180)})).max(100).refine(rows=>new Set(rows.map(r=>r.id)).size===rows.length).optional(),
   funds:z.array(z.strictObject({id:z.string().min(1).max(250),job:project,amount:cash.positive(),label:z.string().max(500),
     payer:z.enum(["ICCU","Client","Other"]),lead:timing.optional()})).max(600).optional(),
   verified:z.array(z.strictObject({id:name,asOf:date,balance:signed,external:signed,add:cash,subtract:cash,proof:z.string().trim().min(2).max(180)})).max(200).optional(),
@@ -47,7 +59,7 @@ export const schema=z.strictObject({
   budget:budgetSchema.optional(),
   decisions:z.array(z.strictObject({id:project.positive(),stage:z.enum(stages),basis:z.string().min(1).max(180)})).max(500).optional(),base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
   const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
-  if (b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
+  if (b.base.origin || b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;
   if(all.some(s=>new Set([...s.cancel,...s.include??[]]).size!==s.cancel.length+(s.include?.length??0)))return false;
   if (all.some(s=>new Set(s.dates?.map(d=>d.job)).size!==(s.dates?.length??0))) return false;
   if (b.base.overrun || b.base.excludeKinds?.length) return false;

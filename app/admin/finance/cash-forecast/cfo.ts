@@ -86,8 +86,8 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
  const unmatched=Math.max(0,d.held-mapped);
  let debt=0;
  const daily:PositionDay[]=check.daily.map(({date,held,closingHeld},i)=>{
-  const pt=f.days[i],tax=d.tax+(extra.get(date.slice(0,7))??0);
-  const goal=Math.max(0,(pt.goal??f.floor)-d.tax);
+  const pt=f.days[i],unpaidTax=d.tax-(pt.taxUsed??0),tax=unpaidTax+(extra.get(date.slice(0,7))??0);
+  const goal=Math.max(0,(pt.goal??f.floor)-unpaidTax);
   const priorDebt=Math.max(0,debt+sum(pt.items.filter(m=>m.kind==="Debt service"&&m.principalOnly&&!m.job&&m.amount<0)));
   // Unlinked debt service may include unrelated payments or interest.
   // Only explicitly identified financing returns can release principal.
@@ -145,7 +145,8 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
   issues.add("Verify payment dates, funding conditions and missing job costs.");
  if(!earnings.earningsComplete||earnings.issues.length)issues.add("Some earnings or job budgets still need review.");
  if(f.events.some(m=>m.kind==="Financing"&&m.amount>0))issues.add("Verify loan principal, repayment dates and interest. Borrowing is excluded from savings.");
- if(f.events.some(m=>m.kind==="Tax"&&m.amount<0))issues.add("Check whether scheduled tax payments use the existing provision. No release is assumed.");
+ if(-sum(f.events.filter(m=>m.kind==="Tax"&&m.amount<0))>(f.days.at(-1)?.taxUsed??0))
+    issues.add("Some tax payments are separate from the opening tax hold. Review them in Check the numbers.");
  if((delay.moves.length||f.jobs.some(j=>j.progressBasis==="bank"&&f.selected.has(j.id)))&&delay.warnings.length)
   for(const w of delay.warnings)issues.add(w);
  if(expected.check.caveat||late.check.caveat)issues.add("Verify the job money set aside and when it may be used.");

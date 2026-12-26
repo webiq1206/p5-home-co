@@ -84,3 +84,37 @@ test("include the last day of a 13-week pay review across a short February",()=>
  assert.equal(r.paydays.at(-1)?.tight.date,deadline);
  assert.ok(r.paydays.at(-1)!.tight.ownRoom<0);
 });
+test("a confirmed tax link pays from the original provision once without reducing savings or company expenses twice",()=>{
+ const snap={...d,tax:12000,reserve:15000};
+ const b=defaults();
+ const entry={id:"tax-1",job:0,kind:"Tax" as const,amount:-4000,estimated:false,included:false,repeat:"Once" as const,date:day(start,5),label:"Quarterly tax",end:""};
+ b.base.entries=[entry];
+ const prior=plan(snap,b,"Expected");
+ assert.equal(prior.plannedHolds,4000);
+ const link={id:entry.id,label:entry.label,date:entry.date,amount:4000,hold:12000,proof:"Reviewed estimated payment"};
+ b.taxLinks=[link];
+ const f=plan(snap,b,"Expected");
+ assert.equal(f.plannedHolds,0);
+ assert.equal(f.free,prior.free+4000);
+ assert.equal(prior.cash,f.cash);
+ assert.equal(f.days[5].outgoing,4000);
+ assert.equal(f.days[4].goal,27000);
+ assert.equal(f.days[5].goal,23000);
+ const r=decisions(snap,f,b,"Expected",undefined,false);
+ assert.equal(r.expected.daily[4].tax,12000);
+ assert.equal(r.expected.daily[5].tax,8000);
+ assert.equal(r.expected.daily[5].goal,15000);
+ assert.equal(r.expected.daily[4].ownRoom,r.expected.daily[5].ownRoom);
+ assert.equal(r.expected.daily[5].bank,196000);
+ assert.equal(r.late.daily[5].tax,8000);
+ assert.equal(r.earnings.net,0);
+ for(const mismatch of [{amount:3900},{date:start},{label:"Another tax"},{hold:11000},{proof:""}]){
+  const changed=plan(snap,{...b,taxLinks:[{...link,...mismatch}]},"Expected");
+  assert.equal(changed.plannedHolds,4000);
+  assert.equal(changed.days[5].goal,27000);
+  assert.ok(changed.errors.some(e=>e.includes("tax payment")));
+ }
+ const overflow=plan(snap,{...b,base:{...b.base,entries:[entry,{...entry,id:"tax-2",amount:-9000}]},taxLinks:[link,{...link,id:"tax-2",amount:9000}]},"Expected");
+ assert.equal(overflow.days[5].goal,27000);
+ assert.ok(overflow.errors.some(e=>e.includes("exceed")));
+});

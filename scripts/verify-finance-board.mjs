@@ -37,6 +37,10 @@ try {
   const delay=p.getByRole("button",{name:"ICCU 30 days late"});
   await delay.click();
   assert.equal(await delay.getAttribute("aria-pressed"),"true");
+  await p.locator("#cfo-bank-risk > summary").click();
+  assert.match(await p.locator("#cfo-bank-risk").innerText(),/Sample bill/);
+  assert.match(await p.locator("#cfo-bank-risk").innerText(),/before deposits/);
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   await p.locator("#cfo-months > summary").click();
   await p.locator(".cfo-line > summary").first().click();
   assert.match(await p.locator("#cfo-months").innerText(),/Sample bill/);
