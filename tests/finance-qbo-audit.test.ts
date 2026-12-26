@@ -430,9 +430,9 @@ test("paid and open bills split across jobs clear only with a complete line tie-
   }
 });
 
-test("Today has a separate administrator-only refresh and an informational count", () => {
+test("Finance alerts have a separate administrator-only refresh and an informational count", () => {
   const read = (name:string) => readFileSync(new URL("../app/admin/finance/" + name, import.meta.url), "utf8");
-  const page = read("page.tsx");
+  const page = read("alerts/page.tsx");
   const body = read("actions.ts").split("export async function refreshFinanceAlerts()")[1].split("export async function")[0];
   assert.match(page, /counts\.info/);
   assert.match(page, /Save note in P5/);

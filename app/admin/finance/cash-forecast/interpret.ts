@@ -1,7 +1,7 @@
 "use server";
 import {getSessionUser} from "../../../lib/auth.ts";
 import {authorized} from "./store.ts";
-import {intents,type Intent,type Interpretation} from "./questions.ts";
+import {intentKeywords,intents,type Intent,type Interpretation} from "./questions.ts";
 
 // Intent only. No tools, payment actions, balances, ledger rows or job lists.
 const recent=new Map<number,number[]>();
@@ -15,7 +15,8 @@ export async function interpretQuestion(question:string,prior?:Intent):Promise<I
  try{
   const {connections}=await import("../../../lib/scopes/ai.ts");
   const connection=connections()[0];
-  const input=question.replace(/\S+@\S+/g,"[email]").replace(/[\d$,./%]+/g,"#");
+  const input=intentKeywords(question);
+  if(!input)return null;
   const response=await fetch(connection.endpoint+"/responses",{
    method:"POST",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(12000),
    headers:{"Content-Type":"application/json",Authorization:"Bearer "+connection.key},

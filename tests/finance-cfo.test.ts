@@ -22,7 +22,7 @@ test("avoid any spending assurance with an empty schedule, missing updates or un
  const test=read({held:20000,jobs:[{...job,advanceBalance:5000}]});
  assert.equal(test.expected.unmatched,15000);
  assert.equal(test.expected.yearEnd.left,180000);
- assert.equal(test.expected.monthly.length,15);
+ assert.equal(test.expected.monthly.length,36);
 });
 test("use only identified principal to reduce the financing hold, once, on the date paid",()=>{
  const receipt=move("Financing",10000),principal={...move("Debt service",-7000,4),principalOnly:true};
@@ -49,7 +49,7 @@ test("the CFO, cash and owner capacity all use one scheduled ledger",()=>{
  assert.equal(test.expected.firstBank,undefined);
  assert.equal(test.expected.yearEnd.left,285000);
  assert.equal(test.expected.monthly.reduce((a,v)=>a+v.inflow-v.outflow,0),90000);
- assert.equal(test.risk,test.expected.throughQuarter);
+ assert.equal(test.risk,test.expected.throughPlan);
  assert.equal(test.drawChecks[0].date,start);
  assert.ok(!("late" in test)&&!("delay" in test));
  assert.ok(!test.issues.some(t=>/delay|later than|ICCU/i.test(t)));
@@ -181,4 +181,31 @@ test("a second customer's advance cannot consume the first customer's hold in an
  assert.equal(canceled.customerFunds.opening,19000);
  assert.equal(canceled.customerFunds.unmatched,19000);
  assert.equal(decisions(snap,canceled,book,"Expected",undefined,false).expected.daily[3].jobMoney,19000);
+});
+test("a partial month stays separate from 36 complete months and the last payroll window has 91 days",()=>{
+ const today="2031-01-17",end="2034-01-31";
+ const due=day(end,90);
+ const snap={...d,today,moves:[
+   {...move("Subscription",-120),repeat:"1st & 15th" as const},
+   {...move("Owner pay",-2000),date:end},
+   {...move("Bill",-300000),date:due},
+   {...move("Bill",-500000),date:day(due,1)}
+ ]};
+ const f=plan(snap,book,"Expected");
+ const r=decisions(snap,f,book,"Expected",undefined,false);
+ assert.equal(f.end,end);
+ assert.equal(f.events.filter(m=>m.kind==="Subscription").length,72);
+ assert.deepEqual(f.events.filter(m=>m.kind==="Subscription").slice(-2).map(m=>m.date),["2034-01-01","2034-01-15"]);
+ assert.equal(r.expected.monthly.length,37);
+ assert.equal(r.expected.monthly[0].date,"2031-01-31");
+ assert.equal(r.expected.monthly[13].date,"2032-02-29");
+ assert.equal(r.expected.daily.length,f.days.length);
+ assert.equal(r.expected.coverage.length,f.days.length+365);
+ assert.equal(r.expected.coverage.at(-1)?.date,day(end,365));
+ assert.equal(r.expected.end.bank,d.bank-72*120-2000);
+ assert.equal(r.expected.end.bank,f.cash);
+ assert.equal(r.paydays.at(-1)?.tight.date,due);
+ assert.ok(r.paydays.at(-1)!.tight.bank<0);
+ assert.equal(r.expected.daily.find(x=>x.date===due),undefined);
+ assert.equal(r.issues.some(x=>x.includes("extended cash check")),false);
 });

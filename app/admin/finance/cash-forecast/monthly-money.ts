@@ -2,7 +2,7 @@ import {day,sum,type Forecast,type Snapshot,type Move} from "./model.ts";
 import type {DecisionReport} from "./cfo.ts";
 import {costName} from "./cost-rules.ts";
 
-const titles={
+export const titles={
  jobs:"Project costs",owners:"Owner pay",staff:"Employee pay",paytax:"Payroll taxes & benefits",
  ads:"Marketing",vehicles:"Fuel & vehicle costs",loans:"Loan & vehicle payments",
  insurance:"Insurance",accounting:"Bookkeeping & accounting",tools:"Subscriptions",

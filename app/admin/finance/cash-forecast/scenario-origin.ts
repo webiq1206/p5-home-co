@@ -1,10 +1,11 @@
-import {day, periodEnd, plan, type Book, type Forecast, type Scenario, type Snapshot} from "./model.ts";
+import {day, month, periodEnd, plan, type Book, type Forecast, type Scenario, type Snapshot} from "./model.ts";
 
 // Older plans saved a named lender timing test alongside ordinary what-ifs.
 // Keep the whole book in storage, including original comparisons and edits.
 // Filter only the picker and comparison lists, never the operating schedule.
 export function visibleScenarios(cases:Scenario[]):Scenario[] {
-    return cases.filter(({name})=>{
+    return cases.filter(({name,changes})=>{
+        if(changes.some(c=>c.date&&!c.skip))return true;
         if(!/\b(?:ICCU|Idaho Central Credit Union)\b/i.test(name))return true;
         const offset=/\+\s*(?:30|60|90)(?:d(?:ays?)?)?\b/i.test(name);
         const duration=/\b(?:30|60|90)\s*-?\s*d(?:ays?)?\b/i.test(name);
@@ -47,7 +48,7 @@ export function originalTotals(f:Forecast):OriginalTotals{
     };
 }
 export function validOrigin(o:ScenarioOrigin){
-    if(!Number.isFinite(Date.parse(o.start+"T00:00:00Z"))||o.end!==periodEnd(o.start)||!Number.isSafeInteger(o.opening))return false;
+    if(!Number.isFinite(Date.parse(o.start+"T00:00:00Z"))||(o.end!==periodEnd(o.start)&&o.end!==day(month(o.start,24),-1))||!Number.isSafeInteger(o.opening))return false;
     const inRange=(date:string)=>date>=o.start&&date<=o.end;
     return [o.operating,o.alternative].every(r=>
         [r.incoming,r.outgoing,r.closing,r.low].every(Number.isSafeInteger)&&

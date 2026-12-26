@@ -1,4 +1,5 @@
-import {day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
+import {plan,day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
+import {distribute,settings} from "./map-reserves.ts";
 import {incomeFor} from "./income.ts";
 import {reserveCheck} from "./reserve-check.ts";
 import {reconciliations,renewals} from "./controls.ts";
@@ -65,14 +66,15 @@ function provisions(f:Forecast,d:Snapshot,b:Book,mode:Mode,s:Scenario|undefined,
  return {byMonth,known};
 }
 export type PositionDay={
+ releasedTax?:number;
  date:string;inflow:number;outflow:number;pay:number;bank:number;bankLow:number;
  jobMoney:number;tax:number;debt:number;goal:number;left:number;low:number;room:number;ownRoom:number;
 };
-function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
- const check=reserveCheck(f,undefined,end);
+function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,visibleEnd:string){
+ const check=reserveCheck(f,undefined,f.end);
  const {jobHolds,mapped,unmatched}=f.customerFunds;
  let debt=0;
- const daily:PositionDay[]=check.daily.map(({date,held,closingHeld},i)=>{
+ const coverage:PositionDay[]=check.daily.map(({date,held,closingHeld},i)=>{
   const pt=f.days[i],unpaidTax=d.tax-(pt.taxUsed??0),tax=unpaidTax+(extra.get(date.slice(0,7))??0);
   const goal=Math.max(0,(pt.goal??f.floor)-unpaidTax);
   const priorDebt=Math.max(0,debt+sum(pt.items.filter(m=>m.kind==="Debt service"&&m.principalOnly&&!m.job&&m.amount<0)));
@@ -83,10 +85,11 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
   const low=pt.low-held-tax;
   const close=pt.cash-jobMoney-tax;
   const pay=-sum(pt.items.filter(m=>m.kind==="Owner pay"&&m.amount<0&&!m.job))||0;
-  return {date,inflow:pt.incoming,outflow:pt.outgoing,pay,bank:pt.cash,bankLow:pt.low,
+  return {date,...(pt.taxUsed?{releasedTax:pt.taxUsed}:{}),inflow:pt.incoming,outflow:pt.outgoing,pay,bank:pt.cash,bankLow:pt.low,
    jobMoney,tax,debt,goal,left:close-debt,low:Math.min(low,close),
    room:Math.min(low,close)-goal,ownRoom:Math.min(low-priorDebt,close-debt)-goal};
  });
+ const daily=coverage.filter(p=>p.date<=visibleEnd);
  const year=daily.filter(r=>r.date<month(f.start,12));
  const worst=(rows:PositionDay[],k:"room"|"low"|"bankLow"|"ownRoom")=>rows.reduce((a,z)=>a[k]<=z[k]?a:z);
  const monthly:PositionDay[]=[];
@@ -96,22 +99,28 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
   else monthly[monthly.length-1]={...r,inflow:m.inflow+r.inflow,outflow:m.outflow+r.outflow,pay:m.pay+r.pay,
    low:Math.min(m.low,r.low),room:Math.min(m.room,r.room),ownRoom:Math.min(m.ownRoom,r.ownRoom),bankLow:Math.min(m.bankLow,r.bankLow)};
  }
- return {daily,monthly,unmatched,jobHolds,mapped,check,yearEnd:year.at(-1)!,end:daily.at(-1)!,
+ return {coverage,daily,monthly,unmatched,jobHolds,mapped,check,yearEnd:year.at(-1)!,end:daily.at(-1)!,
    first:year.find(t=>t.low<0),firstBank:year.find(t=>t.bankLow<0),firstGoal:year.find(t=>t.ownRoom<0),
-   least:worst(year,"low"),bankLow:worst(year,"bankLow"),gap:worst(year,"ownRoom"),throughQuarter:worst(daily,"ownRoom")};
+   least:worst(year,"low"),bankLow:worst(year,"bankLow"),gap:worst(year,"ownRoom"),throughPlan:worst(daily,"ownRoom")};
 }
 
 export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|undefined,review:boolean){
  const through=day(month(f.start,12),-1);
- // A three-month span can be shorter than 90 days. Include the entire
- // 13-week test even if the last payday is the final day of year one.
- const quarter=day(month(f.start,15),-1);
- const end=quarter<day(through,90)?day(through,90):quarter;
+ // Calculate hidden coverage with exactly the same schedule rules. This keeps
+ // the final 91-day payroll test and up to a year of reserve look-ahead intact,
+ // without adding a 37th full month to the map, cash totals or exports.
+ s=f.scenario??s;
+ const extended=plan(d,b,mode,s,365);
  const earnings=incomeFor(f,s,f.start,through,mode,b.rules);
- const {known,byMonth}=provisions(f,d,b,mode,s,end);
- const expected=evaluate(f,d,byMonth,end);
+ const {known,byMonth}=provisions(extended,d,b,mode,s,extended.end);
+ const expected=evaluate(extended,d,byMonth,f.end);
  const drawChecks=scheduledDrawChecks(f,b);
  const issues=new Set<string>();
+ if(expected.daily.length!==f.days.length||expected.coverage.length!==f.days.length+365||
+    f.days.some((p,i)=>{const x=expected.daily[i];return !x||p.date!==x.date||p.cash!==x.bank||p.low!==x.bankLow||
+        p.incoming!==x.inflow||p.outgoing!==x.outflow||p.cash!==p.opening+p.incoming-p.outgoing||
+        p.opening!==(i?f.days[i-1].cash:d.bank)||sum(p.items)!==p.incoming-p.outgoing}))
+    issues.add("The daily plan and extended cash check do not reconcile. Review the payment schedule.");
  const accounts=reconciliations(d,b);
  if(accounts.some(a=>a.reason)||!accounts.length)issues.add("Compare bank and card balances with today’s records. Explain any difference.");
  if(renewals(d,b).length)issues.add("Review possible recurring costs in What if.");
@@ -135,23 +144,30 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
    issues.add("Switch back to the operating plan before making spending decisions.");
  if(d.ownerDraw?.remaining)issues.add("Match the owner draws already issued. Do not pay them again.");
  if(review||d.warnings.length)issues.add("Review the open checks before spending extra.");
- const risk=expected.throughQuarter;
- const safe=issues.size?0:Math.max(0,Math.min(f.free,f.safe,risk.ownRoom));
+ const risk=expected.throughPlan;
+ // Check both funded savings and the operating-account minimum on each
+ // day, including every paycheck's full look-ahead. Do not count an unfunded
+ // goal as a cash transfer. Retain the separate full commitment test.
+ const policy=settings(b,s);
+ const points=distribute(d,extended.days,expected.coverage,policy);
+ const safe=issues.size?0:Math.max(0,Math.min(f.free,f.safe,risk.ownRoom,...points.slice(0,f.days.length).map(p=>p.usable)));
  const gross=parameters.gross;
  const netRate=gross>0&&gross<=100&&known?gross/100*(1-d.taxBasis!.rate):0;
  const gap=Math.max(0,-risk.ownRoom);
  const sales=netRate>0?Math.ceil(gap/netRate-1e-7):null;
  const paydays=expected.daily.flatMap((r,i)=>{
-  if(!r.pay||r.date>through)return [];
-  const window=expected.daily.slice(i,i+91);
-  const tight=window.reduce((u,v)=>u.ownRoom<=v.ownRoom?u:v);
+  if(!r.pay)return [];
+  const window=expected.coverage.slice(i,i+91);
+  const lowIndex=window.reduce((index,_p,k)=>points[i+k].usable<points[index].usable?i+k:index,i);
+  const tight=expected.coverage[lowIndex];
+  const room=points[lowIndex].usable;
   // Reducing pay can increase projected taxable earnings. Gross up the
   // shortfall so an apparent saving does not consume the extra tax hold.
   const rate=known?d.taxBasis!.rate:1;
-  const cut=tight.ownRoom>=0?0:rate===1?r.pay:Math.min(r.pay,Math.ceil(-tight.ownRoom/(1-rate)));
-  const before=expected.daily.slice(0,i).filter(m=>m.date.slice(0,7)===r.date.slice(0,7));
-  const capacity=before.some(m=>m.ownRoom<Math.ceil(cut*rate))?null:r.pay-cut;
-  return [{date:r.date,pay:r.pay,tight,capacity:issues.size||window.length<91?null:capacity}];
+  const cut=room>=0?0:rate===1?r.pay:Math.min(r.pay,Math.ceil(-room/(1-rate)));
+  const before=points.slice(0,i).filter(m=>m.date.slice(0,7)===r.date.slice(0,7));
+  const capacity=before.some(m=>m.usable<Math.ceil(cut*rate))?null:r.pay-cut;
+  return [{date:r.date,pay:r.pay,tight,room,capacity:issues.size||window.length<91?null:capacity}];
  });
  const dated=f.events.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)).sort((a,z)=>a.date.localeCompare(z.date)||a.amount-z.amount);
  return {expected,drawChecks,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated};

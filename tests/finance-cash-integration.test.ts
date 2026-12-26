@@ -6,7 +6,7 @@ import { readSources } from "../app/admin/finance/cash-forecast/sources.ts";
 import { readPlan, commitPlan, authorized } from "../app/admin/finance/cash-forecast/store.ts";
 import { prepareOrigins } from "../app/admin/finance/cash-forecast/scenario-origin.ts";
 import { committedView } from "../app/admin/finance/cash-forecast/cfo.ts";
-import { blank, defaults, plan, sum } from "../app/admin/finance/cash-forecast/model.ts";
+import { blank, defaults, day, plan, sum } from "../app/admin/finance/cash-forecast/model.ts";
 import { loadCompany } from "../app/lib/finance/dashboard.ts";
 import { loadFinanceSettings } from "../app/lib/finance/settings.ts";
 test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited plan", async t => {
@@ -53,7 +53,7 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         const base = plan(data, defaults(), "Expected");
         assert.equal(sum(base.events.filter(e => e.job === 1 && e.amount > 0)), 750000);
         assert.equal(sum(base.events.filter(e => e.job === 1 && e.amount < 0)), -660000);
-        assert.equal(base.events.filter(e => e.kind === "Subscription").length, 24);
+        assert.equal(base.events.filter(e => e.kind === "Subscription").length, 36 + Number(!data.today.endsWith("-01") && day(data.today,2).slice(0,7)===data.today.slice(0,7)));
         assert.equal(base.events.filter(e => e.kind === "Transfer" || e.kind === "Payment" || e.kind === "Purchase").length, 0);
         assert.equal(sum(base.events.filter(e => e.kind === "Card payment")), -20000);
         // Refresh only the mirror. Check that a card credit keeps its sign, an
@@ -109,7 +109,7 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         await db.query("INSERT INTO qbo_report(report_key,raw) VALUES ('cash-recurring:test',$1::jsonb)",[JSON.stringify(report)]);
         const updated=await readSources(), rolled=plan(updated,defaults(),"Expected");
         assert.ok(updated.recurringSync);
-        assert.equal(rolled.events.filter(m=>m.kind==="Advertising").length,24);
+        assert.equal(rolled.events.filter(m=>m.kind==="Advertising").length,36+Number(!updated.today.endsWith("-01")));
         assert.equal(rolled.events.find(m=>m.kind==="Bill")?.date,data.today);
         assert.equal(sum(rolled.events.filter(m=>m.kind==="Purchase order")),-110000);
         assert.equal(sum(rolled.events.filter(m=>m.job===1 && m.amount<0)),-660000);

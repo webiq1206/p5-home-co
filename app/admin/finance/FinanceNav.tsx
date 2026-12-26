@@ -22,7 +22,8 @@ export const SECTIONS: Section[] = [
     label: "Today",
     blurb: "What needs you, and this morning's snapshot",
     items: [
-      { href: "/admin/finance", label: "Needs your attention" },
+      { href: "/admin/finance", label: "Money Map" },
+      { href: "/admin/finance/alerts", label: "Needs your attention" },
       { href: "/admin/finance/position", label: "Where we stand" },
       { href: "/admin/finance/daily-report", label: "Daily snapshot" },
       { href: "/admin/finance/data-quality", label: "QuickBooks check" },
@@ -33,7 +34,7 @@ export const SECTIONS: Section[] = [
     label: "Money",
     blurb: "What is safe to pay, and what is coming",
     items: [
-      { href: "/admin/finance/cash-forecast", label: "CFO and cash forecast" },
+      { href: "/admin/finance/cash-forecast", label: "Money Map and CFO" },
       { href: "/admin/finance/money-run", label: "Weekly payments" },
       { href: "/admin/finance/customers", label: "Client invoices" },
       { href: "/admin/finance/bills", label: "Bills to pay" },

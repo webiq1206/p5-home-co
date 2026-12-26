@@ -43,7 +43,7 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  },[]);
  const valid=[kinds.some(k=>k===e.kind),!!e.label.trim(),/^\d+(\.\d{1,2})?$/.test(amount)&&cents(amount)>0&&cents(amount)<=1e11,e.date>="2000-01-01"&&e.date<="2100-12-31",(!e.end||(e.end>=e.date&&e.end<="2100-12-31")),!e.job||jobList.some(j=>j.id===e.job),true,true];
  const messages=["Choose a type.","Add a short description.","Enter a positive amount with up to two decimals.","Choose a date.","End date must follow the start.","Choose a current project."];
- const trimmed={...e,principalOnly:e.kind==="Debt service"&&!e.job&&e.principalOnly?true:undefined,label:e.label.trim(),included:canInclude&&e.included,amount:cents(amount)*(plus?1:-1)};
+ const trimmed={...e,shares:plus||e.job?undefined:e.shares,principalOnly:e.kind==="Debt service"&&!e.job&&e.principalOnly?true:undefined,label:e.label.trim(),included:canInclude&&e.included,amount:cents(amount)*(plus?1:-1)};
  const labels=[trimmed.principalOnly?"Principal only":e.kind,e.label,money(trimmed.amount),e.date,e.repeat+(e.end?" to "+e.end:""),jobList.find(j=>j.id===e.job)?.name??"Company", (e.estimated?"Estimated":"Committed")+(trimmed.included?" · In budget":" · Additional")];
  const summary=<div className="cp-review">{labels.map((item,i)=>i<step&&<button key={i} type="button" aria-label={"Edit "+titles[i]+": "+item} onClick={()=>{review(step===7);show(false);touch(false);to(i)}}>{item.length>20?titles[i]:item} <span>{item.length>20?"View & edit":"Edit"}</span></button>)}</div>;
  const clear=()=>{try{sessionStorage.removeItem(key)}catch{}};
@@ -68,6 +68,7 @@ export function EntryEditor({value,jobList,simulation,onClose,onDone,scope}:{val
  {step===2&&<label>{plus?"Money in ($)":"Money out ($)"}<input inputMode="decimal" value={amount} placeholder="0.00" onChange={a=>type(a.target.value)}/></label>}
  {step===3&&<label>Expected on<input type="date" value={e.date} min="2000-01-01" max="2100-12-31" onChange={a=>update({date:a.target.value})}/></label>}
  {step===4&&<><label>Frequency<select value={e.repeat} onChange={a=>update({repeat:a.target.value as Cadence,end:""})}>{cadences.map(i=><option key={i}>{i}</option>)}</select></label>
+ {e.repeat==="1st & 15th"&&<small>Uses the 1st and 15th, beginning on or after your chosen date.</small>}
  {e.repeat==="15th & month end"&&<small>Starts on the first 15th or last day on or after your chosen date.</small>}
  {e.repeat!=="Once"&&<label>Last date (optional)<input type="date" min={e.date} max="2100-12-31" value={e.end} onChange={a=>update({end:a.target.value})}/></label>}</>}
  {step===5&&<label>Apply to<select value={e.job} onChange={a=>update({job:+a.target.value})}><option value={0}>Company</option>{jobList.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>}
