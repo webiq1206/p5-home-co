@@ -827,9 +827,20 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     // A verified tax payment consumes its share of the opening hold on
     // its own scheduled day. A changing tax estimate invalidates the link.
     const releases=new Set<string>();
+    const possibleTaxDuplicates=new Set<string>();
+    for(const payment of events){
+        if(payment.source!=="Operating plan"||payment.job||payment.kind!=="Tax"||payment.amount>=0)continue;
+        const posted=d.actuals.find(m=>m.source==="QuickBooks"&&m.amount===payment.amount&&m.date<=d.today&&
+            m.date>=day(payment.date,-14)&&m.date<=day(payment.date,14));
+        if(posted){
+            possibleTaxDuplicates.add(payment.id);
+            errors.push(payment.label+" · "+money(-payment.amount)+" may already be recorded on "+posted.date+
+                " ("+posted.label+"). Check the original before paying. If verified, exclude this occurrence in Calendar and review its tax hold.");
+        }
+    }
     let provisionPaid=0;
     for(const link of b.taxLinks??[]){
-        if(!events.some(m=>provisionMatch(m,link,d.tax))){
+        if(possibleTaxDuplicates.has(link.id)||!events.some(m=>provisionMatch(m,link,d.tax))){
             errors.push("Review a changed or settled tax payment in Check the numbers.");
             continue;
         }

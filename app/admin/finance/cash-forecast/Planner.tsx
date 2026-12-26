@@ -209,10 +209,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const handleHash=()=>{
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cash-proof"].includes(location.hash)){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof"].includes(location.hash)){
        const target=location.hash;
        go("Overview");setQuick(false);
-       requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){el.open=true;el.scrollIntoView({block:"start"})}});
+       requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){if(target==="#cfo-holds")document.querySelector<HTMLDetailsElement>("#cfo-now")?.setAttribute("open","");el.open=true;el.scrollIntoView({block:"start"})}});
      }
      else return;
      history.replaceState(history.state,"",location.pathname+location.search);

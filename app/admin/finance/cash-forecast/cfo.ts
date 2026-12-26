@@ -74,15 +74,16 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
  const check=reserveCheck(f,undefined,end);
  // If company-level deposit liabilities exceed the customer ledger, protect
  // the difference continuously. Never release it to the first matching job.
- const mapped=f.jobs.reduce((n,j)=>{
-  if(!f.selected.has(j.id))return n;
+ const jobHolds=f.jobs.map(j=>{
+  const included=f.selected.has(j.id);
   const ledger=j.plannedReserve;
   const opening=ledger?ledger.entries.filter(t=>t.date<f.start).reduce((v,t)=>v+t.amount,ledger.start):0;
   const accounted=ledger&&(ledger.start||ledger.entries.length)
    ?Math.max(0,opening,j.advanceBalance??0)
    :(!ledger||j.progressBasis==="advance")?Math.max(j.held,j.advanceBalance??0):0;
-  return n+accounted;
- },0);
+  return {id:j.id,name:j.name,held:j.held,collected:j.collected,earned:j.earned,mapped:included?accounted:0};
+ }).filter(j=>j.held||j.mapped);
+ const mapped=jobHolds.reduce((n,j)=>n+j.mapped,0);
  const unmatched=Math.max(0,d.held-mapped);
  let debt=0;
  const daily:PositionDay[]=check.daily.map(({date,held,closingHeld},i)=>{
@@ -109,7 +110,7 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
   else monthly[monthly.length-1]={...r,inflow:m.inflow+r.inflow,outflow:m.outflow+r.outflow,pay:m.pay+r.pay,
    low:Math.min(m.low,r.low),room:Math.min(m.room,r.room),ownRoom:Math.min(m.ownRoom,r.ownRoom),bankLow:Math.min(m.bankLow,r.bankLow)};
  }
- return {daily,monthly,unmatched,check,yearEnd:year.at(-1)!,end:daily.at(-1)!,
+ return {daily,monthly,unmatched,jobHolds,mapped,check,yearEnd:year.at(-1)!,end:daily.at(-1)!,
    first:year.find(t=>t.low<0),firstBank:year.find(t=>t.bankLow<0),firstGoal:year.find(t=>t.ownRoom<0),
    least:worst(year,"low"),bankLow:worst(year,"bankLow"),gap:worst(year,"ownRoom"),throughQuarter:worst(daily,"ownRoom")};
 }

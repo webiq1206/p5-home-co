@@ -33,7 +33,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
  const due=outgoing.find(m=>m.committed||m.source==="QuickBooks"||m.source==="Reserve hold");
  const actions:{title:string;body:string;link:string;href:string}[]=[];
  if(!d.fresh||!books||!d.connected||!!d.integrityChecks?.length)actions.push({title:"Check QuickBooks first",body:d.integrityChecks?.[0]??"Refresh the balances, payments and job costs before making a decision.",link:"Check connection",href:"/admin/finance/health"});
- if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"We cannot match this money to a release schedule. It stays set aside throughout the forecast.",href:combined?"/admin/finance/data-quality":"#book-review",link:"Check payments"});
+ if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"We cannot match this money to a release schedule. It stays set aside throughout the forecast.",href:"#cfo-holds",link:"See job amounts"});
  if(tight){
    const lateNow=tight.clear<d.today;
    const purpose=tight.bankOnly>0?"Bank could be short "+money(tight.bankOnly):"Check "+money(tight.needed)+" set aside";
@@ -108,13 +108,20 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
     <p>“Ours at end” includes savings but excludes customer money, estimated tax and borrowed principal. A negative amount can mean reliance on borrowing even when the bank stays positive.</p>
    </details>
    <details><summary>What changes if ICCU pays late?</summary>
-    <p>Over 12 months the smallest amount after job and tax holds is {fund(expected.least.low)} as planned{delay.moves.length?" and "+fund(late.least.low)+" with the delay":""}. A delay is counted once from the original date.</p>
+    <p>Over 12 months the smallest amount after job and tax holds is {fund(expected.least.low)} as planned{delay.moves.length?" and "+fund(late.least.low)+" with the delay":""}. We use the planned date and count any delay already included only once.</p>
     {delay.warnings.map(w=><p key={w}>{w}</p>)}
     {delay.moves.map(m=><div key={m.id} className="cp-line"><span>{m.label}<small>{stamp(m.date)} to {stamp(delay.arrival(m))}</small></span>{amount(m.amount)}</div>)}
    </details>
    <details id="cfo-now"><summary>What’s already spoken for?</summary>
     {d.accounts.map((a,i)=><div className="cp-line" key={i}><span>{a.name}</span>{amount(a.balance)}</div>)}
     {([["Customer money",d.held],["Bills",d.ap],["Credit cards",d.cards],["Tax and payroll due",d.taxDue],["Current tax reserve",d.tax],["Protected savings",f.protectedToday-d.tax],["Other commitments within 30 days",f.plannedHolds]] as const).map(([k,n])=><div className="cp-line" key={k}><span>{k}</span>{amount(-n)}</div>)}
+    <details id="cfo-holds"><summary>Which jobs have money set aside?</summary>
+     <p>We protect the larger of customer deposits in the books and the job estimates. For each job, we estimate earned work from the share of projected costs already recorded. A received advance can have its own schedule.</p>
+     {view.jobHolds.map(j=><div className="cp-line" key={j.id}><span>{j.name}
+      <small>{money(j.collected)} collected · {money(j.earned)} estimated earned · {money(j.held)} held by job calculation</small></span><strong>{money(j.mapped)} in opening schedule</strong></div>)}
+     <p>The company check shows {money(d.held)}. The opening schedules account for {money(view.mapped)}. We keep {money(view.unmatched)} more protected until the difference is explained. Do not add the two totals.</p>
+     <button type="button" onClick={()=>go("Jobs")}>Review jobs</button>
+    </details>
     {view.daily[0]&&<details><summary>Why can today’s warning be different?</summary>
       <p>The figure above subtracts commitments from the opening balance. The daily check uses the payments on today’s calendar and the tax estimate for this month. These checks overlap. Do not add them.</p>
       <p>{money(d.bank)} at the start less {money(view.daily[0].outflow)} going out leaves {amount(view.daily[0].bankLow)} before deposits. Set aside {money((view.check.daily[0]?.held??0)+view.unmatched)} for jobs and {money(view.daily[0].tax)} for tax. We also check what’s left after deposits and any new job holds.</p>

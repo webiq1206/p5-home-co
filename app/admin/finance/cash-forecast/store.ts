@@ -1,5 +1,6 @@
 import {startingValues,startingPlan} from "./starting-plan.ts";
-import {validOrigin} from "./scenario-origin.ts";
+import {isDeepStrictEqual} from "node:util";
+import {prepareOrigins,validOrigin} from "./scenario-origin.ts";
 import {stages} from "./projects.ts";
 import {budgetKinds,validPayday,type OperatingBudget} from "./cost-rules.ts";
 import {z} from "zod";
@@ -87,6 +88,30 @@ export async function planAtRevision(id:string):Promise<Book|null>{
 export async function commitPlan(actor:number,version:string,book:Book){
   const parsed=schema.safeParse(book);
   if(!parsed.success||JSON.stringify(book).length>350000)return {ok:false,error:"Check dates, values and plan limits."} as const;
+  // A restored comparison must already exist for this scenario in the
+  // append-only audit. Recalculate any new pair from the server's current
+  // books and saved plan revision before accepting a browser preview.
+  const origins=parsed.data.cases.filter(s=>s.origin).map(s=>({id:s.id,origin:s.origin}));
+  if(origins.length){
+    const prior=await readPlan();
+    if(version!==prior.version)return {ok:false,error:"The plan changed elsewhere. Reload before saving."} as const;
+    const changed=origins.filter(o=>!isDeepStrictEqual(prior.book.cases.find(s=>s.id===o.id)?.origin,o.origin));
+    if(changed.length){
+      const saved=await query<{id:string}>(`SELECT item->>'id' AS id FROM jsonb_array_elements($1::jsonb) AS item
+        WHERE EXISTS (SELECT 1 FROM finance_audit WHERE ${filter} AND (next->'cases') @> jsonb_build_array(item))`,[JSON.stringify(changed)]);
+      const fresh=new Set(changed.filter(o=>!saved.some(row=>row.id===o.id)).map(o=>o.id));
+      if(fresh.size){
+        const error="The comparison changed. Reload the current data before keeping a new comparison.";
+        if(prior.book.cases.some(s=>s.origin&&fresh.has(s.id)))return {ok:false,error} as const;
+        const {readSources}=await import("./sources.ts");
+        const {committedView}=await import("./cfo.ts");
+        const draft:Book={...parsed.data,cases:parsed.data.cases.map(s=>fresh.has(s.id)?{...s,origin:undefined,keepOrigin:true}:s)};
+        const verified=prepareOrigins(committedView(await readSources()),prior.book,draft);
+        if(!verified.ok||changed.some(o=>fresh.has(o.id)&&!isDeepStrictEqual(o.origin,verified.book.cases.find(s=>s.id===o.id)?.origin)))
+          return {ok:false,error} as const;
+      }
+    }
+  }
   return transaction(async client=>{
     await client.query("SELECT pg_advisory_xact_lock(501204, 1)");
     const prev=await client.query<{id:string}>(`SELECT id FROM finance_audit WHERE ${filter} ORDER BY id DESC LIMIT 1`);

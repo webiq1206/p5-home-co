@@ -118,3 +118,22 @@ test("a confirmed tax link pays from the original provision once without reducin
  assert.equal(overflow.days[5].goal,27000);
  assert.ok(overflow.errors.some(e=>e.includes("exceed")));
 });
+test("same-amount posted tax candidate blocks advice, keeps the obligation for review and invalidates release",()=>{
+ const b=defaults();
+ b.base.entries=[{id:"tx",label:"Quarterly tax",job:0,amount:-4000,kind:"Tax",estimated:false,included:false,repeat:"Once",end:"",date:start}];
+ b.taxLinks=[{id:"tx",label:"Quarterly tax",amount:4000,hold:12000,date:start,proof:"Accountant review"}];
+ const snap={...d,tax:12000,actuals:[{...move("Purchase",-4000),source:"QuickBooks"}]};
+ const f=plan(snap,b,"Expected");
+ assert.ok(f.errors.some(e=>e.includes("may already be recorded")));
+ assert.equal(f.days[0].taxUsed,undefined);
+ assert.equal(f.days[0].outgoing,4000);
+ assert.equal(decisions(snap,f,b,"Expected",undefined,false).safe,0);
+});
+test("the customer hold breakdown reconciles to the current day and leaves unexplained dollars protected",()=>{
+ const check=read({held:19000,jobs:[{...job,held:12000,plannedReserve:{start:8500,entries:[]}}]}).expected;
+ assert.equal(check.mapped,8500);
+ assert.equal(check.jobHolds[0].held,12000);
+ assert.equal(check.jobHolds[0].mapped,8500);
+ assert.equal(check.unmatched,10500);
+ assert.equal(check.daily[0].jobMoney,19000);
+});
