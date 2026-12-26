@@ -63,6 +63,7 @@ const projected=(phase:string)=>phase==="invoice"?"Expected invoice date":phase=
   phase==="lender"?"Estimated timing":phase==="garage"||phase==="house"?"Estimated construction":"Expected";
 const drawId=(job:number,ref:string)=>"stage:"+job+":"+ref.split("!").at(-1)!;
 const workId=(job:number,ref:string,index:number)=>"work:"+job+":"+ref.replace("!",":")+":"+index;
+const title=(s?:string)=>s?.trim().toLowerCase().replace(/\s+/g," ")||"";
 
 // An advance is a payment, not evidence of work performed. The statements
 // price preconstruction. A later credit only reduces the cash still due.
@@ -202,22 +203,30 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   const billed=Math.max(0,j.contract+j.approved-j.unbilled,j.collected+Math.max(0,j.open,open));
   if(billed<p.received)flag(j.name+" · Check the payments already received against QuickBooks.");
   let used=Math.max(0,billed-p.received);
-  // If a later draw gets invoiced out of order, use the invoice identity
-  // and a unique face value before reducing any earlier draw. Do not assign
-  // an ambiguous partial bill to a specific stage without a warning.
-  const openDraws=new Set<string>();
-  for(const item of d.moves.filter(m=>m.job===job&&m.source==="QuickBooks"&&m.kind==="Invoice"&&!!m.faceAmount)){
-    const exact=p.draws.filter(a=>a[2]===item.faceAmount||a[3]===item.faceAmount);
-    if(exact.length!==1||openDraws.has(exact[0][5])||used<item.faceAmount!)continue;
+  // Never infer a milestone from its dollar value. Only a unique registry
+  // link or schedule reference can displace a specific (possibly later) draw.
+  const openDraws=new Map<string,number>();
+  if(p.mode!=="invoice")for(const item of d.moves.filter(m=>m.job===job&&m.source==="QuickBooks"&&m.kind==="Invoice"&&m.amount>0)){
+    const exact=p.draws.filter(a=>item.progress?.ref ? a[5]===item.progress.ref :
+      !!title(item.milestoneName)&&title(a[1])===title(item.milestoneName));
+    const face=item.faceAmount;
+    if(exact.length!==1||!face||face<item.amount||used<face){
+      flag(j.name+" · Match invoice "+(item.document||item.id)+" to a draw. Its balance stays in the forecast.");
+      continue;
+    }
     const [date,,cash,gross,phase,ref,condition]=exact[0];
-    if(p.mode==="invoice")continue;
-    openDraws.add(ref);
-    used-=item.faceAmount!;
-    if(!item.date)item.date=date;
+    const prior=openDraws.get(ref)??0;
+    if(prior+face>(p.mode==="advance"?cash:gross)){
+      flag(j.name+" · The linked invoices exceed the draw. Check the billing split.");
+      continue;
+    }
+    openDraws.set(ref,prior+face);
+    used-=face;
+    if(!item.date){item.date=date;item.needsDate=false}
     item.projection="Expected invoice date";
     // Keep the open invoice face amount in the ledger. Its forecast share
     // may be lower if a lender is paying vendors or a credit is outstanding.
-    const net=Math.min(item.amount,cash);
+    const net=Math.min(item.amount,Math.max(0,cash-prior));
     if(item.amount>net){
       flag(j.name+" · Confirm the cash due on this split invoice. The plan includes only P5’s share.");
       item.amount=net;
@@ -229,15 +238,19 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   const advance=p.mode==="advance";
   const bank=p.mode==="bank";
   const published=new Set<string>();
+  if(used&&p.mode!=="invoice")
+    flag(j.name+" · Some billing has no linked stage. The oldest draws are reduced first to avoid counting receipts twice. Verify the dates.");
   if(p.mode!=="invoice")for(const [date,label,cash,gross,phase,ref,condition] of p.draws){
     const proposal=phase==="change"&&(!j.approved||changed);
     const separate=advance||proposal;
     // A new invoice may cover a proposed change before the written approval
     // reaches the project registry. Suppress overlapping cash until checked.
-    if(openDraws.has(ref)||(proposal&&changed))continue;
+    if(proposal&&changed)continue;
     const progressAmount=advance?cash:gross;
-    const consumed=Math.min(used,progressAmount);
-    used-=consumed;
+    const linked=openDraws.get(ref)??0;
+    const unassigned=Math.min(used,progressAmount-linked);
+    const consumed=linked+unassigned;
+    used-=unassigned;
     if(consumed===progressAmount)continue;
     // Without a remittance breakdown assume P5's share was billed first.
     const amount=Math.max(0,cash-consumed);
@@ -245,8 +258,9 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     if(!amount)continue;
     const grossLeft=gross-consumed;
     const direct=bank?grossLeft-amount:0, credit=advance?grossLeft-amount:0;
-    const candidates=old.filter(m=>m.amount===gross&&m.source==="Milestone"&&m.date>asOf);
-    const override=candidates.length===1&&p.draws.filter(a=>a[3]===gross).length===1?candidates[0]:undefined;
+    const candidates=old.filter(m=>m.amount===gross&&m.source==="Milestone"&&m.date>asOf&&
+      !!title(label)&&title(m.label)===title(label));
+    const override=candidates.length===1&&p.draws.filter(a=>a[3]===gross&&title(a[1])===title(label)).length===1?candidates[0]:undefined;
     if(override)published.add(override.id);
     const mode=phase==="change"&&!proposal?"base":phase;
     d.moves.push({id:drawId(job,ref),label,amount,job,kind:"Client payment",source:"Progress plan",
@@ -255,7 +269,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   }
   if(p.mode!=="invoice"&&used>0)flag(j.name+" · Billing exceeds planned draws. Check any extras.");
   if(old.some(m=>m.source==="Milestone"&&m.date>asOf&&m.amount>0&&!published.has(m.id)&&
-    !p.draws.some(a=>a[3]===m.amount||a[2]===m.amount)))
+    !p.draws.some(a=>title(a[1])===title(m.label)&&(a[3]===m.amount||a[2]===m.amount))))
     flag(j.name+" · A saved milestone differs from the draw plan. Review the calendar before relying on it.");
   if(bank){
     // The loan comes through in stages. A payment to a subcontractor never
@@ -293,7 +307,6 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   const matched=new Set<number>();
   const residual=new Map<number,number>();
   const cleared=new Set<number>();
-  const checked=new Set<number>();
   // One budget line can cover several installments. Require a unique match
   // in both directions, within this job, before releasing a completed line.
   // A posted invoice, a date passing or reaching budget never closes a line.
@@ -318,7 +331,6 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     let reduction=Math.min(absorbed,increase);
     absorbed-=reduction;
     for(const i of [...indices].sort((a,b)=>p.costs[a][0].localeCompare(p.costs[b][0]))){
-      checked.add(i);
       if(line.complete)cleared.add(i);
       const planned=p.costs[i][2];
       const debit=Math.min(planned,reduction);
@@ -331,25 +343,15 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     flag(j.name+" · Check completed lines without a matching payment schedule.");
 
   if(cleared.size)j.notes.push("Completed work no longer uses a budget allowance. Unpaid bills and commitments remain.");
-  const proofs=[...d.moves,...d.actuals].filter(m=>m.job===job&&m.source==="QuickBooks"&&m.amount<0&&
-    (m.kind==="Bill"||m.kind==="Purchase order"||m.date>=asOf));
-  for(const m of proofs){
-    const value=-(m.faceAmount??m.amount);
-    if(value>absorbed||value<=0)continue;
-    const candidates=p.costs.flatMap((c,i)=>c[2]===value&&!matched.has(i)&&!checked.has(i)?[i]:[]);
-    const doc=m.document;
-    const exact=doc?candidates.filter(i=>p.costs[i][1].split(/[^a-zA-Z0-9]+/).includes(doc)):[];
-    const index=exact.length===1?exact[0]:candidates.length===1?candidates[0]:undefined;
-    if(index!==undefined){matched.add(index);absorbed-=value}
-  }
-  if(absorbed)d.warnings.push(j.name+" · New costs reduce the earliest allowances. Check which work the payments covered.");
+  // A posted bill and its settlement refer to the same cost. Only the
+  // reconciled line balance above can reduce a planned installment. A new
+  // vendor charge, even for the exact amount, may be unrelated work.
+  if(absorbed>0)flag(j.name+" · Match "+(absorbed/100).toLocaleString("en-US",{style:"currency",currency:"USD"})+
+    " of recorded costs to budget lines. Unmatched allowances stay in the forecast and could overlap.");
   for(const [index,[date,label,amount,phase,ref]] of [...p.costs.entries()].sort((a,b)=>a[1][0].localeCompare(b[1][0]))){
     if(matched.has(index))continue;
     const estimate=residual.get(index)??amount;
-    const covered=Math.min(estimate,absorbed);absorbed-=covered;
-    if(covered===estimate)continue;
-    d.moves.push({id:workId(job,ref,index),job,label,date,amount:covered-estimate,projection:projected(phase),
+    d.moves.push({id:workId(job,ref,index),job,label,date,amount:-estimate,projection:projected(phase),
       kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:phase});
   }
-  if(absorbed>0)flag(j.name+" · Recorded costs exceed the remaining cost plan.");
 }

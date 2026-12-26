@@ -69,6 +69,16 @@ export async function refreshBooks(){
     return {ok:false,message:"QuickBooks refresh incomplete. Check sync health before using these figures."};
 }
 
+// Throttle across viewers. The mirror also serializes refresh starts.
+export async function catchUpBooks(){
+    const user=await getSessionUser();
+    if(!user||!authorized(user))return null;
+    const recent=await queryOne(`SELECT 1 FROM qbo_sync_run WHERE started_at > now()-interval '30 minutes'
+        OR finished_at > now()-interval '30 minutes' LIMIT 1`);
+    if(recent)return null;
+    return refreshBooks();
+}
+
 export async function compareTracker(){
     const user=await getSessionUser();
     if(!authorized(user))return null;

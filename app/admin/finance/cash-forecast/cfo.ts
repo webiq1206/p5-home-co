@@ -1,6 +1,7 @@
-import {day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
+import {plan,day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
 import {incomeFor} from "./income.ts";
 import {reserveCheck} from "./reserve-check.ts";
+import {reconciliations,renewals} from "./controls.ts";
 import {receiptDelay} from "./receipt-delay.ts";
 
 // Change the working copy only. Existing bills, invoices, checks and non-optional
@@ -119,12 +120,18 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  // 13-week test even if the last payday is the final day of year one.
  const quarter=day(month(f.start,15),-1);
  const end=quarter<day(through,90)?day(through,90):quarter;
+ const original=d.selectedDelay?plan({...d,selectedDelay:0},b,mode,s):f;
  const earnings=incomeFor(f,s,f.start,through,mode,b.rules);
- const {known,byMonth}=provisions(f,d,b,mode,s,end);
- const expected=evaluate(f,d,byMonth,end);
- const delay=receiptDelay(f,"iccu",30,s?.name);
- const late=delay.changed.length?evaluate(retime(f,delay.events),d,byMonth,end):expected;
+ const {known,byMonth}=provisions(original,d,b,mode,s,end);
+ const expected=evaluate(original,d,byMonth,end);
+ const delay=receiptDelay(original,"iccu",d.selectedDelay||30,s?.name,b.funds);
+ const later=d.selectedDelay?f:retime(original,delay.events);
+ const late=delay.changed.length?evaluate(later,d,provisions(later,d,b,mode,s,end).byMonth,end):expected;
  const issues=new Set<string>();
+ const accounts=reconciliations(d,b);
+ if(accounts.some(a=>a.reason)||!accounts.length)issues.add("Compare bank and card balances with today’s records. Explain any difference.");
+ if(renewals(d,b).length)issues.add("Review possible recurring costs in What if.");
+ if(d.selectedDelay)issues.add("This is a delay test. Return to planned dates before approving changes.");
  const parameters=assumptions(d,b.rules,b.budget,b.decisions);
  if(!parameters.burn||parameters.reserve<=0)issues.add("Confirm recurring overhead and your savings target.");
  if(!expected.daily.some(p=>p.pay>0&&p.date<=day(f.start,90)))issues.add("Enter upcoming owner pay before evaluating new spending.");

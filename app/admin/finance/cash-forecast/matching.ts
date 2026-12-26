@@ -54,15 +54,18 @@ function competes(plan: Move, other: Move) {
 
     const ref = document(plan), known = document(other);
     if (ref && known && ref !== known) return false;
+    if (plan.documentKey && other.documentKey && plan.documentKey !== other.documentKey) return false;
     const match = party(plan) && party(plan) === party(other);
+    if (plan.documentKey && plan.documentKey === other.documentKey &&
+        (plan.amount === other.amount || plan.amount === other.faceAmount)) return true;
     if (ref && ref === known && (match || (plan.job && plan.amount > 0)) &&
         (plan.amount === other.amount || plan.amount === other.faceAmount)) return true;
     if (plan.amount !== other.amount) return false;
+    if (plan.template && plan.template === other.template && plan.date === other.date) return true;
+    if (plan.job || ref) return false;
     if (match) return plan.date === other.date ||
         (!!(plan.party || other.party) && daysApart(plan, other) <= (plan.template ? 5 : 3));
-    // Preserve the existing review queue for exact collisions with an
-    // unnamed open document. A known different vendor is not a duplicate.
-    return plan.date === other.date && !other.party && (!party(other) || !party(plan));
+    return false;
 }
 
 function canSettle(m: Move) {
@@ -78,6 +81,7 @@ function evidence(plan: Move, actual: Move) {
         Math.sign(plan.amount) !== Math.sign(actual.amount)) return "";
     const ref = document(plan), known = document(actual);
     if (ref && ref !== known) return "";
+    if (plan.documentKey && plan.documentKey !== actual.documentKey) return "";
     if (plan.template && actual.template && plan.template !== actual.template) return "";
     const sameParty = party(plan) && party(plan) === party(actual);
     const close=daysApart(plan,actual)<=3;
@@ -94,6 +98,7 @@ function evidence(plan: Move, actual: Move) {
     if (plan.amount !== actual.amount) return "";
     if (plan.template && actual.template === plan.template)
         return "Same recurring template and amount";
+    if (plan.job) return "";
     return sameParty ? "Same party, amount and project within three days" : "";
 }
 
@@ -103,12 +108,12 @@ function findPayments(plans: Move[], data: Snapshot, alerts:Set<string>): CashMa
     if (!data.connected || !data.fresh) return [];
     const ids = new Map<string, Move>();
     const conflicts = new Set<string>();
+    const reversals:Move[]=[];
     for (const a of data.actuals) {
         if (!a.id || a.source !== "QuickBooks" || a.simulation || a.estimated || !a.date || a.date > data.today) continue;
-        if (!(a.amount > 0 && a.kind === "Payment") &&
-            !(a.amount < 0 && ["Purchase", "BillPayment", "Card charge"].includes(a.kind))) continue;
+        if (/credit|refund|reversal|void/i.test(a.kind)) reversals.push(a);
         const other = ids.get(a.id);
-        if (other && (other.job !== a.job || other.amount !== a.amount || other.date !== a.date ||
+        if (other && (other.kind !== a.kind || other.job !== a.job || other.amount !== a.amount || other.date !== a.date ||
             party(other) !== party(a) || other.template !== a.template || document(other) !== document(a) ||
             other.documentKey!==a.documentKey || other.faceAmount!==a.faceAmount || other.documentBalance!==a.documentBalance))
             conflicts.add(a.id);
@@ -118,6 +123,8 @@ function findPayments(plans: Move[], data: Snapshot, alerts:Set<string>): CashMa
     const byAmount = new Map<string, Move[]>(), byDoc = new Map<string, Move[]>();
     for (const actual of ids.values()) {
         if (conflicts.has(actual.id)) continue;
+        if (!(actual.amount > 0 && actual.kind === "Payment") &&
+            !(actual.amount < 0 && ["Purchase", "BillPayment", "Card charge"].includes(actual.kind))) continue;
         add(byAmount, actual.job + ":" + actual.amount, actual);
         if (document(actual)) add(byDoc, actual.job + ":" + document(actual), actual);
     }
@@ -129,7 +136,12 @@ function findPayments(plans: Move[], data: Snapshot, alerts:Set<string>): CashMa
         for (const m of byDoc.get(planned.job + ":" + document(planned)) ?? []) candidates.add(m);
         for (const actual of candidates) {
             const reason = evidence(planned, actual);
-            if (!reason) continue;
+            if (!reason) {
+                if (planned.job && actual.amount===planned.amount && party(planned) && party(planned)===party(actual) &&
+                    daysApart(planned,actual)<=3 && (!document(planned)||!document(actual)))
+                    alerts.add(planned.label+" · Same project and amount. Link the bill or invoice before removing this payment.");
+                continue;
+            }
             uses.set(actual.id, (uses.get(actual.id) ?? 0) + 1);
             const options = possible.get(planned.id) ?? [];
             options.push({planned, actual, remaining: planned.amount - actual.amount, reason});
@@ -140,12 +152,17 @@ function findPayments(plans: Move[], data: Snapshot, alerts:Set<string>): CashMa
     for(const rows of possible.values()){
         const {planned,actual}=rows[0];
         const ambiguous=rows.some(r=>uses.get(r.actual.id)!==1);
+        const reversed=rows.some(({actual:a})=>reversals.some(r=>r.job===a.job &&
+            (a.documentKey ? a.documentKey===r.documentKey :
+                party(a) && party(a)===party(r) &&
+                (document(a) ? document(a)===document(r) : r.amount===-a.amount && daysApart(a,r)<=3))));
         const sameDocument=!!document(planned) && !!actual.documentKey &&
             rows.every(r=>r.actual.documentKey===actual.documentKey && r.actual.faceAmount===planned.amount &&
                 r.actual.documentBalance===actual.documentBalance && document(r.actual)===document(planned));
         const remaining=planned.amount-rows.reduce((n,r)=>n+r.actual.amount,0);
         const overpaid=!!remaining && Math.sign(remaining)!==Math.sign(planned.amount);
-        if(ambiguous || overpaid || (rows.length>1&&!sameDocument) ||
+        if(ambiguous || reversed || overpaid || (rows.length>1&&!sameDocument) ||
+            (document(planned) && actual.documentKey && !sameDocument) ||
             (sameDocument&&actual.documentBalance!=null&&actual.documentBalance!==remaining)){
             alerts.add(planned.label+" · Check the original document and payments. The amounts or links are unclear, so the plan was left unchanged.");
             continue;
@@ -196,9 +213,16 @@ export function reconcileMoves(expanded: Move[], data: Snapshot, adjust: Map<str
         const edit=adjust.get(m.id);
         if (priority(m) && (!edit || (!!ref&&!edit.skip&&(edit.amount===undefined||edit.amount===m.amount)))) {
             const available = (x: Move) => !claimed.has(x.id + ":" + m.source) && competes(m, x);
-            const other = (ref ? byDoc.get(m.job + ":" + ref)?.find(available) : undefined) ??
-                (!edit&&m.date ? sources.get(id + ":" + m.date)?.find(available) : undefined) ??
-                (!edit&&name ? byParty.get(id + ":" + name)?.find(available) : undefined);
+            const collisions = sources.get(id + ":" + m.date) ?? [];
+            const options = new Set([
+                ...(ref ? byDoc.get(m.job + ":" + ref)??[] : []),
+                ...(!edit&&m.date ? collisions : []),
+                ...(!edit&&name ? byParty.get(id + ":" + name)??[] : [])
+            ].filter(available));
+            const other = options.size===1 ? [...options][0] : undefined;
+            if (options.size>1 || (!edit&&!other&&collisions.some(x=>x.source==="QuickBooks" &&
+                (!ref||!document(x)) && (!name||!party(x)||party(x)===name))))
+                conflicts.add(m.label+" · Possible overlap with another payment. Both remain in the plan until the link is clear.");
             if (other) {
                 claimed.add(other.id + ":" + m.source);
                 if (other.source === "QuickBooks") cover(m,other);
@@ -231,4 +255,26 @@ export function reconcileMoves(expanded: Move[], data: Snapshot, adjust: Map<str
         }
     }
     return {scheduled: [...active.values()], replaced, duplicates, matches, settled,conflicts:[...conflicts]};
+}
+
+type TradeLine={key:string;txnType:string;vendorId:string|null;description:string|null;paid:number;unpaid:number};
+// The caller supplies just this project's costs. One vendor may have several
+// contracts on it, plus separate purchases. A vendor total proves no allocation.
+export function subcontractBalance(amount:number,vendor:string|null,ref:string|null,costs?:TradeLine[]){
+    if(!vendor||!ref?.trim()||!costs||amount<=0)return {remaining:Math.max(0,amount),review:true};
+    let review=false;
+    const applied=new Map<string,number>();
+    for(const line of costs){
+        if(line.vendorId!==vendor)continue;
+        if(!["Bill","Purchase","VendorCredit"].includes(line.txnType)){review=true;continue}
+        const tags=(line.description??"").split(/[·\n]/).map(t=>/^subcontract\s*#\s*(.+)$/i.exec(t.trim())?.[1]?.trim()).filter(Boolean);
+        if(tags.length!==1||!line.key){review=true;continue}
+        if(tags[0]!==ref)continue;
+        const value=Math.round(line.paid*100)+Math.round(line.unpaid*100);
+        if(!Number.isSafeInteger(value)||applied.has(line.key)&&applied.get(line.key)!==value)
+            return {remaining:amount,review:true};
+        applied.set(line.key,value);
+    }
+    const spent=[...applied.values()].reduce((n,value)=>n+value,0);
+    return {remaining:Math.max(0,amount-Math.max(0,spent)),review:review||spent<0||spent>amount};
 }

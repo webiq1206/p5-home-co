@@ -78,7 +78,7 @@ export function LensDetails({d,f,detail,inspect,exportReport,marginTarget}:{d:Sn
     <div className="fl-stats">
       <Stat title="Client price" n={t.price} note="Including approved changes"/>
       <Stat title="Collected" n={t.received}/><Stat title="Unpaid invoices" n={t.due}/>
-      <Stat title="Price minus costs so far" n={t.sold} note={percent(t.sold,t.price)+" · before remaining work"}/>
+      <Stat title="Cost to finish" n={t.complete===null||t.actual===null?null:Math.max(0,t.complete-t.actual)} note={t.complete===null?"Final profit still unknown":"Includes unfinished work"}/>
       <Stat title="Budget left" n={t.variance} note={percent(t.variance,t.budget??0)+(t.variance!==null&&t.variance<0?" · over budget":" · left")}/>
       <Stat title="Profit on work done" n={t.earnedProfit} note={percent(t.earnedProfit,t.earned)+" · of sales earned"}/>
       <Stat title="Costs so far" n={t.actual}/><Stat title="Costs we agreed to pay" n={t.committed}/><Stat title="Estimated final cost" n={t.complete}/>

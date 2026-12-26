@@ -58,7 +58,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
  const view=a>=first&&b<=last&&b>=a?cashWindow(days,a,b,unit):null;
  const index=Math.min(selected,(view?.rows.length??1)-1);
  const row=view?.rows[index];
- const name=sheet?"Tracker projection":(scenario?.name??book.base.name)+" · "+mode;
+ const name=sheet?"Tracker projection":(scenario?.name??book.base.name)+" · "+mode+(d.selectedDelay?" · ICCU +"+d.selectedDelay+" days":"");
  const params=assumptions(d,book.rules,book.budget,book.decisions);
  const plan=view&&!sheet?incomeFor(f,scenario,a,b,mode,book.rules):null;
  const checks=receiptChecks(f);

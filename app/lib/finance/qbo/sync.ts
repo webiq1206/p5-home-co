@@ -26,6 +26,8 @@ export type QboRow = Record<string, unknown> & {
 
 export const TXN_ENTITIES = [
   "Invoice",
+  "SalesReceipt",
+  "RefundReceipt",
   "Payment",
   "Bill",
   "BillPayment",

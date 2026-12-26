@@ -28,8 +28,10 @@ export type TxnLine = {
   quantity: number | null;
   amount: number;
   billable: string | null;
-  /** A purchase order line a bill has already been raised against. */
+  /** Only a closed order proves the liability is gone without reading its bills. */
   closed: boolean;
+  orderLineId?: string;
+  orderLinks?: string[];
 };
 
 type Ref = { value?: unknown; name?: unknown } | null | undefined;
@@ -97,12 +99,88 @@ export function explodeLines(entity: string, raw: Raw): TxnLine[] {
         quantity: number(detail.Qty),
         amount: Math.round(signed * 100) / 100,
         billable: text(detail.BillableStatus),
-        closed: entity === "PurchaseOrder" && Array.isArray(linked) && linked.length > 0,
+        closed: entity === "PurchaseOrder" && raw.POStatus === "Closed",
+        ...(entity==="PurchaseOrder" ? {
+          orderLineId:text(line.Id)??"",
+          orderLinks:linkedIds(linked)
+        }:{}),
       });
     }
   };
   visit(raw.Line);
   return out;
+}
+
+type OrderRecord={txn_type:string;qbo_id:string;raw:Raw};
+type Obligation={amount:number;review:boolean};
+export type OrderBalances=Map<string,Obligation>;
+const linkedIds=(links:unknown):string[]=>Array.isArray(links)?links.map(l=>String(l?.TxnType)+":"+String(l?.TxnId)):[];
+
+// Rebuild from the current expense lines on every read. Edits, reversals
+// and deleted bills restore the order balance without a second write.
+// QBO links may identify a bill for only part of one line. A header link
+// cannot establish what was billed against an individual commitment.
+export function orderBalances(records:OrderRecord[]):OrderBalances{
+  const balances:OrderBalances=new Map();
+  const orders=new Map<string,{lines:TxnLine[];header:string[]}>();
+  const applied=new Map<string,Set<string>>();
+  const seen=new Set<string>();
+  for(const {txn_type,qbo_id,raw} of records){
+    if(txn_type!=="PurchaseOrder"||raw.POStatus==="Closed")continue;
+    const lines=explodeLines(txn_type,raw);
+    orders.set(qbo_id,{lines,header:linkedIds(raw.LinkedTxn)});
+    for(const l of lines)balances.set(qbo_id+":"+l.lineNo,{amount:Math.round(l.amount*100),review:false});
+  }
+  for(const {txn_type,qbo_id,raw} of records){
+    const doc=txn_type+":"+qbo_id;
+    if(!["Bill","Purchase"].includes(txn_type)||seen.has(doc)||raw.Credit===true||
+        /^void(ed)?$/i.test(String(raw.TxnStatus))||!Array.isArray(raw.Line))continue;
+    seen.add(doc);
+    for(const row of raw.Line){
+      if(!Array.isArray(row?.LinkedTxn))continue;
+      const refs=row.LinkedTxn.filter((x:Raw)=>x?.TxnType==="PurchaseOrder");
+      for(const ref of refs){
+        const orderId=text(ref.TxnId);
+        if(!orderId)continue;
+        const order=orders.get(orderId);
+        if(!order)continue;
+        const lineId=text(ref.TxnLineId);
+        const match=order.lines.filter(l=>lineId&&l.orderLineId===lineId);
+        const value=number(row.Amount);
+        if(match.length!==1||refs.length!==1||!value||value<=0){
+          for(const l of order.lines)balances.get(orderId+":"+l.lineNo)!.review=true;
+          continue;
+        }
+        const k=orderId+":"+match[0].lineNo;
+        const balance=balances.get(k)!;
+        balance.amount-=Math.round(value*100);
+        if(balance.amount<0){balance.review=true;balance.amount=0}
+        for(const key of [k,orderId]){
+          const docs=applied.get(key)??new Set<string>();
+          docs.add(doc);
+          applied.set(key,docs);
+        }
+      }
+    }
+  }
+  for(const [id,{lines,header}] of orders){
+    for(const l of lines){
+      const k=id+":"+l.lineNo,balance=balances.get(k)!;
+      const missing=(key:string,docs:string[])=>docs.some(d=>!applied.get(key)?.has(d));
+      if(missing(k,l.orderLinks??[])||missing(id,header))balance.review=true;
+      balance.amount/=100;
+    }
+  }
+  return balances;
+}
+
+export async function openOrderBalances():Promise<OrderBalances>{
+  return orderBalances(await query<OrderRecord>(`
+    SELECT txn_type,qbo_id,raw FROM qbo_txn
+    WHERE (txn_type='PurchaseOrder' AND po_status='Open')
+       OR (txn_type IN ('Bill','Purchase') AND
+           jsonb_path_exists(raw,'$.Line[*].LinkedTxn[*] ? (@.TxnType == "PurchaseOrder")'))
+  `));
 }
 
 /** True once migration 034 has run. Asked once per process; a missing table never fails a sync. */
@@ -137,7 +215,7 @@ export async function storeLines(
       entity, qboId, line.lineNo, date, line.customerId, vendorId,
       line.itemId, line.itemName, line.classId, line.className,
       line.accountId, line.accountName, line.description, line.quantity,
-      // A purchase order line already billed is no longer a commitment.
+      // Partial billing is calculated from live expense links at read time.
       line.closed ? 0 : line.amount,
     );
     return `(${Array.from({ length: 15 }, (_, k) => `$${base + k + 1}`).join(",")})`;

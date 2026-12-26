@@ -3,18 +3,9 @@ import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {day,month,money,sum,type Forecast,type Move,type Snapshot} from "./model.ts";
 import {Budget} from "./Budget.tsx";
-import {costName,type OperatingBudget} from "./cost-rules.ts";
+import {costName,coverageChecks,keyCosts,type OperatingBudget} from "./cost-rules.ts";
 
-const keyCosts=["Payroll","Payroll tax","Benefits","Owner pay","Advertising","Subscription","Insurance"];
-export function gaps(base:Forecast){
- const missing=keyCosts.filter(k=>!base.events.some(m=>m.kind===k && m.amount<0 && !["Allowance","Reserve hold"].includes(m.source)));
-
- const checks:string[]=[];
- if(missing.length)checks.push("Confirm dates and amounts for "+missing.map(costName).join(", ")+". Historical averages may be included.");
- if(!base.events.some(m=>m.kind==="Payroll" && m.amount<0 && m.source==="Operating plan" && m.repeat!=="Once"))
-    checks.push("Payroll runs are unverified. Check paydays, employer costs and any labor already in job budgets.");
- return checks;
-}
+export function gaps(base:Forecast){return coverageChecks(base)}
 function Part({name,amount,total}:{name:string;amount:number;total:number}){
  return <div className="cp-part"><div className="cp-line"><span>{name}</span><b>{money(amount)}</b></div>
  <div aria-hidden="true"><i style={{width:(total?amount*100/total:0)+"%"}}/></div></div>
@@ -48,7 +39,7 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
    {held.length>0&&<details className="cp-detail"><summary>Excluded costs to review ({held.length})</summary>{items(held)}</details>}
    {!!possible&&<button onClick={review}>Check {possible} possible recurring {possible===1?"cost":"costs"} in Plans</button>}
   </section>
-  <Budget d={d} budget={budget} update={update} scenario={scenario} override={override}/>
+  <Budget d={d} f={f} budget={budget} update={update} scenario={scenario} override={override}/>
   <section className="cp-panel cp-expenses"><h2>Company expenses</h2>
    <p>{override?"The monthly total you entered replaces past averages. We count planned bills toward that total.":budget?"Scheduled bills count toward the monthly budget for each category. Extra costs go on top.":"We use full months in QuickBooks to estimate costs. Each planned bill uses part of its category’s budget."}</p>
    {groups.map(kind=>{

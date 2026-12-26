@@ -175,7 +175,7 @@ export function Income(p:Props){
   return <section className="ci-income" ref={section}>
     <div className="cp-line"><h2>Income &amp; expenses</h2><button className="ci-screen" onClick={()=>window.print()}>Print / Save PDF</button></div>
     {controls}
-    <p><b>{scenario?.name??"Operating plan"}</b> · {mode} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
+    <p><b>{scenario?.name??"Operating plan"}</b> · {mode}{f.selectedDelay?" · ICCU +"+f.selectedDelay+" days":""} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
     <h3>Money in and out</h3>
     <small>Every payment date is an estimate, even when we use a QuickBooks due date. A contract can set the amount while the date still changes. We count payments as actual only when they post in QuickBooks.</small>
     <div className="ci-cards">

@@ -1,4 +1,5 @@
 import {sharedLineSql} from "./qbo/shared-cost.ts";
+import {openOrderBalances,type OrderBalances} from "./qbo/lines.ts";
 import { currentFinanceAccounts } from "./qbo/balance.ts";
 import { laborLine, laborTotals, drawPayroll, type Labor } from "./p5-labor.ts";
 /**
@@ -132,7 +133,7 @@ function head(r: HeadRow): ProjectHead {
 
 const EXPENSE_TYPES = new Set(["Cost of Goods Sold", "Expense", "Other Expense"]);
 
-async function costRows(customerId: string, laborRate: number, projectId:string): Promise<{ rows: Omit<CostRow, "match">[]; hours: number }> {
+async function costRows(customerId: string, laborRate: number, projectId:string,orders:OrderBalances): Promise<{ rows: Omit<CostRow, "match">[]; hours: number }> {
   const lines = await query<{
     txn_type: string; qbo_id: string; line_no: number; txn_date: string | null; description: string | null;
     item_qbo_id:string|null; account_qbo_id:string|null; item_name: string | null; class_name: string | null; account_name: string | null; amount: string;
@@ -157,7 +158,8 @@ async function costRows(customerId: string, laborRate: number, projectId:string)
   );
   const rows: Omit<CostRow, "match">[] = [];
   for (const l of lines) {
-    const amount = n(l.amount);
+    const order=l.txn_type==="PurchaseOrder"?orders.get(l.qbo_id+":"+l.line_no):undefined;
+    const amount = order?.amount??n(l.amount);
     if (!amount) continue;
     let paid = 0, unpaid = 0, committed = 0;
     if (l.txn_type === "PurchaseOrder") {
@@ -223,7 +225,8 @@ async function revenue(customerId: string): Promise<{ invoiced: number; collecte
   return { invoiced, collected };
 }
 
-export async function buildProject(h: ProjectHead, settings: FinanceSettings): Promise<ProjectView> {
+export async function buildProject(h: ProjectHead, settings: FinanceSettings,orders?:OrderBalances): Promise<ProjectView> {
+  const balances=orders??await openOrderBalances();
   const laborRate = settings.internalLabor?.costRatePerHour ?? 0;
   const identity=h.qboCustomerId?await projectLink(h.qboCustomerId):null;
   const [budgetRows, assignments, cos, ms, cost, rev] = await Promise.all([
@@ -246,7 +249,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings): P
          LEFT JOIN qbo_txn t ON t.txn_type = 'Invoice' AND t.qbo_id = m.qbo_invoice_id
         WHERE m.project_id = $1
         ORDER BY COALESCE(m.expected_on, m.invoice_on) NULLS LAST, m.seq, m.id`, [h.id]),
-    h.qboCustomerId ? costRows(h.qboCustomerId, laborRate,identity?.project??"") : Promise.resolve({ rows: [], hours: 0 }),
+    h.qboCustomerId ? costRows(h.qboCustomerId, laborRate,identity?.project??"",balances) : Promise.resolve({ rows: [], hours: 0 }),
     h.qboCustomerId ? revenue(h.qboCustomerId) : Promise.resolve({ invoiced: 0, collected: 0 }),
   ]);
 
@@ -415,6 +418,8 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings): P
   if (target.forecast===null) result.projectedNetPct = null;
   const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, result.revisedBudget, result.companyCost);
   const warnings = marginWarnings(result);
+  if(costs.some(c=>c.txnType==="PurchaseOrder"&&balances.get(c.qboId+":"+c.lineNo)?.review))
+    warnings.push({level:"watch",text:"Check open purchase orders against the linked bills. Unverified amounts remain reserved."});
   if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:h.office?.draft?"Office hours are in draft. Check the three internal lines on Costs.":"Review hours and payroll already in the budget on Costs before using the job margin."});
   if (labor.review) warnings.push({level:"watch",text:"Check P5 labor on Costs. Mixed charges or new spending may require a revised split."});
   if (costs.some(c => c.match.how === "QuickBooks division (review)"))
@@ -449,14 +454,15 @@ export async function loadProject(id: number, settings: FinanceSettings): Promis
 
 const OPEN_STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending", "Ready to Start", "Active", "On Hold", "Substantial Completion", "Closeout"];
 
-export async function loadPortfolio(settings: FinanceSettings, opts: { all?: boolean } = {}): Promise<ProjectView[]> {
+export async function loadPortfolio(settings: FinanceSettings, opts: { all?: boolean;orders?:OrderBalances } = {}): Promise<ProjectView[]> {
+  const orders=opts.orders??await openOrderBalances();
   const rows = await query<HeadRow>(
     `SELECT ${HEAD_COLS} FROM p5_project ${opts.all ? "" : "WHERE status = ANY($1)"}
       ORDER BY (status = 'Active') DESC, p5_id DESC`,
     opts.all ? [] : [OPEN_STATUSES],
   );
   const out: ProjectView[] = [];
-  for (const r of rows) out.push(await buildProject(head(r), settings));
+  for (const r of rows) out.push(await buildProject(head(r), settings, orders));
   return out;
 }
 
@@ -502,6 +508,7 @@ export type Outlook = {
 };
 
 export type CompanyView = {
+  orderBalances?:OrderBalances;
   cash: CashPosition;
   liabilities: LiabilityBreakdown;
   position: CompanyPosition;
@@ -553,7 +560,8 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
               (SELECT count(*) FROM owner_record WHERE effective_to IS NULL) AS owners`).catch(() => null),
   ]);
 
-  const portfolio = await loadPortfolio(settings, {all: options.forecast});
+  const orders=await openOrderBalances();
+  const portfolio = await loadPortfolio(settings, {all: options.forecast,orders});
   // Closed jobs retain real payable and receivable attribution. Keep historic
   // budgets out of the existing company position and overhead calculation.
   const projects = options.forecast ? portfolio.filter(p=>OPEN_STATUSES.includes(p.head.status)) : portfolio;
@@ -678,6 +686,7 @@ export async function loadCompany(settings: FinanceSettings, options: { forecast
 
   return {
     cash, liabilities, position, pnl, projects:portfolio,
+    ...(options.forecast?{orderBalances:orders}:{}),
     openInvoices: n(ar?.open), overdueInvoices: n(ar?.overdue), openBills: n(ap?.open), overdueBills: n(ap?.overdue),
     ownerWeeklyPay, monthlyOwnerPay, taxReserveRequired, taxBasis, ytdNetIncome, outlook,
     lastSync: { at: sync?.finished_at ?? null, status: sync?.status ?? null },
