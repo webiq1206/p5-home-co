@@ -1,6 +1,5 @@
-.admin-body .admin-bar .pg-help,.cp button.pg-start{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;font-weight:620;line-height:1.35;padding:8px 12px;min-width:44px;min-height:44px;border-radius:12px;border:1px solid #ffffff42;background:#ffffff12;color:#fff}
-.admin-body .admin-bar .pg-help:hover{background:#ffffff29}
-.pg-help span:first-child,.pg-tip span{display:inline-grid;place-content:center;height:18px;width:18px;border:1.4px solid currentColor;border-radius:50%;font:bold 13px/1 system-ui}
+.cp button.pg-start{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;font-size:14px;font-weight:620;line-height:1.35;padding:8px 12px;min-width:44px;min-height:44px;border-radius:12px;border:1px solid #ffffff42;background:#ffffff12;color:#fff}
+.pg-tip span{display:inline-grid;place-content:center;height:18px;width:18px;border:1.4px solid currentColor;border-radius:50%;font:bold 13px/1 system-ui}
 .cp button.pg-start{background:#293e35;color:white;border-color:#293e35;padding-inline:16px;border-radius:9px}
 .cp button.pg-start:hover{background:#1b3026}
 .admin-body .pg-walk{box-sizing:border-box;position:fixed;inset:0;margin:auto;border:0;border-radius:18px;background:#fffefa;color:#20231f;width:min(calc(100vw - 24px),490px);max-width:none;max-height:calc(100dvh - 28px);padding:0;box-shadow:0 22px 62px #17201b42;font:500 16px/1.5 var(--font-manrope,system-ui),sans-serif;text-align:left;letter-spacing:normal;white-space:normal;overscroll-behavior:contain;overflow:auto}
@@ -34,14 +33,10 @@ body:has(.pg-walk[open]){overflow:hidden}
 .admin-body button.pg-tip:hover span,.admin-body button.pg-tip[aria-expanded=true] span{box-shadow:0 0 0 3px #a58c7255}
 .pg-pop{position:fixed;z-index:10000;background:#202e27;color:#fffefa;font:500 15px/1.5 var(--font-manrope,system-ui),sans-serif;box-shadow:0 6px 24px #20231f30;border-radius:12px;padding:12px 16px;text-align:left;overflow-wrap:anywhere;box-sizing:border-box;max-height:calc(100dvh - 16px);overflow:auto}
 @media(max-width:600px){
- .admin-body .admin-bar .pg-help{padding:6px}
- .pg-help span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- .admin-body.staff-app .admin-bar-right{gap:5px}
  .admin-body .pg-walk .pg-body{padding:14px 16px}
  .admin-body .pg-walk :is(.pg-bottom,.pg-top){padding:8px 12px}
  .admin-body .pg-walk button{padding-inline:10px}
 }
-@media(max-width:380px){.admin-body .admin-brand-text{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}}
 @media print{.pg-help,.pg-walk,.pg-start,.pg-tip,.pg-pop{display:none!important}}
 
 .admin-body .pg-walk h2{text-transform:none}
