@@ -9,6 +9,7 @@ const history=z.object({
 
 const snapshot=z.object({
   checked:z.iso.datetime(),source:z.string(),revision:z.string(),date:z.iso.date(),low:z.number().int(),
+  iccu:z.object({low:z.number().int(),date:z.iso.date(),gap:z.number().int().nonnegative(),firstShort:z.string()}).optional(),
   gap:z.number().int().nonnegative(),stress:z.number().int(),provisional:z.boolean(),breach:z.string(),history:history.optional()
 });
 
@@ -22,6 +23,8 @@ export async function monitorForecast(){
     import("../../admin/finance/cash-forecast/model.ts"),
     import("../../admin/finance/cash-forecast/cfo.ts")
   ]);
+  const start=await queryOne<{stamp:string}>("SELECT clock_timestamp()::text AS stamp");
+  if(!start)throw Error("Missing database timestamp");
   const [raw,saved,detail]=await Promise.all([readSources(),readPlan(),readFinancialDetails()]);
   const d=committedView(raw);
   if(!d.connected||!d.sync||!d.accounts.length)throw Error("Missing bank snapshot");
@@ -30,16 +33,39 @@ export async function monitorForecast(){
   const downside=advice.horizons.find(r=>r.mode==="Conservative"&&r.label==="90 days")!;
   const expected=plan(d,saved.book,"Expected");
   const hit=expected.breach;
+  const {receiptDelay}=await import("../../admin/finance/cash-forecast/receipt-delay.ts");
+  const test=receiptDelay(expected,"iccu",30,"",saved.book.funds);
+  const late=test.moves.some(m=>m.date>=d.today)
+    ?analyzeDecision(d,saved.book,undefined,{kind:"delay",scope:"iccu",days:30})
+      .horizons.find(r=>r.mode==="Expected"&&r.label==="90 days"):undefined;
+  const iccu=late?{low:late.low,date:late.lowDate,gap:late.gap,firstShort:late.firstShort??""}:undefined;
   const result=snapshot.parse({checked:new Date().toISOString(),source:d.sync,revision:saved.version,date:near.lowDate,
-    history:historySample(d,expected.days),
+    iccu,history:historySample(d,expected.days),
     gap:near.gap,low:near.low,stress:downside.low,breach:hit&&hit<=near.through?hit:"",
-    provisional:advice.provisional||!detail.months.length||detail.jobs.some(j=>j.flags.length>0)});
+    provisional:advice.provisional||test.warnings.length>0||!detail.months.length||detail.jobs.some(j=>j.flags.length>0)});
   await query(`INSERT INTO finance_audit(action,object_kind,object_id,next,reason)
-      VALUES ('forecast_watch','cash_watch','company',$1::jsonb,'Daily forecast check')`,[JSON.stringify(result)]);
+      SELECT 'forecast_watch','cash_watch','company',$1::jsonb,'Scheduled forecast check'
+      WHERE NOT EXISTS(SELECT 1 FROM qbo_sync_run WHERE greatest(started_at,finished_at)>$2::timestamptz)
+        AND NOT EXISTS(SELECT 1 FROM qbo_txn WHERE synced_at>$2::timestamptz)
+        AND NOT EXISTS(SELECT 1 FROM qbo_webhook_event WHERE greatest(received_at,processed_at)>$2::timestamptz)
+        AND NOT EXISTS(SELECT 1 FROM finance_audit WHERE action='cash_plan_saved' AND created_at>$2::timestamptz)
+        AND NOT EXISTS(SELECT 1 FROM finance_audit WHERE action='forecast_watch' AND object_kind='cash_watch'
+         AND object_id='company' AND next->>'source'=$1::jsonb->>'source' AND next->>'revision'=$1::jsonb->>'revision'
+         AND next-'checked'=$1::jsonb-'checked' AND created_at>now()-interval '15 minutes')`,[JSON.stringify(result),start.stamp]);
 }
 export async function latestWatch(){
   const row=await queryOne<{report:unknown;stale:boolean}>(`SELECT next AS report,
-    (created_at<now()-interval '26 hours' OR EXISTS(
+    (created_at<now()-interval '30 minutes'
+      OR NOT EXISTS(SELECT 1 FROM qbo_connection c WHERE c.id=1 AND c.refresh_expires_at>now()
+                    AND c.connected_at<=finance_audit.created_at)
+      OR NOT EXISTS(SELECT 1 FROM qbo_sync_run WHERE status='succeeded' AND finished_at>now()-interval '30 minutes')
+      OR EXISTS(SELECT 1 FROM qbo_sync_run WHERE greatest(started_at,finished_at)>finance_audit.created_at)
+      OR EXISTS(SELECT 1 FROM qbo_webhook_event e JOIN qbo_connection c ON e.realm_id=c.realm_id
+        WHERE e.processed_at IS NULL OR e.processed_at>finance_audit.created_at)
+      OR EXISTS(SELECT 1 FROM qbo_txn WHERE synced_at>finance_audit.created_at)
+      OR EXISTS(SELECT 1 FROM qbo_report WHERE synced_at>finance_audit.created_at
+        AND (report_key IN ('cash-balance','pnl-monthly-accrual') OR report_key LIKE 'cash-recurring:%'
+         OR report_key LIKE 'project-budget:%')) OR EXISTS(
       SELECT 1 FROM finance_audit newer WHERE newer.object_kind='cash_plan' AND newer.object_id='company'
         AND newer.action='cash_plan_saved' AND newer.id>finance_audit.id
     )) AS stale FROM finance_audit WHERE action='forecast_watch' AND object_kind='cash_watch' AND object_id='company'

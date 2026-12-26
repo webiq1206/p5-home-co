@@ -1,3 +1,4 @@
+import type {ReportWriter} from "./reports.ts";
 import {query,queryOne} from "../../db.ts";
 import {getFreshAccessToken,projectRead} from "./oauth.ts";
 import type {BudgetItem,NativeBudget} from "../project-books.ts";
@@ -48,7 +49,7 @@ export async function storedBudget(link:ProjectLink){
  const r=await queryOne<{raw:NativeBudget}>(`SELECT raw FROM qbo_report WHERE report_key=$1`,[key(link)]);
  return r?.raw?.project===link.project&&(!link.budget||r.raw.id===link.budget)?r.raw:null;
 }
-export async function downloadBudget(link:ProjectLink,id:string){
+export async function downloadBudget(link:ProjectLink,id:string,save:ReportWriter=query){
  if(!identifier.test(id)||!identifier.test(link.project))throw Error("link");
  const token=await getFreshAccessToken();
  if(!token||token.realmId!==link.realm)throw Error("connection");
@@ -83,7 +84,7 @@ export async function downloadBudget(link:ProjectLink,id:string){
    if(!page.pageInfo.hasNextPage){
      if(page.totalCount!=null&&seen.size!==page.totalCount)throw Error("changed");
      const raw:NativeBudget={project:link.project,id,updated:new Date().toISOString(),state:b.state,archived:!!(b.deleted||b.viewSettings?.archived),items};
-     await query(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES ($1,$2::jsonb,now())
+     await save(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES ($1,$2::jsonb,now())
        ON CONFLICT(report_key) DO UPDATE SET raw=EXCLUDED.raw,synced_at=now()`,[key(link),JSON.stringify(raw)]);
      return raw;
    }
@@ -92,15 +93,25 @@ export async function downloadBudget(link:ProjectLink,id:string){
  }
  throw Error("limit");
 }
-export async function refreshBudgets(){
+type IncomingLink={project:string;budget:string};
+export async function refreshBudgets(save:ReportWriter=query,incoming=new Map<string,IncomingLink>()){
  const jobs=await query<{qbo_customer_id:string}>("SELECT DISTINCT qbo_customer_id FROM p5_project WHERE qbo_customer_id IS NOT NULL AND status NOT IN ('Closed','Cancelled')");
  let updated=0,failed=0;
- for(const j of jobs){
+ for(const customer of new Set([...jobs.map(j=>j.qbo_customer_id),...incoming.keys()])){
    try{
-     const link=await projectLink(j.qbo_customer_id);
+     const link=await projectLink(customer);
+     const next=incoming.get(customer);
+     if(next){
+       if (next.project && next.project!==link.project)link.budget="";
+       if (next.project)link.project=next.project;
+       if (next.budget)link.budget=next.budget;
+     }
      const prior=await storedBudget(link);
      const id=link.budget||prior?.id;
-     if(id&&link.connected&&link.project){await downloadBudget(link,id);updated++}
+     if(id){
+       if(!link.connected||!link.project)throw Error("link");
+       await downloadBudget(link,id,save);updated++;
+     }
    }catch{failed++}
  }
  return {updated,failed};

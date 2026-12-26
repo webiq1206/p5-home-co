@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {reviewGroups,rowKey} from "../app/admin/finance/cash-forecast/review-groups.ts";
+import {reviewGroups,rowKey,jobShortcuts,needsOwner} from "../app/admin/finance/cash-forecast/review-groups.ts";
 
 type Row=Parameters<typeof reviewGroups>[0][number];
 const base:Row={kind:"Purchase",id:"1",version:"2",line:"1",date:"2031-01-02",
@@ -21,4 +21,15 @@ test("large groups only offer twelve shown lines at a time",()=>{
  assert.equal(first.length,12);
  const outstanding=entries.filter(r=>!first.includes(r));
  assert.deepEqual(reviewGroups(outstanding),[outstanding]);
+});
+
+test("Finance takes uncertain or repeated charges, keeping the owner's questions short",()=>{
+ const list=[row(2,{answer:"job"}),row(3,{answer:"unsure"}),row(4,{possibleRepeat:true}),row(5,{blocked:true})];
+ assert.deepEqual(list.filter(needsOwner),[]);
+ assert.deepEqual(reviewGroups(list),[]);
+ assert.deepEqual([base,row(6,{answer:"changed"})].filter(needsOwner).length,2);
+});
+test("job shortcuts distinguish similar names and never choose between two matching jobs",()=>{
+ const jobs=["Nelson, Oak Lane","Nielsen, North Road","Stillman Garage","Stillman House"].map((name,i)=>({id:String(i),name,type:"job"}));
+ assert.deepEqual(jobShortcuts(jobs).map(j=>[j.title,j.name]),[["Nelson","Nelson, Oak Lane"],["Nielsen","Nielsen, North Road"]]);
 });

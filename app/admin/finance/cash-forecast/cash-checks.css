@@ -1,0 +1,11 @@
+.cc,.cc details,.cp .in-panel{scroll-margin-top:6rem;overflow-wrap:anywhere}
+.cc fieldset{border:0;padding:0;margin:0;min-width:0}
+.cc details{padding:8px 0;border-top:1px solid #dedfd7}
+.cc summary,.cc button,.cc select,.cc input,.cc a,.cc-nav a{min-height:44px}
+.cc summary{padding-block:12px;cursor:pointer}
+.cc a,.cc-nav a{display:inline-flex;align-items:center;text-decoration:underline;text-underline-offset:3px}
+.cc .cc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;padding-block:10px}
+.cc label{display:grid;gap:6px;min-width:0;max-width:100%;font-weight:500}
+.cc input,.cc select{width:100%;min-width:0;max-width:100%;box-sizing:border-box;font-size:16px}
+.cc p:empty{display:none}
+.cp .cc-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;column-gap:18px}

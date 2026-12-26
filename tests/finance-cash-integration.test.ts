@@ -17,7 +17,7 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
         process.env.DATABASE_URL = "postgres://isolated";
         const pool = { query: (sql: string, args?: unknown[]) => db.query(sql, args), connect: async () => ({ ...pool, release() { } }) };
         globalThis.__p5Pool = pool as unknown as typeof old;
-        for (const f of ["001_init", "003_finance", "006_lender_draws", "009_assets_subcontracts", "034_finance_dashboard"])
+        for (const f of ["001_init", "003_finance", "005_webhooks", "006_lender_draws", "008_qbo_writes", "009_assets_subcontracts", "034_finance_dashboard"])
             await db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
         // The planner groups posted transactions by Boise business day. CI runs on UTC.
         await db.exec("SET TIME ZONE 'America/Boise'");

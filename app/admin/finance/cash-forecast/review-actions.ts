@@ -2,11 +2,11 @@
 import {revalidatePath} from "next/cache";
 import {getSessionUser} from "../../../lib/auth.ts";
 import {authorized} from "./store.ts";
-import {decideSharedCost,decideReview,type ReviewAnswer} from "../../../lib/finance/qbo/review.ts";
+import {canPostReview,decideCostAnswers,decideSharedCost,decideReview,type ReviewAnswer} from "../../../lib/finance/qbo/review.ts";
 
 export async function reviewChange(input:unknown):Promise<ReviewAnswer>{
   const user=await getSessionUser();
-  if(!user||!authorized(user))return {message:"Sign in with Finance access to review this change."};
+  if(!user||!canPostReview(user))return {message:"Only a Finance administrator can change QuickBooks."};
   try{
     const result=await decideReview(user.id,input);
     if(result.updated){
@@ -51,5 +51,20 @@ export async function setSharedCost(input:unknown):Promise<ReviewAnswer>{
     return result;
   }catch{
     return {message:"Couldn’t confirm this decision. Check the refreshed list. QuickBooks is unchanged."};
+  }
+}
+
+export async function saveCostAnswers(input:unknown):Promise<ReviewAnswer>{
+  const user=await getSessionUser();
+  if(!user||!authorized(user))return {message:"Sign in with Finance access to save an answer."};
+  try{
+    const result=await decideCostAnswers(user.id,input);
+    if(result.updated){
+      revalidatePath("/admin/finance","layout");
+      revalidatePath("/admin");
+    }
+    return result;
+  }catch{
+    return {message:"Couldn’t verify your answer. Check the refreshed list. QuickBooks is unchanged."};
   }
 }

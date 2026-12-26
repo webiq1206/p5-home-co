@@ -3,20 +3,22 @@ import { requireFinanceViewer } from "../page-access.ts";
  * Needs Your Attention: the finance home screen (S149, S213).
  *
  * Every item states what happened, why it matters, the amount, the due date
- * and a recommended action. Severity orders the queue; resolving requires a
- * note so the audit trail says what was actually done (S174).
+ * and a recommended action. Notes stay in the audit log. Only a source check
+ * can clear a financial alert.
  */
 
 import Link from "next/link";
 import { checkDatabase } from "../../lib/db.ts";
 import { isQboConnected } from "../../lib/finance/qbo/oauth.ts";
-import { resolveAttentionItem, runDailyNow, refreshJobAlerts } from "./actions.ts";
+import { noteAttentionItem, runDailyNow, refreshJobAlerts } from "./actions.ts";
 import RefreshAlerts from "./RefreshAlerts.tsx";
+import { getInboxCounts } from "../../lib/finance/qbo/review.ts";
 import { money, openAttention, type AttentionRow } from "./queries.ts";
 
 export const dynamic = "force-dynamic";
 
 function Item({ item }: { item: AttentionRow }) {
+  const billId=item.subjectKey?.match(/^bill:(\d{1,30})$/)?.[1];
   const cardClass =
     item.severity === "critical"
       ? "lead-card lead-card-critical"
@@ -52,16 +54,22 @@ function Item({ item }: { item: AttentionRow }) {
           </div>
         )}
       </div>
-      <form action={resolveAttentionItem} className="fin-inline-form" style={{ marginTop: 12 }}>
+      {billId?<a className="lead-action" href={"/admin/finance/cash-forecast?bill="+billId+"#book-review"}>Review this bill</a>:
+       item.kind==="ar_overdue"?<a className="lead-action" href="/admin/finance/customers">Check collections</a>:
+       item.kind==="write_needs_review"||item.kind==="sync_stale"||item.kind==="integration_failure"?
+        <a className="lead-action" href="/admin/finance/health">Check QuickBooks connection and updates</a>:null}
+      {item.lastNote&&<p style={{overflowWrap:"anywhere"}}><b>Latest P5 note</b> · {item.lastNote}</p>}
+      <details style={{marginTop:12}}><summary style={{minHeight:44,cursor:"pointer"}}>Leave a note for Finance</summary>
+      <form action={noteAttentionItem} className="fin-inline-form" style={{ marginTop: 12 }}>
         <input type="hidden" name="id" value={item.id} />
         <label className="lead-field" style={{ flex: 1 }}>
-          <span>Why can we close this?</span>
-          <input name="resolution" required placeholder="What did you check?" />
+          <span>This keeps the alert open until the next check confirms a fix.</span>
+          <input name="note" maxLength={500} required placeholder="What did you check?" />
         </label>
         <button className="lead-action" type="submit">
-          Close in P5 only
+          Save note in P5
         </button>
-      </form>
+      </form></details>
     </article>
   );
 }
@@ -81,7 +89,7 @@ export default async function AttentionPage() {
     );
   }
 
-  const [items, qboConnected] = await Promise.all([openAttention(), isQboConnected()]);
+  const [items, qboConnected, inbox] = await Promise.all([openAttention(),isQboConnected(),getInboxCounts().catch(()=>null)]);
   const counts = {
     critical: items.filter((i) => i.severity === "critical").length,
     urgent: items.filter((i) => i.severity === "urgent").length,
@@ -98,6 +106,7 @@ export default async function AttentionPage() {
 
       <nav className="staff-quick" aria-label="Finance shortcuts">
         <a className="lead-action-primary" href="/admin/finance/cash-forecast">Financial dashboard</a>
+        <a href="/admin/finance/cash-forecast#book-review">Review payments{qboConnected&&inbox?" · "+inbox.questions+" quick questions · "+inbox.finance+" with Finance":" · Check sync"}</a>
         <a href="/admin/finance/cash-forecast#cfo-pay">Check owner pay</a>
         <a href="/admin/finance/cash-forecast#advisor">Ask the CFO</a>
         <Link href="/admin/finance/projects" prefetch={false}>Jobs</Link>
@@ -148,14 +157,13 @@ export default async function AttentionPage() {
 
       {items.length === 0 ? (
         <div className="admin-empty">
-          <h2>Nothing needs you</h2>
-          <p>No open alerts from the last checks. The checks run daily.</p>
+          <h2>No open alerts from the last checks</h2>
+          <p>Check the inbox and bank feed separately before relying on balances.</p>
         </div>
       ) : (
         <div className="admin-cards">
           <p className="admin-sub">
-            One record can have several alerts. Closing one here leaves QuickBooks unchanged.
-            If the issue remains, the alert can come back.
+            One record can have several alerts. A note never closes an alert. Fix the source and run the checks again.
           </p>
           {(["critical","urgent","warning","info"] as const).map(level=>{
             const group=items.filter(item=>item.severity===level);

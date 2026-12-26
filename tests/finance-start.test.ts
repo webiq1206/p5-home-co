@@ -27,15 +27,21 @@ test("only matching posted checking draws release the hold, independent of repor
      INSERT INTO qbo_account VALUES ('1','Test bank','Bank','Checking'),('2','Owner draws','Equity','Equity'),('3','Fuel','Expense','Expense');`);
    const warn:string[]=[];
    const read=()=>drawPosition(s,s.asOf,warn);
-   const add=async(id:string,acct:string)=>{
-     const raw={AccountRef:{value:"1"},Line:[{AccountBasedExpenseLineDetail:{AccountRef:{value:acct}}}]};
+   const add=async(id:string,acct:string,who="")=>{
+     const raw={EntityRef:{name:who},AccountRef:{value:"1"},Line:[{AccountBasedExpenseLineDetail:{AccountRef:{value:acct}}}]};
      await db.query("INSERT INTO qbo_txn VALUES ($1,$2::jsonb,'Purchase',$3,$4)",[id,JSON.stringify(raw),s.issued,s.each/100]);
    };
    await add("5","3");
    assert.deepEqual(await read(),{date:s.issued,total:70000,remaining:70000,cleared:35000});
    await add("6","2");
+   assert.equal((await read())?.remaining,70000,"an unidentified owner does not release either hold");
+   await db.exec("DELETE FROM qbo_txn WHERE qbo_id='6'");
+   await add("6","2","Nick");
    assert.equal((await read())?.remaining,35000);
-   await add("7","2");
+   await add("7","2","Nick");
+   assert.equal((await read())?.remaining,70000,"two charges to one owner require investigation");
+   await db.exec("DELETE FROM qbo_txn WHERE qbo_id='7'");
+   await add("7","2","Brost");
    assert.equal((await read())?.remaining,0);
    await add("8","2");
    assert.equal((await read())?.remaining,70000);

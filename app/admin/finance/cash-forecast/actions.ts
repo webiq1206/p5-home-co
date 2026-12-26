@@ -73,10 +73,18 @@ export async function refreshBooks(){
 export async function catchUpBooks(){
     const user=await getSessionUser();
     if(!user||!authorized(user))return null;
-    const recent=await queryOne(`SELECT 1 FROM qbo_sync_run WHERE started_at > now()-interval '30 minutes'
-        OR finished_at > now()-interval '30 minutes' LIMIT 1`);
-    if(recent)return null;
-    return refreshBooks();
+    const {catchUpFinance}=await import("../../../lib/finance/qbo/recovery.ts");
+    const result=await catchUpFinance();
+    if(!result)return null;
+    const ok=result.status==="succeeded"&&!missingReports(result.counts).length;
+    return {ok,message:ok?"QuickBooks refreshed.":"Check the latest update before relying on these numbers."};
+}
+
+export async function currentBookRevision(){
+    const user=await getSessionUser();
+    if(!authorized(user))return null;
+    const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
+    return (await financeSyncEvidence()).revision;
 }
 
 export async function compareTracker(){

@@ -1,0 +1,180 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {PGlite} from "@electric-sql/pglite";
+import {readFileSync} from "node:fs";
+import {randomBytes} from "node:crypto";
+import {encryptSecret} from "../app/lib/finance/crypto.ts";
+import {catchUpFinance,financeSyncEvidence} from "../app/lib/finance/qbo/recovery.ts";
+import {refreshForecastMirror} from "../app/lib/finance/qbo/sync.ts";
+import {storeWebhookEvents,processPendingWebhookEvents} from "../app/lib/finance/qbo/webhook.ts";
+import {qboWrite,unresolvedWrites} from "../app/lib/finance/qbo/write.ts";
+import {pnlWindow} from "../app/lib/finance/qbo/reports.ts";
+import {qboQueryAll} from "../app/lib/finance/qbo/client.ts";
+
+test("Boise midnight determines both report windows",()=>{
+  assert.deepEqual(pnlWindow(new Date("2027-01-01T05:00:00Z")),{start:"2025-12-01",end:"2026-12-31"});
+});
+
+test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isolated database",async t=>{
+  const db=new PGlite(),old=globalThis.__p5Pool,send=globalThis.fetch;
+  const prior={DATABASE_URL:process.env.DATABASE_URL,QBO_TOKEN_KEY:process.env.QBO_TOKEN_KEY};
+  try{
+    process.env.DATABASE_URL="postgres://isolated";
+    process.env.QBO_TOKEN_KEY=randomBytes(32).toString("base64");
+    const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
+    globalThis.__p5Pool=pool as unknown as typeof old;
+    for(const migration of ["001_init","003_finance","005_webhooks","006_lender_draws","008_qbo_writes","009_assets_subcontracts","024_scope_platform","034_finance_dashboard"])
+      await db.exec(readFileSync(new URL("../migrations/"+migration+".sql",import.meta.url),"utf8"));
+    await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES('test',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("sample")]);
+    const date=pnlWindow(new Date()).end;
+    const docs:Record<string,{Id:string;[s:string]:unknown}[]>={
+      Account:[{Id:"1",Name:"Checking",AccountType:"Bank",CurrentBalance:700}],
+      Vendor:[{Id:"1",DisplayName:"Example"}],
+      Bill:[{Id:"99",TotalAmt:300,TxnDate:date,SyncToken:"4"}]
+    };
+    let fault="",removed=false,posts=0,reads=0;
+    const requests:string[]=[];
+    const held={Id:"50",DisplayName:"Staff",SyncToken:"0"};
+    const event=(entityName:string,entityId:string,operation="Update")=>({realmId:"test",entityName,entityId,operation,lastUpdated:"2026-11-02T11:00:00Z"});
+    globalThis.fetch=async (url,opts)=>{
+      const u=new URL(String(url));
+      if(opts?.method==="POST"){
+        posts++;
+        requests.push(u.searchParams.get("requestid")??"");
+        if(fault==="duplicate")return Response.json({Fault:{type:"ValidationFault",Error:[{code:"6240"}]}},{status:400});
+        if(fault==="timeout")throw Error("Lost response");
+        if(fault==="503")return new Response("retry",{status:503});
+        return Response.json({Customer:fault==="corrected"?{...held,DisplayName:"Staff (2)"}:held});
+      }
+      reads++;
+      if(u.pathname.endsWith("/customer/50"))return Response.json({Customer:fault==="mismatch"?{...held,DisplayName:"Wrong"}:fault==="corrected"?{...held,DisplayName:"Staff (2)"}:held});
+      if(u.pathname.endsWith("/query")){
+        const sql=u.searchParams.get("query")??"",type=sql.split(" ")[3],id=sql.match(/Id = '(\d+)'/)?.[1];
+        if(type===fault)return Response.json({Fault:{}});
+        if(type==="Item"){
+          const first=sql.includes("STARTPOSITION 1 ");
+          return Response.json({QueryResponse:{startPosition:first?1:1001,Item:Array.from({length:first?1000:1},(_,k)=>({Id:String(first?k:1000)}))}});
+        }
+        if(fault==="overlap"&&id==="99"){
+          fault="";
+          await storeWebhookEvents([{...event("Bill","99"),lastUpdated:"2026-11-03T11:00:00Z"}]);
+        }
+        return Response.json({QueryResponse:{[type]:(docs[type]??[]).filter(r=>!id||r.Id===id)}});
+      }
+      if(u.pathname.endsWith("/cdc"))return Response.json({CDCResponse:[{QueryResponse:[{Bill:removed?[{Id:"99",status:"Deleted"}]:[]}]}]});
+      if(u.pathname.endsWith("/BalanceSheet"))
+        return Response.json({Header:{EndPeriod:fault==="date"?"2000-01-01":date},Rows:{Row:[{ColData:[{id:"1"},{value:"700"}]}]}});
+      if(u.pathname.endsWith("/ProfitAndLoss"))
+        return Response.json({Header:{ReportBasis:fault==="basis"?"Cash":"Accrual"},Columns:{Column:[{}, {ColType:"Money",MetaData:[{Name:"StartDate",Value:date}]}]},
+          Rows:{Row:["Income","GrossProfit","NetIncome"].map(group=>({group,Summary:{ColData:[{},{value:"20"}]}}))}});
+      throw Error("Unexpected provider call");
+    };
+    const age=()=>db.exec("UPDATE qbo_sync_run SET finished_at=now()-interval '2 minutes'");
+    const bill=async()=>(await db.query("SELECT total FROM qbo_txn WHERE txn_type='Bill' AND qbo_id='99'")).rows[0]?.total;
+    await t.test("full pull, short throttle and a 1,001 row result",async()=>{
+      assert.equal((await qboQueryAll("Item")).length,1001);
+      assert.equal((await catchUpFinance())?.status,"succeeded");
+      const count=reads;
+      assert.equal(await catchUpFinance(),null);
+      assert.equal(reads,count);
+      const state=await financeSyncEvidence();
+      assert.deepEqual(state.problems,[]);
+      assert.equal(state.verifiedAt.budgets,null);
+      assert.equal((await financeSyncEvidence()).revision,state.revision);
+      assert.equal((await db.query("SELECT id FROM vendor_profile")).rows.length,0);
+      assert.equal(Number(await bill()),300);
+    });
+    await t.test("a running lease blocks manual and scheduled overlap",async()=>{
+      const lease=(await db.query("INSERT INTO qbo_sync_run(trigger) VALUES('manual') RETURNING id")).rows[0];
+      const count=reads;
+      assert.equal(await catchUpFinance(),null);
+      assert.equal((await refreshForecastMirror()).status,"failed");
+      assert.equal(count,reads);
+      assert.ok((await financeSyncEvidence()).problems.length);
+      await db.query("DELETE FROM qbo_sync_run WHERE id=$1",[lease.id]);
+    });
+    await t.test("mismatched reports and unavailable hours retain last verified rows",async()=>{
+      await age();
+      docs.Bill[0].TotalAmt=500;
+      for(fault of ["basis","date","TimeActivity"]){
+        assert.equal((await refreshForecastMirror()).status,"failed");
+        assert.equal(Number(await bill()),300);
+        assert.ok((await financeSyncEvidence()).problems.length);
+      }
+      fault="";
+      assert.equal((await refreshForecastMirror()).status,"succeeded");
+      assert.equal(Number(await bill()),500);
+    });
+    await t.test("scheduled catch-up bypasses throttle for new changes without running vendor workflow",async()=>{
+      await age();
+      await storeWebhookEvents([event("Vendor","1")]);
+      assert.equal((await financeSyncEvidence()).pending,1);
+      assert.equal((await catchUpFinance())?.counts.Recovered,1);
+      assert.equal((await financeSyncEvidence()).pending,0);
+      assert.equal((await db.query("SELECT id FROM vendor_profile")).rows.length,0);
+      assert.equal(posts,0);
+    });
+    await t.test("drain 51 plus one missing bill, skip other companies, hold newer revisions",async()=>{
+      docs.Class=Array.from({length:51},(_,n)=>({Id:String(n+1),Name:"Example"}));
+      const events=docs.Class.map(row=>event("Class",row.Id));
+      assert.equal(await storeWebhookEvents([...events,{...event("Bill","99"),realmId:"foreign"}]),51);
+      await storeWebhookEvents([event("Bill","99")]);
+      fault="overlap";
+      assert.deepEqual(await processPendingWebhookEvents(),{processed:51,failed:0});
+      assert.equal((await financeSyncEvidence()).pending,1);
+      assert.equal(await storeWebhookEvents(events),0);
+      docs.Bill[0].SyncToken="3";
+      assert.equal((await processPendingWebhookEvents()).failed,1);
+      docs.Bill=[];
+      assert.equal((await processPendingWebhookEvents()).failed,1);
+      assert.equal(Number(await bill()),500);
+      removed=true;
+      assert.equal((await processPendingWebhookEvents()).processed,1);
+      assert.equal(await bill(),undefined);
+      assert.equal((await financeSyncEvidence()).pending,0);
+      // A delayed read containing an older version cannot recreate it.
+      docs.Bill=[{Id:"99",TotalAmt:300,TxnDate:date,SyncToken:"4"}];
+      await storeWebhookEvents([event("Bill","99","Create")]);
+      assert.equal((await processPendingWebhookEvents()).failed,1);
+      assert.equal(await bill(),undefined);
+      docs.Bill=[];
+      assert.equal((await processPendingWebhookEvents()).processed,1);
+    });
+    await t.test("only a confirmed duplicate name permits a single corrected customer suffix",async()=>{
+      const input={entity:"Customer" as const,naturalKey:"duplicate",payload:{DisplayName:"Staff"}};
+      fault="duplicate";
+      await assert.rejects(qboWrite(input),/6240/);
+      await assert.rejects(qboWrite({...input,payload:{DisplayName:"Someone else"}}));
+      fault="corrected";
+      assert.equal((await qboWrite({...input,payload:{DisplayName:"Staff (2)"}})).reused,false);
+      assert.equal(posts,2);
+      assert.notEqual(requests[0],requests[1]);
+    });
+    await t.test("uncertain saves, timeout and 503 never POST twice, verified success reuses a receipt",async()=>{
+      for(fault of ["timeout","503","mismatch",""]){
+        const input={entity:"Customer" as const,naturalKey:"customer-"+(fault||"ok"),payload:{DisplayName:"Staff"}};
+        const count=posts;
+        if(fault){
+          await assert.rejects(qboWrite(input));
+          await assert.rejects(qboWrite(input));
+        }else{
+          assert.equal((await qboWrite(input)).reused,false);
+          assert.equal((await qboWrite(input)).reused,true);
+          await assert.rejects(qboWrite({...input,payload:{DisplayName:"Another"}}));
+        }
+        assert.equal(posts,count+1);
+      }
+      await db.exec(`INSERT INTO qbo_write_intent(idempotency_key,entity,operation,payload,status,created_at)
+       SELECT 'test'||i,'Bill','create','{}',CASE WHEN i%2=1 THEN 'failed' ELSE 'pending' END,now()-interval '11 minutes'
+       FROM generate_series(1,55) i`);
+      assert.equal((await unresolvedWrites()).length,58);
+      assert.equal((await financeSyncEvidence()).uncertainWrites,58);
+    });
+  }finally{
+    globalThis.fetch=send;globalThis.__p5Pool=old;
+    for(const [key,value] of Object.entries(prior)){
+      if(value===undefined)delete process.env[key];else process.env[key]=value;
+    }
+    await db.close();
+  }
+});

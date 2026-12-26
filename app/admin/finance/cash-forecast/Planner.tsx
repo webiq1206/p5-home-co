@@ -6,6 +6,8 @@ import {useRouter} from "next/navigation";
 import {BookReview} from "./BookReview.tsx";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {committedView,decisions} from "./cfo.ts";
+import {CashChecks,DraftStatus} from "./CashChecks.tsx";
+import {needsOwner} from "./review-groups.ts";
 import {Checks,type HistoryRow} from "./Checks.tsx";
 import {renewals} from "./controls.ts";
 import {BatchPlan} from "./BatchPlan.tsx";
@@ -19,7 +21,7 @@ import {combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
 import {contractReceipt,protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
-import {catchUpBooks,savePlan,checkBalanceSheet,checkRecurringCosts,restoreRevision,refreshBooks} from "./actions.ts";
+import {catchUpBooks,savePlan,checkBalanceSheet,restoreRevision,refreshBooks} from "./actions.ts";
 import {LiveBooks} from "../projects/LiveBooks.tsx";
 import {Costs,gaps} from "./Costs.tsx";
 import {costName} from "./cost-rules.ts";
@@ -209,7 +211,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const handleHash=()=>{
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof"].includes(location.hash)){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks"].includes(location.hash)){
        const target=location.hash;
        go("Overview");setQuick(false);
        requestAnimationFrame(()=>{const el=document.querySelector<HTMLDetailsElement>(target);if(el){if(target==="#cfo-holds")document.querySelector<HTMLDetailsElement>("#cfo-now")?.setAttribute("open","");el.open=true;el.scrollIntoView({block:"start"})}});
@@ -284,8 +286,8 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
      try{
        const update=await catchUpBooks();
        if(update&&!stopped){if(!update.ok)say(update.message);router.refresh()}
-       else if(!stopped&&await checkRecurringCosts())router.refresh()
-     }catch{if(!stopped)say("Recurring cost refresh failed. Check QuickBooks before using this plan.")}
+
+     }catch{if(!stopped)say("Background check failed. Check QuickBooks before using this plan.")}
    };
    void poll();
    const timer=setInterval(poll,300000);
@@ -391,7 +393,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
      <DecisionBoard minimum={r.minimum} onDelay={setDelay} combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
      <ScenarioView snapshot={d} f={comparison} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>
      <FinanceLens d={d} f={comparison} detail={detail} book={book} mode={mode} scenario={combined} viewer={initial.viewer} inspect={id=>{choose("base");inspect(id)}} items={readOnly} provisional={provisional||!!comparison.errors.length}/>
-     <ProgressPayments f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
+     <ProgressPayments funds={book.funds} f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
     </main>;
  }
  if(quick&&!editor)return <main data-keep className="admin-main cp cp-testing"><QuickWhatIf data={d} trial={()=>{showJob(true);go("Income");setQuick(false);window.scrollTo(0,0)}} back={()=>setQuick(false)} done={entry=>{
@@ -406,6 +408,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  return <main data-keep className="admin-main cp">
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
+ {(dirty||editor)&&<DraftStatus revision={d.evidence?.revision}/>}
  <header className="cp-line"><div><h1>Financial dashboard</h1><small>{d.fresh&&!d.integrityChecks?.length?"Synced":"Check QuickBooks"} {d.sync?new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT":""}</small></div>
  <div className="cp-actions">
  <button disabled={!d.connected||dirty||checking||busy} onClick={async()=>{
@@ -462,13 +465,16 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       }
     }}/>}
  {tab==="Overview"&&<>
+ <nav className="cc-nav" aria-label="Finance checks"><a href="#book-review">{reviews?"Inbox · "+reviews.rows.filter(needsOwner).length+" quick questions · "+reviews.rows.filter(x=>x.flag&&!needsOwner(x)).length+" with Finance":"Check inbox"}</a>
+ <a href="#cash-checks">{d.integrityChecks?.length?"Books and bank · "+d.integrityChecks.length+" to check":"Books and bank"}</a></nav>
  <DecisionBoard minimum={r.minimum} onDelay={setDelay} d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")}/>
  <details className="cfo-fold"><summary>Compare scenarios and project payments</summary>
  <ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={needsReview}/>
- <ProgressPayments f={f} items={items} goJobs={()=>openSection("Jobs")}/>
+ <ProgressPayments funds={book.funds} f={f} items={items} goJobs={()=>openSection("Jobs")}/>
  </details>
- {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#book-review">See details</a></p>}
+ {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#cash-checks">Check each payment</a></p>}
+ <CashChecks d={d} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||!!delayDays||construction||changes||mode!=="Expected"}/>
  <BookReview data={reviews} d={d} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={needsReview||!!reportFor.issues.length}/>

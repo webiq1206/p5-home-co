@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { query } from "../../db.ts";
 import { qboRequest } from "./client.ts";
-import type { RawReport } from "./reports.ts";
+import {pnlWindow,type RawReport,type ReportWriter} from "./reports.ts";
 export function balanceByAccount(raw: RawReport) {
     const amounts = new Map<string, number>();
     function visit(rows: NonNullable<RawReport["Rows"]>["Row"]) {
@@ -17,13 +17,14 @@ export function balanceByAccount(raw: RawReport) {
     visit(raw.Rows?.Row);
     return amounts;
 }
-export async function syncBalance() {
-    const asOf = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+export async function syncBalance(today=new Date(),save:ReportWriter=query,realm?:string) {
+    const {end:asOf}=pnlWindow(today);
     try {
-        const raw = await qboRequest<RawReport>("/reports/BalanceSheet?end_date=" + asOf + "&accounting_method=Accrual");
-        if (!raw.Rows?.Row || raw.Header?.EndPeriod !== asOf || !balanceByAccount(raw).size)
+        const raw = await qboRequest<RawReport>("/reports/BalanceSheet?end_date=" + asOf + "&accounting_method=Accrual",
+          {cache:"no-store",signal:AbortSignal.timeout(30000)},realm);
+        if (!raw.Rows?.Row || (raw.Header?.ReportBasis && raw.Header.ReportBasis!=="Accrual") || raw.Header?.EndPeriod !== asOf || !balanceByAccount(raw).size)
             return 0;
-        await query(`INSERT INTO qbo_report(report_key,period_end,basis,raw,synced_at)
+        await save(`INSERT INTO qbo_report(report_key,period_end,basis,raw,synced_at)
       VALUES ('cash-balance',$1,'Accrual',$2::jsonb,now()) ON CONFLICT(report_key) DO UPDATE SET
       period_end=EXCLUDED.period_end,raw=EXCLUDED.raw,synced_at=now()`, [asOf, JSON.stringify(raw)]);
         return 1;

@@ -9,7 +9,7 @@ import "./lens.css";
 export const dynamic = "force-dynamic";
 export default async function CashForecastPage() {
     const user = await requireFinanceViewer();
-    const result = await Promise.all([readSources(), readPlan(), readFinancialDetails().catch(()=>null),listReviews().catch(()=>null),forecastHistory().catch(()=>null)]).catch(()=>null);
+    const result = await Promise.all([readSources(), readPlan(), readFinancialDetails().catch(()=>null),listReviews(user).catch(()=>null),forecastHistory().catch(()=>null)]).catch(()=>null);
     if(result){
         const [data,initial,detail,reviews,history]=result;
         return <Planner history={history} reviews={reviews} detail={detail} data={data} initial={{ ...initial, viewer: user.id }}/>;

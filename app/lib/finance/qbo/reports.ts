@@ -90,23 +90,35 @@ export function parseProfitAndLoss(raw: RawReport | null | undefined): ProfitAnd
   };
 }
 
+export type ReportWriter = (sql:string,args:unknown[])=>Promise<unknown>;
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 
 /** The window the dashboard reads: the twelve full months before this one, and this month to date. */
 export function pnlWindow(today: Date): { start: string; end: string } {
-  const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 12, 1));
-  return { start: iso(start), end: iso(today) };
+  const end=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(today);
+  const local=new Date(end+"T00:00:00Z");
+  const start = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 12, 1));
+  return { start: iso(start), end };
 }
 
 export const PNL_MONTHLY = "pnl-monthly-accrual";
 
-export async function syncReports(today: Date = new Date()): Promise<number> {
+export async function syncReports(today: Date = new Date(),save:ReportWriter=query,realm?:string): Promise<number> {
   try {
     const { start, end } = pnlWindow(today);
     const raw = await qboRequest<RawReport>(
       `/reports/ProfitAndLoss?start_date=${start}&end_date=${end}&summarize_column_by=Month&accounting_method=Accrual`,
+      {cache:"no-store",signal:AbortSignal.timeout(30000)},realm,
     );
-    await query(
+    const pnl=parseProfitAndLoss(raw);
+    if (pnl.basis!=="Accrual" || (pnl.start && pnl.start!==start) || (pnl.end && pnl.end!==end)
+        || !pnl.periods.length || !pnl.totals.NetIncome || pnl.periods.some(p=>
+          !p.start || p.start<start || p.start>end || (p.end && p.end<p.start))) return 0;
+    // Blank months are normal. A truncated or malformed net total is not.
+    const net=raw.Rows?.Row?.find(r=>r.group==="NetIncome")?.Summary?.ColData;
+    if(!net || net.length<pnl.periods.length+1 ||
+       net.slice(1).some(cell=>cell.value && !Number.isFinite(Number(cell.value.replace(/,/g,"")))))return 0;
+    await save(
       `INSERT INTO qbo_report (report_key, period_start, period_end, basis, raw, synced_at)
        VALUES ($1,$2,$3,'Accrual',$4::jsonb, now())
        ON CONFLICT (report_key) DO UPDATE SET
@@ -115,8 +127,7 @@ export async function syncReports(today: Date = new Date()): Promise<number> {
       [PNL_MONTHLY, start, end, JSON.stringify(raw)],
     );
     return 1;
-  } catch (error) {
-    console.error("[finance] the profit and loss report was not read:", (error as Error).message);
+  } catch {
     return 0;
   }
 }

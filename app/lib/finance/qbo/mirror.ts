@@ -20,6 +20,12 @@ export function normalizeVoid(row:QboRow):QboRow {
 }
 
 export async function mirrorTransaction(client: PoolClient, type:Entity, source:QboRow, started?:string) {
+  // Serialize deletion against every write of the same identity. Intuit
+  // deletion is permanent. Never let a late GET resurrect that entry.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('p5_qbo_ledger'))");
+  const deleted=await client.query(`SELECT 1 FROM qbo_report r JOIN qbo_connection c
+      ON r.report_key='removed:'||c.realm_id||':'||$1::text||':'||$2::text WHERE c.id=1`,[type,source.Id]);
+  if(deleted.rows.length)return false;
   const r=normalizeVoid(source);
   const vendor=ref(r.VendorRef) ?? ref(r.EntityRef);
   const result=await client.query(
@@ -57,14 +63,14 @@ export function deletedIds(payload:unknown,type:Entity):Set<string> {
   return ids;
 }
 
-export async function confirmedMissing(type:Entity,live:Set<string>,previous:TxnKey[]):Promise<TxnKey[]> {
+export async function confirmedMissing(type:Entity,live:Set<string>,previous:TxnKey[],realm?:string):Promise<TxnKey[]> {
   const missing=previous.filter(r=>r.txn_type===type&&!live.has(r.qbo_id));
   if(!missing.length) return [];
   // CDC has a 30-day window and a result cap. An unconfirmed gap leaves
   // the previous snapshot intact and the check visibly incomplete.
   const since=new Date(Date.now()-29*86400000).toISOString();
   const response=await qboRequest<unknown>("/cdc?entities="+type+"&changedSince="+encodeURIComponent(since),
-    {method:"GET",cache:"no-store",headers:{"Content-Type":"text/plain"},signal:AbortSignal.timeout(15000)});
+    {method:"GET",cache:"no-store",headers:{"Content-Type":"text/plain"},signal:AbortSignal.timeout(15000)},realm);
   const deleted=deletedIds(response,type);
   if(missing.some(r=>!deleted.has(r.qbo_id))) throw Error("Unverified QuickBooks record gap for "+type);
   return missing;
@@ -72,10 +78,15 @@ export async function confirmedMissing(type:Entity,live:Set<string>,previous:Txn
 
 export async function removeTransaction(client:PoolClient,key:TxnKey,started?:string) {
   const ids=[key.txn_type,key.qbo_id];
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('p5_qbo_ledger'))");
   const removed=await client.query(`DELETE FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2
     AND ($3::timestamptz IS NULL OR synced_at<=$3) RETURNING qbo_id`,[...ids,started??null]);
-  if(removed.rows.length || !started)
+  if(removed.rows.length || !(await client.query("SELECT 1 FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2",ids)).rows.length){
     await client.query("DELETE FROM qbo_txn_line WHERE txn_type=$1 AND qbo_id=$2",ids);
+    await client.query(`INSERT INTO qbo_report(report_key,raw,synced_at)
+        SELECT 'removed:'||realm_id||':'||$1::text||':'||$2::text,'{"source":"CDC"}'::jsonb,clock_timestamp()
+        FROM qbo_connection WHERE id=1 ON CONFLICT(report_key) DO NOTHING`,ids);
+  }
   return removed.rows.length;
 }
 
@@ -88,6 +99,8 @@ export async function mirrorContext() {
 
 export async function checkCompany(client:PoolClient,ctx:Awaited<ReturnType<typeof mirrorContext>>) {
   const check=await client.query(`SELECT 1 FROM qbo_connection
-    WHERE id=1 AND realm_id=$1 AND connected_at=$2::timestamptz AND refresh_expires_at>now() FOR SHARE`,[ctx.realm,ctx.connection]);
+    WHERE id=1 AND realm_id=$1 AND connected_at=$2::timestamptz AND refresh_expires_at>now()
+      AND NOT EXISTS(SELECT 1 FROM qbo_report r WHERE r.report_key='finance-company'
+        AND r.raw->>'realm' IS DISTINCT FROM $1) FOR SHARE`,[ctx.realm,ctx.connection]);
   if(!check.rows.length) throw Error("QuickBooks connection changed.");
 }

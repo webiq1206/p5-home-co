@@ -24,7 +24,7 @@ import {
 
 async function requireFinanceUser(): Promise<SessionUser> {
   const user = await getSessionUser();
-  if (!user || (user.role !== "administrator" && user.role !== "manager")) {
+  if (!user?.isActive || (user.role !== "administrator" && user.role !== "manager")) {
     throw new Error("Finance access requires an administrator or manager session.");
   }
   return user;
@@ -58,22 +58,14 @@ async function audit(
 // Attention items (S149)
 // ---------------------------------------------------------------------------
 
-export async function resolveAttentionItem(formData: FormData): Promise<void> {
-  const user = await requireFinanceUser();
-  const id = Number(formData.get("id"));
-  const resolution = String(formData.get("resolution") ?? "").trim();
-  if (!id || !resolution) throw new Error("A resolution note is required.");
-
-  const prev = await queryOne<{ title: string }>(
-    `SELECT title FROM attention_item WHERE id = $1`, [id],
-  );
-  await query(
-    `UPDATE attention_item SET resolved_at = now(), resolved_by = $2, resolution = $3
-     WHERE id = $1 AND resolved_at IS NULL`,
-    [id, user.id, resolution],
-  );
-  await audit(user.id, "resolve", "attention_item", String(id), prev, { resolution }, resolution);
+// Evidence from a complete source check is the only way to clear an alert.
+// Notes are append-only, even if a browser submits an obsolete close form.
+export async function noteAttentionItem(formData:FormData):Promise<void>{
+  const user=await requireFinanceUser();
+  const {recordAttentionNote}=await import("./queries.ts");
+  const saved=await recordAttentionNote(user.id,Number(formData.get("id")),formData.get("note"));
   revalidatePath("/admin/finance");
+  if(!saved)throw new Error("Check the alert and your note before trying again.");
 }
 
 // ---------------------------------------------------------------------------
@@ -363,7 +355,7 @@ export async function saveMoneyRunNow(formData: FormData): Promise<void> {
 
 async function requireAdministrator(): Promise<SessionUser> {
   const user = await getSessionUser();
-  if (!user || user.role !== "administrator") {
+  if (!user?.isActive || user.role !== "administrator") {
     throw new Error("Writing to QuickBooks requires an administrator session.");
   }
   return user;
