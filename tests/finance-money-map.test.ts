@@ -60,3 +60,33 @@ test("matching consumes a receipt once and refuses to infer a project from a nam
  assert.equal(result.jobs[0].input,undefined);
  assert.deepEqual(result.entries.map(e=>e.matched),[true,false]);assert.equal(result.other.length,0);
 });
+test("priority changes transfers under a constraint but never cancels tax protection",()=>{
+ const d={...data,tax:80000};
+ const fund=(priority:"Tax"|"Operating")=>{
+   const b=defaults();b.rules.reserve=150000;b.rules.minimum=95000;
+   b.base.reservePlan={priority,lookAhead:30,caps:[]};
+   const f=plan(d,b,"Expected");
+   return mapFor(d,f,b,undefined,decisions(d,f,b,"Expected",undefined,false)).days[0];
+ };
+ const tax=fund("Tax"),op=fund("Operating");
+ assert.deepEqual([tax.toTax,tax.toOperating],[80000,20000]);
+ assert.deepEqual([op.toTax,op.toOperating],[0,100000]);
+ assert.equal(op.taxGap,80000);assert.equal(op.taxTarget,tax.taxTarget);
+ assert.equal(op.cash,tax.cash);assert.ok(op.usable<=-80000);
+});
+test("a linked tax payment releases funded money before the daily low",()=>{
+ const d={...data,bank:100000,savings:30000,tax:30000,taxBasis:{...data.taxBasis!,book:30000}};
+ const b=defaults(); b.rules.minimum=70000;
+ b.base.entries=[{id:"x",label:"Payment",job:0,amount:-10000,kind:"Tax",estimated:false,included:false,repeat:"Once",end:"",date:today}];
+ b.taxLinks=[{id:"x",label:"Payment",amount:10000,hold:30000,date:today,proof:"Accountant review"}];
+ const f=plan(d,b,"Expected");
+ const {days}=mapFor(d,f,b,undefined,decisions(d,f,b,"Expected",undefined,false));
+ assert.equal(days[0].cash,90000);assert.equal(days[0].tax,20000);
+ assert.equal(days[0].outside,70000);assert.equal(days[0].short,0);
+});
+test("bank counteraccounts on a deposit are transfers, including a mixed receipt",()=>{
+ const row={date:today,amount:"100",qbo_id:"a",txn_type:"Deposit",raw:{DepositToAccountRef:{value:"a"},
+   Line:[{Amount:100,DepositLineDetail:{AccountRef:{value:"b"}}}]}};
+ assert.deepEqual(bankActivity([row],["a","b"]),{items:[],partial:false});
+ assert.equal(bankActivity([{...row,amount:"150"}],["a","b"]).items[0].amount,5000);
+});

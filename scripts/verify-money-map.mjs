@@ -66,6 +66,8 @@ try{
   await p.getByRole("button",{name:"Preview impact",exact:true}).click();
   await p.locator(".mp-compare").waitFor();
   await capture("compare");
+  await p.getByRole("button",{name:"View impact",exact:true}).click();
+  await p.locator("#mp-impact[open]").waitFor();
   await p.getByRole("button",{name:"Undo",exact:true}).first().click();
   assert.equal(await p.locator(".mp-compare").count(),0);
   await p.getByRole("button",{name:"More",exact:true}).first().click();

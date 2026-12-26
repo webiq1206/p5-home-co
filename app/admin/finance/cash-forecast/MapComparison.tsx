@@ -48,7 +48,7 @@ export function Comparison({original,view,before,after,focus}:{original:MapView;
    v.available===null?"Needs review":money(v.available)];
  };
  const a=values(original),b=values(view);
- return <details className="mp-compare" open>
+ return <details id="mp-impact" className="mp-compare" open>
   <summary>Impact of changes · {changed.length} dated lines</summary>
   <div className="mp-compare-line"><b>Measure</b><b>Saved plan</b><b>Preview</b></div>
   {["Month close","Month low","Month gap","First gap","Days short","Worst gap","Final close","Next payroll low","Reserves funded","Safe now"].map((label,i)=><div key={label} className="mp-compare-line"><span>{label}</span><span>{a[i]}</span><b>{b[i]}</b></div>)}

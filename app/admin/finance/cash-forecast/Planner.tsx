@@ -398,6 +398,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const ids=new Map(scenario?.entries.map(e=>[e.id,uid()]));
    const item=copy&&scenario?{...scenario,id,name:scenario.name.slice(0,110)+" copy",
     entries:scenario.entries.map(e=>({...e,id:ids.get(e.id)!})),
+    expenses:scenario.expenses?.map(e=>({...e,id:ids.get(e.id)??e.id})),
     changes:scenario.changes.map(c=>{const old=c.id.split("@")[0];return {...c,id:ids.has(old)?c.id.replace(old,ids.get(old)!):c.id}})
    }:blank(name.trim(),id);
    apply({...book,cases:[...book.cases,item]});choose(id);setName("");
@@ -480,7 +481,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     return <main data-guide-busy="" data-keep className="admin-main cp">
      <header className="cp-line"><h1>Combined preview</h1><button onClick={()=>choose("base")}>Return to operating plan</button></header>
      <small>Read only · {mode} · {d.sync?"QuickBooks checked "+new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":"Check QuickBooks"}. Turn off a scenario to see its effect. Return to one plan to edit it.</small>
-     <DecisionBoard minimum={r.minimum} combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
+     <DecisionBoard basePaySplits={book.base.paySplits} minimum={r.minimum} combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
      <ScenarioView snapshot={d} f={comparison} baseline={baseline} parts={parts} cases={available} change={switchCases} stale={provisional}/>
      <FinanceLens d={d} f={comparison} detail={detail} book={book} mode={mode} scenario={combined} viewer={initial.viewer} inspect={id=>{choose("base");inspect(id)}} items={readOnly} provisional={provisional||!!comparison.errors.length}/>
      <ProgressPayments funds={book.funds} f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
@@ -537,12 +538,13 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     {!!past.length&&<button onClick={()=>rewind()}>Undo</button>}
     {!!future.length&&<button onClick={()=>rewind(true)}>Redo</button>}
     {scenario&&<button onClick={()=>choose("base")}>Operating plan</button>}
+    {dirty&&<details><summary>Save or apply</summary><div className="cp-actions">
     {canAdopt&&<button onClick={applyScenario}>Apply case</button>}
     {guard&&<button onClick={()=>navigate("map-history")}>Review closed months</button>}
     {privateDraft&&<button onClick={()=>ask({title:"Use this private draft?",message:"This replaces the draft for review. Save separately to share it.",action:"Use this draft",run:()=>previewPrivate(false)})}>Review for sharing</button>}
-    {dirty&&<><button onClick={()=>navigate("private-plans")}>Save privately</button>
+    <button onClick={()=>navigate("private-plans")}>Save privately</button>
     <button disabled={!!guard||privateDraft} onClick={()=>ask({title:"Save shared forecast?",message:"Save these edits for Finance users. No payment or QuickBooks record will change.",action:"Save shared plan",run:save})}>Save shared plan</button>
-    <button onClick={()=>ask({title:"Discard changes?",message:"Return to the saved operating plan.",action:"Discard",run:discard})}>Discard</button></>}
+    <button onClick={()=>ask({title:"Discard changes?",message:"Return to the saved operating plan.",action:"Discard",run:discard})}>Discard</button></div></details>}
    </div>}/>
  <div className="mp-tools">
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length||view.available===null} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")} onTest={launch}/>
@@ -627,7 +629,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <a href="#cfo-months">Monthly breakdown</a>
  <a href="#book-review">{reviews?"Inbox · "+reviews.rows.filter(needsOwner).length+" quick questions · "+reviews.rows.filter(x=>x.flag&&!needsOwner(x)).length+" with Finance":"Check inbox"}</a>
  <a href="#cash-checks">{d.integrityChecks?.length?"Books and bank · "+d.integrityChecks.length+" to check":"Books and bank"}</a></nav>
- <DecisionBoard minimum={r.minimum} d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
+ <DecisionBoard basePaySplits={book.base.paySplits} minimum={r.minimum} d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
 
  <details className="cfo-fold"><summary>Compare scenarios and project payments</summary>
  <ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={available} change={switchCases} stale={needsReview}/>

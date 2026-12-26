@@ -2,6 +2,7 @@
 import {workingBack,fundingSteps} from "./controls.ts";
 import {useState} from "react";
 import {money,sum,day,type Snapshot,type Forecast,type Move} from "./model.ts";
+import {ownerPaySplit,type PaySplit} from "./job-planning.ts";
 import {stamp} from "./FlowChart.tsx";
 import type {DecisionReport} from "./cfo.ts";
 import "./decisions.css";
@@ -10,8 +11,8 @@ import {MonthlyMoney} from "./MonthlyMoney.tsx";
 const amount=(v:number)=> <span className={v<0?"cp-bad":undefined}>{money(v)}</span>;
 const fund=(v:number)=>v<0?money(-v)+" short":money(v)+" left";
 type Target="Income"|"Calendar"|"Costs"|"Jobs"|"Plans"|"Forecast";
-type Props={minimum?:number;combined?:boolean;d:Snapshot;f:Forecast;report:DecisionReport;go:(to:Target)=>void;name:string;items:(list:Move[])=>React.ReactNode};
-export function DecisionBoard({minimum=0,combined=false,d,f,report:r,go,name,items}:Props){
+type Props={minimum?:number;basePaySplits?:PaySplit[];combined?:boolean;d:Snapshot;f:Forecast;report:DecisionReport;go:(to:Target)=>void;name:string;items:(list:Move[])=>React.ReactNode};
+export function DecisionBoard({minimum=0,basePaySplits,combined=false,d,f,report:r,go,name,items}:Props){
  const blocked=r.issues.length>0,books=d.accounts.length>0&&!!d.sync;
  const {expected,earnings}=r;
  const view=expected;
@@ -123,13 +124,15 @@ export function DecisionBoard({minimum=0,combined=false,d,f,report:r,go,name,ite
     <p>Both owners combined. The limit tests 91 days starting on each payday, including other scheduled pay, job costs, taxes, financing and savings. It estimates how much of this planned amount fits. Earned pay must still be paid.</p>
     {blocked&&<p className="cp-bad">No new pay recommendation until the checks clear. {r.issues[0]} <a href="#cfo-method">See all checks</a>.</p>}
     {r.paydays.map(p=><div className="cp-line" key={p.date}><span>{stamp(p.date)} · {money(p.pay)} planned<small>{p.room<0?money(-p.room)+" below the protected balance on "+stamp(p.tight.date):"Covers the modeled savings goal"}</small></span><b>{p.capacity===null?"Review":money(p.capacity)+" fits"}</b></div>)}
-    {f.operatingBudget?.annual?<details><summary>Owner targets and payments in QuickBooks</summary>
+    {f.operatingBudget&&f.payLedger.length>0?<details><summary>Owner targets and payments in QuickBooks</summary>
      {[...new Set(f.payLedger.map(row=>row.date.slice(0,4)))].filter(year=>year>=f.operatingBudget!.payday.slice(0,4)).map(year=>{
        const rows=f.payLedger.filter(row=>row.date.startsWith(year));
        const total=f.operatingBudget!.annual;
+       const targets=rows.map(row=>ownerPaySplit(row.date,{paySplits:basePaySplits},f.scenario))
+         .findLast(split=>split?.firstAnnual!==undefined&&split.secondAnnual!==undefined);
        return <div key={year}><b>{year} · {rows.length} dates in this forecast</b>
         {["Nick","Other owner"].map((owner,i)=>{
-          const goal=i?total-Math.floor(total/2):Math.floor(total/2);
+          const goal=i?(targets?.secondAnnual??total-Math.floor(total/2)):(targets?.firstAnnual??Math.floor(total/2));
           const posted=(d.ownerPayPosted??[]).filter(x=>x.owner===owner&&x.date.startsWith(year)&&x.date>=f.operatingBudget!.payday).reduce((s,x)=>s+x.amount,0);
           return <p key={owner}>{owner} · {money(goal)} goal · {money(posted)} in posted draws · {money(Math.abs(goal-posted))} {goal>=posted?"left to reach goal":"above goal"}</p>;
         })}

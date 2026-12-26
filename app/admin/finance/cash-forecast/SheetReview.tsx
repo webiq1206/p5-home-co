@@ -22,7 +22,8 @@ export default function SheetReview({book,d,f,view,blocked,preview,inspect,expen
    }catch{message("The approved workbook could not be verified. Check Drive access and the workbook layout. Your plan is unchanged.")}
    finally{busy(false)}
  }
- const ready=sheet&&results&&!blocked&&d.fresh&&sheet.reserve.lookAhead<=365&&sheet.reserve.goal<=1e11&&sheet.reserve.minimum<=1e11;
+ const imbalance=sheet?.months.some((m,i)=>m.opening+m.incoming-m.outgoing!==m.closing||i>0&&sheet.months[i-1].closing!==m.opening);
+ const ready=!imbalance&&sheet&&results&&!blocked&&d.fresh&&sheet.reserve.lookAhead<=365&&sheet.reserve.goal<=1e11&&sheet.reserve.minimum<=1e11;
  const policy=sheet?.reserve;
  const remaining=results?.entries.filter(e=>!e.matched)??[];
  return <details id="compare-source">
@@ -32,12 +33,14 @@ export default function SheetReview({book,d,f,view,blocked,preview,inspect,expen
    {error&&<p role="alert">{error}</p>}
    {sheet&&results&&policy&&<>
     <p>Checked {new Date(sheet.readAt).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. Differences below show this plan less the sheet. Partial months are separate.</p>
-    {!ready&&<p>Return to the operating plan with current QuickBooks data to preview inputs.</p>}
+    {imbalance&&<p role="alert">The workbook does not balance to the cent. Review the affected month before using these settings.</p>}
+    {!ready&&!imbalance&&<p>Return to the operating plan with current QuickBooks data to preview inputs.</p>}
     {view.months.map(m=>{
       const old=sheet.months.find(v=>v.date.slice(0,7)===m.start.slice(0,7));
       if(!old||m.start!==old.date)return <p key={m.start}>{label(m.start)} · {old?"Different cutover":"Outside sheet"}</p>;
       const diff=m.closing-old.closing;
       return <details key={m.start}><summary>{label(m.start)} · Close {money(diff)}</summary>
+       {old.opening+old.incoming-old.outgoing!==old.closing&&<p>Sheet difference {money(old.opening+old.incoming-old.outgoing-old.closing)}</p>}
        <p>Opening {money(m.opening-old.opening)} · In {money(m.incoming-old.incoming)} · Out {money(m.outgoing-old.outgoing)} · Low {money(m.low.outside-old.low)}</p>
        <p>Sheet closes at {money(old.closing)}. This plan closes at {money(m.closing)}.</p>
       </details>;

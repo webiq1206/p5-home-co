@@ -13,6 +13,7 @@ export function Metric({label,value}:{label:string;value:string|number}){
 export function MapDetails({row,focus,view,d,f,items,activity,inspect,navigate}:{row:Period;focus:Focus;view:MapView;d:Snapshot;f:Forecast;items:(list:Move[])=>ReactNode;activity?:BankActivity|null;inspect:(job:number)=>void;navigate:(id:string)=>void}){
  const jobs=new Map(f.jobs.map(j=>[j.id,j.name]));
  const {low}=row;
+ const limit=view.days.reduce((a,b)=>a.usable<=b.usable?a:b);
  const all=row.points.flatMap(p=>p.items);
  const inflow=focus==="Money in",outflow=focus==="Money out";
  const groups=new Map<string,Move[]>();
@@ -38,6 +39,7 @@ export function MapDetails({row,focus,view,d,f,items,activity,inspect,navigate}:
    <Metric label="Payroll and taxes due" value={d.taxDue}/><Metric label="Other upcoming commitments" value={f.plannedHolds}/>
    <Metric label="After current commitments" value={f.free}/>
    <Metric label="Safe after forward checks" value={view.available??"Needs review"}/>
+   {view.available===0&&<p>{f.free<=0?"Current obligations already use the available balance.":limit.usable<=0?"Protected funds and the minimum limit spending on "+stamp(limit.date,true)+".":"The forward cash check leaves no room for extra spending."}</p>}
    <p>The lowest limit wins. Check current obligations, protected deposits, unpaid tax, debt, paydays and the full forecast through {stamp(f.end,true)}. Bank cash includes savings.</p>
    {view.problems.length>0&&<ul>{view.problems.map((p,i)=><li key={i}>{p}</li>)}</ul>}
    <div className="cp-actions"><button onClick={()=>navigate("cash-checks")}>Verify balances</button><button onClick={()=>navigate("reserves")}>Reserve plan</button><button onClick={()=>navigate("cfo-method")}>CFO calculations</button></div>

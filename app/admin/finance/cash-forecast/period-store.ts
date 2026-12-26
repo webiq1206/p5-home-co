@@ -98,7 +98,7 @@ async function latest(db:PoolClient,id:string){
 
 type Basis=Pick<Snapshot,"today"|"bank"|"balanceSync"|"savings"|"tax"|"held"|"reserve"|"sync"|"fresh"|"evidence">;
 async function capture(db:PoolClient,period:string,realm:string,d:Basis,version:string):Promise<Capture>{
-  const bankRows=await db.query<{id:string}>("SELECT qbo_id AS id FROM qbo_account WHERE active AND account_type='Bank' ORDER BY qbo_id");
+  const bankRows=await db.query<{id:string}>("SELECT qbo_id AS id FROM qbo_account WHERE active AND account_type='Bank' AND sub_type IS DISTINCT FROM 'UndepositedFunds' ORDER BY qbo_id");
   const ledger=await db.query<Txn>(`SELECT txn_type,qbo_id,txn_date::text AS date,total::text AS amount,raw
     FROM qbo_txn WHERE txn_date BETWEEN $1::date AND $2::date
     AND txn_type NOT IN ('Estimate','PurchaseOrder','Bill','Invoice','CreditMemo','VendorCredit')

@@ -152,3 +152,41 @@
  .cp .mp-posted summary{padding:6px 0}
  .cp .mp .mp-callout p{margin:3px 0}
 }
+@media(min-width:1024px){
+ .cp .mp-table table button{display:block}
+ .cp .mp-table th button small{display:block}
+}
+@media(max-width:639px) and (max-height:760px){
+ .cp .mp{display:flex;flex-direction:column}
+ .cp .mp-head{display:contents}
+ .cp .mp-head>h1,.cp .mp-head>select{grid-row:1}
+ .cp .mp-head>h1{font-size:1.75rem;line-height:44px;align-self:flex-start;max-width:54%}
+ .cp .mp-head>select{align-self:flex-end;margin-top:-44px;max-width:46%}
+ .cp .mp .mp-head>.mp-switch{order:3;margin-top:6px}
+ .cp .mp>.mp-posted,.cp .mp .mp-source{order:2}
+ .cp .mp>.mp-callout{order:1;padding:8px 12px;gap:4px}
+ .cp .mp .mp-context{display:none}
+ .cp .mp>.mp-more{order:4}
+ .cp .mp>:is(.mp-details,.mp-compare,.mp-table,.mp-foot,.mp-chart,small){order:5}
+ .cp .mp .mp-snapshot{padding-block:2px}
+ .cp .mp .mp-totals{padding:0 8px}
+ .cp .mp .mp-totals button.mp-stat{min-height:44px;padding:0}
+ .cp .mp .mp-snapshot>.mp-stat{gap:1px;padding-block:2px}
+ .cp .mp .mp-callout h2{font-size:1.13rem;margin:1px 0}
+ .cp .mp .mp-callout p{margin:0;font-size:.94rem;line-height:1.35}
+ .cp .mp-callout .mp-link{display:block}
+}
+.cp .mp .mp-posted summary{min-height:44px}
+.cp .mp-source small{text-wrap:balance}
+.cp .mp-tools .mp-reserves .mp-fields{grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:8px}
+.cp .mp-draft .cp-actions details>summary{color:#70543c}
+.cp .mp button.mp-risk-tap{display:none}
+@media(max-width:639px) and (max-height:610px){
+ .cp .mp-callout .mp-risk-window,.cp .mp-callout button.cp-primary{display:none}
+ .cp .mp .mp-callout button.mp-risk-tap{display:block;width:100%;font-size:1rem;color:var(--mp-ink);padding:0;border:0;text-align:left;text-decoration:underline}
+ .cp .mp-risk-tap span{display:block;font-size:.875rem;font-weight:500}
+ .cp .mp .mp-totals{display:grid;grid-template-columns:1fr 1fr;gap:0 4px}
+ .cp .mp .mp-totals button.mp-stat:not(:last-child){display:block}
+ .cp .mp .mp-totals button.mp-stat:nth-child(2){text-align:right}
+ .cp .mp .mp-totals button.mp-stat:last-child{grid-column:span 2}
+}

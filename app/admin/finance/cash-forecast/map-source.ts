@@ -70,7 +70,7 @@ export function parseMoneyMap(ranges:unknown[][][],readAt:string):MoneyMapSource
   check(result.months.length===(result.months[0]?.date.endsWith("-01")?36:37));
   for(const r of projects.slice(1)){
     if(blank(r[0])||blank(r[2]))continue;
-    const margin=blank(r[3])?null:Math.round(number(r[3])*1000000)/10000;
+    const margin=blank(r[3])?null:Math.round(number(r[3])*10000000000)/100000000;
     result.jobs.push({name:text(r[0]),start:r[1]==="Paid earlier"?"":date(r[1]),price:cents(r[2]),margin,labor:cents(r[4]),
       fixed:blank(r[5])?null:cents(r[5]),key:text(r[19])});
   }

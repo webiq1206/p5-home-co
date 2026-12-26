@@ -26,12 +26,13 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
  const originalView=useMemo(()=>{
    if(!dirty&&!scenario&&!preview&&mode==="Expected")return null;
    const saved=plan(confirmed,original,"Expected");
-   return {f:saved,map:mapFor(confirmed,saved,original,undefined,decisions(confirmed,saved,original,"Expected",undefined,false))};
- },[confirmed,original,dirty,scenario,mode,preview]);
+   return {f:saved,map:mapFor(confirmed,saved,original,undefined,decisions(confirmed,saved,original,"Expected",undefined,report.issues.length>0||!activity||activity.partial||!alerts||!!alerts.critical))};
+ },[confirmed,original,dirty,scenario,mode,preview,report,activity,alerts]);
  const [date,setDate]=useState(d.today),[both,setBoth]=useState(false);
  const [selected,setSelected]=useState<{start:string;end:string;focus:Focus}|null>(null);
  const opener=useRef<HTMLElement|null>(null);
  const row=view.months.find(p=>p.start===date)??view.months[0];
+ const savedMonth=originalView?.map.months.find(p=>p.start===row.start);
  const year=row.start.slice(0,4);
  const rows=view.months.filter(m=>m.start.startsWith(year));
  const today=row.start===d.today;
@@ -56,6 +57,8 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
    requestAnimationFrame(()=>{const panel=document.getElementById("map-detail");panel?.focus({preventScroll:true});panel?.scrollIntoView({block:"start"})});
  }
  const visit=(id:string)=>{toggle(false);navigate(id)};
+ const checkRisk=()=>missing?visit("cash-checks"):!view.policy.minimum&&book.rules.minimum===undefined?visit("reserves"):show(span,"Low outside reserves");
+ const action=missing?"Verify balances":!view.policy.minimum&&book.rules.minimum===undefined?"Set a minimum":firstReceipt&&risk.short?"Check the payment":"See this day";
  function jump(v:string){
   setDate(view.months.find(p=>p.start<=v&&p.end>=v)?.start??d.today);setSelected(null);
   document.getElementById("map-top")?.scrollIntoView({block:"start"});
@@ -80,11 +83,15 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
   <section id="mp-options" hidden={!more} className="mp-more">{planTools}</section>
   {(!d.connected||!d.fresh||missing)&&<p className="mp-warning" role="alert">{!d.connected?"QuickBooks is disconnected.":missing?"Bank balances unavailable.":"Using the last saved figures."} <a href="/admin/finance/health">Check sync</a></p>}
   {alerts?.critical&&<a className="mp-red" href="/admin/finance/alerts">{alerts.critical} · See all {alerts.count}</a>}
-  {(message||dirty||scenario||busy)&&<div className="mp-draft"><small role="status">{message}</small>{draftTools}</div>}
+  {(message||dirty||scenario||busy)&&<div className="mp-draft">{savedMonth&&<div className="mp-row">
+    <b>{label(row.start)} close {money(row.closing-savedMonth.closing)} vs saved</b>
+    <button className="mp-link" onClick={()=>visit("mp-impact")}>View impact</button>
+   </div>}
+   {message&&<small role="status">{message}</small>}{draftTools}</div>}
   <div className="mp-snapshot">
     <button className="mp-stat" onClick={()=>show(row,"Safe to use now")}>
       <span>Safe to use now</span><b className={safe===null?"mp-red":""}>{safe===null?"Needs review":money(safe)}</b>
-      <small>{safe===null?(scenario||dirty?"Preview only":!d.fresh?"Check sync":"See checks"):"After protection"}</small>
+      <small>{safe===null?(scenario||dirty?"Preview only":!d.fresh?"Check sync":"See checks"):safe===0?"See what limits it":"After protection"}</small>
     </button>
     <button className="mp-stat" onClick={()=>show(row,"In the bank")}><span>In the bank</span>
       <b>{missing?"Unavailable":money(d.bank)}</b><small>{d.balanceSync?"As of "+formatSync(d.balanceSync).split(",").slice(0,2).join(","):"Check balance date"}</small>
@@ -102,15 +109,15 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
     <p>Month rows start at the last bank snapshot. Posted cash appears in the headline once. Low days are forward-looking.</p>
   </details>}
   <div className={"mp-callout"+(risk.short||risk.outside<0?" mp-danger":"")}>
-   <div><small>{today?"Next 90 days":label(row.start)} · Low outside reserves</small>
+   <div><small className="mp-risk-window">{today?"Next 90 days":label(row.start)} · Low outside reserves</small>
+   <button className="mp-risk-tap" onClick={checkRisk}>{action} › <span>{today?"90-day low":label(row.start)+" low"} outside reserves</span></button>
    <h2>{missing?"Opening cash needs review":money(risk.outside)+" on "+stamp(risk.date,true)}</h2>
    {missing?<p>Check the bank snapshot before relying on the forecast.</p>:risk.short?
-    <p>Below {money(view.policy.minimum)} from {stamp(span.first!)}. The gap reaches <b>{money(risk.short)}</b>{firstReceipt?" before "+(job?.name??firstReceipt.label)+" clears":""}.</p>:
+    <p>Short <b>{money(risk.short)}</b> · First below {money(view.policy.minimum)} on {stamp(span.first!)}.<span className="mp-context">{firstReceipt?" Check when "+(job?.name??firstReceipt.label)+" clears.":""}</span></p>:
     <p>{view.policy.minimum?"No dip below "+money(view.policy.minimum)+" in this window.":"Set a minimum to measure the gap."} {future?"Next gap on "+stamp(future.date,true)+".":""}</p>}
    {today&&view.all.low.short>risk.short&&view.all.low.date>span.end&&<button className="mp-link" onClick={()=>jump(view.all.low.date)}>Larger gap · {stamp(view.all.low.date,true)} · {money(view.all.low.short)}</button>}
    </div>
-   <button className="cp-primary" onClick={()=>missing?visit("cash-checks"):!view.policy.minimum&&book.rules.minimum===undefined?visit("reserves"):show(span,"Low outside reserves")}>
-    {missing?"Verify balances":!view.policy.minimum&&book.rules.minimum===undefined?"Set a minimum":firstReceipt&&risk.short?"Check the payment":"See this day"}</button>
+   <button className="cp-primary" onClick={checkRisk}>{action}</button>
   </div>
   {selected&&detail&&<section className="mp-details" id="map-detail" tabIndex={-1} onKeyDown={e=>{if(e.key==="Escape")close()}}>
     <div className="mp-row"><h2>{selected.focus}</h2><button onClick={close}>Back to map</button></div>

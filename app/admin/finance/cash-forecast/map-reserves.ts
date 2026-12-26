@@ -30,9 +30,10 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
     const pos=coverage[i];
     const release=Math.max(0,(bank.taxUsed??0)-released);
     released=bank.taxUsed??0;
-    const fundedTaxBefore=tax;
     tax=Math.max(0,tax-release);
-    const before=bank.low-fundedTaxBefore-operating;
+    // The payment is already a bank outflow. Release only the matched
+    // part of its funded reserve before measuring outside cash.
+    const before=bank.low-tax-operating;
     let toTax=0,toOperating=0;
     const taxTarget=pos.tax,operatingTarget=bank.operatingGoal??pos.goal;
     const date=bank.date;
@@ -47,7 +48,8 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
         const p=coverage[k];
         const protectedJobs=Math.max(p.jobMoney,coverage[k-1]?.jobMoney??d.held);
         const principal=Math.max(p.debt,coverage[k-1]?.debt??0);
-        room=Math.min(room,p.bankLow-protectedJobs-principal-minimum-operating-fundedTaxBefore);
+        const remainingTax=Math.max(0,tax-Math.max(0,(p.releasedTax??released)-released));
+        room=Math.min(room,p.bankLow-protectedJobs-principal-minimum-operating-remainingTax);
       }
       room=Math.max(0,room);
       for(const type of policy.priority==="Tax"?["tax","operating"]:["operating","tax"]){
@@ -56,7 +58,7 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
           tax+=toTax;room-=toTax;
         }else{
           // An unfunded provision remains protected even when transfers are paused.
-          toOperating=Math.min(Math.max(0,room-Math.max(0,taxTarget-tax)),
+          toOperating=Math.min(room,
             cap.operating??Infinity,Math.max(0,operatingTarget-operating));
           operating+=toOperating;room-=toOperating;
         }
@@ -66,7 +68,10 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
     return {...bank,outside,short:Math.max(0,minimum-outside),tax,operating,toOperating,toTax,
       operatingTarget,taxTarget,due,covered,cap,jobMoney:pos.jobMoney,
       taxGap:Math.max(0,taxTarget-tax),opGap:Math.max(0,operatingTarget-operating),
-      usable:Math.min(pos.ownRoom,outside-minimum)};
+      // ownRoom already protects all tax, client holds and loan proceeds.
+      // Replace only the goal deduction for the outside-minimum test.
+      usable:Math.min(pos.ownRoom,outside-minimum,
+        pos.ownRoom+pos.goal-minimum-operating-Math.max(0,tax-taxTarget))};
   });
   return points;
 }

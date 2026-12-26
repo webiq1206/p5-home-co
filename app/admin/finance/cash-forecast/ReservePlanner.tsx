@@ -25,8 +25,7 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
   };
   const at=(date:string)=>{select(date);until(date);choose(date.slice(0,4));error("")};
   return <section className="mp-reserves">
-    <h2>Reserve plan</h2>
-    <p>Test transfers after bills, with {p.lookAhead} days of coverage. Cash between P5 accounts stays in the bank. Pausing a transfer never changes tax due.</p>
+    <details><summary>How transfers work</summary><p>Test transfers after bills with {p.lookAhead} days of coverage. Cash between P5 accounts stays in the bank. Pausing a transfer never changes tax due.</p></details>
     <form key={JSON.stringify(p)} onSubmit={e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);

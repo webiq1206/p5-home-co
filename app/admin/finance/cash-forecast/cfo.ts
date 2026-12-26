@@ -66,6 +66,7 @@ function provisions(f:Forecast,d:Snapshot,b:Book,mode:Mode,s:Scenario|undefined,
  return {byMonth,known};
 }
 export type PositionDay={
+ releasedTax?:number;
  date:string;inflow:number;outflow:number;pay:number;bank:number;bankLow:number;
  jobMoney:number;tax:number;debt:number;goal:number;left:number;low:number;room:number;ownRoom:number;
 };
@@ -84,7 +85,7 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,visibleEnd:stri
   const low=pt.low-held-tax;
   const close=pt.cash-jobMoney-tax;
   const pay=-sum(pt.items.filter(m=>m.kind==="Owner pay"&&m.amount<0&&!m.job))||0;
-  return {date,inflow:pt.incoming,outflow:pt.outgoing,pay,bank:pt.cash,bankLow:pt.low,
+  return {date,...(pt.taxUsed?{releasedTax:pt.taxUsed}:{}),inflow:pt.incoming,outflow:pt.outgoing,pay,bank:pt.cash,bankLow:pt.low,
    jobMoney,tax,debt,goal,left:close-debt,low:Math.min(low,close),
    room:Math.min(low,close)-goal,ownRoom:Math.min(low-priorDebt,close-debt)-goal};
  });
