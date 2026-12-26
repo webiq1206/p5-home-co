@@ -17,7 +17,7 @@ import {DecisionBoard} from "./DecisionBoard.tsx";
 import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
-import {comparisonChanges,markNewScenarios,prepareOrigins,type OriginalTotals} from "./scenario-origin.ts";
+import {visibleScenarios,comparisonChanges,markNewScenarios,prepareOrigins,type OriginalTotals} from "./scenario-origin.ts";
 import {ScenarioView} from "./ScenarioView.tsx";
 import {combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
@@ -173,7 +173,7 @@ function SavedComparison({scenario,baseline,f,d,update,preview,existing}:{
  const notes=useMemo(()=>ref?comparisonChanges(ref,baseline,f,d.sync,preview):[],[ref,baseline,f,d.sync,preview]);
  if(!ref)return <div>
    <label><input type="checkbox" checked={!!scenario.keepOrigin} onChange={event=>update({keepOrigin:event.target.checked||undefined})}/> Keep a copy of both forecasts when I save</label>
-   <small>{existing?"No earlier comparison was recorded. ":""}Captures expected dates and costs for 24 months. Temporary delays and optional work stay out. Future changes still update the live view.</small>
+   <small>{existing?"No earlier comparison was recorded. ":""}Captures expected dates and costs for 24 months. Optional work stays out. Future changes still update the live view.</small>
  </div>;
  const show=(s:string)=>s?date(s,true):"None in this period";
  const totals=(title:string,r:OriginalTotals)=><div className="cp-compare">
@@ -200,22 +200,22 @@ function SavedComparison({scenario,baseline,f,d,update,preview,existing}:{
 export default function Planner({data:raw,initial,detail=null,reviews=null,history:forecastHistory=null}:{history?:HistoryRow[]|null;data:Snapshot;reviews?:ReviewData|null;initial:Saved;detail?:FinancialDetails|null}){
  const router=useRouter();
  const [construction,build]=useState(false),[changes,propose]=useState(false);
- const [delayDays,setDelay]=useState<0|30|60|90>(0);
- const d=useMemo(()=>({...committedView(raw,construction,changes),selectedDelay:delayDays}),[raw,construction,changes,delayDays]);
+
+ const d=useMemo(()=>committedView(raw,construction,changes),[raw,construction,changes]);
  const optionalBuild=raw.moves.some(m=>m.optionalScope&&m.progress?.phase!=="change");
  const optionalChange=raw.moves.some(m=>m.optionalScope&&m.progress?.phase==="change");
  const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
  const [openJob,showJob]=useState(false);
  const [tab,go]=useState<typeof tabs[number]>("Overview"),[mode,setMode]=useState<Mode>("Expected");
- const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,24),-1)]);
+ const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,12),-1)]);
  useEffect(()=>{
    const handleHash=()=>{
      if(location.hash==="#guided-review"){go("Overview");return}
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers","#cfo-compare"].includes(location.hash)){
-       const target=location.hash;
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers","#cfo-compare","#cfo-draws","#cfo-bank-risk"].includes(location.hash)){
+       const target=location.hash==="#cfo-compare"?"#cfo-months":location.hash;
        go("Overview");setQuick(false);
        requestAnimationFrame(()=>{
          const el=document.getElementById(target==="#finance-review"?"book-review":target.slice(1));
@@ -241,7 +241,8 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [busy,wait]=useState(false),[message,say]=useState(""),[editor,edit]=useState<Entry|null>(null);
  const [statusFilter,setStatusFilter]=useState(""),[target,setTarget]=useState(0);
  const [brand,filter]=useState(""),[name,setName]=useState(""),[search,find]=useState("");
- const scenario=book.cases.find(s=>s.id===current),active=scenario??book.base;
+ const available=useMemo(()=>visibleScenarios(book.cases),[book.cases]);
+ const scenario=available.find(s=>s.id===current),active=scenario??book.base;
  const dirty=JSON.stringify(book)!==JSON.stringify(saved.book);
  const cacheKey="cash-session:"+initial.viewer+":"+saved.version;
  // Restore browser-only state once per viewer and revision. Never clear a new
@@ -254,7 +255,9 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
      try{
        const draft=JSON.parse(sessionStorage.getItem(cacheKey)??"null");
        if(draft&&Date.now()-draft.at<1800000&&draft.book?.base&&Array.isArray(draft.book.cases)&&tabs.includes(draft.tab)){
-         setBook(draft.book);build(draft.construction===true);propose(draft.changes===true);choose(draft.current);edit(draft.editor);go(draft.tab);say("Local draft restored");
+         const show=draft.current==="base"||visibleScenarios(draft.book.cases).some(s=>s.id===draft.current);
+         setBook(draft.book);build(draft.construction===true);propose(draft.changes===true);
+         choose(show?draft.current:"base");edit(show?draft.editor:null);go(show?draft.tab:"Overview");say("Local draft restored");
        }
      }catch{}
      setReady(cacheKey);
@@ -271,7 +274,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  if(!prompt&&!dirty&&!editor&&!busy&&ready===cacheKey&&Number(initial.version)>Number(saved.version)){
    setSaved(initial);setBook(initial.book);choose("base");
  }
- const parts=useMemo(()=>mix.length>1?book.cases.filter(s=>mix.includes(s.id)):scenario?[scenario]:[],[mix,book.cases,scenario]);
+ const parts=useMemo(()=>mix.length>1?available.filter(s=>mix.includes(s.id)):scenario?[scenario]:[],[mix,available,scenario]);
  const combined=useMemo(()=>parts.length>1?combinedView(parts):undefined,[parts]);
  const switchCases=(next:Scenario[])=>{
    if(next.length>1)setMix(next.map(s=>s.id));
@@ -306,7 +309,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  },[dirty,busy,editor,prompt,d.connected,router]);
  const shortDay=f.days.find(row=>row.low<0);
  const provisional=!detail?.months.length||!!detail?.jobs.some(j=>j.flags.length>0)||!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
- const needsReview=!!delayDays||provisional||dirty||!!d.integrityChecks?.length||checking||!!(optionalBuild&&construction)||!!(optionalChange&&changes)||!reviews||!!reviews.rows.some(row=>row.flag);
+ const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!!(optionalBuild&&construction)||!!(optionalChange&&changes)||!reviews||!!reviews.rows.some(row=>row.flag);
  const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
    [d,comparison,f,book,mode,combined,scenario,needsReview]);
  const openSection=(to:typeof tabs[number])=>{go(to);window.scrollTo(0,0)};
@@ -363,7 +366,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    update({changes:[...active.changes.filter(c=>c.id!==m.id),{id:m.id,date:v,skip,...(amount===undefined?{}:{amount})}]});
    say(skip?"Item excluded. Save the plan to keep this change.":"Forecast updated. Save the plan to keep this change.");
  };
- const items=(list:Move[])=>delayDays?<Rows list={list} render={m=><div className="cp-line"><span>{m.label}<small>{m.date||"Check date"} · delay preview</small></span>{money(m.amount)}</div>}/>:<Rows list={list} key={current+list.length+(list[0]?.id??"")} render={m=><Timing trial={!!scenario} key={current+m.id+m.date+m.amount} previous={[...book.base.changes,...scenario?.changes??[]].findLast(c=>c.id===m.id)?.amount} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>}/>;
+ const items=(list:Move[])=><Rows list={list} key={current+list.length+(list[0]?.id??"")} render={m=><Timing trial={!!scenario} key={current+m.id+m.date+m.amount} previous={[...book.base.changes,...scenario?.changes??[]].findLast(c=>c.id===m.id)?.amount} m={m} job={d.jobs.find(j=>j.id===m.job)?.name} change={change}/>}/>;
  const decide=(j:ForecastJob,stage?:Stage)=>{
    const run=()=>{
      const decisions=(book.decisions??[]).filter(v=>v.id!==j.id);
@@ -401,8 +404,8 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     return <main data-guide-busy="" data-keep className="admin-main cp">
      <header className="cp-line"><h1>Combined preview</h1><button onClick={()=>choose("base")}>Return to operating plan</button></header>
      <small>Read only · {mode} · {d.sync?"QuickBooks checked "+new Date(d.sync).toLocaleString("en-US",{timeZone:"America/Boise"})+" MT":"Check QuickBooks"}. Turn off a scenario to see its effect. Return to one plan to edit it.</small>
-     <DecisionBoard minimum={r.minimum} onDelay={setDelay} combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
-     <ScenarioView snapshot={d} f={comparison} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={provisional}/>
+     <DecisionBoard minimum={r.minimum} combined d={d} f={comparison} report={reportFor} name="Combined preview" go={to=>{choose("base");openSection(to)}} items={readOnly}/>
+     <ScenarioView snapshot={d} f={comparison} baseline={baseline} parts={parts} cases={available} change={switchCases} stale={provisional}/>
      <FinanceLens d={d} f={comparison} detail={detail} book={book} mode={mode} scenario={combined} viewer={initial.viewer} inspect={id=>{choose("base");inspect(id)}} items={readOnly} provisional={provisional||!!comparison.errors.length}/>
      <ProgressPayments funds={book.funds} f={comparison} items={readOnly} goJobs={()=>{choose("base");go("Jobs")}}/>
     </main>;
@@ -433,11 +436,11 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <fieldset disabled={busy}>
  <select className="cp-section" aria-label="Section" value={tab} onChange={e=>go(e.target.value as typeof tab)}>{tabs.map(t=><option key={t} value={t}>{t==="Overview"?"Today":t==="Plans"?"What if":t}</option>)}</select><div className="cp-nav">{(["Overview","Calendar","Jobs","Plans"] as const).map(t=><button key={t} aria-pressed={t===tab} onClick={()=>go(t)}>{t==="Overview"?"Today":t==="Plans"?"What if":t}</button>)}
  <select aria-label="Reports and costs" value={["Income","Forecast","Costs"].includes(tab)?tab:""} onChange={e=>go(e.target.value as typeof tab)}><option disabled value="">More</option><option>Income</option><option>Forecast</option><option>Costs</option></select></div>
- <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...book.cases].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
+ <div className="cp-controls"><select aria-label="Active plan" value={current} onChange={e=>choose(e.target.value)}>{[book.base,...available].map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select>
- <select aria-label="ICCU payment timing" value={delayDays} onChange={e=>setDelay(Number(e.target.value) as 0|30|60|90)}><option value="0">Planned dates</option>{[30,60,90].map(n=><option key={n} value={n}>ICCU {n} days late</option>)}</select></div>
- {!!delayDays&&<p className="cp-alert">Testing ICCU {delayDays} days late across the forecast. Actual payments and bills stay put. <button onClick={()=>setDelay(0)}>Return to planned dates</button></p>}
- <BatchPlan key={current+":"+saved.version} d={d} book={book} scenario={scenario} mode={mode} busy={busy||checking} version={saved.version} onApply={(b,id,message)=>{apply(b);choose(id);say(message)}} previewOnly={construction||changes||delayDays>0}/>
+ </div>
+
+ <BatchPlan key={current+":"+saved.version} d={d} book={book} scenario={scenario} mode={mode} busy={busy||checking} version={saved.version} onApply={(b,id,message)=>{apply(b);choose(id);say(message)}} previewOnly={construction||changes}/>
  {(optionalBuild||optionalChange)&&<div className="cp-actions">
    {optionalBuild&&<button type="button" aria-pressed={construction} onClick={()=>build(!construction)}>Proposed construction · {construction?"On":"Off"}</button>}
    {optionalChange&&<button type="button" aria-pressed={changes} onClick={()=>propose(!changes)}>Pending changes · {changes?"On":"Off"}</button>}
@@ -449,7 +452,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {dirty&&<button className="cp-primary" onClick={save} aria-label="Save scenario">Save</button>}
  <button aria-label="Return to baseline" onClick={()=>choose("base")}>Baseline</button></div>
  <SavedComparison scenario={scenario} baseline={baseline} f={f} d={d} update={update}
-   existing={saved.book.cases.some(s=>s.id===scenario.id)} preview={mode!=="Expected"||!!delayDays||construction||changes}/>
+   existing={saved.book.cases.some(s=>s.id===scenario.id)} preview={mode!=="Expected"||construction||changes}/>
  <details className="sv-comparison"><summary>Live comparison over 24 months</summary>
  <div className="cp-compare">
  <Line label="Least cash in our usual plan" value={money(baseline.low)}/>
@@ -477,20 +480,21 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     }}/>}
  {tab==="Overview"&&<>
  <nav className="cc-nav" aria-label="Finance checks">
- <Walkthrough guide={reviewGuide(d,book,reviews,reportFor,!!(scenario||dirty||delayDays||construction||changes||mode!=="Expected"))}
+ <Walkthrough guide={reviewGuide(d,book,reviews,reportFor,!!(scenario||dirty||construction||changes||mode!=="Expected"))}
    label="Guide me" listen storageKey={"p5.finance.review.v1."+initial.viewer} lockLinks={dirty||busy}/>
+ <a href="#cfo-months">Monthly breakdown</a>
  <a href="#book-review">{reviews?"Inbox · "+reviews.rows.filter(needsOwner).length+" quick questions · "+reviews.rows.filter(x=>x.flag&&!needsOwner(x)).length+" with Finance":"Check inbox"}</a>
  <a href="#cash-checks">{d.integrityChecks?.length?"Books and bank · "+d.integrityChecks.length+" to check":"Books and bank"}</a></nav>
- <DecisionBoard minimum={r.minimum} onDelay={setDelay} d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
+ <DecisionBoard minimum={r.minimum} d={d} f={f} report={reportFor} name={active.name+" · "+mode} items={items} go={openSection}/>
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")}/>
  <details className="cfo-fold"><summary>Compare scenarios and project payments</summary>
- <ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={book.cases} change={switchCases} stale={needsReview}/>
+ <ScenarioView snapshot={d} f={f} baseline={baseline} parts={parts} cases={available} change={switchCases} stale={needsReview}/>
  <ProgressPayments funds={book.funds} f={f} items={items} goJobs={()=>openSection("Jobs")}/>
  </details>
  {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#cash-checks">Check each payment</a></p>}
- <CashChecks d={d} admin={reviews?.canPost} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
- <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||!!delayDays||construction||changes||mode!=="Expected"}/>
- <BookReview data={reviews} d={d} locked={!!delayDays||!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
+ <CashChecks d={d} admin={reviews?.canPost} locked={!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
+ <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||construction||changes||mode!=="Expected"}/>
+ <BookReview data={reviews} d={d} locked={!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={needsReview||!!reportFor.issues.length}/>
  <div id="cf-review" className="cf-target">
  <SourceCheck d={d} f={f}/>
@@ -572,7 +576,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {scenario&&<div className="cp-actions"><button disabled={!name.trim()} onClick={()=>{update({name:name.trim()});setName("")}}>Rename</button><button disabled={book.cases.length>=24} onClick={()=>newCase(true)}>Duplicate</button>
  <button onClick={()=>ask({title:"Remove scenario?",message:scenario.name+" will be removed when you save the plan.",action:"Remove scenario",run:()=>{apply({...book,cases:book.cases.filter(s=>s.id!==current)});choose("base")}})}>Remove scenario</button></div>}
  <small>The operating plan opens first. Use “{bestPrefix.trim()}” followed by a space to highlight one what-if in the comparison list.</small>
- <details className="cp-detail"><summary>Compare scenarios</summary>{[book.base,...book.cases].map(s=>{
+ <details className="cp-detail"><summary>Compare scenarios</summary>{[book.base,...available].map(s=>{
    const comparison=plan(d,book,mode,s.id==="base"?undefined:s);
    return <div key={s.id}><button onClick={()=>choose(s.id)}>{s.name}</button><Line label="Closing cash" value={comparison.cash}/><Line label="Least cash we expect" value={comparison.low}/><Line label="How long cash lasts" value={d.fresh&&a.burn?runway(comparison):"Incomplete"}/><Line label="First day below our savings goal" value={comparison.breach?date(comparison.breach,true):"None in view"}/></div>
  })}</details>

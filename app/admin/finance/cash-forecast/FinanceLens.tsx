@@ -58,7 +58,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
  const view=a>=first&&b<=last&&b>=a?cashWindow(days,a,b,unit):null;
  const index=Math.min(selected,(view?.rows.length??1)-1);
  const row=view?.rows[index];
- const name=sheet?"Tracker projection":(scenario?.name??book.base.name)+" · "+mode+(d.selectedDelay?" · ICCU +"+d.selectedDelay+" days":"");
+ const name=sheet?"Tracker projection":(scenario?.name??book.base.name)+" · "+mode;
  const params=assumptions(d,book.rules,book.budget,book.decisions);
  const plan=view&&!sheet?incomeFor(f,scenario,a,b,mode,book.rules):null;
  const checks=receiptChecks(f);
@@ -101,7 +101,7 @@ export function FinanceLens({d,f,detail,book,mode,scenario,viewer,items,inspect,
      <span><b>{name}</b><small>{stamp(a)} to {stamp(b)} · {sheet?"Left after set-asides":"Bank balance before protected funds"}</small></span>
      <select aria-label="Group cash flow" value={unit} onChange={e=>{setUnit(e.target.value as WindowUnit);select(0)}}>{views.map(v=><option key={v}>{v}</option>)}</select>
    </div>
-   <small>Dates are estimates until payments post. The bank chart uses the selected schedule. See the CFO check for delayed ICCU draws, customer funds and future tax estimates.</small>
+   <small>Dates are estimates until payments post. The bank chart uses the selected schedule. Check the next draw before starting more work. The CFO view shows money set aside for jobs and taxes.</small>
    {span==="Custom"&&<div className="fl-fields"><label>From<input type="date" min={first} max={last} value={start} onChange={e=>{from(e.target.value);select(0)}}/></label>
     <label>Through<input type="date" min={first} max={last} value={finish} onChange={e=>{until(e.target.value);select(0)}}/></label></div>}
    {sheet&&<div className="fl-alert"><b>Tracker only · read {niceTime(sheet.readAt)}</b>

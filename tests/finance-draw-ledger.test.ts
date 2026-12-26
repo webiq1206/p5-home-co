@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {closedStageInvoices,registryLedger} from "../app/admin/finance/cash-forecast/draw-ledger.ts";
 import {progressSnapshot,type ProgressPlan} from "../app/admin/finance/cash-forecast/progress-plan.ts";
 import {jobCoverage} from "../app/admin/finance/cash-forecast/projects.ts";
-import {receiptDelay,receiptPayer} from "../app/admin/finance/cash-forecast/receipt-delay.ts";
+import {lenderReceipt,receiptPayer} from "../app/admin/finance/cash-forecast/receipt-delay.ts";
 import {defaults,plan,type Job,type Move,type Snapshot} from "../app/admin/finance/cash-forecast/model.ts";
 import {projectBooks,allocate,type SalesDoc} from "../app/lib/finance/project-books.ts";
 
@@ -101,8 +101,8 @@ test("a confirmed client remains direct after a split and after a linked progres
  const root={...invoice,source:"Progress plan",id:payer.id,amount:22000,baseAmount:30000,label:"Final",kind:"Client payment"};
  const child={...root,id:"child",label:"Other half",amount:8000,splitOf:root.id};
  const split={...f,events:[root,child]};
- assert.equal(receiptDelay(split,"iccu",30,"",[payer]).changed.length,0);
- assert.equal(receiptDelay(split,"iccu",30,"",[{...payer,payer:"ICCU"}]).changed.length,2);
+ assert.ok(split.events.every(m=>!lenderReceipt(m,split,[payer])));
+ assert.ok(split.events.every(m=>lenderReceipt(m,split,[{...payer,payer:"ICCU"}])));
  assert.equal(receiptPayer(child,split,[{...payer,amount:40000}]),undefined);
 });
 

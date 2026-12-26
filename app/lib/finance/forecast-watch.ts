@@ -9,8 +9,7 @@ const history=z.object({
 
 const snapshot=z.object({
   checked:z.iso.datetime(),source:z.string(),revision:z.string(),date:z.iso.date(),low:z.number().int(),
-  iccu:z.object({low:z.number().int(),date:z.iso.date(),gap:z.number().int().nonnegative(),firstShort:z.string()}).optional(),
-  gap:z.number().int().nonnegative(),stress:z.number().int(),provisional:z.boolean(),breach:z.string(),history:history.optional()
+  firstShort:z.iso.date().optional(),gap:z.number().int().nonnegative(),provisional:z.boolean(),breach:z.string(),history:history.optional()
 });
 
 // A private daily signal for the owner home screen. Never send a notification,
@@ -30,19 +29,14 @@ export async function monitorForecast(){
   if(!d.connected||!d.sync||!d.accounts.length)throw Error("Missing bank snapshot");
   const advice=analyzeDecision(d,saved.book,undefined,{kind:"priorities"});
   const near=advice.horizons.find(r=>r.mode==="Expected"&&r.label==="90 days")!;
-  const downside=advice.horizons.find(r=>r.mode==="Conservative"&&r.label==="90 days")!;
   const expected=plan(d,saved.book,"Expected");
   const hit=expected.breach;
-  const {receiptDelay}=await import("../../admin/finance/cash-forecast/receipt-delay.ts");
-  const test=receiptDelay(expected,"iccu",30,"",saved.book.funds);
-  const late=test.moves.some(m=>m.date>=d.today)
-    ?analyzeDecision(d,saved.book,undefined,{kind:"delay",scope:"iccu",days:30})
-      .horizons.find(r=>r.mode==="Expected"&&r.label==="90 days"):undefined;
-  const iccu=late?{low:late.low,date:late.lowDate,gap:late.gap,firstShort:late.firstShort??""}:undefined;
+  // The owner summary follows the saved schedule. Old extra scenario fields
+  // are stripped on read by the snapshot schema, leaving the audit log intact.
   const result=snapshot.parse({checked:new Date().toISOString(),source:d.sync,revision:saved.version,date:near.lowDate,
-    iccu,history:historySample(d,expected.days),
-    gap:near.gap,low:near.low,stress:downside.low,breach:hit&&hit<=near.through?hit:"",
-    provisional:!!d.integrityChecks?.length||advice.provisional||test.warnings.length>0||!detail.months.length||detail.jobs.some(j=>j.flags.length>0)});
+    history:historySample(d,expected.days),
+    gap:near.gap,low:near.low,firstShort:near.firstShort,breach:hit&&hit<=near.through?hit:"",
+    provisional:!!d.integrityChecks?.length||advice.provisional||!detail.months.length||detail.jobs.some(j=>j.flags.length>0)});
   await query(`INSERT INTO finance_audit(action,object_kind,object_id,next,reason)
       SELECT 'forecast_watch','cash_watch','company',$1::jsonb,'Scheduled forecast check'
       WHERE NOT EXISTS(SELECT 1 FROM qbo_sync_run WHERE greatest(started_at,finished_at)>$2::timestamptz)

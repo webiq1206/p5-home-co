@@ -1,4 +1,4 @@
-import {receiptDelay} from "./receipt-delay.ts";
+import {lenderReceipt} from "./receipt-delay.ts";
 import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
 import { contractReceipt, protectedMove, reconcileMoves } from "./matching.ts";
 import {validDay} from "../margins/model.ts";
@@ -192,7 +192,6 @@ export type Snapshot = {
     bankCheck?: import("./statement.ts").BankCheck;
     collectionHistory?:import("./collection-history.ts").CollectionHistory;
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
-    selectedDelay?:0|30|60|90;
     integrityChecks?:string[];
     reserveBuild?:{start:string;finish:string;protected:number};
     taxBasis?:{rate:number;confirmed:boolean;book:number;calculated:number;source:string};
@@ -457,10 +456,6 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if (date < start) {
             item.date = start;
             if(m.source!=="Pay review")exceptions.push({...m, date, original:m.date});
-        }
-        if (item.amount > 0 && item.kind !== "Financing" && mode !== "Expected") {
-            const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
-            item.date = shifted < start ? start : shifted;
         }
         if (item.amount < 0 && item.estimated && !item.splitOf && !protectedMove(item) && change?.amount === undefined &&
             !["Owner pay", "Debt service", "Card payment", "Distribution", "Tax"].includes(item.kind)) {
@@ -808,12 +803,17 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     for (const id of adjust.keys())
         if (!seen.has(id))
             errors.push("An edit no longer matches a forecast item. Check saved adjustments.");
-    if(d.selectedDelay){
-        const delayed=receiptDelay({jobs,events,end},"iccu",d.selectedDelay,scenario?.name,b.funds);
-        errors.push(...delayed.warnings);
-        events.length=0;
-        for(const e of delayed.events)events.push(e);
-        if(delayed.changed.some(m=>delayed.arrival(m)>end))errors.push("A delayed receipt falls beyond the forecast. It is excluded from cash in this window.");
+    // A split payment can inherit its confirmed payer only after both pieces
+    // have their final amounts. Keep lender dates in every outlook, even when
+    // the general customer timing assumption changes.
+    if (mode !== "Expected") {
+        const sources = {jobs,events:[...events,...pending.filter(e=>e.source!=="Possible duplicate")]};
+        for (const item of events) {
+            if (item.amount <= 0 || item.kind === "Financing" || item.issuedOn ||
+                item.source === "Issued payment" || lenderReceipt(item,sources,b.funds)) continue;
+            const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
+            item.date = shifted < start ? start : shifted;
+        }
     }
     const byDate = new Map<string, Move[]>();
     events.sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
@@ -921,7 +921,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     if(r.stretch!=null&&r.stretch<=reserve)errors.push("The stretch savings goal must exceed the first goal. Check Plans.");
     const recentStaffCosts=d.actualMonths?.some(m=>m.month>=month(start,-2).slice(0,7)&&m.month<=firstMonth&&
         m.lines.some(l=>(l.kind==="Payroll"||l.kind==="Benefits")&&l.amount>0));
-    return { customerFunds, selectedDelay:d.selectedDelay,start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    return { customerFunds, start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
         safe: !d.connected || !d.fresh || d.integrityChecks?.length || d.warnings.length || issues.length ||
             errors.length || incompleteReceipts || conditionalReceipts ? 0 : Math.max(0, Math.min(free, roomForGoal)),

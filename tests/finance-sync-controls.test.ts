@@ -81,6 +81,13 @@ test("isolated planner refresh reconciles amounts, jobs and deletions without pu
     const projected=await latestWatch();
     assert.ok(projected?.provisional);
     assert.equal(projected?.stale,false);
+    assert.ok(!("iccu" in projected)&&!("stress" in projected));
+    // Historical checks survive the change. The home screen reads only
+    // the scheduled forecast, even during the first refresh after release.
+    await db.query(`INSERT INTO finance_audit(action,object_kind,object_id,next,reason)
+      VALUES ('forecast_watch','cash_watch','company',$1::jsonb,'Prior forecast')`,
+      [JSON.stringify({...projected,iccu:{date,low:-1000,gap:1000,firstShort:date},stress:-1000})]);
+    assert.deepEqual(await latestWatch(),projected);
     assert.equal(calls.length,count);
     assert.equal(await planAtRevision("1"),null);
     const revision=(await db.query<{id:string}>("INSERT INTO finance_audit(object_kind,object_id,action,next) VALUES('cash_plan','company','cash_plan_saved',$1::jsonb) RETURNING id",[JSON.stringify(base.book)])).rows[0];

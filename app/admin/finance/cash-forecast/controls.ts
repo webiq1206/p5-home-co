@@ -49,7 +49,7 @@ export function workingBack(date:string,days:number){
     return value;
 }
 type CashDay={date:string;bankLow:number;low:number;ownRoom:number};
-export function fundingSteps(rows:CashDay[],minimum:number,lead:number,delay:number){
+export function fundingSteps(rows:CashDay[],minimum:number,lead:number){
     let worst=0;
     return rows.flatMap(r=>{
         const needed=Math.max(0,-r.bankLow,minimum-r.low);
@@ -57,8 +57,7 @@ export function fundingSteps(rows:CashDay[],minimum:number,lead:number,delay:num
         const prior=worst;
         worst=needed;
         const clear=workingBack(r.date,1);
-        const beforeDelay=day(clear,-delay);
-        const invoice=workingBack(bankingDay(beforeDelay)===beforeDelay?beforeDelay:workingBack(beforeDelay,1),lead);
+        const invoice=workingBack(clear,lead);
         return [{date:r.date,clear,invoice,needed,extra:needed-prior,bankOnly:Math.max(0,-r.bankLow),goal:Math.max(0,-r.ownRoom)}];
     });
 }

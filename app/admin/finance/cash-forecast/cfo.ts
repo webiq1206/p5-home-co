@@ -1,8 +1,8 @@
-import {plan,day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
+import {day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
 import {incomeFor} from "./income.ts";
 import {reserveCheck} from "./reserve-check.ts";
 import {reconciliations,renewals} from "./controls.ts";
-import {receiptDelay} from "./receipt-delay.ts";
+import {lenderReceipt} from "./receipt-delay.ts";
 
 // Change the working copy only. Existing bills, invoices, checks and non-optional
 // costs stay on both sides of a comparison, including in unsigned phases.
@@ -30,21 +30,19 @@ export function committedView(d:Snapshot,construction=false,changes=false):Snaps
  return {...d,jobs,moves:d.moves.filter(m=>!ids.has(m.id))};
 }
 
-function retime(f:Forecast,events:Move[]):Forecast {
- const cashByDate=new Map<string,Move[]>();
- for(const m of events){
-  const items=cashByDate.get(m.date)??[];
-  items.push(m);cashByDate.set(m.date,items);
- }
- let bank=f.days[0].opening;
- const days=f.days.map(pt=>{
-  const items=cashByDate.get(pt.date)??[];
-  const incoming=sum(items.filter(m=>m.amount>0)),outgoing=-sum(items.filter(m=>m.amount<0))||0;
-  const opening=bank,low=opening-outgoing;
-  bank=low+incoming;
-  return {...pt,items,incoming,outgoing,opening,low,cash:bank};
- });
- return {...f,days,events,cash:bank};
+// A planned receipt is never proof of cleared funds. Only report outstanding
+// draws that survived the invoice and payment match. Undated and past dates
+// stay outside cash. This is a checklist, never another transaction.
+export function scheduledDrawChecks(f:Forecast,b:Book){
+ const byJob=new Map(f.jobs.map(j=>[j.id,j]));
+ const rows=[...f.pending,...f.events];
+ const source={jobs:f.jobs,events:rows};
+ return rows.filter(m=>m.source!=="Possible duplicate"&&!m.optionalScope&&(!m.simulation||m.splitOf)&&
+   lenderReceipt(m,source,b.funds)).map(m=>({
+     id:m.id,job:m.job,name:byJob.get(m.job)?.name??"Check project",label:m.label,
+     date:m.date,amount:m.amount,condition:m.progress?.condition??"",
+     overdue:!!m.date&&m.date<f.start,
+   })).sort((a,z)=>Number(z.overdue)-Number(a.overdue)||a.date.localeCompare(z.date)||a.id.localeCompare(z.id));
 }
 
 // Recompute the extra tax provision on projected operating results, never
@@ -109,18 +107,14 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  // 13-week test even if the last payday is the final day of year one.
  const quarter=day(month(f.start,15),-1);
  const end=quarter<day(through,90)?day(through,90):quarter;
- const original=d.selectedDelay?plan({...d,selectedDelay:0},b,mode,s):f;
  const earnings=incomeFor(f,s,f.start,through,mode,b.rules);
- const {known,byMonth}=provisions(original,d,b,mode,s,end);
- const expected=evaluate(original,d,byMonth,end);
- const delay=receiptDelay(original,"iccu",d.selectedDelay||30,s?.name,b.funds);
- const later=d.selectedDelay?f:retime(original,delay.events);
- const late=delay.changed.length?evaluate(later,d,provisions(later,d,b,mode,s,end).byMonth,end):expected;
+ const {known,byMonth}=provisions(f,d,b,mode,s,end);
+ const expected=evaluate(f,d,byMonth,end);
+ const drawChecks=scheduledDrawChecks(f,b);
  const issues=new Set<string>();
  const accounts=reconciliations(d,b);
  if(accounts.some(a=>a.reason)||!accounts.length)issues.add("Compare bank and card balances with today’s records. Explain any difference.");
  if(renewals(d,b).length)issues.add("Review possible recurring costs in What if.");
- if(d.selectedDelay)issues.add("This is a delay test. Return to planned dates before approving changes.");
  const parameters=assumptions(d,b.rules,b.budget,b.decisions);
  if(!parameters.burn||parameters.reserve<=0)issues.add("Confirm recurring overhead and your savings target.");
  if(!expected.daily.some(p=>p.pay>0&&p.date<=day(f.start,90)))issues.add("Enter upcoming owner pay before evaluating new spending.");
@@ -136,14 +130,12 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  if(f.events.some(m=>m.kind==="Financing"&&m.amount>0))issues.add("Verify loan principal, repayment dates and interest. Borrowing is excluded from savings.");
  if(-sum(f.events.filter(m=>m.kind==="Tax"&&m.amount<0))>(f.days.at(-1)?.taxUsed??0))
     issues.add("Some tax payments are separate from the opening tax hold. Review them in Check the numbers.");
- if((delay.moves.length||f.jobs.some(j=>j.progressBasis==="bank"&&f.selected.has(j.id)))&&delay.warnings.length)
-  for(const w of delay.warnings)issues.add(w);
- if(expected.check.caveat||late.check.caveat)issues.add("Verify the job money set aside and when it may be used.");
+ if(expected.check.caveat)issues.add("Verify the job money set aside and when it may be used.");
  if(s||mode!=="Expected"||d.jobs.some(j=>j.progressBasis==="advance"&&!j.constructionExcluded&&d.moves.some(m=>m.job===j.id&&m.optionalScope)))
    issues.add("Switch back to the operating plan before making spending decisions.");
  if(d.ownerDraw?.remaining)issues.add("Match the owner draws already issued. Do not pay them again.");
  if(review||d.warnings.length)issues.add("Review the open checks before spending extra.");
- const risk=expected.throughQuarter.ownRoom<=late.throughQuarter.ownRoom?expected.throughQuarter:late.throughQuarter;
+ const risk=expected.throughQuarter;
  const safe=issues.size?0:Math.max(0,Math.min(f.free,f.safe,risk.ownRoom));
  const gross=parameters.gross;
  const netRate=gross>0&&gross<=100&&known?gross/100*(1-d.taxBasis!.rate):0;
@@ -151,18 +143,17 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  const sales=netRate>0?Math.ceil(gap/netRate-1e-7):null;
  const paydays=expected.daily.flatMap((r,i)=>{
   if(!r.pay||r.date>through)return [];
-  const a=expected.daily.slice(i,i+91),z=late.daily.slice(i,i+91);
-  const tight=[...a,...z].reduce((u,v)=>u.ownRoom<=v.ownRoom?u:v);
+  const window=expected.daily.slice(i,i+91);
+  const tight=window.reduce((u,v)=>u.ownRoom<=v.ownRoom?u:v);
   // Reducing pay can increase projected taxable earnings. Gross up the
   // shortfall so an apparent saving does not consume the extra tax hold.
   const rate=known?d.taxBasis!.rate:1;
   const cut=tight.ownRoom>=0?0:rate===1?r.pay:Math.min(r.pay,Math.ceil(-tight.ownRoom/(1-rate)));
   const before=expected.daily.slice(0,i).filter(m=>m.date.slice(0,7)===r.date.slice(0,7));
-  const lateBefore=late.daily.slice(0,i).filter(m=>m.date.slice(0,7)===r.date.slice(0,7));
-  const capacity=[...before,...lateBefore].some(m=>m.ownRoom<Math.ceil(cut*rate))?null:r.pay-cut;
-  return [{date:r.date,pay:r.pay,tight,capacity:issues.size||a.length<91||z.length<91?null:capacity}];
+  const capacity=before.some(m=>m.ownRoom<Math.ceil(cut*rate))?null:r.pay-cut;
+  return [{date:r.date,pay:r.pay,tight,capacity:issues.size||window.length<91?null:capacity}];
  });
  const dated=f.events.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)).sort((a,z)=>a.date.localeCompare(z.date)||a.amount-z.amount);
- return {expected,late,delay,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated};
+ return {expected,drawChecks,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated};
 }
 export type DecisionReport=ReturnType<typeof decisions>;
