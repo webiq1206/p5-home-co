@@ -132,6 +132,12 @@ export function reserveCheck(f:Forecast,targetDate?:string,through?:string):Rese
         // Even when costs clear that morning, the money is held overnight.
         close(day(from,-1),amount);
     };
+    // Carry any opening difference not protected by the per-job schedule
+    // through every day. It cannot be spent on another project's work.
+    if(f.customerFunds.unmatched){
+        hold(f.start,end,f.customerFunds.unmatched);
+        warn("Check customer funds without a verified release schedule.");
+    }
     for(const j of f.jobs) {
         if(!f.selected.has(j.id))continue;
         const rows=f.events.filter(m=>m.job===j.id);

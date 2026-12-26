@@ -33,7 +33,7 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
  const due=outgoing.find(m=>m.committed||m.source==="QuickBooks"||m.source==="Reserve hold");
  const actions:{title:string;body:string;link:string;href:string}[]=[];
  if(!d.fresh||!books||!d.connected||!!d.integrityChecks?.length)actions.push({title:"Check QuickBooks first",body:d.integrityChecks?.[0]??"Refresh the balances, payments and job costs before making a decision.",link:"Check connection",href:"/admin/finance/health"});
- if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"We cannot match this money to a release schedule. It stays set aside throughout the forecast.",href:"#cfo-holds",link:"See job amounts"});
+ if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"Confirm work completed and remaining costs by job. Until then, this amount stays set aside throughout the forecast.",href:"#cfo-holds",link:"See job amounts"});
  if(tight){
    const lateNow=tight.clear<d.today;
    const purpose=tight.bankOnly>0?"Bank could be short "+money(tight.bankOnly):"Check "+money(tight.needed)+" set aside";
@@ -114,17 +114,18 @@ export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,
    </details>
    <details id="cfo-now"><summary>What’s already spoken for?</summary>
     {d.accounts.map((a,i)=><div className="cp-line" key={i}><span>{a.name}</span>{amount(a.balance)}</div>)}
-    {([["Customer money",d.held],["Bills",d.ap],["Credit cards",d.cards],["Tax and payroll due",d.taxDue],["Current tax reserve",d.tax],["Protected savings",f.protectedToday-d.tax],["Other commitments within 30 days",f.plannedHolds]] as const).map(([k,n])=><div className="cp-line" key={k}><span>{k}</span>{amount(-n)}</div>)}
+    {([["Customer money",f.customerFunds.opening],["Bills",d.ap],["Credit cards",d.cards],["Tax and payroll due",d.taxDue],["Current tax reserve",d.tax],["Protected savings",f.protectedToday-d.tax],["Other commitments within 30 days",f.plannedHolds]] as const).map(([k,n])=><div className="cp-line" key={k}><span>{k}</span>{amount(-n)}</div>)}
     <details id="cfo-holds"><summary>Which jobs have money set aside?</summary>
-     <p>We protect the larger of customer deposits in the books and the job estimates. For each job, we estimate earned work from the share of projected costs already recorded. A received advance can have its own schedule.</p>
+     <p>For each job we compare two estimates. One uses collections less the work earned based on recorded costs. The other uses the remaining advance. We set aside the larger amount for that job. We then check the total against the company records.</p>
      {view.jobHolds.map(j=><div className="cp-line" key={j.id}><span>{j.name}
-      <small>{money(j.collected)} collected · {money(j.earned)} estimated earned · {money(j.held)} held by job calculation</small></span><strong>{money(j.mapped)} in opening schedule</strong></div>)}
-     <p>The company check shows {money(d.held)}. The opening schedules account for {money(view.mapped)}. We keep {money(view.unmatched)} more protected until the difference is explained. Do not add the two totals.</p>
+      <small>{money(j.collected)} collected · {money(j.earned)} estimated earned · {money(j.held)} by job calculation · {money(j.advance)} advance balance</small>
+      <small>{j.scheduled?money(j.mapped)+" in the release schedule. ":""}{j.unmapped||!j.scheduled?"Verify work completed and when funds can be used.":""}</small></span><strong>{money(j.amount)} protected</strong></div>)}
+     <p>The jobs add up to {money(f.customerFunds.subtotal)}. The company check adds {money(f.customerFunds.unassigned)} beyond that. We protect {money(f.customerFunds.opening)} in total, including {money(view.unmatched)} without a matched schedule. This estimate changes when costs or advances are recorded. It is not another bill.</p>
      <button type="button" onClick={()=>go("Jobs")}>Review jobs</button>
     </details>
     {view.daily[0]&&<details><summary>Why can today’s warning be different?</summary>
       <p>The figure above subtracts commitments from the opening balance. The daily check uses the payments on today’s calendar and the tax estimate for this month. These checks overlap. Do not add them.</p>
-      <p>{money(d.bank)} at the start less {money(view.daily[0].outflow)} going out leaves {amount(view.daily[0].bankLow)} before deposits. Set aside {money((view.check.daily[0]?.held??0)+view.unmatched)} for jobs and {money(view.daily[0].tax)} for tax. We also check what’s left after deposits and any new job holds.</p>
+      <p>{money(d.bank)} at the start less {money(view.daily[0].outflow)} going out leaves {amount(view.daily[0].bankLow)} before deposits. Set aside {money(view.check.daily[0]?.held??0)} for jobs and {money(view.daily[0].tax)} for tax. We also check what’s left after deposits and any new job holds.</p>
       <p>The smaller amount is {amount(view.daily[0].low)}. With an operating minimum of {money(minimum)}, {view.daily[0].low<minimum?"we need "+money(minimum-view.daily[0].low)+" more to protect it.":"the minimum is covered today."}</p>
     </details>}
     {!combined&&<a href="#cash-proof">Check bank and card balances</a>}

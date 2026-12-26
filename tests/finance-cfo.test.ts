@@ -137,3 +137,32 @@ test("the customer hold breakdown reconciles to the current day and leaves unexp
  assert.equal(check.unmatched,10500);
  assert.equal(check.daily[0].jobMoney,19000);
 });
+test("a second customer's advance cannot consume the first customer's hold in any view",()=>{
+ const a={...job,id:1,held:14000,plannedReserve:{start:0,entries:[]}};
+ const b={...job,id:2,held:0,advanceBalance:5000,progressBasis:"advance" as const,plannedReserve:{start:5000,entries:[{date:day(start,3),amount:-1000}]}};
+ const snap={...d,held:14000,jobs:[a,b],moves:[{...move("Project cost",-1000,3),job:2}]};
+ const f=plan(snap,book,"Expected");
+ assert.equal(f.customerFunds.opening,19000);
+ assert.equal(f.customerFunds.unmatched,14000);
+ assert.equal(f.free,snap.bank-19000);
+ assert.equal(f.days[0].cash,snap.bank);
+ const result=decisions(snap,f,book,"Expected",undefined,false);
+ for(const v of [result.expected,result.late]){
+  assert.equal(v.daily[0].jobMoney,19000);
+  assert.equal(v.daily[3].jobMoney,18000);
+  assert.equal(v.daily[3].low,snap.bank-19000);
+  assert.equal(v.check.daily[0].held,19000);
+ }
+ // Same-job overlap is covered once. A larger company liability remains
+ // protected. Disabling either job never releases an opening balance.
+ const same=plan({...snap,jobs:[{...b,held:14000}]},book,"Expected");
+ assert.equal(same.customerFunds.opening,14000);
+ assert.equal(same.customerFunds.unmatched,9000);
+ const larger=plan({...snap,held:22000},book,"Expected");
+ assert.equal(larger.customerFunds.opening,22000);
+ assert.equal(larger.customerFunds.unassigned,3000);
+ const canceled=plan(snap,book,"Expected",{id:"off",name:"Off",entries:[],changes:[],cancel:[1,2]});
+ assert.equal(canceled.customerFunds.opening,19000);
+ assert.equal(canceled.customerFunds.unmatched,19000);
+ assert.equal(decisions(snap,canceled,book,"Expected",undefined,false).expected.daily[3].jobMoney,19000);
+});

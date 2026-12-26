@@ -72,19 +72,7 @@ export type PositionDay={
 };
 function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
  const check=reserveCheck(f,undefined,end);
- // If company-level deposit liabilities exceed the customer ledger, protect
- // the difference continuously. Never release it to the first matching job.
- const jobHolds=f.jobs.map(j=>{
-  const included=f.selected.has(j.id);
-  const ledger=j.plannedReserve;
-  const opening=ledger?ledger.entries.filter(t=>t.date<f.start).reduce((v,t)=>v+t.amount,ledger.start):0;
-  const accounted=ledger&&(ledger.start||ledger.entries.length)
-   ?Math.max(0,opening,j.advanceBalance??0)
-   :(!ledger||j.progressBasis==="advance")?Math.max(j.held,j.advanceBalance??0):0;
-  return {id:j.id,name:j.name,held:j.held,collected:j.collected,earned:j.earned,mapped:included?accounted:0};
- }).filter(j=>j.held||j.mapped);
- const mapped=jobHolds.reduce((n,j)=>n+j.mapped,0);
- const unmatched=Math.max(0,d.held-mapped);
+ const {jobHolds,mapped,unmatched}=f.customerFunds;
  let debt=0;
  const daily:PositionDay[]=check.daily.map(({date,held,closingHeld},i)=>{
   const pt=f.days[i],unpaidTax=d.tax-(pt.taxUsed??0),tax=unpaidTax+(extra.get(date.slice(0,7))??0);
@@ -93,8 +81,8 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,end:string){
   // Unlinked debt service may include unrelated payments or interest.
   // Only explicitly identified financing returns can release principal.
   debt=priorDebt+sum(pt.items.filter(m=>m.kind==="Financing"&&m.amount>0));
-  const jobMoney=unmatched+closingHeld;
-  const low=pt.low-held-unmatched-tax;
+  const jobMoney=closingHeld;
+  const low=pt.low-held-tax;
   const close=pt.cash-jobMoney-tax;
   const pay=-sum(pt.items.filter(m=>m.kind==="Owner pay"&&m.amount<0&&!m.job))||0;
   return {date,inflow:pt.incoming,outflow:pt.outgoing,pay,bank:pt.cash,bankLow:pt.low,

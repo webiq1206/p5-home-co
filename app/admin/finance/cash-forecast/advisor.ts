@@ -298,7 +298,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         calculations.push("Protect "+fmt(d.reserveBuild.protected)+" already saved and "+fmt(d.tax)+" for taxes today. "+
             "The monthly savings goals rise toward "+fmt(floor-d.tax)+" by "+d.reserveBuild.finish+". Only add savings when bills are covered. This does not move money or add an expense.");
     }else calculations.push("We aim to keep "+fmt(floor)+" for savings and taxes.");
-    if(d.held)calculations.push(fmt(d.held)+" of the bank balance is set aside for customers. We leave it out of what we can spend.");
+    if(expected.customerFunds.opening)calculations.push(fmt(expected.customerFunds.opening)+" of the bank balance is set aside for customers. We leave it out of what we can spend.");
     const tightest=(h:Horizon)=>h.low<0?"we’d be short by "+fmt(-h.low)+" on "+h.lowDate:"we’d have as little as "+fmt(h.low)+" left on "+h.lowDate;
     calculations.push("Through "+throughDate+", "+tightest(primary)+" before deposits. This checks the bank balance. The cash available after customer funds and other commitments can be lower.");
     if(primary.through!==full.through&&stress.low<0&&stress.lowDate>throughDate)
