@@ -100,12 +100,12 @@ test("credits, refunds and journal entries carry their sign; sales lines take th
   assert.deepEqual(explodeLines("Payment", { Line: [{ Amount: 5 }] }), [], "a payment's lines only link other transactions");
 });
 
-test("a purchase order line already billed is no longer a commitment", () => {
+test("the presence of a bill link alone cannot close a purchase order line", () => {
   const po = explodeLines("PurchaseOrder", { Line: [
     { Amount: 1500, DetailType: "ItemBasedExpenseLineDetail", ItemBasedExpenseLineDetail: { CustomerRef: { value: "P1" } } },
     { Amount: 900, DetailType: "ItemBasedExpenseLineDetail", ItemBasedExpenseLineDetail: { CustomerRef: { value: "P1" } }, LinkedTxn: [{ TxnType: "Bill", TxnId: "8" }] },
   ] });
-  assert.deepEqual(po.map((l) => l.closed), [false, true]);
+  assert.deepEqual(po.map((l) => l.closed), [false, false]);
 });
 
 // ---------------------------------------------------------------------------

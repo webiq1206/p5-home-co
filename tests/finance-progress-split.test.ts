@@ -11,6 +11,7 @@ const job:Job={id:5,registryKey:"example",name:"Example",status:"Active",brand:"
     notes:[],incomePlan:{revenue:100000,cost:50000,office:0}};
 const schedule:ProgressPlan={asOf:start,jobs:[{key:"example",mode:"fixed",invoice:"",contract:100000,
     received:30000,budget:50000,spent:0,held:0,holds:[],
+    lines:[["03",24000,20000,0,[0],"91","2"]],
     draws:[["2030-02-01","Work",40000,40000,"base","Schedule!1",""],[finish,"Final",30000,30000,"base","Schedule!2",""]],
     costs:[["2030-01-15","Material",20000,"base","Cost!7"],["2030-02-15","Installation",30000,"base","Cost!8"]]}]};
 const input:Snapshot={today:start,bank:60000,operating:60000,savings:0,undeposited:0,held:0,
@@ -25,7 +26,8 @@ const split={...blank("Proposal","proposal"),changes:[
     {id:"work:5:Cost:7:0",date:"2030-01-20",skip:false,amount:-10000}
 ],entries:[first,second]};
 function run(changes:Partial<Job>={},moves:Move[]=[],scenario=split){
-    return plan(progressSnapshot({...input,jobs:[{...job,...changes}],moves},schedule),base,"Expected",scenario);
+    const costLines=[{division:"03",price:24000,budget:20000,actual:changes.actual??0,committed:0,complete:false,docId:"91",lineId:"2"}];
+    return plan(progressSnapshot({...input,jobs:[{...job,costLines,...changes}],moves},schedule),base,"Expected",scenario);
 }
 const totals=(f:ReturnType<typeof plan>)=>[sum(f.events.filter(e=>e.amount>0)),-sum(f.events.filter(e=>e.amount<0))];
 
@@ -55,7 +57,7 @@ test("QBO partial and full settlements replace saved splits even after the paren
 
 test("open documents replace both halves and retain only balances still due",()=>{
     const invoice:Move={job:5,id:"invoice",label:"Invoice",source:"QuickBooks",kind:"Invoice",estimated:false,
-        amount:12000,faceAmount:40000,date:"2030-01-18"};
+        amount:12000,faceAmount:40000,date:"2030-01-18",milestoneName:"Work"};
     const bill:Move={...invoice,id:"bill",kind:"Bill",amount:-7000,faceAmount:-20000};
     const f=run({open:12000,collected:58000,unbilled:30000,paid:13000,actual:20000},[invoice,bill]);
     assert.deepEqual(totals(f),[42000,37000]);

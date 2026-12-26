@@ -2,16 +2,17 @@ import { requireFinanceViewer } from "../../page-access.ts";
 import { readPlan } from "./store.ts";
 import { readSources, readFinancialDetails } from "./sources.ts";
 import {listReviews} from "../../../lib/finance/qbo/review.ts";
+import {forecastHistory} from "../../../lib/finance/forecast-watch.ts";
 import Planner from "./Planner.tsx";
 import "./planner.css";
 import "./lens.css";
 export const dynamic = "force-dynamic";
 export default async function CashForecastPage() {
     const user = await requireFinanceViewer();
-    const result = await Promise.all([readSources(), readPlan(), readFinancialDetails().catch(()=>null),listReviews().catch(()=>null)]).catch(()=>null);
+    const result = await Promise.all([readSources(), readPlan(), readFinancialDetails().catch(()=>null),listReviews().catch(()=>null),forecastHistory().catch(()=>null)]).catch(()=>null);
     if(result){
-        const [data,initial,detail,reviews]=result;
-        return <Planner reviews={reviews} detail={detail} data={data} initial={{ ...initial, viewer: user.id }}/>;
+        const [data,initial,detail,reviews,history]=result;
+        return <Planner history={history} reviews={reviews} detail={detail} data={data} initial={{ ...initial, viewer: user.id }}/>;
     }
     else {
         return <main className="admin-main"><h1 className="admin-h1">Cash forecast</h1><p role="alert">The complete financial snapshot could not be loaded. Forecasts are paused until the data is available.</p><a href="/admin/finance/health">Check system health</a></main>;

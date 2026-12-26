@@ -1,4 +1,5 @@
 "use client";
+import {fundingSteps} from "./controls.ts";
 import {useState} from "react";
 import {money,sum,day,type Snapshot,type Forecast,type Move} from "./model.ts";
 import {stamp} from "./FlowChart.tsx";
@@ -9,14 +10,18 @@ const label=(s:string)=>new Date(s+"T12:00:00Z").toLocaleDateString("en-US",{mon
 const amount=(v:number)=> <span className={v<0?"cp-bad":undefined}>{money(v)}</span>;
 const fund=(v:number)=>v<0?money(-v)+" short":money(v)+" left";
 type Target="Income"|"Calendar"|"Costs"|"Jobs"|"Plans"|"Forecast";
-type Props={combined?:boolean;d:Snapshot;f:Forecast;report:DecisionReport;go:(to:Target)=>void;name:string;items:(list:Move[])=>React.ReactNode};
-export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props){
+type Props={onDelay?:(n:0|30|60|90)=>void;minimum?:number;combined?:boolean;d:Snapshot;f:Forecast;report:DecisionReport;go:(to:Target)=>void;name:string;items:(list:Move[])=>React.ReactNode};
+export function DecisionBoard({onDelay,minimum=0,combined=false,d,f,report:r,go,name,items}:Props){
  const [stress,toggle]=useState(false);
  const blocked=r.issues.length>0,books=d.accounts.length>0&&!!d.sync;
  const {expected,late,delay,earnings}=r;
- const test=stress&&!!delay.moves.length;
+ const test=onDelay?!!d.selectedDelay:stress&&!!delay.moves.length;
  const view=test?late:expected;
  const low=view.least,first=view.first;
+ const [lead,setLead]=useState(5);
+ const steps=fundingSteps(view.daily.filter(p=>p.date<=r.through),minimum,lead,test?d.selectedDelay||30:0);
+ const tight=steps[0];
+ const largest=steps.at(-1);
  const next=r.paydays[0];
  const rows=test?delay.events:f.events;
  const dated=test?rows.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)):r.dated;
@@ -27,7 +32,10 @@ export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props)
  const actions:{title:string;body:string;link:string;href:string}[]=[];
  if(!d.fresh||!books||!d.connected||!!d.integrityChecks?.length)actions.push({title:"Check QuickBooks first",body:d.integrityChecks?.[0]??"Refresh the balances, payments and job costs before making a decision.",link:"Check connection",href:"/admin/finance/health"});
  if(expected.unmatched)actions.push({title:"Protect "+money(expected.unmatched)+" for customers",body:"We cannot match this money to a release schedule. It stays set aside throughout the forecast.",href:combined?"/admin/finance/data-quality":"#book-review",link:"Check payments"});
- if(view.firstBank||first){
+ if(tight){
+   actions.push({title:"Cover "+money(tight.needed)+" before "+stamp(tight.date),
+     body:"Have funds cleared by "+stamp(tight.clear)+". Check the draw milestone and confirm vendor dates before starting more work.",href:"#cfo-fund",link:"See the payments"});
+ }else if(view.firstBank||first){
    const risk=first??view.firstBank!;
    const bank=risk.bankLow<0;
    actions.push({title:"Arrange "+money(-risk.low)+" before "+stamp(risk.date),
@@ -46,7 +54,7 @@ export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props)
    <div className="cfo-cards">
     <a href="#cfo-now"><span>In the bank</span><b>{books?money(d.bank):"Check bank"}</b><small>QuickBooks accounts</small></a>
     <a href="#cfo-now"><span>After commitments</span><b>{books?money(f.free):"Check bank"}</b><small>{f.free<0?"More is spoken for than we have":"Today, after setting money aside"}</small></a>
-    <a href="#cfo-method"><span>Extra we can spend</span><b>{money(r.safe)}</b><small>{blocked?"Waiting on checks":"After both timing tests"}</small></a>
+    <a href="#cfo-method"><span>Extra we can spend</span><b>{blocked?"Check first":money(r.safe)}</b><small>{blocked?"Waiting on checks":"After both timing tests"}</small></a>
     <a href="#cfo-pay"><span>Next owner pay</span><b>{next?money(next.pay):"Check plan"}</b><small>{next?stamp(next.date)+" · both, planned":"No scheduled owner pay"}</small></a>
    </div>
   </div>
@@ -54,14 +62,25 @@ export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props)
    <div className="cfo-title"><h2>What to do first</h2>{!combined&&<a href="#advisor">Ask the CFO</a>}</div>
    <ol>{actions.slice(0,3).map(a=><li key={a.title}><div><strong>{a.title}</strong><small>{a.body}</small></div><a href={a.href}>{a.link}</a></li>)}</ol>
    <div className="cfo-title"><h3>Can we cover the next year?</h3>
-    <div className="cfo-tabs"><button type="button" aria-pressed={!test} onClick={()=>toggle(false)}>Plan</button>
-     <button type="button" disabled={!delay.moves.length} aria-pressed={test} onClick={()=>toggle(true)}>ICCU 30 days late</button></div></div>
-   <small>{test?"This test changes only the lender dates listed below. Bills stay put. The chart below uses your original plan.":"All future dates are estimates. Bills go out before deposits arrive."}</small>
+    <div className="cfo-tabs"><button type="button" aria-pressed={!test} onClick={()=>onDelay?onDelay(0):toggle(false)}>Plan</button>
+     <button type="button" disabled={!delay.moves.length} aria-pressed={test&&(!onDelay||d.selectedDelay===30)} onClick={()=>onDelay?onDelay(30):toggle(true)}>ICCU 30 days late</button>
+     {onDelay&&([60,90] as const).map(days=><button type="button" key={days} disabled={!delay.moves.length} aria-pressed={d.selectedDelay===days} onClick={()=>onDelay(days)}>{days} days late</button>)}</div></div>
+   <small>{test?"Only the listed payments move. Bills stay put. Check the payer before relying on these dates.":"All future dates are estimates. Bills go out before deposits arrive."}</small>
    <div className="cfo-pair" aria-live="polite">
     <a href="#cfo-months"><span>After job money and taxes</span><b>{books?fund(low.low):"Check bank"}</b><small>Smallest amount · {stamp(low.date)}</small></a>
     <a href="#cfo-months"><span>Savings at {stamp(held.date)}</span><b>{books?fund(held.left):"Check bank"}</b><small>Goal {money(held.goal)} · after loan hold</small></a>
    </div>
    {books&&<p>{view.firstBank?"Bank could go negative on "+stamp(view.firstBank.date)+". ":"The modeled bank balance stays above or at zero. "}{first?"We could need customer or tax money as early as "+stamp(first.date)+". ":""}{view.firstGoal?"Savings could fall behind on "+stamp(view.firstGoal.date)+".":""}</p>}
+   {tight&&largest&&<details id="cfo-fund"><summary>How to cover the shortfall · up to {money(largest.needed)} by {stamp(largest.clear)}</summary>
+    <p>We pay bills before deposits each day. Each row shows the extra cleared money we would need if earlier gaps were covered and the funds stayed available. Moving a draw earlier also removes it from its old date. Test the move before relying on it.</p>
+    <label>Working days for inspection, approval and payment<input type="number" min="0" max="90" value={lead} onChange={e=>setLead(Math.min(90,Math.max(0,Math.floor(Number(e.target.value)))))}/></label>
+    <small>Planning estimate only. {test?"Also allows "+(d.selectedDelay||30)+" calendar days for the lender. ":""}The operating minimum of {money(minimum)} counts toward savings. The goal column includes savings and loan protection. Do not add the columns together.</small>
+    {steps.map(p=><details key={p.date}><summary>{stamp(p.date)} · cover another {money(p.extra)} by {stamp(p.clear)}</summary>
+      <p>To rely on a draw, meet the milestone and submit by {stamp(p.invoice)}. {p.invoice<d.today?"That date has passed. Confirm cleared funds or agree on new terms before committing.":""}</p>
+      <p>Bank gap {money(p.bankOnly)} · including job money, taxes and minimum {money(p.needed)} · including goal {money(p.goal)}</p>
+      {rows.filter(m=>m.date===p.date&&m.amount<0).sort((a,b)=>a.amount-b.amount).map(m=><div className="cp-line" key={m.id}><span>{m.label}</span>{amount(m.amount)}</div>)}
+    </details>)}
+   </details>}
    <details id="cfo-months"><summary>Every month, including the next quarter</summary>
     <small>{test?"ICCU delay test":"Selected plan"} · {stamp(f.start)} to {stamp(view.end.date)}. First and last months may be partial. Open a month to check the math. Pay is already in money out.</small>
     <div className="cfo-month cfo-head"><span>Month</span><span>In</span><span>Out</span><span>Bank at end</span><span>Ours at end</span></div>
@@ -74,7 +93,7 @@ export function DecisionBoard({combined=false,d,f,report:r,go,name,items}:Props)
     <p>“Ours at end” includes savings but excludes customer money, estimated tax and borrowed principal. A negative amount can mean reliance on borrowing even when the bank stays positive.</p>
    </details>
    <details><summary>What changes if ICCU pays late?</summary>
-    <p>Over 12 months the smallest amount after job and tax holds is {fund(expected.least.low)} as planned{delay.moves.length?" and "+fund(late.least.low)+" with the delay":""}. Dates already at least 30 days late stay where they are.</p>
+    <p>Over 12 months the smallest amount after job and tax holds is {fund(expected.least.low)} as planned{delay.moves.length?" and "+fund(late.least.low)+" with the delay":""}. A delay is counted once from the original date.</p>
     {delay.warnings.map(w=><p key={w}>{w}</p>)}
     {delay.moves.map(m=><div key={m.id} className="cp-line"><span>{m.label}<small>{stamp(m.date)} to {stamp(delay.arrival(m))}</small></span>{amount(m.amount)}</div>)}
    </details>

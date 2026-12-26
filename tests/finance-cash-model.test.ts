@@ -141,7 +141,9 @@ test("open orders and contractor schedules draw once against dated work on a job
     assert.equal(sum(f.events),-100000);
     assert.equal(f.events.find(m=>m.id==="job")?.amount,-30000);
     const s=blank("Stop","stop");s.cancel=[2];
-    assert.equal(sum(plan(d,b,"Expected",s).events),-30000);
+    const stopped=plan(d,b,"Expected",s);
+    assert.equal(sum(stopped.events),-70000);
+    assert.equal(stopped.events.find(m=>m.id===entry.id)?.committed,true);
     assert.equal(sum(plan({...d,jobs:[{...j,actual:0,committed:0,status:"Proposal"}],moves:[]},defaults(),"Expected").events),0);
 });
 test("automated QuickBooks purchases respect month ends, credits, limits, exclusions and posting IDs",()=>{

@@ -1,3 +1,4 @@
+import {receiptDelay} from "./receipt-delay.ts";
 import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
 import { contractReceipt, protectedMove, reconcileMoves } from "./matching.ts";
 import {validDay} from "../margins/model.ts";
@@ -59,6 +60,8 @@ export type Scenario = {
     include?: number[];
 };
 export type Rules = {
+    minimum?:number;
+    savingsBy?:string;
     stretch?:number|null;
     reserve: number | null;
     burn: number | null;
@@ -72,7 +75,12 @@ export type Rules = {
     early: number;
     savings: number;
 };
+export type Payer={id:string;job:number;amount:number;label:string;payer:"ICCU"|"Client"|"Other";lead?:number};
+export type Verification={id:string;asOf:string;balance:number;external:number;add:number;subtract:number;proof:string};
 export type Book = {
+    funds?:Payer[];
+    verified?:Verification[];
+    renewals?:{key:string;status:"Already included"|"Ended"|"Not applicable";until:string;last:string}[];
     base: Scenario;
     decisions?: Decision[];
     cases: Scenario[];
@@ -80,6 +88,7 @@ export type Book = {
     budget?: OperatingBudget;
 };
 export type Move = {
+    milestoneName?:string;
     principalOnly?:boolean;
     /** Scenario installment that replaces part of an existing payment. */
     splitOf?:string;
@@ -167,11 +176,13 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
+    selectedDelay?:0|30|60|90;
     integrityChecks?:string[];
     reserveBuild?:{start:string;finish:string;protected:number};
     taxBasis?:{rate:number;confirmed:boolean;book:number;calculated:number;source:string};
     progressDate?:string;progressFailed?:boolean;
-    ownerPayPosted?:{date:string;amount:number;id?:string}[];
+    ownerPayPosted?:{date:string;amount:number;id?:string;owner?:string}[];
     today: string;
     /** Issued draws. Remaining is unposted to the opening QuickBooks balance.
      * Bank clearance is separate and must not reduce that amount a second time. */
@@ -424,13 +435,13 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             errors.push("Some payments fall beyond the 24-month forecast.");
             return;
         }
-        if (!date || (date < start && m.amount > 0) || (date < start && ["Operating plan", "What-if"].includes(m.source))) {
+        if (!date || (date < start && m.amount > 0) || (date < start && !m.committed && ["Operating plan", "What-if"].includes(m.source))) {
             pending.push(item);
             return;
         }
         if (date < start) {
             item.date = start;
-            exceptions.push({...m, date, original:m.date});
+            if(m.source!=="Pay review")exceptions.push({...m, date, original:m.date});
         }
         if (item.amount > 0 && item.kind !== "Financing" && mode !== "Expected") {
             const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
@@ -486,7 +497,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const window=windows.get(m.job)!;
         return old?{...m,date:withinWindow(old,window,m.date)}:m;
     });
-    const input: Move[] = [...shifted, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 && !scenario?.cancel.includes(e.job) })), ...additions];
+    const input: Move[] = [...shifted, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 })), ...additions];
     // Budget lines are allowances, never evidence of a duplicate payment.
     const eligible = input.filter(e=>{
         if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
@@ -576,11 +587,77 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if(!validDay(row.date)||row.date>start||row.date===draw?.date||!Number.isSafeInteger(row.amount)||row.amount<=0)continue;
         const id=row.id||"local:"+index;
         const prior=ownerPayments.get(id);
-        if(prior&&(prior.amount!==row.amount||prior.date!==row.date)){
+        if(prior&&(prior.amount!==row.amount||prior.date!==row.date||prior.owner!==row.owner)){
             errors.push("The same owner payment has two different records. Check QuickBooks before approving pay.");
             continue;
         }
         ownerPayments.set(id,row);
+    }
+    const payLedger:{
+        date:string;effective:string;planned:number;target:number;posted:number;covered:number;due:number;
+        withheld:boolean;deferred:boolean;checks:NonNullable<Snapshot["ownerPayPosted"]>;
+    }[]=[];
+    // A draw by itself isn't evidence of a scheduled check. Require the
+    // combined target or a rounded half, then consume the source only once.
+    // Keep owner labels for inspection. A repeated owner cannot cover a peer.
+    function payday(date:string,amount:number,label:string,scheduled:number) {
+        const id="payday:"+date, change=adjust.get(id);
+        const effective=change?.date||date;
+        const edited=change?.amount;
+        const target=edited!==undefined&&Number.isSafeInteger(edited)&&edited<0?-edited:amount;
+        const candidates=[...ownerPayments.entries()].filter(([,x])=>{
+            if(x.amount!==target&&Math.abs(x.amount*2-target)>1)return false;
+            // A date change moves only the unpaid remainder. Keep checks
+            // already posted for the original payday attached to it.
+            return [date,effective].some(anchor=>{
+                const lead=between(x.date,anchor);
+                return lead===0||!!x.id&&lead>0&&lead<=3;
+            });
+        });
+        const owners=new Set<string>();
+        const checks:NonNullable<Snapshot["ownerPayPosted"]>=[];
+        let posted=0;
+        for(const [key,x] of candidates){
+            const owner=x.owner?.trim().toLowerCase();
+            if((owner&&owners.has(owner))||posted+x.amount>target+1){
+                errors.push("Check the owner draws near "+effective+". More than one payment could cover the same check.");
+                continue;
+            }
+            if(owner)owners.add(owner);
+            posted+=x.amount;
+            checks.push(x);
+            ownerPayments.delete(key);
+        }
+        const unpaid=Math.max(0,target-posted);
+        const covered=Math.min(unpaid,scheduled);
+        const due=unpaid-covered;
+        const deferred=!!change?.skip||excluded.has("Owner pay");
+        const withheld=effective<start&&due>0&&!deferred;
+        payLedger.push({date,effective,planned:amount,target,posted,covered,due,withheld,deferred,checks});
+        if(!due){seen.add(id);return scheduled-covered}
+        // Consume gross amount edits here, before deducting the posted portion.
+        if(change&&edited!==undefined&&edited===-target)adjust.set(id,{...change,amount:undefined});
+        const next=fixed(date,-due,label,"Owner pay",id);
+        if(withheld){
+            // A reserve for review is never another payroll instruction. Keep
+            // this cash out of projected balances until reconciled or moved.
+            push({...next,label:"Check owner pay from "+effective+" before paying",source:"Pay review",kind:"Distribution",committed:true});
+        }else push(next);
+        return scheduled-covered;
+    }
+    // Restore passed dates on each refresh, including any that were moved
+    // forward. Check the preceding year too so Dec 31 isn't a reset button.
+    if(budget?.payFrequency==="Semimonthly"&&budget.payday<start){
+        const priorYear=String(Number(start.slice(0,4))-1)+"-01-01";
+        const origin=budget.payday.slice(0,7)+"-01";
+        if(origin<priorYear)errors.push("Check older owner pay. Automatic matching begins "+priorYear+".");
+        for(let cursor=origin>priorYear?origin:priorYear;cursor<start;cursor=month(cursor,1)){
+            const key=cursor.slice(0,7);
+            if(key===paidMonth)continue;
+            let scheduled=-sum((byMonth.get(key)??[]).filter(r=>r.kind==="Owner pay"&&r.date<start));
+            for(const {date,amount} of twiceMonthlyPay(budget,key))if(date<start)
+                scheduled=payday(date,amount,"Owner pay · 1st and 15th · combined",scheduled);
+        }
     }
     for (let cursor = start; cursor <= end;) {
         const key = cursor.slice(0, 7), next = month(key + "-01", 1);
@@ -626,37 +703,12 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                 // Use verified withdrawals on this period, not accrued wages or an
                 // owner bank note. The opening balance includes posted withdrawals.
                 let scheduled=covered;
-                const payday=(date:string,amount:number,label:string)=>{
-                    const id="payday:"+date, change=adjust.get(id);
-                    const effective=change?.date||date;
-                    const edited=change?.amount;
-                    const target=edited!==undefined&&Number.isSafeInteger(edited)&&edited<0?-edited:amount;
-                    const monthly=active.payFrequency==="Monthly";
-                    // A pay date can fall on a weekend or bank holiday. Count
-                    // a nearby checking draw only with its own QBO ID and the
-                    // exact combined or one-owner amount. Do not reuse it.
-                    const candidates=[...ownerPayments.entries()].filter(([,x])=>{
-                        if(monthly && x.date.startsWith(effective.slice(0,7))&&x.date>=active.start)return true;
-                        if(x.date===effective)return true;
-                        const lead=between(x.date,effective);
-                        return !!x.id&&lead>0&&lead<=3&&(x.amount===target||Math.abs(x.amount*2-target)<=1);
-                    });
-                    const posted=candidates.reduce((n,[,x])=>n+x.amount,0);
-                    if(posted>target+1)errors.push("Owner withdrawals near "+effective+" exceed planned pay. Check the amounts before paying again.");
-                    for(const [id] of candidates)ownerPayments.delete(id);
-                    const unpaid=Math.max(0,target-posted);
-                    const due=Math.max(0,unpaid-scheduled);
-                    scheduled=Math.max(0,scheduled-unpaid);
-                    if(!due){seen.add(id);return}
-                    // An override changes the gross plan. Applying it again to
-                    // the remaining amount would put a posted check back.
-                    if(change && edited!==undefined && edited===-target)adjust.set(id,{...change,amount:undefined});
-                    push(fixed(date,-due,label,"Owner pay",id));
-                };
+                if(active.payFrequency==="Semimonthly"&&key===firstMonth)
+                    scheduled=Math.max(0,scheduled+sum((byMonth.get(key)??[]).filter(r=>r.kind==="Owner pay"&&r.date<start)));
                 if(active.payFrequency==="Semimonthly"){
                     for(const {date,amount} of twiceMonthlyPay(active,key)){
                         if(date<cursor||date>finish)continue;
-                        payday(date,amount,"Owner pay · 1st and 15th · combined");
+                        scheduled=payday(date,amount,"Owner pay · 1st and 15th · combined",scheduled);
                     }
                     continue;
                 }
@@ -668,7 +720,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
                     if(date>finish)break;
                     if(date<cursor)continue;
                     const pay=Math.round((i+1)*active.annual/periods)-Math.round(i*active.annual/periods);
-                    payday(date,pay,(monthly ? "Monthly" : "Weekly")+" owner pay · combined");
+                    scheduled=payday(date,pay,(monthly ? "Monthly" : "Weekly")+" owner pay · combined",scheduled);
                 }
                 continue;
             }
@@ -743,6 +795,13 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     for (const id of adjust.keys())
         if (!seen.has(id))
             errors.push("An edit no longer matches a forecast item. Check saved adjustments.");
+    if(d.selectedDelay){
+        const delayed=receiptDelay({jobs,events,end},"iccu",d.selectedDelay,scenario?.name,b.funds);
+        errors.push(...delayed.warnings);
+        events.length=0;
+        for(const e of delayed.events)events.push(e);
+        if(delayed.changed.some(m=>delayed.arrival(m)>end))errors.push("A delayed receipt falls beyond the forecast. It is excluded from cash in this window.");
+    }
     const byDate = new Map<string, Move[]>();
     events.sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
     for (const e of events) {
@@ -750,8 +809,12 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         list.push(e);
         byDate.set(e.date, list);
     }
-    const floor = Math.max(reserve,d.reserveBuild?.protected??0) + d.tax;
-    const protectedToday=(d.reserveBuild?.protected??reserve)+d.tax;
+    const minimum=r.minimum??0;
+    const build=d.reserveBuild;
+    if(build&&r.savingsBy&&r.savingsBy<=build.start)errors.push("Set the savings deadline after the start of the savings plan.");
+    const target=build&&r.savingsBy&&r.savingsBy>build.start?{...d,reserveBuild:{...build,finish:r.savingsBy}}:d;
+    const floor = Math.max(minimum,reserve,build?.protected??0) + d.tax;
+    const protectedToday=Math.max(minimum,build?.protected??reserve)+d.tax;
     let roomForGoal=Infinity;
     let cash = d.bank, low = cash, lowDate = start, breach = "", zero = cash <= 0 ? start : "";
     const days: Day[] = [];
@@ -766,7 +829,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             low = trough;
             lowDate = date;
         }
-        const goal=goalOn(d,reserve,date);
+        const goal=Math.max(minimum+d.tax,goalOn(target,reserve,date));
         roomForGoal=Math.min(roomForGoal,trough-goal);
         if (!breach && trough < goal)
             breach = date;
@@ -777,11 +840,18 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const gap = Math.max(0, -roomForGoal), salesNeeded = gross > 0 && gross <= 100 ? Math.ceil(gap * 100 / gross) : null;
     const sign = breach ? day(breach, -r.start - r.collection) : "";
     const lead = sign ? day(sign, -r.sales) : "";
-    const plannedHolds = Math.abs(sum(events.filter(m => m.amount < 0 && !m.estimated && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
+    const plannedHolds = Math.abs(sum(events.filter(m => m.amount < 0 && (!m.estimated||m.source==="Pay review") && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
     const free = d.bank - d.held - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
     const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);
+    const carry=payLedger.filter(row=>row.withheld);
+    const payReview=carry.reduce((n,row)=>n+row.due,0);
+    if(payReview)issues.unshift({job:0,title:"Check past owner pay",amount:payReview,
+        detail:"Money set aside for "+carry.length+" past pay date(s). Check Costs and the bank before sending anything. Move the date in Calendar if postponed."});
+    const unmatchedDraws=[...ownerPayments.values()].filter(row=>budget&&row.date>=budget.payday);
+    if(unmatchedDraws.length)issues.unshift({job:0,title:"Check unmatched owner withdrawals",amount:unmatchedDraws.reduce((n,row)=>n+row.amount,0),
+        detail:"These bank entries do not match a scheduled check. Confirm the payee and amount in Costs before sending more money."});
     if (draw) {
         if (draw.remaining || draw.cleared<draw.total) issues.unshift({
             job:0,title:"Check issued owner draws",amount:draw.remaining,
@@ -805,7 +875,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         ||jobs.some(j=>selected.has(j.id)&&j.unbilled>0&&!events.some(e=>e.job===j.id&&e.amount>0)&&j.progressBasis!=="advance");
     const stretch=r.stretch&&r.stretch>reserve?r.stretch:undefined;
     if(r.stretch!=null&&r.stretch<=reserve)errors.push("The stretch savings goal must exceed the first goal. Check Plans.");
-    return { start, end, stretch, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    const recentStaffCosts=d.actualMonths?.some(m=>m.month>=month(start,-2).slice(0,7)&&m.month<=firstMonth&&
+        m.lines.some(l=>(l.kind==="Payroll"||l.kind==="Benefits")&&l.amount>0));
+    return { selectedDelay:d.selectedDelay,start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
         safe: !d.connected || !d.fresh || d.integrityChecks?.length || d.warnings.length || issues.length ||
             errors.length || incompleteReceipts || conditionalReceipts ? 0 : Math.max(0, Math.min(free, roomForGoal)),

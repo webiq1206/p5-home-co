@@ -62,6 +62,8 @@ export function splitExpenses(accounts:{group:string;name:string;monthly:number}
 export const budgetKinds=["Owner pay","Payroll tax","Advertising","Content","Debt service","Vehicle","Insurance","Subscription","Accounting","Licenses","Contingency"] as const;
 export type OperatingBudget={
   annualFuel?:number;
+  payYear?:"Calendar"|"Rolling";
+  noStaffThrough?:string;
   payFrequency?:"Weekly"|"Monthly"|"Semimonthly";
   start:string;
   payday:string;
@@ -73,16 +75,58 @@ export type ActualMonth={month:string;lines:{kind:string;name:string;amount:numb
 export const validPayday=(b:Pick<OperatingBudget,"payFrequency"|"payday">)=>
   b.payFrequency!=="Semimonthly" || /-(01|15)$/.test(b.payday);
 
-// Count from the actual first payday so the 24th check always completes a
-// full year, even on a partial forecast or across a calendar year boundary.
+// Rolling remains the legacy default. Calendar spreads the target over the
+// available paydays in the first calendar year. Round cumulatively per owner
+// so two equal targets stay equal, including the final check.
 export function twiceMonthlyPay(b:OperatingBudget,key:string) {
-  const index=(Number(key.slice(0,4))-Number(b.payday.slice(0,4)))*12+Number(key.slice(5,7))-Number(b.payday.slice(5,7));
-  const first=index*2-(b.payday.endsWith("-15")?1:0);
-  const paid=(n:number)=>Math.round(b.annual*n/24);
+  const year=Number(key.slice(0,4)),firstYear=Number(b.payday.slice(0,4));
+  const startSlot=(Number(b.payday.slice(5,7))-1)*2+(b.payday.endsWith("-15")?1:0);
+  const calendar=b.payYear==="Calendar";
+  const offset=calendar&&year!==firstYear?0:startSlot;
+  const count=calendar?24-offset:24;
+  const first=(calendar?0:(year-firstYear)*24)+(Number(key.slice(5,7))-1)*2-offset;
+  const half=Math.floor(b.annual/2);
+  const gross=(n:number)=>Math.round(b.annual*n/count);
+  const firstOwner=(n:number)=>Math.round(half*n/count);
+  const secondOwner=(n:number)=>calendar?Math.round((b.annual-half)*n/count):gross(n)-firstOwner(n);
   return ["01","15"].flatMap((suffix,slot)=>{
     const i=first+slot;
-    return i<0?[]:[{date:key+"-"+suffix,amount:paid(i+1)-paid(i)}];
+    if(i<0||year<firstYear)return [];
+    const a=firstOwner(i+1)-firstOwner(i),other=secondOwner(i+1)-secondOwner(i);
+    return [{date:key+"-"+suffix,amount:a+other}];
   });
+}
+export function payInYear(b:OperatingBudget,year:string){
+  const rows=Array.from({length:12},(_,i)=>twiceMonthlyPay(b,year+"-"+String(i+1).padStart(2,"0"))).flat();
+  return {rows,total:rows.reduce((n,r)=>n+r.amount,0)};
+}
+
+// Confirmed schedules count as coverage. A historical average alone doesn't
+// prove that a payroll or a renewal was entered.
+export const keyCosts=["Payroll","Payroll tax","Benefits","Owner pay","Advertising","Subscription","Insurance"];
+export function coverageChecks(input:{
+  events:{kind:string;source:string;amount:number;repeat?:string;job:number;simulation?:boolean}[];
+  start:string;
+  operatingBudget?:OperatingBudget;
+  recentStaffCosts?:boolean;
+}){
+  const b=input.operatingBudget;
+  const company=input.events.filter(m=>m.amount<0&&!m.job&&!m.simulation&&m.source!=="Reserve hold");
+  const staff=(kind:string)=>kind==="Payroll"||kind==="Benefits";
+  const noStaff=!!b?.noStaffThrough&&b.noStaffThrough>=input.start;
+  const conflict=noStaff&&(input.recentStaffCosts||company.some(m=>staff(m.kind)));
+  const missing=keyCosts.filter(k=>{
+    if(staff(k)&&noStaff&&!conflict)return false;
+    return !company.some(m=>m.kind===k&&(m.source!=="Allowance"||
+      (k==="Owner pay"?!!b?.annual:b?.monthly.some(item=>item.kind===k&&item.amount>0))));
+  });
+  const checks:string[]=[];
+  if(missing.length)checks.push("Confirm dates and amounts for "+missing.map(costName).join(", ")+". Past averages may be included.");
+  if(conflict)checks.push("Payroll or benefits appear despite the no-employee setting. Check Costs. All payments stay in the plan.");
+  if(!noStaff&&b?.noStaffThrough)checks.push("Your no-employee setting expired on "+b.noStaffThrough+". Check Costs.");
+  if((!noStaff||conflict)&&!company.some(m=>m.kind==="Payroll"&&!!m.repeat&&m.repeat!=="Once"))
+    checks.push("Check the payroll schedule and employer costs. Leave owner pay separate.");
+  return checks;
 }
 export function monthlyBudget(b:OperatingBudget,key=b.start.slice(0,7)) {
   const index=(Number(key.slice(0,4))-Number(b.start.slice(0,4)))*12+Number(key.slice(5,7))-Number(b.start.slice(5,7));

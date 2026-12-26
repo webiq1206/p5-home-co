@@ -21,8 +21,9 @@ const scenario=z.strictObject({id,name,
   excludeKinds:z.array(z.string().trim().min(1).max(80)).max(80).optional(),
   dates:z.array(z.strictObject({job:project.positive(),start:date,finish:date}).refine(v=>v.finish>=v.start)).max(250).optional(),
   trialJobs:z.array(trialJob).max(40).optional(),entries:z.array(entry).max(300),changes:z.array(z.strictObject({id:z.string().max(140).min(1),date:z.union([date,z.literal("")]),skip:z.boolean(),amount:z.number().int().min(-100_000_000_000).max(100_000_000_000).refine(v=>v!==0).optional()})).max(500),cancel:z.array(project.positive()).max(250),include:z.array(project.positive()).max(250).optional()});
-const rules=z.strictObject({stretch:cash.nullable().optional(),reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
+const rules=z.strictObject({minimum:cash.optional(),savingsBy:date.optional(),stretch:cash.nullable().optional(),reserve:cash.nullable(),burn:cash.nullable(),size:cash,gross:pct,sales:timing,start:timing,collection:timing,late:timing,early:timing,overrun:pct,savings:pct});
 export const budgetSchema=z.strictObject({
+  payYear:z.enum(["Rolling","Calendar"]).optional(),noStaffThrough:date.optional(),
   annualFuel:cash.optional(),payFrequency:z.enum(["Weekly","Monthly","Semimonthly"]).optional(),
   start:date.refine(v=>v.endsWith("-01")),payday:date,advertising:date,annual:cash,
   monthly:z.array(z.strictObject({kind:z.enum(budgetKinds),amount:cash})).length(budgetKinds.length-1)
@@ -37,7 +38,13 @@ export function configuredBudget(value:string|undefined):OperatingBudget|undefin
   const result=budgetSchema.safeParse({start,payday,advertising,annual,monthly:amounts.map((amount,i)=>({kind:budgetKinds[i+1],amount}))});
   return result.success?result.data:undefined;
 }
-export const schema=z.strictObject({budget:budgetSchema.optional(),
+const signed=z.number().int().min(-100_000_000_000).max(100_000_000_000);
+export const schema=z.strictObject({
+  funds:z.array(z.strictObject({id:z.string().min(1).max(250),job:project,amount:cash.positive(),label:z.string().max(500),
+    payer:z.enum(["ICCU","Client","Other"]),lead:timing.optional()})).max(600).optional(),
+  verified:z.array(z.strictObject({id:name,asOf:date,balance:signed,external:signed,add:cash,subtract:cash,proof:z.string().trim().min(2).max(180)})).max(200).optional(),
+  renewals:z.array(z.strictObject({key:z.string().min(1).max(400),status:z.enum(["Already included","Ended","Not applicable"]),until:date,last:z.string().min(1).max(250)})).max(300).optional(),
+  budget:budgetSchema.optional(),
   decisions:z.array(z.strictObject({id:project.positive(),stage:z.enum(stages),basis:z.string().min(1).max(180)})).max(500).optional(),base:scenario,cases:z.array(scenario).max(24),rules}).refine(b=>{
   const all=[b.base,...b.cases],ids=all.flatMap(s=>[s.id,...s.entries.map(e=>e.id)]);
   if (b.base.trialJobs?.length || all.some(s=>new Set(s.trialJobs?.map(j=>j.id)).size!==(s.trialJobs?.length??0)) || b.base.include?.length || new Set(b.decisions?.map(x=>x.id)).size!==(b.decisions?.length??0)) return false;

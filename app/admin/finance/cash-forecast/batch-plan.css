@@ -1,0 +1,24 @@
+.cp .bp-panel {margin-block:12px;overflow-wrap:anywhere}
+.cp .bp-panel summary {cursor:pointer}
+.cp .bp-body {display:grid;gap:14px;padding:12px 0}
+.cp .bp-body :is(.bp-row,.bp-result,.bp-group) {padding:14px;border:1px solid #d8ddd7;border-radius:10px}
+.cp .bp-body .bp-group[open]>summary {margin-bottom:12px}
+.cp .bp-body .bp-row {margin-top:12px;background:#fafaf7}
+.cp .bp-body .bp-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;align-items:end;margin-block:10px}
+.cp .bp-body :is(.bp-grid,.bp-group,.bp-row,.bp-result,label,input,select,textarea,button) {min-width:0;max-width:100%;box-sizing:border-box}
+.cp .bp-body label:not(.bp-check),.cp .bp-body .bp-result {display:grid;gap:5px}
+.cp .bp-body :is(input:not([type=checkbox]),select,textarea) {width:100%;background:white}
+.cp .bp-body .bp-check {display:flex;align-items:center;gap:12px;min-height:44px;padding:9px 4px;border-bottom:1px solid #e8eae4;cursor:pointer}
+.cp .bp-body .bp-check:has(:checked) {background:#eef4ed}
+.cp .bp-body .bp-check input {flex:0 0 20px;width:20px;height:20px;accent-color:#254436}
+.cp .bp-body .bp-list {max-height:310px;overflow:auto}
+.cp .bp-body .bp-result {align-self:stretch;background:#f3f6f0}
+.cp .bp-body .bp-result span {font-size:13px;margin-top:8px;color:#435046}
+.cp .bp-body .bp-warning {color:#973b12;background:#fff3e4;padding:8px;border-radius:7px}
+.cp .bp-body .cp-actions {flex-wrap:wrap}
+.cp .bp-body button {white-space:normal}
+.cp .bp-body button[aria-pressed=true] {background:#233f34;color:white}
+@media(max-width:600px) {
+    .cp .bp-body :is(button,select,input:not([type=checkbox])) {min-height:44px;font-size:16px}
+    .cp .bp-body :is(.bp-row,.bp-result,.bp-group) {padding:10px}
+}

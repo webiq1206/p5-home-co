@@ -11,7 +11,8 @@ const job:Job={id:1,registryKey:"job",name:"Test",status:"Active",stage:"Potenti
 const snap:Snapshot={today,sync:"",connected:true,fresh:true,warnings:[],bank:50000,operating:50000,
   savings:0,undeposited:0,held:0,tax:0,reserve:0,cards:0,taxDue:0,burn:0,ar:0,ap:0,overdue:0,ytd:null,
   jobs:[job],moves:[],pipeline:[],accounts:[],actuals:[]};
-const invoice:Move={job:1,source:"QuickBooks",document:"123",id:"inv:1",amount:10000,faceAmount:40000,kind:"Invoice",date:today,estimated:false,label:"Invoice"};
+const invoice:Move={job:1,source:"QuickBooks",document:"123",id:"inv:1",amount:10000,faceAmount:40000,kind:"Invoice",date:today,estimated:false,label:"Invoice",milestoneName:"Framing"};
+const costLine={division:"03",price:24000,budget:20000,actual:15000,committed:0,complete:false,docId:"91",lineId:"2"};
 const row:ProgressPlan["jobs"][number]={key:"job",invoice:"",mode:"fixed",contract:100000,received:30000,held:0,budget:50000,spent:0,
   draws:[["2031-03-10","Framing",40000,40000,"base","Sheet!1",""],["2031-04-10","Final",30000,30000,"base","Sheet!2",""]],
   costs:[["2031-03-08","Part 1",20000,"base","Costs!4"],["2031-03-09","Part 2",30000,"base","Costs!4"]],holds:[]};
@@ -31,7 +32,7 @@ test("partial progress invoice replaces draw, preserving only the open portion, 
  assert.equal(sum(run({...s,moves:[],jobs:[{...s.jobs[0],open:0,collected:70000}]}).events.filter(m=>m.amount>0)),30000);
 });
 test("open progress invoices for a later stage do not remove a different draw",()=>{
- const f=run({...snap,jobs:[{...job,open:30000,unbilled:40000}],moves:[{...invoice,amount:30000,faceAmount:30000}]});
+ const f=run({...snap,jobs:[{...job,open:30000,unbilled:40000}],moves:[{...invoice,amount:30000,faceAmount:30000,milestoneName:"Final"}]});
  assert.deepEqual(f.events.filter(m=>m.amount>0).map(m=>m.amount),[30000,40000]);
 });
 test("the bank directly pays trades and prior credit is applied once",()=>{
@@ -53,7 +54,8 @@ test("job and price mismatch, missing private file, overdue and paid cash never 
  assert.equal(run({...s,jobs:[{...job,collected:100000,unbilled:0}],moves:[]},r).events.length,0);
 });
 test("edited date changes forecast, and distinct posted costs replace projected outflows",()=>{
- const d=progressSnapshot({...snap,jobs:[{...job,actual:15000}]},{asOf:today,jobs:[row]});
+ const d=progressSnapshot({...snap,jobs:[{...job,actual:15000,costLines:[costLine]}]},
+   {asOf:today,jobs:[{...row,lines:[["03",24000,20000,0,[0],"91","2"]]}]});
  const b=defaults();b.base.changes=[{id:"stage:1:1",date:"2031-05-15",skip:false}];
  const f=plan(d,b,"Expected");
  assert.equal(f.days.filter(x=>x.date<"2031-04-01").reduce((n,d)=>n+d.incoming,0),0);
@@ -83,7 +85,9 @@ test("full funded work has both its progress receipts and disbursements, even wh
 });
 test("a unique later vendor bill takes the place of that installment, with only its balance still due",()=>{
  const move:Move={...invoice,id:"bill:1",kind:"Bill",date:"2031-03-12",amount:-12000,faceAmount:-30000};
- const f=run({...snap,moves:[move],jobs:[{...job,actual:30000,paid:18000}]});
+ const costLines=[{...costLine,price:36000,budget:30000,actual:30000,lineId:"3"}];
+ const f=run({...snap,moves:[move],jobs:[{...job,actual:30000,paid:18000,costLines}]},
+   {...row,lines:[["03",36000,30000,0,[1],"91","3"]]});
  assert.deepEqual(f.events.filter(m=>m.amount<0).map(m=>m.label).sort(),["Invoice","Part 1"]);
  assert.equal(cashAmounts(projectCash(f,f.end).rows).outgoing,32000);
 });
@@ -135,8 +139,8 @@ test("a paid installment reduces its own cost line, completion retires that line
  assert.equal(cashAmounts(step(true,45000).events).outgoing,24000);
 });
 test("a reported payment still waiting for the bank never hides a separate new cost",()=>{
- const r:typeof row={...row,issued:[today,"Vendor",15000],spent:25000};
- const s={...snap,jobs:[{...job,actual:15000}]};
+ const r:typeof row={...row,issued:[today,"Vendor",15000],spent:25000,lines:[["03",24000,20000,10000,[0],"91","2"]]};
+ const s={...snap,jobs:[{...job,actual:15000,costLines:[costLine]}]};
  const open=run(s,r);
  assert.equal(cashAmounts(open.events).outgoing,60000);
  assert.equal(open.plannedHolds,15000);
@@ -150,14 +154,14 @@ test("a reported payment still waiting for the bank never hides a separate new c
  const other={...invoice,kind:"Purchase",party:"Other Vendor",amount:-15000};
  assert.equal(run({...s,actuals:[other]},r).plannedHolds,15000);
  assert.equal(run({...s,actuals:[{...other,party:"Vendor LLC",job:2}]},r).plannedHolds,15000);
- const booked=run({...s,bank:s.bank-15000,jobs:[{...job,actual:30000}],actuals:[{...other,kind:"BillPayment",party:"Vendor LLC"}]},r);
+ const booked=run({...s,bank:s.bank-15000,jobs:[{...s.jobs[0],actual:30000}],actuals:[{...other,kind:"BillPayment",party:"Vendor LLC"}]},r);
  assert.equal(booked.cash,open.cash);
  assert.equal(booked.plannedHolds,0);
- const billed=run({...s,ap:15000,jobs:[{...job,actual:30000}],moves:[{...other,kind:"Bill",party:"Vendor LLC"}]},r);
+ const billed=run({...s,ap:15000,jobs:[{...s.jobs[0],actual:30000}],moves:[{...other,kind:"Bill",party:"Vendor LLC"}]},r);
  assert.equal(billed.plannedHolds,0);
  assert.equal(billed.cash,open.cash);
  assert.equal(billed.free,open.free);
- const posted=run({...s,jobs:[{...job,actual:30000}],actuals:[{...invoice,kind:"Purchase",party:"Vendor",amount:-15000}]},r);
+ const posted=run({...s,jobs:[{...s.jobs[0],actual:30000}],actuals:[{...invoice,kind:"Purchase",party:"Vendor",amount:-15000}]},r);
  assert.equal(cashAmounts(posted.events).outgoing,45000);
 });
 
@@ -208,4 +212,34 @@ test("a posted payment already in total spend does not absorb another line's cos
  assert.equal(f.events.find(m=>m.label==="Part 1")?.amount,-20000);
  assert.equal(f.events.find(m=>m.label==="Part 2")?.amount,-25000);
  assert.equal(f.jobs[0].costLines![0].actual,15000);
+});
+
+test("an equal-value invoice cannot choose its stage without a milestone link",()=>{
+ const open={...invoice,amount:30000,faceAmount:30000,milestoneName:undefined};
+ const s={...snap,jobs:[{...job,open:30000,unbilled:40000}],moves:[open]};
+ const d=progressSnapshot(s,{asOf:today,jobs:[row]});
+ assert.equal(d.progressFailed,true);
+ assert.equal(d.moves.find(m=>m.id===open.id)?.progress,undefined);
+ assert.equal(sum(d.moves.filter(m=>m.amount>0)),70000);
+ assert.ok(d.warnings.some(m=>m.includes("Match invoice")));
+ assert.equal(plan(d,defaults(),"Expected").safe,0);
+});
+test("two partial invoices reduce only the linked stage and preserve earlier receipts",()=>{
+ const first={...invoice,milestoneName:"Final",amount:4000,faceAmount:9000};
+ const second={...first,id:"inv:2",document:"124",amount:7000,faceAmount:9000};
+ const s={...snap,jobs:[{...job,collected:37000,open:11000,unbilled:52000}],moves:[first,second]};
+ const d=progressSnapshot(s,{asOf:today,jobs:[row]});
+ assert.equal(d.progressFailed,false);
+ assert.equal(d.moves.find(m=>m.label==="Framing")?.amount,40000);
+ assert.equal(d.moves.find(m=>m.label==="Final")?.amount,12000);
+ assert.equal(sum(d.moves.filter(m=>m.amount>0)),63000);
+});
+test("unassigned bills preserve all future installments and block spending guidance",()=>{
+ const open={...invoice,id:"bill",kind:"Bill",amount:-12000,faceAmount:-30000};
+ const d=progressSnapshot({...snap,jobs:[{...job,actual:30000,paid:18000}],moves:[open]},{asOf:today,jobs:[row]});
+ assert.equal(d.progressFailed,true);
+ assert.equal(d.moves.filter(m=>m.amount<0).length,3);
+ assert.equal(sum(d.moves.filter(m=>m.amount<0)),-62000);
+ assert.ok(d.warnings.some(m=>m.includes("$300.00")));
+ assert.equal(plan(d,defaults(),"Expected").safe,0);
 });

@@ -115,7 +115,8 @@ test("old plans still load, ambiguous overrides and potential base inclusions ar
  assert.equal(schema.safeParse({...b,cases:[demo]}).success,false);
 });
 test("matching registry cost is parked for review alongside the posted bill even on completed jobs",()=>{
- const f=plan({...d,jobs:[{...job,stage:"Completed"}],moves:[...d.moves,{...bill,id:"same",source:"Registry",committed:true}]},defaults(),"Expected");
+ const linked={...bill,party:"Supplier",document:"BC-17"};
+ const f=plan({...d,jobs:[{...job,stage:"Completed"}],moves:[invoice,linked,ms,{...linked,id:"same",source:"Registry",committed:true}]},defaults(),"Expected");
  assert.equal(sum(f.events),190000);
  assert.equal(f.pending.find(m=>m.id==="same")?.source,"Possible duplicate");
 });

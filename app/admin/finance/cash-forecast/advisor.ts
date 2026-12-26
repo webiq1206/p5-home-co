@@ -71,7 +71,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     else if(kind==="reserve"&&duration&&input.amount!==undefined)problem="Choose how many days to cover or how much to save.";
     else if(kind==="reserve"&&duration&&!parameters.burn)problem="Enter our monthly costs to see how many days our savings would cover.";
     const label=input.scope==="iccu"?"ICCU":input.scope==="lender"?"lender":"customer";
-    const delay=kind==="delay"&&!problem?receiptDelay(expected,input.scope??"all",duration,scenario?.name):null;
+    const delay=kind==="delay"&&!problem?receiptDelay(expected,input.scope??"all",duration,scenario?.name,book.funds):null;
     const receipts=delay?.moves.filter(m=>m.date>=start)??[];
     for(const w of delay?.warnings??[])warn(w);
     const dated=input.nextOnly?receipts.filter(m=>m.date===receipts[0]?.date):receipts;
@@ -101,7 +101,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     if(scenario)warn("This is a what-if plan. Compare the changes with our regular plan.");
     const reserve=!problem&&kind==="reserve"?
         duration?Math.ceil(parameters.burn*12*duration/365):input.amount??parameters.reserve:parameters.reserve;
-    const protectedNow=d.tax+(d.reserveBuild?.protected??0);
+    const protectedNow=d.tax+Math.max(book.rules.minimum??0,d.reserveBuild?.protected??0);
     const floor=Math.max(reserve+d.tax,protectedNow);
     if(reserve<parameters.reserve)warn("Saving less leaves us less room for surprises. Check our savings goal.");
     const annual=!problem&&kind==="hire"?Math.round(amount*(1+burden/100)):0;
@@ -189,7 +189,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
                     ceiling=Math.min(ceiling,onTime.ownRoom+difference,late.ownRoom+difference);
                 }
             }
-            const target=Math.max(protectedNow,goalOn(d,reserve,row.date));
+            const target=Math.max(protectedNow,d.tax+(book.rules.minimum??0),goalOn(d.reserveBuild&&book.rules.savingsBy?{...d,reserveBuild:{...d.reserveBuild,finish:book.rules.savingsBy}}:d,reserve,row.date));
             if(trough<target&&!breaches.has(mode))breaches.set(mode,row.date);
             if(trough<0&&!firstShort)firstShort=row.date;
             if(trough-target<headroom){
