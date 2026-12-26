@@ -1,3 +1,4 @@
+import {applyJobPlanning,shiftEstimate,plannedAllowances,expenseOverride,ownerPaySplit,type Planning} from "./job-planning.ts";
 import {lenderReceipt} from "./receipt-delay.ts";
 import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
 import { contractReceipt, protectedMove, reconcileMoves } from "./matching.ts";
@@ -18,13 +19,16 @@ export function monthsUntil(start: string, end: string) {
     const whole = month(start, n) > end ? n - 1 : n;
     return whole + between(month(start, whole), end) / between(month(start, whole), month(start, whole + 1));
 }
-export const periodEnd = (start: string) => day(month(start, 24), -1);
-export const cadences = ["Once", "Weekly", "Biweekly", "15th & month end", "Monthly", "Quarterly", "Annual"] as const;
+// The rest of a month is its own stub. A full month starting on day one counts.
+export const periodEnd = (start:string) => day(month(start.slice(0,7)+"-01",start.endsWith("-01")?36:37),-1);
+export const maxTimingDays=1126; // 36 calendar months incl. leap day plus a 30-day stub
+export const cadences = ["Once", "Weekly", "Biweekly", "1st & 15th", "15th & month end", "Monthly", "Quarterly", "Annual"] as const;
 export type Cadence = typeof cadences[number];
 export const kinds = ["Client payment", "Contractor", "Materials", "Equipment", "Payroll", "Owner pay", "Payroll tax", "Benefits", "Job labor", "Permits", "Freight", "Facilities", "Vehicle", "Content", "Accounting", "Licenses", "Contingency", "Fees", "Project cost", "Distribution", "Subscription", "Insurance", "Overhead", "Advertising", "Tax", "Debt service", "Card payment", "Financing", "Other income", "Other expense"] as const;
 export const presets = ["Conservative", "Expected", "Optimistic"] as const;
 export type Mode = typeof presets[number];
 export type Entry = {
+    shares?:{job:number;bp:number}[];
     principalOnly?:boolean;
     id: string;
     label: string;
@@ -47,7 +51,8 @@ export type TrialJob = {
     id:string; name:string; start:string; finish:string; collect:string;
     revenue:number; cost:number; office:number;
 };
-export type Scenario = {
+export type Scenario = Planning & {
+    reservePlan?: import("./map-reserves.ts").ReservePlan;
     /** Private comparison only. Draft preferences never enter persisted plan data. */
     origin?:import("./scenario-origin.ts").ScenarioOrigin;
     keepOrigin?:boolean;
@@ -252,10 +257,10 @@ export const sum = (moves: Move[]) => moves.reduce((s, e) => s + e.amount, 0);
 export function recurring(m: Move, start: string, end: string): Move[] {
     if (!m.repeat || m.repeat === "Once" || !m.date)
         return [m];
-    if (m.repeat === "15th & month end") {
+    if (m.repeat === "15th & month end" || m.repeat === "1st & 15th") {
         const out: Move[] = [];
         for (let first = start.slice(0, 7) + "-01"; first <= end; first = month(first, 1)) {
-            for (const date of [day(first, 14), day(month(first, 1), -1)])
+            for (const date of m.repeat==="1st & 15th" ? [first,day(first,14)] : [day(first, 14), day(month(first, 1), -1)])
                 if (date >= start && date >= m.date && date <= end && (!m.end || date <= m.end))
                     out.push({ ...m, id: m.id + "@" + date, date });
         }
@@ -352,9 +357,9 @@ export function goalOn(d:Snapshot,reserve:number,date:string) {
     const n=Math.floor(monthsUntil(build.start,date));
     return d.tax+Math.max(build.protected,Math.round(target*Math.max(0,n)/total));
 }
-export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
+export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, coverageDays:0|365=0) {
     const r = b.rules, { reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
-    const start = d.today, end = periodEnd(start), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
+    const start = d.today, end = day(periodEnd(start),coverageDays), adjust = new Map([...b.base.changes, ...(scenario?.changes ?? [])].map(c => [c.id, c]));
     const projectOverrun = scenario?.overrun ?? b.base.overrun ?? 0;
     const excluded = new Set(scenario?.excludeKinds ?? b.base.excludeKinds);
     const excludeKind = (m: Move) => excluded.has(m.kind) && !protectedMove(m) &&
@@ -446,7 +451,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const date = change?.date || m.date;
         const item = { ...m, baseAmount, date, original: m.date, retimed: !!change?.date };
         if (date > end) {
-            errors.push("Some payments fall beyond the 24-month forecast.");
+            errors.push("Some payments fall beyond the 36-month forecast.");
             return;
         }
         if (!date || (date < start && m.amount > 0) || (date < start && !m.committed && ["Operating plan", "What-if"].includes(m.source))) {
@@ -507,7 +512,8 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const window=windows.get(m.job)!;
         return old?{...m,date:withinWindow(old,window,m.date)}:m;
     });
-    const input: Move[] = [...shifted, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 })), ...additions];
+    const timed = shifted.map(m=>shiftEstimate(m,jobs,b.base,scenario,adjust));
+    const input: Move[] = [...timed, ...b.base.entries.map(e => ({ ...e, source: "Operating plan", committed: !!e.job && !e.estimated && e.amount<0 })), ...additions];
     // Budget lines are allowances, never evidence of a duplicate payment.
     const eligible = input.filter(e=>{
         if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
@@ -539,7 +545,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         if(e.source==="Milestone" && !e.date && e.invoiceOn) {
             return [{...e,date:day(e.invoiceOn,r.collection),needsDate:true}];
         }
-        const rows = recurring(e,start,end);
+        const rows = recurring(e,start,end).flatMap(row=>expenseOverride(row,b.base,scenario));
         // An active budget specifies pay dates and annual compensation. Keep
         // prior register dates and explicitly edited occurrences only.
         if (e.source === "Owner register")
@@ -614,9 +620,13 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const id="payday:"+date, change=adjust.get(id);
         const effective=change?.date||date;
         const edited=change?.amount;
-        const target=edited!==undefined&&Number.isSafeInteger(edited)&&edited<0?-edited:amount;
+        const split=edited===undefined?ownerPaySplit(date,b.base,scenario):undefined;
+        const target=edited!==undefined&&Number.isSafeInteger(edited)&&edited<0?-edited:split?split.first+split.second:amount;
         const candidates=[...ownerPayments.entries()].filter(([,x])=>{
-            if(x.amount!==target&&Math.abs(x.amount*2-target)>1)return false;
+            if(split){
+                const expected=x.owner==="Nick"?split.first:x.owner==="Other owner"?split.second:x.owner?-1:target;
+                if(x.amount!==expected)return false;
+            }else if(x.amount!==target&&Math.abs(x.amount*2-target)>1)return false;
             // A date change moves only the unpaid remainder. Keep checks
             // already posted for the original payday attached to it.
             return [date,effective].some(anchor=>{
@@ -675,7 +685,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
         const fraction = (between(cursor, finish) + 1) / between(key + "-01", next);
         const active = budget && budget.start<=finish ? budget : undefined;
         const separate = r.burn===null && (!!active || !!d.overhead?.length);
-        const pools = active ? monthlyBudget(active,key) : separate ? d.overhead! : [{kind:"Overhead",amount:r.burn??d.burn}];
+        const pools = plannedAllowances(active ? monthlyBudget(active,key) : separate ? d.overhead! : [{kind:"Overhead",amount:r.burn??d.burn}],cursor,b.base,scenario);
         const booked = new Map<string,number>();
         const bucket = (e:Move) => !separate || ["Other expense","Reimbursement"].includes(e.kind) ? "Overhead" : e.kind;
         for (const e of byMonth.get(key)??[])
@@ -800,6 +810,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             for(const [date,amt] of spread(rest,begin,finish))
                 if(amt)push(fixed(date,-amt,j.name+" · work remaining","Project cost","etc:"+j.id+":"+date,j.id));
     }
+    applyJobPlanning(d,b,scenario,mode,jobs,selected,events,errors,end,push);
     for (const id of adjust.keys())
         if (!seen.has(id))
             errors.push("An edit no longer matches a forecast item. Check saved adjustments.");
@@ -872,13 +883,14 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
             lowDate = date;
         }
         taxUsed-=sum(items.filter(m=>releases.has(m.id)));
-        const goal=Math.max(minimum+d.tax,goalOn(target,reserve,date))-taxUsed;
+        const operatingGoal=goalOn(target,reserve,date)-d.tax;
+        const goal=Math.max(minimum,operatingGoal)+d.tax-taxUsed;
         roomForGoal=Math.min(roomForGoal,trough-goal);
         if (!breach && trough < goal)
             breach = date;
         if (!zero && trough <= 0)
             zero = date;
-        days.push({ date, opening, goal, ...(taxUsed?{taxUsed}:{}), incoming, outgoing, low: trough, lowDate: date, cash, items });
+        days.push({ date, opening, goal, operatingGoal, ...(taxUsed?{taxUsed}:{}), incoming, outgoing, low: trough, lowDate: date, cash, items });
     }
     const gap = Math.max(0, -roomForGoal), salesNeeded = gross > 0 && gross <= 100 ? Math.ceil(gap * 100 / gross) : null;
     const sign = breach ? day(breach, -r.start - r.collection) : "";
@@ -921,7 +933,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     if(r.stretch!=null&&r.stretch<=reserve)errors.push("The stretch savings goal must exceed the first goal. Check Plans.");
     const recentStaffCosts=d.actualMonths?.some(m=>m.month>=month(start,-2).slice(0,7)&&m.month<=firstMonth&&
         m.lines.some(l=>(l.kind==="Payroll"||l.kind==="Benefits")&&l.amount>0));
-    return { customerFunds, start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    return { scenario, customerFunds, start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
         safe: !d.connected || !d.fresh || d.integrityChecks?.length || d.warnings.length || issues.length ||
             errors.length || incompleteReceipts || conditionalReceipts ? 0 : Math.max(0, Math.min(free, roomForGoal)),
@@ -952,6 +964,7 @@ export function customerProtection(jobs:Job[],selected:Set<number>,start:string,
 export type Day = {
     taxUsed?:number;
     goal?:number;
+    operatingGoal?:number;
     date: string;
     opening: number;
     low: number;
@@ -976,6 +989,7 @@ export function periods(days: Day[], unit: typeof views[number]) {
             }
             prev.cash = v.cash;
             if(v.goal!==undefined)prev.goal=v.goal;
+            if(v.operatingGoal!==undefined)prev.operatingGoal=v.operatingGoal;
             prev.incoming += v.incoming;
             prev.outgoing += v.outgoing;
             prev.items.push(...v.items);

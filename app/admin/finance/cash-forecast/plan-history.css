@@ -1,0 +1,22 @@
+.mm-history { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mm-history .mm-history-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 12px 0; }
+.mm-history .mm-history-row label { margin: 0; flex: 1 1 192px; min-width: 0; }
+.mm-history .mm-history-row label input { width: 100%; margin: 8px 0 0; }
+.mm-history :is(input,button) { min-height: 48px; }
+.mm-history .mm-history-item { padding: 16px 0; border-top: 1px solid rgb(32 35 31 / 15%); }
+.mm-history .mm-history-item small { display: block; margin: 8px 0; }
+.mm-history .mm-comparison {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 8px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid rgb(32 35 31 / 15%);
+  text-align: right;
+}
+.mm-history .mm-comparison > :first-child { text-align: left; }
+@media (max-width: 639px) {
+  .mm-history .mm-comparison { grid-template-columns: repeat(2,minmax(0,1fr)); font-size: 0.9375rem; }
+  .mm-history .mm-comparison > :first-child { grid-column: 1 / -1; }
+  .mm-history .mm-comparison > :nth-child(2) { text-align: left; }
+}

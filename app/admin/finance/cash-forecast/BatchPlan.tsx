@@ -34,7 +34,7 @@ function Comparison({title,f}:{title:string;f:Forecast}) {
         <span>First day below goal after job holds</span><b>{fmt(check.firstReserve??"")}</b>
         <span>Cash after job holds · {fmt(yearEnd)}</span><b>{check.deadline?money(check.deadline.available):"Outside forecast"}</b>
         <span>Largest gap to goal after holds</span><b>{money(check.worstGoal.short)}</b>
-        <span>Cash after 24 months</span><b>{money(f.cash)}</b></div>;
+        <span>Cash after 36 months</span><b>{money(f.cash)}</b></div>;
 }
 
 function BatchEditor({d,book,scenario,busy,version,onApply}:Props) {
@@ -65,7 +65,7 @@ function BatchEditor({d,book,scenario,busy,version,onApply}:Props) {
     const pick=(rows:Move[])=>update({edits:[...draft.edits,...rows.filter(m=>!selected.has(m.id)).map(m=>({id:m.id,date:m.date}))]});
     const remove=(id:string)=>update({edits:draft.edits.filter(x=>x.id!==id)});
     const shift=(n:number)=>{
-        if(!Number.isInteger(n)||Math.abs(n)>730)return fail("Enter a whole number of days up to 730.");
+        if(!Number.isInteger(n)||Math.abs(n)>1126)return fail("Enter a whole number of days up to 1126.");
         update({edits:draft.edits.map(x=>{
             const m=available.find(m=>m.id===x.id);
             return m?{...x,date:day(m.date,n)}:x;
@@ -228,7 +228,7 @@ function BatchEditor({d,book,scenario,busy,version,onApply}:Props) {
                 <button type="button" onClick={()=>update({jobs:[...draft.jobs,{id:uid(),name:"",start:d.today,finish:"",collect:"",revenue:"",cost:"",office:""}]})}>+ Job phase</button>
             </details>}
         </>}
-        {instant&&deferred===draft&&!paste.trim()&&<div className="bp-result" role="status">Estimate over 24 months · Before deposits, least cash {money(instant.low)} on {fmt(instant.when)}. Change in ending cash {money(instant.delta)}. Review all checks before relying on it.</div>}
+        {instant&&deferred===draft&&!paste.trim()&&<div className="bp-result" role="status">Estimate over 36 months · Before deposits, least cash {money(instant.low)} on {fmt(instant.when)}. Change in ending cash {money(instant.delta)}. Review all checks before relying on it.</div>}
         {error&&<p role="alert" className="bp-warning">{error}</p>}
         <div className="cp-actions"><button type="button" className="cp-primary" disabled={busy||!touched} onClick={preview}>Preview changes</button><small>Nothing is saved until you review it and save the plan.</small></div>
     </div>;

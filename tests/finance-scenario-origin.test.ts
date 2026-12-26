@@ -28,6 +28,8 @@ test("hide old lender timing previews without dropping stored edits or changing 
     const cases=[...book.cases,blank("ICCU +30","shift"),blank("ICCU 60 days late","slow"),
         blank("Idaho Central Credit Union 90-day delay","later"),blank("ICCU draw 1","draw"),
         blank("Client pays 30 days late","client"),blank("ICCU credit +3000","credit")];
+    const changed={...cases[1],changes:[{id:"verified",skip:false,date:"2032-04-12"}]};
+    assert.deepEqual(visibleScenarios([changed]),[changed]);
     const full={...book,cases};
     const before=JSON.stringify(full);
     assert.deepEqual(visibleScenarios(cases).map(s=>s.id),["trial","draw","client","credit"]);
@@ -51,6 +53,8 @@ test("save the original pair on identical dates including leap day and intraday 
     assert.equal(pair.alternative.low,-20000);
     assert.equal(pair.alternative.zero,receipt.date);
     assert.ok(validOrigin(pair));
+    assert.ok(validOrigin({...pair,end:"2034-02-27"})); // prior 24-month calculation
+    assert.ok(!validOrigin({...pair,end:"2034-02-26"}));
     assert.equal(plan(d,result.book,"Expected",item).cash,40000);
     assert.equal(plan(d,result.book,"Expected").cash,160000);
     assert.ok(JSON.stringify(pair).length<1200);

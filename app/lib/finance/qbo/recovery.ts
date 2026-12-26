@@ -80,7 +80,7 @@ export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
     SELECT c.live AS connected,c.connected_at::text AS connection,r.status AS last_status,r.id::text AS last_run,
       r.error AS last_error,g.finished_at::text AS last_complete,g.finished_at<now()-interval '30 minutes' AS is_old,
       ev.stamp::text AS latest_event,ev.pending,ev.waiting,w.uncertain,w.stamp::text AS latest_write,t.stamp::text AS txns,
-      (SELECT max(id)::text FROM finance_audit WHERE action NOT IN ('forecast_watch','export')) AS latest_local,
+      (SELECT max(id)::text FROM finance_audit WHERE action NOT IN ('forecast_watch','export','private_plan_saved','private_plan_archived','month_closed','month_reopened')) AS latest_local,
       b.profit::text,b.balance::text,b.recurring::text,b.stamp::text AS reports,b.budget::text,
       (SELECT max(synced_at)::text FROM qbo_time_activity) AS labor,(g.entities->>'ProjectBudget')::int AS budget_count,
       EXISTS(SELECT 1 FROM qbo_customer a LEFT JOIN p5_project p ON p.qbo_customer_id=a.qbo_id

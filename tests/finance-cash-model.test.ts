@@ -55,7 +55,7 @@ test("operating burn covers existing spend, incremental payroll stays incrementa
     const base = plan(snapshot, b, "Expected");
     assert.equal(sum(base.events.filter(e => e.date.startsWith("2026-12"))), -16000);
     assert.equal(sum(base.events.filter(e => e.date.startsWith("2027-01"))), -31000);
-    assert.equal(plan(snapshot, b, "Expected", s).cash, base.cash - 240000);
+    assert.equal(plan(snapshot, b, "Expected", s).cash, base.cash - 370000);
     assert.equal(plan(snapshot, b, "Expected").cash, base.cash);
     assert.equal(spread(31001, "2027-01-01", "2027-12-31").reduce((n, x) => n + x[1], 0), 31001);
 });
@@ -64,8 +64,8 @@ test("skip one occurrence, preserve schedule and source amounts", () => {
     b.base.entries = [entry];
     const s = blank("Pause", "c");
     s.changes = [{ id: "b@2027-01-31", date: "", skip: true }];
-    assert.equal(plan(snapshot, b, "Expected", s).events.length, 23);
-    assert.equal(plan(snapshot, b, "Expected").events.length, 24);
+    assert.equal(plan(snapshot, b, "Expected", s).events.length, 36);
+    assert.equal(plan(snapshot, b, "Expected").events.length, 37);
     assert.equal(plan({ ...snapshot, moves: [move, move] }, defaults(), "Expected").events.length, 1);
     const unrelated=plan({ ...snapshot, moves: [{ ...move, date: entry.date }] }, b, "Expected");
     assert.equal(sum(unrelated.events.filter(m=>m.date===entry.date)),-20000);
@@ -119,7 +119,7 @@ test("a larger subscription cannot erase payroll, benefits or marketing, even wi
     assert.equal(sum(jan.filter(m=>m.kind==="Advertising")),-30000);
     const scenario=blank("Hire","abc");
     scenario.entries=[{...entry,id:"hire",kind:"Payroll",included:true,amount:-50000,date:"2027-01-15",repeat:"15th & month end"}];
-    assert.equal(plan(d,b,"Expected",scenario).cash,base.cash-48*50000);
+    assert.equal(plan(d,b,"Expected",scenario).cash,base.cash-72*50000);
     assert.equal(plan(d,b,"Expected").cash,base.cash);
     assert.ok(schema.safeParse({...b,cases:[scenario]}).success);
 });
@@ -129,7 +129,7 @@ test("twice monthly honors leap years and inclusive end dates, annual renewals d
     const b=defaults();
     b.base.entries=[{...entry,repeat:"Annual",date:"2027-11-01",amount:-120000,included:true}];
     const f=plan({...snapshot,today:"2027-01-01",burn:10000,overhead:[{kind:"Subscription",amount:10000}]},b,"Expected");
-    assert.equal(sum(f.events),-240000);
+    assert.equal(sum(f.events),-360000);
 });
 test("open orders and contractor schedules draw once against dated work on a job with an unconfirmed price",()=>{
     const j={id:2,name:"Test",status:"Active",signed:false,start:"",finish:"",remaining:90000,committed:20000,actual:10000} as Job;

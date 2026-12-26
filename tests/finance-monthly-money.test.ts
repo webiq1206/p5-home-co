@@ -39,7 +39,7 @@ test("the monthly cash ledger ties to every daily bank balance, to the cent",()=
    move("Advertising",-1204,5),move("Insurance",-211,31),move("Subscription",-533,31),move("Loan",-122),move("Financing",100000,32)]};
  const {f,rows}=read(snap);
  const [jan,feb]=rows;
- assert.equal(rows.length,15);
+ assert.equal(rows.length,36);
  assert.equal(jan.received[0].amount,100090);
  assert.equal(jan.payments.find(g=>g.key==="jobs")?.parts[0].name,"Fixture");
  assert.equal(jan.payments.find(g=>g.key==="jobs")?.total,12345);
@@ -63,7 +63,8 @@ test("partial months, tax and operating goals stay separate from money spent",()
  const [jan,feb]=rows;
  assert.equal(jan.partial,true);
  assert.equal(jan.start,snap.today);
- assert.equal(rows.at(-1)!.partial,true);
+ assert.equal(rows.at(-1)!.partial,false);
+ assert.equal(rows.length,37);
  assert.equal(jan.goalOpening,2500);
  assert.equal(jan.outflow,0);
  assert.equal(jan.bank,snap.bank);

@@ -16,7 +16,7 @@ function PayPreview({b}:{b:OperatingBudget}){
    {total<b.annual&&<p className="cp-bad">{money(b.annual-total)} falls after Dec 31. Choose the calendar year to reach the full target by year end.</p>}
  </div>
 }
-function OwnerLedger({f,b}:{f:Forecast;b:OperatingBudget}){
+function OwnerLedger({f}:{f:Forecast}){
  const years=[...new Set(f.payLedger.map(r=>r.date.slice(0,4)))];
  const [chosen,choose]=useState("");
  const year=years.includes(chosen)?chosen:years.find(y=>y>=f.start.slice(0,4))??years[0];
@@ -38,13 +38,13 @@ function OwnerLedger({f,b}:{f:Forecast;b:OperatingBudget}){
     <div className="cp-line"><span>Original schedule for dates shown</span><b>{money(planned)}</b></div>
     <div className="cp-line"><span>Matched in QuickBooks</span><b>{money(posted)}</b></div>
     {[...byOwner].map(([name,value])=><div key={name} className="cp-line"><span>{name}</span><b>{money(value)}</b></div>)}
-    <div className="cp-line"><span>Still in this year's plan, including holds</span><b>{money(due)}</b></div>
+    <div className="cp-line"><span>Still in this year’s plan, including holds</span><b>{money(due)}</b></div>
     {planned>posted+due&&<p className="cp-bad">{money(planned-posted-due)} below the original schedule. Review reduced or moved checks.</p>}
     {planned<posted+due&&<p className="cp-bad">{money(posted+due-planned)} above the original schedule.</p>}
     <small>Grouped by original payday. Check labels come from equity accounts. Posted does not prove bank clearance. Forecast changes never send money.</small>
     {rows.map(r=><details key={r.date} className="cp-detail">
       <summary>{r.date} · {r.withheld?"Check bank":r.deferred?"Excluded":r.due?"Planned for "+r.effective:r.covered?"Scheduled separately":"Matched"} · {money(r.due)} left</summary>
-      <p>Planned {money(r.planned)} combined{r.planned!==r.target?", changed to "+money(r.target):""}. {r.covered>0?money(r.covered)+" scheduled separately. ":""}{b.payYear==="Calendar"&&r.target%2===0?money(r.target/2)+" per owner before posted checks.":""}</p>
+      <p>Planned {money(r.planned)} combined{r.planned!==r.target?", changed to "+money(r.target):""}. {r.covered>0?money(r.covered)+" scheduled separately. ":""}</p>
       {r.checks.map((x,i)=><p key={x.id??i}>{x.date} · {x.owner||"Owner unknown"} · {money(x.amount)} posted</p>)}
       {r.withheld&&<p>Verify with the bank. If postponed, move this payment in Calendar. Skip sending another check until confirmed.</p>}
     </details>)}
@@ -124,7 +124,7 @@ export function Budget({d,f,budget,update,override,scenario}:{d:Snapshot;f:Forec
    {budget?<><div className="cp-line"><span>Monthly average · from {monthLabel(budget.start.slice(0,7))}</span><b>{money(budgetTotal(budget))}</b></div>
      <small>{budget.payFrequency==="Semimonthly"?"Owner pay on the 1st and 15th":(budget.payFrequency??"Weekly")+" owner pay"} starts {budget.payday}. Paid ads start {budget.advertising}. Both are estimates. Extra costs with their own start dates appear in Calendar.</small>
      {override&&<p className="cp-bad">The forecast uses the total you entered in Plans instead of these amounts.</p>}</>:<p>No monthly plan saved. The forecast uses past spending and scheduled payments.</p>}
-   {budget&&!override&&budget.payFrequency==="Semimonthly"&&<><PayPreview b={budget}/><OwnerLedger f={f} b={budget}/></>}
+   {budget&&!override&&budget.payFrequency==="Semimonthly"&&<><PayPreview b={budget}/><OwnerLedger f={f}/></>}
    {!scenario&&!editing&&<button onClick={()=>set(true)}>{budget?"Edit monthly plan":"Set monthly plan"}</button>}
    {editing&&<BudgetEditor initial={budget} today={d.today} close={()=>set(false)} done={b=>{update(b);set(false)}}/>}
    {budget&&!scenario&&!override&&!editing&&<details className="cp-detail"><summary>Employee payroll and benefits{budget.noStaffThrough?" · review "+budget.noStaffThrough:""}</summary>

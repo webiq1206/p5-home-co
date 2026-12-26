@@ -13,16 +13,16 @@ const windowFor=(r:Advice,label:string,mode="Expected")=>r.horizons.find(h=>h.mo
 const invoice:Move={id:"Invoice:1",date:today,amount:90000,label:"Fixture",kind:"Invoice",job:0,source:"QuickBooks",estimated:false};
 const bill:Move={...invoice,id:"Bill:1",kind:"Bill",amount:-60000};
 
-test("twelve decision windows preserve opening cash, daily lows and the base model without writes",()=>{
+test("fifteen decision windows preserve opening cash, daily lows and the base model without writes",()=>{
     const data={...snap,moves:[invoice,bill]};
     const backup=structuredClone({data,book});
     const advice=analyzeDecision(data,book,undefined,{kind:"priorities"});
-    assert.equal(advice.horizons.length,12);
+    assert.equal(advice.horizons.length,15);
     assert.equal(advice.targets.reserve,100000);
     assert.equal(advice.targets.monthlyBurn,10000);
     for(const mode of ["Expected","Conservative","Optimistic"] as const){
         const baseline=plan(data,book,mode);
-        const full=windowFor(advice,"24 months",mode);
+        const full=windowFor(advice,"36 months",mode);
         assert.equal(full.low,baseline.low);
         assert.equal(full.lowDate,baseline.lowDate);
         assert.equal(full.baselineLow,full.low);
@@ -77,8 +77,8 @@ test("collection delay leaves financing and obligations alone, and never invents
     const ambiguous=analyzeDecision({...d,moves:[invoice,{...invoice,id:"repeat"}]},book,undefined,{kind:"delay",days:45,amount:90000});
     assert.equal(ambiguous.targets.safeSpend,null);
     assert.equal(windowFor(ambiguous,"30 days").incoming,180000);
-    const nearEnd=analyzeDecision({...d,moves:[{...invoice,date:"2028-12-30"}]},book,undefined,{kind:"delay",days:7});
-    assert.equal(windowFor(nearEnd,"24 months").incoming,0);
+    const nearEnd=analyzeDecision({...d,moves:[{...invoice,date:"2029-12-30"}]},book,undefined,{kind:"delay",days:7});
+    assert.equal(windowFor(nearEnd,"36 months").incoming,0);
     assert.ok(nearEnd.calculations.some(c=>c.includes("beyond")));
 });
 
@@ -191,7 +191,7 @@ test("a phased goal uses each day's balance, with separate dates for the bank lo
     assert.match(advice.actions[0],/2027-02-23/);
     for(const mode of ["Expected","Conservative","Optimistic"] as const){
         const f=plan(phased,book,mode);
-        const full=windowFor(advice,"24 months",mode);
+        const full=windowFor(advice,"36 months",mode);
         assert.equal(full.gap,f.gap);
         assert.equal(full.close,f.cash);
         assert.equal(full.outgoing,0);
@@ -201,7 +201,7 @@ test("a phased goal uses each day's balance, with separate dates for the bank lo
 test("a missed bill is identified separately even if the largest savings gap is months later",()=>{
     const data={...phased,moves:[{...bill,date:"2027-01-02",amount:-100000},{...phased.moves[0],date:"2027-01-02"}]};
     const advice=analyzeDecision(data,book,undefined,{kind:"priorities"});
-    const full=windowFor(advice,"24 months");
+    const full=windowFor(advice,"36 months");
     assert.equal(full.low,-10000);
     assert.equal(full.firstShort,"2027-01-02");
     assert.equal(full.gapDate,"2027-12-23");

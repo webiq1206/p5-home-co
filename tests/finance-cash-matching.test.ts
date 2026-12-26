@@ -34,7 +34,7 @@ test("a posted purchase covers one recurrence and its allowance, with no movemen
     const months = periods(f.days,"Month");
     assert.equal(months[0].outgoing,0);
     assert.equal(months[1].outgoing,3100);
-    assert.equal(f.cash,d.bank-23*3100);
+    assert.equal(f.cash,d.bank-35*3100);
     assert.equal(f.plannedHolds,0);
     assert.deepEqual(d.actuals,[charge,charge]);
 });
@@ -136,7 +136,7 @@ test("monthly owner pay preserves annual cents, original end-of-month anchor and
     assert.ok(schema.safeParse(b).success);
     const register: Move = {...charge,id:"owners",source:"Owner register",repeat:"Weekly",amount:-300000,kind:"Owner pay",included:true};
     const f = plan({...snap,moves:[register]},b,"Expected");
-    assert.equal(sum(f.events),-40000000);
+    assert.equal(sum(f.events),-60000000);
     assert.equal(f.events.some(x=>x.source==="Owner register"),false);
     const pay = f.events.filter(x=>x.id.startsWith("payday:"));
     assert.deepEqual(pay.slice(0,3).map(x=>x.date),["2027-01-31","2027-02-28","2027-03-31"]);
