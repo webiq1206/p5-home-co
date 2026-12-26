@@ -10,7 +10,7 @@ import {Stat} from "./LensDetails.tsx";
 import {stamp} from "./FlowChart.tsx";
 
 type Turn={text:string;context?:Decision;decision?:Decision;clarify?:string;engine:string};
-const examples=["What if ICCU pays 30 days late?","How much can we pay ourselves next payday?","What should we prioritize over the next 90 days?","Can we afford a $75,000 annual hire?","What if the next payment is 30 days late?","Could we run $10,000 a month in ads?","How much cash should we reserve?","When should we pay vendors?","How much revenue covers our overhead?","Where can we improve profit?"];
+const examples=["How much can we pay ourselves next payday?","What should we prioritize over the next 90 days?","Can we afford a $75,000 annual hire?","Could we run $10,000 a month in ads?","How much cash should we reserve?","When should we pay vendors?","How much revenue covers our overhead?","Where can we improve profit?"];
 const labels={Expected:"As planned",Conservative:"If things go worse",Optimistic:"If things go better"};
 const dates=(message:string)=>message.replace(/\b\d{4}-\d{2}-\d{2}\b/g,d=>{
   const date=new Date(d+"T12:00:00Z");
@@ -28,7 +28,7 @@ export function AdvisorPanel({d,book,scenario,provisional,mode="Expected",onInco
  const result=useMemo(()=>analyzeDecision(d,book,scenario,decision,{mode,horizon,report}),[d,book,scenario,decision,mode,horizon,report]);
  const near=result.horizons.find(r=>r.mode===mode&&r.label===horizon)!;
  const blocked=provisional||result.provisional;
- const ownerQuestion=!!last&&/pay ourselves|pay us|owner pay|owner compensation|paycheck|payday|payroll/i.test(last.text);
+ const ownerQuestion=!!last&&!last.clarify&&/pay ourselves|pay us|owner pay|owner compensation|paycheck|payday|payroll/i.test(last.text);
  const payday=report?.paydays[0];
  async function ask(value:string){
    const question=value.trim();
@@ -41,7 +41,7 @@ export function AdvisorPanel({d,book,scenario,provisional,mode="Expected",onInco
     const response=questionToDecision(question,intent,d.today,prior);
     const span=questionWindow(question);
     if(span&&"decision" in response)choose(span);
-    const context:Decision|undefined="decision" in response?response.decision:intent.kind==="clarify"?undefined:{kind:intent.kind};
+    const context:Decision|undefined="decision" in response?response.decision:intent.kind==="clarify"||intent.kind==="delay"?undefined:{kind:intent.kind};
     save(t=>[...t.slice(-9),{text:question,context,...response,engine:model?"AI interpretation":ai?"AI unavailable · local interpretation":"Local interpretation"}]);
     edit("");
    }finally{wait(false)}
@@ -102,7 +102,7 @@ export function AdvisorPanel({d,book,scenario,provisional,mode="Expected",onInco
      {r.firstShort&&<small>The goal already accounts for bills. Do not add the two amounts.</small>}
      <small>Money in · {money(r.incoming)}</small><small>Money out · {money(r.outgoing)}</small>
      <small>Left at the end · {money(r.close)}</small></div>)}</div>
-   <small>Bills come before deposits. Each comparison starts from its own outlook. The downside tests {book.rules.late} days later and {book.rules.overrun}% higher variable costs. The upside tests {book.rules.early} days earlier and {book.rules.savings}% lower variable costs. {decision.kind==="delay"?"The requested delay applies once to matched receipts. Other dates stay as shown in each outlook.":""}</small>
+   <small>Bills come before deposits. Each comparison starts from its own outlook. Lender draws keep their scheduled dates. Other receipts may move {book.rules.late} days later or {book.rules.early} days earlier. Variable costs may rise {book.rules.overrun}% or fall {book.rules.savings}%. {decision.kind==="delay"?"Only the selected direct customer payments move in this test.":""}</small>
    <details className="cp-detail" open={!!last}><summary>How we got these numbers</summary>
      <ul>{result.calculations.map((s,i)=><li key={i}>{dates(s)}</li>)}</ul></details>
    {!!result.deadlines.length&&<details className="cp-detail"><summary>Payment dates · {result.deadlines.length}</summary>

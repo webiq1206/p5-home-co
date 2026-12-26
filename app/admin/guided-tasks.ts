@@ -3,6 +3,7 @@ export type GuideStep = {
 };
 export type Guide = {title:string; steps:GuideStep[]};
 export const cashPath="/admin/finance/cash-forecast";
+export const drawReminder="If a draw hasn’t arrived by the agreed date, pause new work on that job and check the payment terms. Keep unpaid bills on their due dates.";
 const step=(title:string,help:string,action:string,href:string):GuideStep=>({title,help,action,href});
 
 // Destinations are the same private pages already available to this staff member.
@@ -13,7 +14,7 @@ export function adminGuide(section:string,path:string,finance:boolean,admin:bool
   const review=step("Can we rely on the numbers?","Start the guided review for bank balances, job budgets and upcoming payments. Each step shows what still needs a check.","Start money review",cashPath+"#guided-review");
   const budget=step("Check each job","Compare the client price and the internal cost for each line. Check missing amounts against the signed estimate.","See budget checks",cashPath+"#job-coverage");
   const bills=step("What needs paying?","Compare due dates and approved bills with the bank. Check for an earlier payment before paying again.","See bills","/admin/finance/bills");
-  const timing=step("Will the cash arrive in time?","Compare the plan with a lender delay. Check each low day before deposits arrive, even if the month ends positive.","See monthly cash",cashPath+"#cfo-months");
+  const timing=step("Will the cash arrive in time?","Check what’s left after bills each day, even when the month ends positive. "+drawReminder,"See monthly cash",cashPath+"#cfo-months");
   const prices=step("Check the current price","Find the matching item and unit in the published price list. Changes to pricing need a separate review.","Open pricing","/admin/pricing");
   if(section==="leads")return {title:"Follow up on a lead",steps:[lead,
     step("Set the next contact","Record the result and who will follow up. Pick a date so the lead comes back when it’s due.","Review leads","/admin/lead-manager"),scope]};

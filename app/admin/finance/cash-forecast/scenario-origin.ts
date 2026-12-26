@@ -1,5 +1,17 @@
 import {day, periodEnd, plan, type Book, type Forecast, type Scenario, type Snapshot} from "./model.ts";
 
+// Older plans saved a named lender timing test alongside ordinary what-ifs.
+// Keep the whole book in storage, including original comparisons and edits.
+// Filter only the picker and comparison lists, never the operating schedule.
+export function visibleScenarios(cases:Scenario[]):Scenario[] {
+    return cases.filter(({name})=>{
+        if(!/\b(?:ICCU|Idaho Central Credit Union)\b/i.test(name))return true;
+        const offset=/\+\s*(?:30|60|90)(?:d(?:ays?)?)?\b/i.test(name);
+        const duration=/\b(?:30|60|90)\s*-?\s*d(?:ays?)?\b/i.test(name);
+        return !offset&&!(duration&&/\b(?:late|delays?|delayed)\b/i.test(name));
+    });
+}
+
 // Save the original pair of summaries, never a second bank ledger or a second
 // payment schedule. These values are for comparison only and never feed plan().
 export type OriginalTotals={
@@ -71,7 +83,7 @@ export function prepareOrigins(data:Snapshot,previous:Book,draft:Book):OriginSav
     if(!draft.cases.some(s=>"keepOrigin" in s))return {ok:true,book:draft};
     const selected=draft.cases.some(c=>c.keepOrigin&&!c.origin);
     const unavailable="Could not keep a reliable copy. Refresh the data or turn off the comparison before saving.";
-    if(selected&&(data.selectedDelay||!data.connected||!data.fresh||!data.sync||!Number.isFinite(Date.parse(data.sync))))
+    if(selected&&(!data.connected||!data.fresh||!data.sync||!Number.isFinite(Date.parse(data.sync))))
         return {ok:false,error:unavailable};
     const base=selected?plan(data,draft,"Expected"):null;
     if(base&&!complete(base,data.bank))return {ok:false,error:unavailable};

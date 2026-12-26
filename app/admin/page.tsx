@@ -44,6 +44,12 @@ export const dynamic = "force-dynamic";
 // Formatting
 // ---------------------------------------------------------------------------
 
+function forecastDay(date: string): string {
+  return new Date(date + "T12:00:00Z").toLocaleDateString("en-US", {
+    timeZone: "America/Boise", month: "short", day: "numeric", year: "numeric",
+  });
+}
+
 function money(n: number): string {
   return n.toLocaleString("en-US", {
     style: "currency",
@@ -566,8 +572,13 @@ export default async function AdminDashboard() {
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk} asOf={now.getTime()}/>}
         {finance&&<section className="app-card" data-keep>
           <div className="app-row"><h2>Money for the next 90 days</h2><Link prefetch={false} href="/admin/finance/cash-forecast#book-review">{inbox?"Inbox · "+inbox.questions+" quick questions · "+inbox.finance+" for Finance":"Check inbox"}</Link><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
-          {watch&&!watch.stale?<><p>{watch.provisional?"Provisional · ":""}The bank may drop to <strong>{money(watch.low/100)}</strong> on {watch.date}.</p><p>{watch.iccu?<>If ICCU pays 30 days late, the bank may drop to <strong>{money(watch.iccu.low/100)}</strong> on {watch.iccu.date}.</>:"No dated ICCU payments to test. Check the draw schedule."}</p>
-            {watch.breach&&<p role="status">We may dip below our savings goal on {watch.breach}. We would need up to {money(watch.gap/100)} to keep it intact.</p>}
+          {watch&&!watch.stale?<><p>{watch.provisional?"Some numbers need checking. ":""}
+            {watch.low<0
+              ?<>We could be short by <strong>{amountText(-watch.low)}</strong> on {forecastDay(watch.date)} if bills clear before deposits.</>
+              :<>We could have as little as <strong>{amountText(watch.low)}</strong> in the bank on {forecastDay(watch.date)} before deposits.</>}
+          </p>
+            {watch.firstShort&&watch.firstShort!==watch.date&&<p>We may first run short on {forecastDay(watch.firstShort)}.</p>}
+            {watch.breach&&<p role="status">We may dip below our savings goal on {forecastDay(watch.breach)}. We would need up to {amountText(watch.gap)} to keep it intact.</p>}
             <small>Forecast checked {new Date(watch.checked).toLocaleString("en-US",{timeZone:"America/Boise"})} MT. Open the financial dashboard for the latest plan.</small></>:
             <p>{watch?"Forecast needs an update.":"Forecast check pending."} <Link prefetch={false} href="/admin/finance/cash-forecast">Review balances, payments and the forecast</Link></p>}
         </section>}

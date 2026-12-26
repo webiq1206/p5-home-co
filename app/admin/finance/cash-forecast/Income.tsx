@@ -1,7 +1,7 @@
 "use client";
 import {InfoTip} from "../../InfoTip.tsx";
 import {useEffect,useRef,useState} from "react";
-import {cents,day,money,periods,type Forecast,type Mode,type Move,type Rules,type Scenario,type TrialJob} from "./model.ts";
+import {cents,day,month,money,periods,type Forecast,type Mode,type Move,type Rules,type Scenario,type TrialJob} from "./model.ts";
 import {forecastAmountBasis,incomeFor,receiptChecks} from "./income.ts";
 import {costName} from "./cost-rules.ts";
 import {percent,validDay} from "../margins/model.ts";
@@ -127,14 +127,15 @@ export function Income(p:Props){
     return {unit,options:groups.map((g,i)=>({title:unit==="Month"?label(g.date):g.label,start:g.date,finish:groups[i+1]?day(groups[i+1].date,-1):f.end}))}
   });
   const all=choices.flatMap(g=>g.options);
+  const yearEnd=day(month(f.start,12),-1);
   const chosen=all.findIndex(g=>g.start===start&&g.finish===finish);
   const valid=validDay(start)&&validDay(finish)&&start>=f.start&&finish<=f.end&&finish>=start;
   const controls=<div className="ci-fields ci-screen">
-    <label>Period<select value={start===f.start&&finish===f.end?"all":chosen<0?"custom":String(chosen)} onChange={e=>{
+    <label>Period<select value={start===f.start&&finish===f.end?"all":start===f.start&&finish===yearEnd?"year":chosen<0?"custom":String(chosen)} onChange={e=>{
       const option=all[Number(e.target.value)];
-      select(option?[option.start,option.finish]:e.target.value==="all"?[f.start,f.end]:["",""]);
+      select(option?[option.start,option.finish]:e.target.value==="all"?[f.start,f.end]:e.target.value==="year"?[f.start,yearEnd]:["",""]);
     }}>
-      <option value="all">Full forecast</option><option value="custom">Custom dates</option>
+      <option value="year">Next 12 months</option><option value="all">Full forecast</option><option value="custom">Custom dates</option>
       {choices.map(({unit,options})=><optgroup key={unit} label={unit}>{options.map(g=><option value={all.indexOf(g)} key={g.title}>{g.title}</option>)}</optgroup>)}
     </select></label>
     <label>From<input type="date" min={f.start} max={f.end} value={start} onChange={e=>select([e.target.value,finish])}/></label>
@@ -176,7 +177,7 @@ export function Income(p:Props){
   return <section className="ci-income" ref={section}>
     <div className="cp-line"><h2>Income &amp; expenses <InfoTip term="profit and labor">Job profit plus identified P5 labor helps pay company costs. That labor is already part of client pricing. Never add a second cash receipt.</InfoTip></h2><button className="ci-screen" onClick={()=>window.print()}>Print / Save PDF</button></div>
     {controls}
-    <p><b>{scenario?.name??"Operating plan"}</b> · {mode}{f.selectedDelay?" · ICCU +"+f.selectedDelay+" days":""} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
+    <p><b>{scenario?.name??"Operating plan"}</b> · {mode} · {fmt(start)} to {fmt(finish)}<small>Forecast as of {f.start} · QuickBooks sync {p.sync||"unavailable"}. First and last months can be partial.</small></p>
     <h3>Money in and out</h3>
     <small>Every payment date is an estimate, even when we use a QuickBooks due date. A contract can set the amount while the date still changes. We count payments as actual only when they post in QuickBooks.</small>
     <div className="ci-cards">

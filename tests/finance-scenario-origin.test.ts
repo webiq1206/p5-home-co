@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {blank,defaults,plan,periodEnd,type Snapshot,type Book,type Entry} from "../app/admin/finance/cash-forecast/model.ts";
-import {comparisonChanges,markNewScenarios,prepareOrigins,validOrigin} from "../app/admin/finance/cash-forecast/scenario-origin.ts";
+import {comparisonChanges,markNewScenarios,prepareOrigins,validOrigin,visibleScenarios} from "../app/admin/finance/cash-forecast/scenario-origin.ts";
 
 const today="2032-02-29";
 const d:Snapshot={today,sync:"2032-02-29T14:00:00.000Z",connected:true,fresh:true,warnings:[],bank:100000,operating:100000,
@@ -23,6 +23,18 @@ function saved(){
     assert.ok(result.ok);
     return result.book;
 }
+test("hide old lender timing previews without dropping stored edits or changing scheduled cash",()=>{
+    const book=saved();
+    const cases=[...book.cases,blank("ICCU +30","shift"),blank("ICCU 60 days late","slow"),
+        blank("Idaho Central Credit Union 90-day delay","later"),blank("ICCU draw 1","draw"),
+        blank("Client pays 30 days late","client"),blank("ICCU credit +3000","credit")];
+    const full={...book,cases};
+    const before=JSON.stringify(full);
+    assert.deepEqual(visibleScenarios(cases).map(s=>s.id),["trial","draw","client","credit"]);
+    assert.equal(visibleScenarios(cases)[0],cases[0]);
+    assert.equal(JSON.stringify(full),before);
+    assert.equal(plan(d,full,"Expected").cash,plan(d,book,"Expected").cash);
+});
 test("save the original pair on identical dates including leap day and intraday cash lows",()=>{
     const {draft,previous}=make(),input=JSON.stringify(draft);
     const result=prepareOrigins(d,previous,draft);
@@ -84,7 +96,8 @@ test("opt out, block stale captures, flag conditional estimates and enforce stor
     const opted=prepareOrigins({...d,fresh:false},previous,{...draft,cases:[{...draft.cases[0],keepOrigin:undefined}]});
     assert.ok(opted.ok);assert.equal("keepOrigin" in opted.book.cases[0],false);
     assert.equal(prepareOrigins({...d,fresh:false},previous,draft).ok,false);
-    assert.equal(prepareOrigins({...d,selectedDelay:30},previous,draft).ok,false);
+    assert.equal(prepareOrigins({...d,connected:false},previous,draft).ok,false);
+    assert.equal(prepareOrigins({...d,sync:"not a date"},previous,draft).ok,false);
     const warnings=prepareOrigins({...d,warnings:["Example"]},previous,draft);
     assert.ok(warnings.ok);assert.equal(warnings.book.cases[0].origin?.provisional,true);
     const large={...draft,base:{...draft.base,name:"x".repeat(350000)}};

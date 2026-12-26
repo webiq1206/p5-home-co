@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {blank,day,defaults,plan,type Move,type Snapshot} from "../app/admin/finance/cash-forecast/model.ts";
-import {bankingDay,receiptDelay} from "../app/admin/finance/cash-forecast/receipt-delay.ts";
+import {bankingDay,lenderReceipt} from "../app/admin/finance/cash-forecast/receipt-delay.ts";
 import {analyzeDecision} from "../app/admin/finance/cash-forecast/advisor.ts";
 import {localIntent,questionToDecision,questionWindow} from "../app/admin/finance/cash-forecast/questions.ts";
 import type {DecisionReport} from "../app/admin/finance/cash-forecast/cfo.ts";
@@ -20,41 +20,50 @@ const second:Move={...draw,id:"other",label:"Other lender",amount:11000};
 const funding:Move={...draw,id:"loan",kind:"Financing",amount:45000};
 const d={...snapshot,moves:[draw,invoice,supplier,second,funding]};
 const query=(q:string)=>questionToDecision(q,localIntent(q),today);
-test("ICCU test moves only matched net receipts, never a bill, loan, second lender or other invoice",()=>{
- const f=plan(d,book,"Expected");
- const before=structuredClone(f.events);
- const test=receiptDelay(f);
- assert.equal(test.moves.length,1);
- assert.equal(test.arrival(draw),"2027-02-01");
- assert.deepEqual(test.events.filter(e=>e.id!==draw.id),before.filter(e=>e.id!==draw.id));
- assert.deepEqual(f.events,before);
- const r=analyzeDecision(d,book,undefined,{kind:"delay",scope:"iccu",days:30},{horizon:"30 days"});
- const win=r.horizons.find(h=>h.mode==="Expected"&&h.label==="30 days")!;
- assert.equal(win.incoming,65000);
- assert.equal(win.baselineClose-win.close,draw.amount);
- assert.ok(r.calculations.some(t=>t.includes("ICCU")&&t.includes("2027-02-01")));
+test("the advisor keeps lender dates and all bills even when direct customer payments move",()=>{
+ const before=structuredClone(d);
+ const report=analyzeDecision(d,book,undefined,{kind:"delay",days:35});
+ for(const mode of ["Expected","Optimistic","Conservative"] as const){
+   const baseline=plan(d,book,mode);
+   assert.equal(baseline.events.find(m=>m.id===draw.id)?.date,today);
+   assert.ok(lenderReceipt(draw,baseline,book.funds));
+   const win=report.horizons.find(h=>h.mode===mode&&h.label==="30 days")!;
+   assert.equal(win.incoming,draw.amount+funding.amount+second.amount);
+   assert.equal(win.baselineClose-win.close,invoice.amount);
+   assert.equal(win.outgoing,baseline.days.slice(0,30).reduce((n,r)=>n+r.outgoing,0));
+   assert.ok(win.outgoing>=-supplier.amount);
+ }
+ assert.ok(report.actions.some(s=>s.includes("pause new work on that job")&&s.includes("unpaid bills")));
+ assert.deepEqual(d,before);
  assert.equal(bankingDay("2027-05-29"),"2027-06-01");
 });
-test("delays use the original date once and retain a later calendar edit",()=>{
- const c=blank("ICCU 30 days late","case");
+test("a confirmed payer keeps a bank invoice in place and an explicit calendar edit still works",()=>{
+ const verified={...book,funds:[{id:invoice.id,job:invoice.job,label:invoice.label,amount:invoice.amount,payer:"ICCU" as const}]};
+ const c=blank("Agreed date","case");
  c.changes=[{id:draw.id,date:"2027-02-05",skip:false}];
- const f=plan(d,book,"Expected",c);
- const late=receiptDelay(f,"iccu",30,c.name);
- assert.equal(late.changed.length,0);
- const r=analyzeDecision(d,book,c,{kind:"delay",scope:"iccu",days:30});
- assert.ok(r.calculations.some(t=>t.includes("No second delay")));
- const baseline=plan(d,book,"Conservative");
- assert.equal(receiptDelay(baseline).arrival(draw),"2027-02-01");
- const missing=receiptDelay(plan({...d,moves:[invoice,second]},book,"Expected"));
- assert.equal(missing.moves.length,0);
- assert.ok(missing.warnings.length>0);
+ const report=analyzeDecision(d,verified,c,{kind:"delay",days:35});
+ assert.match(report.recommendation,/No direct customer payment matches/);
+ const view=report.horizons.find(h=>h.mode==="Expected"&&h.label==="30 days")!;
+ assert.equal(view.incoming,invoice.amount+second.amount+funding.amount);
+ assert.equal(view.baselineClose,view.close);
+ const legacy={kind:"delay",scope:"iccu",days:30} as const;
+ const prior=analyzeDecision(d,book,undefined,legacy);
+ assert.match(prior.recommendation,/pause new work/);
+ assert.ok(prior.horizons.every(h=>h.close===h.baselineClose));
 });
-test("question routing preserves scoped follow-ups and distinguishes monthly purchases",()=>{
- const iccu={kind:"delay",scope:"iccu",days:30,nextOnly:false} as const;
- assert.deepEqual(query("What if ICCU pays 30 days late?"),{decision:iccu});
- assert.deepEqual(query("ICCU +30"),{decision:iccu});
+test("lender timing requests explain the funding rule even when AI or prior context disagrees",()=>{
+ for(const q of ["What if ICCU pays 30 days late?","ICCU +30","What if our bank draw is delayed?","What if the lender payment hasn’t arrived?","Delay a funding draw by 35 days"]){
+   for(const answer of [query(q),questionToDecision(q,{kind:"priorities",followUp:false},today)]){
+     assert.ok("clarify" in answer);
+     assert.match(answer.clarify,/pause new work on that job/);
+     assert.match(answer.clarify,/unpaid bills/);
+   }
+ }
+ const old={kind:"delay",scope:"iccu",days:30,nextOnly:false} as const;
  const follow="How about 45 days?";
- assert.deepEqual(questionToDecision(follow,localIntent(follow),today,iccu),{decision:{...iccu,days:45}});
+ assert.ok("clarify" in questionToDecision(follow,localIntent(follow),today,old));
+ assert.deepEqual(questionToDecision(follow,localIntent(follow),today,{kind:"delay",days:30,nextOnly:true}),
+   {decision:{kind:"delay",days:45,nextOnly:true}});
  assert.ok("clarify" in query("What if a vendor payment is 30 days late?"));
  assert.ok("clarify" in query("What if a named client is 30 days late?"));
  assert.deepEqual(query("Can we spend $2,800/mo on a truck?"),{decision:{kind:"overhead",amount:280000}});
@@ -75,7 +84,7 @@ test("a selected recommendation checks that period and still protects longer ter
 test("shared CFO room limits one-time and recurring suggestions, open issues always block",()=>{
  const riskRow={ownRoom:5000};
  const data={daily:Array(365).fill(riskRow)};
- const report={expected:data,late:data,safe:5000,issues:[]} as unknown as DecisionReport;
+ const report={expected:data,safe:5000,issues:[]} as unknown as DecisionReport;
  const result=analyzeDecision(snapshot,book,undefined,{kind:"spend",amount:3000},{report});
  assert.equal(result.targets.safeSpend,2000);
  assert.equal(analyzeDecision(snapshot,book,undefined,{kind:"overhead",amount:1000},{report}).targets.safeSpend,null);

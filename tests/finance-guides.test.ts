@@ -18,7 +18,7 @@ test("help stays inside the viewer's staff destinations",()=>{
 const data={today:"2026-12-25",fresh:true,connected:true,sync:"2026-12-25T22:00:00Z",evidence:{lastComplete:"2026-12-25T22:00:00Z"},
  bankCheck:{checks:[],feed:{at:"2026-12-25T04:00:00Z",count:0}},
  budgetCoverage:{current:true,matched:2,review:3,total:6,caps:1}} as unknown as Snapshot;
-const decision={delay:{changed:[{}]},late:{firstBank:{date:"2027-03-01",bankLow:-7613916}},issues:[],safe:470000} as unknown as DecisionReport;
+const decision={expected:{firstBank:{date:"2027-03-01",bankLow:-7613916}},issues:[],safe:470000} as unknown as DecisionReport;
 test("a stale feed, unanswered evidence and preview cannot look like a completed check",()=>{
  const b=defaults(),before=JSON.stringify([data,b,decision]);
  const guide=reviewGuide(data,b,null,decision,true);
@@ -28,6 +28,10 @@ test("a stale feed, unanswered evidence and preview cannot look like a completed
  assert.match(guide.steps[6].status!,/2 matched · 1 cost plus · 3 to check/);
  assert.match(guide.steps[7].status!,/76,139.16/);
  assert.match(guide.steps[7].help,/Feb 26, 2027/);
+ assert.equal(guide.steps[7].href,"#cfo-months");
+ assert.match(guide.steps[7].help,/pause new work on that job/);
+ assert.match(guide.steps[7].help,/unpaid bills/);
+ assert.doesNotMatch(JSON.stringify(guide),/ICCU|delay test|both tests|cfo-compare/);
  assert.equal(JSON.stringify([data,b,decision]),before);
  const stale=reviewGuide({...data,fresh:false},b,null,decision,false);
  assert.match(stale.steps[6].status!,/Refresh/);

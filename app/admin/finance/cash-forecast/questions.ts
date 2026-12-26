@@ -1,5 +1,6 @@
 import type {Decision,WindowName} from "./advisor.ts";
 import {day} from "./model.ts";
+import {drawReminder} from "../../guided-tasks.ts";
 
 export const intents=["priorities","hire","delay","marketing","overhead","spend","distribute","reserve","vendors","revenue","profit","clarify"] as const;
 export type Intent=typeof intents[number];
@@ -17,7 +18,7 @@ export function questionWindow(q:string):WindowName|undefined{
 export function localIntent(question:string):Interpretation{
  const q=question.toLowerCase();
  const rules:[Intent,RegExp][]=[
-   ["delay",/\biccu\s*\+|delay|\blate\b|slip|push back|slow pay|behind schedule/],
+   ["delay",/delay|\blate\b|slip|push back|slow pay|behind schedule/],
    ["vendors",/supplier|vendor|subcontract|pay (our |the )?subs|bills? due/],
    ["hire",/hire|hiring|employee|annual salary|new staff/],
    ["marketing",/market(ing)?|ad budget|\bads?\b|advertis/],
@@ -36,18 +37,18 @@ export function localIntent(question:string):Interpretation{
 // No inferred dollar amount from a language model may enter a projection.
 export function questionToDecision(text:string,route:Interpretation,asOf:string,previous?:Decision):AnswerInput{
  const q=text.trim().toLowerCase();
- const bank=/\b(?:iccu|idaho central credit union)\b/.test(q);
- const lender=/\b(?:lenders?|bank draws?|loan draws?|bank payments?)\b/.test(q);
+ const lender=/\b(?:i[.\s]*c[.\s]*c[.\s]*u|credit union|idaho central|lenders?|banks?|loans?|draws?|funding)\b/.test(q);
  const prev=route.followUp?previous:undefined;
  let kind=route.kind;
  if(prev&&(kind==="clarify"||(/^(and|what about|how about|with|try|instead|make it|\$?\d)/.test(q)&&!/(employee|hire|salary|vendor|bills?|advert|marketing|overhead|profit|spend|distribut|reserve|revenue|equipment)/.test(q))))kind=prev.kind;
  if(/\b(?:tax deduction|tax liability|tax return|tax advice|depreciation|deductible|tax credit|section 179|irs)\b/.test(q))
    return {clarify:"I can test cash costs and savings. Ask your accountant to verify tax treatment before relying on any deduction."};
- if(/\b(?:delay|late|slip|push back)\b/.test(q)&&/\b(?:vendor|supplier|subcontractor|subs?|bills?|payroll|wages?)\b/.test(q)&&!bank&&!lender)
+ if(lender&&(kind==="delay"||localIntent(q).kind==="delay"||/\+\s*\d|\b(?:missing|missed|unpaid|overdue|not received|doesn.t arrive|never arrives|hasn.t arrived)\b/.test(q)))
+   return {clarify:drawReminder};
+ if(kind==="delay"&&/\b(?:vendors?|suppliers?|subcontractors?|subs?|bills?|payroll|wages?)\b/.test(q))
    return {clarify:"Vendor and payroll dates stay in place. Ask when bills are due, or use a what-if plan to test terms agreed with the vendor."};
- if((bank||lender)&&localIntent(q).kind==="delay")kind="delay";
  if(/(new|another|sign|additional).*(contract|job|project)/.test(q)&&kind!=="hire")return {clarify:"Use Run a what-if and choose Model another job. Enter the client price, direct cost, work dates and collection date. A contract amount alone does not show when you can spend the money."};
- if(kind==="clarify")return {clarify:"Which decision should I check? Try a hire, payment delay, monthly expense, reserve, or one-time purchase."};
+ if(kind==="clarify")return {clarify:"Which decision should I check? Try a hire, monthly expense, reserve, or one-time purchase."};
  if(/(?:\bpay\b|\bsend\b|\btransfer\b).*(?:right now|immediately)/.test(q))return {clarify:"I can model a payment or review deadlines. I cannot send payments."};
  const same=kind===prev?.kind?prev:undefined;
  const decision:Decision={...same,kind};
@@ -58,7 +59,7 @@ export function questionToDecision(text:string,route:Interpretation,asOf:string,
    decision.start=date;
  }else if(/\b(jan(uary)?|feb(ruary)?|march|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|next month|tomorrow)\b/.test(q)&&/start|from|on |begin|tomorrow|next month/.test(q))
    return {clarify:"Please include the exact start date as YYYY-MM-DD so I can place the expense correctly."};
- const timing=q.match(/\b(\d{1,3})[ -]?(day|week|d)s?\b/)??(bank?q.match(/\+\s*(\d{1,3})\b/):null);
+ const timing=q.match(/\b(\d{1,3})[ -]?(day|week|d)s?\b/);
  if(kind==="delay"&&(q.match(/\b\d{1,3}[ -]?(?:day|week|d)s?\b/g)?.length??0)>1)
    return {clarify:"Give one delay in days, then choose a comparison period below."};
  if(timing&&["delay","reserve"].includes(kind))decision.days=Number(timing[1])*(timing[2]==="week"?7:1);
@@ -90,12 +91,10 @@ export function questionToDecision(text:string,route:Interpretation,asOf:string,
  if(kind==="reserve"&&timing&&!dollars.length)delete decision.amount;
  if(kind==="reserve"&&dollars.length&&!timing)delete decision.days;
  if(kind==="delay"){
-   if(bank)decision.scope="iccu";
-   else if(lender)decision.scope="lender";
-   else if(/\b(?:all|every) (?:client|customer|payments?|deposits?|receipts?)\b/.test(q))delete decision.scope;
+   if("scope" in decision&&decision.scope!=="all")return {clarify:drawReminder};
    decision.nextOnly=/\b(?:next|first|single|one payment)\b/.test(q)||(!/\b(?:all|every)\b/.test(q)&&same?.nextOnly===true);
-   if(!decision.scope&&!decision.nextOnly&&!decision.amount&&!/\b(?:all|every)\b/.test(q))
-     return {clarify:"Which payment should move? Say the next client payment, all customer payments, ICCU draws or the exact amount."};
+   if(!decision.nextOnly&&!decision.amount&&!/\b(?:all|every)\b/.test(q))
+     return {clarify:"Which direct customer payment should move? Specify the next one, all of them or the exact amount."};
  }
  if(kind==="delay"&&!decision.days)return {clarify:"How many days late should I test? Include the receipt amount to narrow the selection."};
  if(["hire","marketing","overhead"].includes(decision.kind)&&!decision.amount)return {clarify:kind==="hire"?"What annual salary should I use? Include employer costs as a percentage if known.":"What monthly dollar amount should I use?"};

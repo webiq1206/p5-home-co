@@ -54,7 +54,7 @@ export function Checks({d,book,apply,f,history,preview}:{d:Snapshot;book:Book;ap
   <fieldset disabled={preview}>
   {accounts.map(a=><Compare key={a.id+":"+a.balance+":"+d.today} row={a} today={d.today} save={v=>apply({...book,verified:[...(book.verified??[]).filter(x=>x.id!==a.id),v]})}/>)}
   <details className="cp-detail" id="draw-payers"><summary>Who pays each draw?</summary><div data-guide-return=""/>
-   <p>Only choose a payer you can verify. A confirmed client payment stays on its planned date during a lender delay. Split mixed draws into separate installments before assigning a payer. Check again if the source amount changes.</p>
+   <p>Only choose a payer you can verify. Split mixed draws into separate installments before assigning a payer. Check again if the source amount changes.</p>
    {draws.map(m=><div key={m.id} className="cp-line"><span>{m.date} · {money(m.amount)}<small>{f.jobs.find(j=>j.id===m.job)?.name} · {m.label}</small></span>
    <select aria-label={"Payer for "+m.label+" on "+m.date} value={payerFor(m,book.funds)?.payer??""} onChange={e=>change(m,e.target.value)}>
       <option value="">Check source</option><option>ICCU</option><option>Client</option><option value="Other">Other lender</option>

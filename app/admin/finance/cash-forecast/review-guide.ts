@@ -3,7 +3,7 @@ import {needsOwner} from "./review-groups.ts";
 import {money,type Snapshot,type Book} from "./model.ts";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import type {DecisionReport} from "./cfo.ts";
-import type {Guide} from "../../guided-tasks.ts";
+import {drawReminder,type Guide} from "../../guided-tasks.ts";
 const date=(day:string)=>new Date(day+"T12:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
 const stamp=(at:string)=>new Date(at).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT";
 
@@ -25,9 +25,7 @@ export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:Decis
  const questions=reviews?.rows.filter(needsOwner).length??0;
  const finance=(reviews?.rows.filter(x=>x.flag).length??0)-questions;
  const coverage=d.budgetCoverage,proof=reviews?.corrections;
- const risk=r.late.firstBank;
- const timing=d.selectedDelay||30;
- const hasDelay=r.delay.changed.length>0;
+ const risk=r.expected.firstBank;
  const current=coverage?.current&&!stale;
  return {title:"Money review",steps:[
   {title:"Are the books up to date?",attention:stale||preview,
@@ -58,12 +56,12 @@ export function reviewGuide(d:Snapshot,book:Book,reviews:ReviewData|null,r:Decis
     status:!coverage?"Budget check unavailable.":!current?d.evidence?.pending?"QuickBooks still has an open change. See step 1.":"Refresh before relying on budgets.":!coverage.total?"No jobs checked.":coverage.matched+" matched · "+coverage.caps+" cost plus · "+coverage.review+" to check",
     help:"Check the signed price, original cost and cost code on each line. A cost-plus limit is the most we can bill, not a promised deposit.",
     href:"#job-coverage",action:"Check jobs one by one"},
-  {title:"What if ICCU pays late?",attention:true,
-    status:!hasDelay?"No payments moved in this test. Check the payer.":stale?"Refresh before relying on this test.":risk?timing+" days late · "+money(-risk.bankLow)+" short before deposits on "+date(risk.date)+".":"No negative bank day in the next year in this test.",
-    help:!hasDelay?"Check which draws ICCU pays. The test needs a dated lender payment.":risk&&!stale?"Aim to have funds cleared by "+date(workingBack(risk.date,1))+". Confirm the work qualifies before requesting a draw. Savings and job money need separate protection.":"Compare the monthly plan and the delay test. Check the reserve and job funds even when the bank stays positive.",
-    href:hasDelay?"#cfo-compare":"#draw-payers",action:hasDelay?"Compare cash by month":"Check who pays each draw"},
+  {title:"Where does the money go?",attention:true,
+    status:stale?"Refresh QuickBooks before using the forecast.":risk?"We could be "+money(-risk.bankLow)+" short before deposits on "+date(risk.date)+".":"No bank shortfall appears in the next year. Check job funds and savings separately.",
+    help:(risk&&!stale?"Aim to have funds cleared by "+date(workingBack(risk.date,1))+". ":"")+drawReminder,
+    href:"#cfo-months",action:"See monthly cash"},
   {title:"What can we spend?",attention:preview||stale||r.issues.length>0||r.safe<=0,
-    status:preview||stale?"Check the saved, current plan first.":r.issues.length?"Extra spending is on hold.":money(r.safe)+" estimated room after both tests.",
+    status:preview||stale?"Check the saved, current plan first.":r.issues.length?"Extra spending is on hold.":money(r.safe)+" left after planned costs and savings.",
     help:r.issues[0]||"Review job funds, taxes, bills and the reserve before committing. A forecast is an estimate.",
     href:"#cfo-method",action:"See how P5 calculated it"}
  ]};

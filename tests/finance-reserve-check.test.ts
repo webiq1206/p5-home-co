@@ -139,15 +139,23 @@ test("closing balances include remaining advances and apply same-day credits onl
     assert.equal(r.monthly[2].available,5000);
 });
 
-import {lenderDelay} from "../app/admin/finance/cash-forecast/cash-bridge.ts";
-test("a split lender payment protects its original cost group and a late deposit cannot pay same-day bills",()=>{
+test("a split lender payment protects the original cost group on the chosen schedule",()=>{
  const split={...move(1,5000,1),simulation:true,splitOf:"draw",splitDate:day(today,4)};
  const f=forecast([bank],[split,move(3,-7500),move(5,-5000,1),move(31,-1000)]);
  const r=reserveCheck(f);
  assert.equal(r.low.available,1500);
- assert.equal(lenderDelay(f)?.lowest,-3500);
- assert.equal(lenderDelay(f)?.first,day(today,5));
- assert.equal(lenderDelay(f)?.date,day(today,31));
- assert.equal(lenderDelay(f)?.amount,5000);
- assert.equal(lenderDelay(forecast([project],[move(1,5000)])),null);
+ assert.equal(r.firstNegative,undefined);
+ assert.equal(r.firstUncovered,undefined);
+ assert.equal(r.daily.find(t=>t.date===day(today,3))?.held,5000);
+ assert.equal(r.daily.find(t=>t.date===day(today,5))?.held,0);
+ assert.equal(f.days[1].incoming,5000);
+ assert.equal(f.days[31].cash,1500);
+});
+
+test("an actual schedule with the draw and bill on the same day protects cash before deposits",()=>{
+ const f=forecast([bank],[move(3,-7500),move(5,-5000,1),move(5,5000,1)]);
+ const r=reserveCheck(f);
+ assert.equal(r.firstNegative,day(today,5));
+ assert.equal(r.low.available,-2500);
+ assert.equal(f.days[5].cash,2500);
 });

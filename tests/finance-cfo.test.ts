@@ -43,15 +43,33 @@ test("tax is estimated from operating earnings, separately held across years and
  assert.equal(r.expected.end.tax,6700);
  assert.equal(r.expected.end.left,212300);
 });
-test("delayed lender cash cannot cover a trade bill before receipt, holds do not move the bank",()=>{
+test("the CFO, cash and owner capacity all use one scheduled ledger",()=>{
  const lender={...move("Lender draw",300000),label:"ICCU"};
  const test=read({held:5000,moves:[lender,move("Contractor",-210000,5)]});
  assert.equal(test.expected.firstBank,undefined);
- assert.equal(test.late.firstBank?.date,day(start,5));
- assert.equal(test.late.least.low,-15000);
- assert.equal(test.expected.yearEnd.bank,test.late.yearEnd.bank);
  assert.equal(test.expected.yearEnd.left,285000);
- assert.equal(test.late.monthly.reduce((a,v)=>a+v.inflow-v.outflow,0),90000);
+ assert.equal(test.expected.monthly.reduce((a,v)=>a+v.inflow-v.outflow,0),90000);
+ assert.equal(test.risk,test.expected.throughQuarter);
+ assert.equal(test.drawChecks[0].date,start);
+ assert.ok(!("late" in test)&&!("delay" in test));
+ assert.ok(!test.issues.some(t=>/delay|later than|ICCU/i.test(t)));
+});
+test("unconfirmed stage funding stays visible without manufacturing cash, moving costs or declaring work paid",()=>{
+ const bank={...job,progressBasis:"bank" as const,contract:900000,collected:0,unbilled:900000};
+ const stage={...move("Client payment",300000,4),job:bank.id,source:"Progress plan",label:"Framing",
+  progress:{phase:"lender",ref:"B!1",condition:"Inspection",gross:300000,direct:0,credit:0}};
+ const past={...stage,id:"past",date:day(start,-1)};
+ const pending={...stage,id:"undated",date:""};
+ const bill={...move("Bill",-210000,2),source:"QuickBooks",estimated:false,job:bank.id};
+ const r=read({jobs:[bank],moves:[stage,past,pending,bill]});
+ assert.deepEqual(r.drawChecks.map(v=>[v.id,v.date,v.overdue]),[
+   ["past",past.date,true],["undated","",false],[stage.id,stage.date,false]]);
+ assert.equal(r.drawChecks[0].condition,"Inspection");
+ assert.equal(r.expected.firstBank?.date,bill.date);
+ assert.equal(r.expected.daily[2].bank,-10000);
+ assert.equal(r.expected.daily[4].bank,290000);
+ assert.equal(r.expected.yearEnd.bank,290000);
+ assert.ok(!r.drawChecks.some(m=>m.id===bill.id));
 });
 test("keep funded planning and committed work, switch both sides of optional construction",()=>{
  const client={...move("Client payment",40000),job:8,source:"Progress plan",progress:{phase:"garage",gross:42000,condition:"Pending",direct:0,credit:2000,ref:"stage"},optionalScope:true};
@@ -106,7 +124,6 @@ test("a confirmed tax link pays from the original provision once without reducin
  assert.equal(r.expected.daily[5].goal,15000);
  assert.equal(r.expected.daily[4].ownRoom,r.expected.daily[5].ownRoom);
  assert.equal(r.expected.daily[5].bank,196000);
- assert.equal(r.late.daily[5].tax,8000);
  assert.equal(r.earnings.net,0);
  for(const mismatch of [{amount:3900},{date:start},{label:"Another tax"},{hold:11000},{proof:""}]){
   const changed=plan(snap,{...b,taxLinks:[{...link,...mismatch}]},"Expected");
@@ -147,12 +164,11 @@ test("a second customer's advance cannot consume the first customer's hold in an
  assert.equal(f.free,snap.bank-19000);
  assert.equal(f.days[0].cash,snap.bank);
  const result=decisions(snap,f,book,"Expected",undefined,false);
- for(const v of [result.expected,result.late]){
-  assert.equal(v.daily[0].jobMoney,19000);
-  assert.equal(v.daily[3].jobMoney,18000);
-  assert.equal(v.daily[3].low,snap.bank-19000);
-  assert.equal(v.check.daily[0].held,19000);
- }
+ const v=result.expected;
+ assert.equal(v.daily[0].jobMoney,19000);
+ assert.equal(v.daily[3].jobMoney,18000);
+ assert.equal(v.daily[3].low,snap.bank-19000);
+ assert.equal(v.check.daily[0].held,19000);
  // Same-job overlap is covered once. A larger company liability remains
  // protected. Disabling either job never releases an opening balance.
  const same=plan({...snap,jobs:[{...b,held:14000}]},book,"Expected");
