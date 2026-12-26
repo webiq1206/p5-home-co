@@ -38,7 +38,7 @@ export function ScenarioView({snapshot,f,baseline,parts,cases,change,stale}:{
     <b>Today · {now<0?money(-now)+" more needed to protect all commitments":money(now)+" left after current commitments"}</b>
     <small>{now<0?"Hold off on extra spending. ":""}This protects all customer funds, taxes and savings already set aside. More bills may come later. Future savings are a goal.</small>
     <details className="sv-today"><summary>Check today’s numbers</summary>
-     <p>Start with {money(snapshot.bank)} in the books. Set aside {money(snapshot.held)} for customers, {money(snapshot.cards)} for cards, {money(snapshot.ap+snapshot.taxDue)} for bills and taxes due, and {money(baseline.plannedHolds)} for other commitments in the next 30 days.</p>
+     <p>Start with {money(snapshot.bank)} in the books. Set aside {money(baseline.customerFunds.opening)} for customers, {money(snapshot.cards)} for cards, {money(snapshot.ap+snapshot.taxDue)} for bills and taxes due, and {money(baseline.plannedHolds)} for other commitments in the next 30 days.</p>
      <p>Keep {money(funded)} in protected savings and {money(snapshot.tax)} for estimated taxes. That leaves {money(now)} in the operating plan. Switching scenarios does not change today’s check.</p>
     </details>
    </div>

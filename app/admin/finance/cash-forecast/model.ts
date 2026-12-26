@@ -880,7 +880,8 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     const sign = breach ? day(breach, -r.start - r.collection) : "";
     const lead = sign ? day(sign, -r.sales) : "";
     const plannedHolds = Math.abs(sum(events.filter(m => !releases.has(m.id) && m.amount < 0 && (!m.estimated||m.source==="Pay review") && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
-    const free = d.bank - d.held - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
+    const customerFunds=customerProtection(jobs,selected,start,d.held);
+    const free = d.bank - customerFunds.opening - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
     const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);
@@ -916,12 +917,34 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario) {
     if(r.stretch!=null&&r.stretch<=reserve)errors.push("The stretch savings goal must exceed the first goal. Check Plans.");
     const recentStaffCosts=d.actualMonths?.some(m=>m.month>=month(start,-2).slice(0,7)&&m.month<=firstMonth&&
         m.lines.some(l=>(l.kind==="Payroll"||l.kind==="Benefits")&&l.amount>0));
-    return { selectedDelay:d.selectedDelay,start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
+    return { customerFunds, selectedDelay:d.selectedDelay,start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
         safe: !d.connected || !d.fresh || d.integrityChecks?.length || d.warnings.length || issues.length ||
             errors.length || incompleteReceipts || conditionalReceipts ? 0 : Math.max(0, Math.min(free, roomForGoal)),
         runway: zero ? monthsUntil(start, zero) : null };
 }
+// Compare protections by job before checking the company total. A balance
+// already set aside for one project cannot satisfy a different job's hold.
+// Disabled jobs keep every opening dollar but cannot release it in a preview.
+export function customerProtection(jobs:Job[],selected:Set<number>,start:string,company:number){
+    const jobHolds=jobs.map(j=>{
+        const ledger=j.plannedReserve;
+        const opening=ledger?ledger.entries.filter(t=>t.date<start).reduce((v,t)=>v+t.amount,ledger.start):0;
+        const advance=Math.max(0,opening,j.advanceBalance??0);
+        const amount=Math.max(advance,j.held);
+        const scheduled=!!ledger&&!!(ledger.start||ledger.entries.length);
+        // Keep this in step with advance() in reserve-check. If a customer
+        // has no schedule, a fixed hold may already be carried by that loop.
+        const applied=scheduled?advance:(!ledger||j.progressBasis==="advance")?amount:0;
+        const mapped=selected.has(j.id)?applied:0;
+        return {id:j.id,name:j.name,held:j.held,collected:j.collected,earned:j.earned,
+            amount,advance,mapped,unmapped:amount-mapped,scheduled:scheduled&&selected.has(j.id)};
+    }).filter(j=>j.amount>0);
+    const subtotal=jobHolds.reduce((v,j)=>v+j.amount,0),mapped=jobHolds.reduce((v,j)=>v+j.mapped,0);
+    const opening=Math.max(company,subtotal),unmatched=opening-mapped;
+    return {opening,subtotal,jobHolds,mapped,unmatched,unassigned:opening-subtotal};
+}
+
 export type Day = {
     taxUsed?:number;
     goal?:number;
