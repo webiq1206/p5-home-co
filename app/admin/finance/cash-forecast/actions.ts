@@ -7,13 +7,20 @@ import type { Book } from "./model.ts";
 import {missingReports} from "./sync-coverage.ts";
 export async function savePlan(request: {
     version: string;
+    sourceRevision?: string;
     book: Book;
 }) {
     const user = await getSessionUser();
     if (!user || !authorized(user))
         return { ok: false, error: "Sign in with Finance access to save." } as const;
     try {
-        return await commitPlan(user.id, request.version, request.book);
+        const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
+        if(!request.sourceRevision || request.sourceRevision!==(await financeSyncEvidence()).revision)
+            return {ok:false,error:"QuickBooks or the plan changed. Keep your draft and review the updated numbers before saving."} as const;
+        const result=await commitPlan(user.id, request.version, request.book);
+        if(!result.ok)return result;
+        const sourceRevision=await financeSyncEvidence().then(s=>s.revision).catch(()=>undefined);
+        return {...result,sourceRevision} as const;
     }
     catch {
         return { ok: false, error: "Could not save the plan. Your changes are still here. Try again." } as const;

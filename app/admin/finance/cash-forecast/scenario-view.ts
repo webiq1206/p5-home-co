@@ -8,7 +8,8 @@ export function firstView(cases:Scenario[]) {
  return best.length===1?best[0].id:"base";
 }
 export function canCombine(s:Scenario) {
- return !!s.changes.length&&s.entries.every(e=>e.repeat==="Once")&&!s.cancel.length&&!s.include?.length&&
+ return !s.allocations?.length&&!s.paySplits?.length&&!s.expenses?.length&&!s.drawDates?.length&&!s.reservePlan&&
+  !!s.changes.length&&s.entries.every(e=>e.repeat==="Once")&&!s.cancel.length&&!s.include?.length&&
   !s.dates?.length&&!s.trialJobs?.length&&!s.overrun&&!s.excludeKinds?.length;
 }
 export function combinedView(parts:Scenario[]):Scenario|undefined {

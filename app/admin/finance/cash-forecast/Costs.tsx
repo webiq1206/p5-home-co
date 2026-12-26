@@ -30,7 +30,7 @@ export function Costs({d,f,items,add,possible,review,override,scenario,budget,up
   <section className="cp-panel cp-expenses">
    <div className="cp-line"><h2 ref={heading} tabIndex={-1}>Money going out</h2><select aria-label="Cost period" value={range} onChange={e=>set(e.target.value)}>
     <option value="30">Next 30 days</option><option value="month">Rest of month</option><option value="90">Next 90 days</option>
-    <option value="year">Next 12 months</option><option value="all">All 24 months</option></select></div>
+    <option value="year">Next 12 months</option><option value="all">All 36 months</option></select></div>
    <small>Through {new Date(through+"T12:00Z").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric",timeZone:"UTC"})}</small>
    <strong className="cp-total">{money(total)}</strong>
    <Part name="Company expenses" amount={-sum(company)} total={total}/><Part name="Job costs" amount={-sum(jobs)} total={total}/>

@@ -1,0 +1,50 @@
+.jp {
+  display:grid; gap:16px; min-width:0; padding:24px; color:#20231f;
+  background:#fbfaf6; border:1px solid rgba(32,35,31,.15); border-radius:4px;
+  overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+.jp * { min-width:0; box-sizing:border-box }
+.jp :is(h3,h4,p,dt,dd,dl) { margin:0 }
+.jp h3 { font-family:var(--font-display,serif); font-size:clamp(24px,3vw,32px); line-height:1.15; font-weight:600 }
+.jp h4 { font-size:18px; line-height:1.3 }
+.jp label { display:grid; gap:8px; font-size:15px; font-weight:600; align-content:start }
+.jp :is(input:not([type="checkbox"]),select) {
+  display:block; width:100%; background:#fff; color:#20231f; border:1px solid #80776c;
+  border-radius:4px; padding:8px 12px; min-height:48px; font:inherit; font-weight:400; font-size:16px
+}
+.jp label.jp-check { display:flex; align-items:center; min-height:44px }
+.jp .jp-check input { width:20px; height:20px; flex-shrink:0; accent-color:#233029 }
+.jp button,.jp a { min-height:44px; font:inherit; font-size:16px; font-weight:600; cursor:pointer; border-radius:4px; padding:8px 16px; line-height:1.3; white-space:normal }
+.jp button { background:#fbfaf6; border:1px solid #80776c; color:#233029 }
+.jp a { align-items:center; display:inline-flex; color:#705a45; text-decoration:underline; padding:8px 0 }
+.jp button.jp-submit { background:#233029; border-color:#233029; color:#fbfaf6 }
+.jp button:disabled { opacity:.6; cursor:not-allowed }
+.jp button:not(:disabled):hover { box-shadow:inset 0 0 0 2px #a58c72 }
+.jp :is(button,input,select,summary,a):focus-visible { outline:3px solid #705a45; outline-offset:3px }
+.jp small { display:block; font-size:14px; line-height:1.5; color:#343934; font-weight:400 }
+.jp :is(.jp-warning,[role="alert"]) { color:#8a3b2f; font-weight:600 }
+.jp [role="status"] { color:#2f5d45; font-weight:600 }
+.jp details { border-top:1px solid rgba(32,35,31,.15); padding:0 }
+.jp summary { padding:12px 0; min-height:48px; font-weight:600; cursor:pointer; line-height:1.5 }
+.jp summary .jp-line { display:inline-flex; width:calc(100% - 24px); vertical-align:middle }
+.jp details[open]>:not(summary) { margin-bottom:12px }
+.jp .jp-buttons,.jp .jp-line { display:flex; gap:12px; flex-wrap:wrap; align-items:center }
+.jp .jp-buttons { justify-content:flex-end }
+.jp .jp-line { justify-content:space-between }
+.jp .jp-edit,.jp .jp-group { display:grid; gap:12px }
+.jp .jp-edit { background:#f1ede4; padding:16px; border-radius:4px }
+.jp .jp-grid,.jp .jp-fields { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(100%,192px),1fr)) }
+.jp .jp-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,148px),1fr)) }
+.jp .jp-stat { align-self:start; display:grid; gap:4px }
+.jp dt { color:#343934; font-size:14px }
+.jp dd { font-size:17px; font-weight:700; line-height:1.3 }
+@media(max-width:639px){
+ .jp { padding:16px; gap:12px }
+ .jp .jp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+ .jp .jp-edit { padding:12px }
+ .jp .jp-buttons button { flex:auto }
+}
+@media(max-width:359px){
+ .jp { padding:12px }
+ .jp .jp-grid { grid-template-columns:1fr }
+}

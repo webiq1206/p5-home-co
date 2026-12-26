@@ -27,6 +27,8 @@ export async function monitorForecast(){
   const [raw,saved,detail]=await Promise.all([readSources(),readPlan(),readFinancialDetails()]);
   const d=committedView(raw);
   if(!d.connected||!d.sync||!d.accounts.length)throw Error("Missing bank snapshot");
+  const {captureLastMonth}=await import("../../admin/finance/cash-forecast/period-store.ts");
+  await captureLastMonth(d);
   const advice=analyzeDecision(d,saved.book,undefined,{kind:"priorities"});
   const near=advice.horizons.find(r=>r.mode==="Expected"&&r.label==="90 days")!;
   const expected=plan(d,saved.book,"Expected");

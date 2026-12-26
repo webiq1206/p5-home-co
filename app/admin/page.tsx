@@ -457,7 +457,7 @@ function FinancePanels({ pulse }: { pulse: FinancePulse }) {
       <Panel
         title="Finance attention queue"
         hint="Open exceptions waiting on a decision."
-        href="/admin/finance"
+        href="/admin/finance/alerts"
         linkLabel="Attention"
       >
         {pulse.attention.total === 0 ? (
@@ -506,7 +506,7 @@ function OwnerToday({p,leads,asOf}:{p:FinancePulse;leads:LeadPulse|null;asOf:num
     <h2>Bank cash <InfoTip term="bank cash">This is the book balance before bills, job money and savings. Check the bank for cleared funds before spending.</InfoTip></h2>
     <b>{p.cash.hasData?money(p.cash.total):"Unavailable"}</b>
     <small>{stale?"Check sync before planning":p.cash.asOf?"Before holds · "+new Date(p.cash.asOf).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"Before holds"}</small>
-    <div><Link prefetch={false} href="/admin/finance/cash-forecast">Financial dashboard</Link>
+    <div><Link prefetch={false} href="/admin/finance/cash-forecast">Money Map</Link>
     <a href="/admin/finance/cash-forecast#what-if">What-if</a></div>
    </section>
  </div>
@@ -571,7 +571,7 @@ export default async function AdminDashboard() {
 
         {financeOk&&<OwnerToday p={financeOk} leads={leadsOk} asOf={now.getTime()}/>}
         {finance&&<section className="app-card" data-keep>
-          <div className="app-row"><h2>Money for the next 90 days</h2><Link prefetch={false} href="/admin/finance/cash-forecast#book-review">{inbox?"Inbox · "+inbox.questions+" quick questions · "+inbox.finance+" for Finance":"Check inbox"}</Link><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask the financial advisor</Link></div>
+          <div className="app-row"><h2>Money for the next 90 days</h2><Link prefetch={false} href="/admin/finance/cash-forecast#book-review">{inbox?"Inbox · "+inbox.questions+" quick questions · "+inbox.finance+" for Finance":"Check inbox"}</Link><Link prefetch={false} href="/admin/finance/cash-forecast#advisor">Ask CFO</Link></div>
           {watch&&!watch.stale?<><p>{watch.provisional?"Some numbers need checking. ":""}
             {watch.low<0
               ?<>We could be short by <strong>{amountText(-watch.low)}</strong> on {forecastDay(watch.date)} if bills clear before deposits.</>
@@ -704,7 +704,7 @@ export default async function AdminDashboard() {
                 label="Finance items needing a decision"
                 tone={financeOk.attention.critical > 0 ? "alarm" : undefined}
                 note={`${financeOk.attention.total} open in total`}
-                href="/admin/finance"
+                href="/admin/finance/alerts"
               />
               <Tile
                 value={String(financeOk.projects.active)}

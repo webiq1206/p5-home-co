@@ -17,7 +17,7 @@ export function DecisionBoard({minimum=0,combined=false,d,f,report:r,go,name,ite
  const view=expected;
  const low=view.least,first=view.first;
  const [lead,setLead]=useState(5);
- const steps=fundingSteps(view.daily.filter(p=>p.date<=r.through),minimum,lead);
+ const steps=fundingSteps(view.daily,minimum,lead);
  const tight=steps[0];
  const largest=steps.at(-1);
  const bankRisk=view.firstBank;
@@ -122,9 +122,9 @@ export function DecisionBoard({minimum=0,combined=false,d,f,report:r,go,name,ite
    <details id="cfo-pay"><summary>What can we pay ourselves?</summary>
     <p>Both owners combined. The limit tests 91 days starting on each payday, including other scheduled pay, job costs, taxes, financing and savings. It estimates how much of this planned amount fits. Earned pay must still be paid.</p>
     {blocked&&<p className="cp-bad">No new pay recommendation until the checks clear. {r.issues[0]} <a href="#cfo-method">See all checks</a>.</p>}
-    {r.paydays.map(p=><div className="cp-line" key={p.date}><span>{stamp(p.date)} · {money(p.pay)} planned<small>{p.tight.ownRoom<0?money(-p.tight.ownRoom)+" below goal on "+stamp(p.tight.date):"Covers the modeled savings goal"}</small></span><b>{p.capacity===null?"Review":money(p.capacity)+" fits"}</b></div>)}
+    {r.paydays.map(p=><div className="cp-line" key={p.date}><span>{stamp(p.date)} · {money(p.pay)} planned<small>{p.room<0?money(-p.room)+" below the protected balance on "+stamp(p.tight.date):"Covers the modeled savings goal"}</small></span><b>{p.capacity===null?"Review":money(p.capacity)+" fits"}</b></div>)}
     {f.operatingBudget?.annual?<details><summary>Owner targets and payments in QuickBooks</summary>
-     {[...new Set([d.today.slice(0,4),f.operatingBudget.payday.slice(0,4)])].filter(year=>year>=f.operatingBudget!.payday.slice(0,4)).map(year=>{
+     {[...new Set(f.payLedger.map(row=>row.date.slice(0,4)))].filter(year=>year>=f.operatingBudget!.payday.slice(0,4)).map(year=>{
        const rows=f.payLedger.filter(row=>row.date.startsWith(year));
        const total=f.operatingBudget!.annual;
        return <div key={year}><b>{year} · {rows.length} dates in this forecast</b>
