@@ -12,6 +12,7 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
   const [end,until]=useState(start);
   const row=due.find(v=>v.date===start)??due[0];
   const [err,error]=useState("");
+  const [viewMode,show]=useState("Transfers");
   const [year,choose]=useState(start.slice(0,4));
   const next=due.find(v=>v.date>end&&(v.toOperating||v.toTax));
   const caught=due.find(v=>v.date>end&&!v.taxGap&&!v.opGap);
@@ -25,7 +26,9 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
   };
   const at=(date:string)=>{select(date);until(date);choose(date.slice(0,4));error("")};
   return <section className="mp-reserves">
-    <details><summary>How transfers work</summary><p>Test transfers after bills with {p.lookAhead} days of coverage. Cash between P5 accounts stays in the bank. Pausing a transfer never changes tax due.</p></details>
+    <div className="mp-options-row">{["Transfers","Settings","Schedule"].map(v=><button key={v} aria-pressed={viewMode===v} onClick={()=>{show(v);error("")}}>{v}</button>)}</div>
+    {err&&<p role="alert">{err}</p>}
+    <div hidden={viewMode!=="Settings"}>
     <form key={JSON.stringify(p)} onSubmit={e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);
@@ -40,6 +43,8 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
       <button>Preview settings</button>
     </div></form>
     <p>Operating target {money(book.rules.reserve??days.at(-1)!.operatingTarget)}. The tax target uses the Finance provision. Review the targets in Plan settings.</p>
+    </div>
+    <div hidden={viewMode!=="Transfers"}>
     <form key={start+JSON.stringify(row.cap)} onSubmit={e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);
@@ -55,22 +60,25 @@ export default function ReservePlanner({view,book,scenario,apply,update}:Props){
       }
       change({...p,caps});
     }}>
-    <h3>Limit or pause transfers</h3>
+    <small>Blank for Auto. Use 0 to pause.</small>
     <div className="mp-fields">
       <label>From<select value={start} onChange={e=>at(e.target.value)}>{due.map(v=><option key={v.date}>{v.date}</option>)}</select></label>
       <label>Through<select value={end} onChange={e=>until(e.target.value)}>{due.filter(v=>v.date>=start).map(v=><option key={v.date}>{v.date}</option>)}</select></label>
       <label>Tax cap ($)<input name="tax" placeholder="Auto" defaultValue={dollars(row.cap.tax)} inputMode="decimal"/></label>
       <label>Operating cap ($)<input name="operating" placeholder="Auto" defaultValue={dollars(row.cap.operating)} inputMode="decimal"/></label>
     </div>
-    <div className="cp-actions"><button className="cp-primary">Preview transfers</button><small>Blank for Auto. Enter 0 to pause. Caps apply to each date.</small></div>
+    <div className="cp-actions"><button className="cp-primary">Preview transfers</button></div>
     </form>
-    {err&&<p role="alert">{err}</p>}
+    </div>
     <p aria-live="polite">After {end}, {next?"the next projected transfer is "+money(next.toTax+next.toOperating)+" on "+next.date+".":"there is no room for a further transfer under these rules."} {caught?"Both targets are covered on "+caught.date+".":"Both targets are not fully covered together in the remaining plan."}</p>
+    <details><summary>How transfers work</summary><p>Test transfers after bills with {p.lookAhead} days of coverage. Cash between P5 accounts stays in the bank. Pausing a transfer never changes tax due.</p></details>
+    {viewMode==="Schedule"&&<>
     <div className="cp-actions">{view.years.map(y=><button key={y.start} aria-pressed={year===y.start.slice(0,4)} onClick={()=>choose(y.start.slice(0,4))}>{y.start.slice(0,4)}</button>)}</div>
-    {due.filter(v=>v.date.startsWith(year)).map(v=><button key={v.date} className="mp-limit" onClick={()=>at(v.date)}>
+    {due.filter(v=>v.date.startsWith(year)).map(v=><button key={v.date} className="mp-limit" onClick={()=>{at(v.date);show("Transfers");document.getElementById("reserves")?.scrollIntoView({block:"start"})}}>
       <b>{v.date}</b><span>Tax {money(v.toTax)}<small>Still needed {money(v.taxGap)}</small></span>
       <span>Operating {money(v.toOperating)}<small>Still needed {money(v.opGap)}</small></span>
       <span>{!v.covered?"Check coverage":v.short?"Below minimum":v.cap.tax===0&&v.cap.operating===0?"Paused":v.cap.tax!==undefined||v.cap.operating!==undefined?"Limited":"Auto"}</span>
     </button>)}
+    </>}
   </section>;
 }

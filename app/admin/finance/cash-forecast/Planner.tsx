@@ -138,19 +138,13 @@ function QuickWhatIf({data,done,back,trial,change}:{change:(id:string)=>void;tri
     done({id:uid(),kind,job,label:label.trim()||kind,date:when,repeat,amount:cents(amount)*(["Client payment","Other income"].includes(kind)?1:-1),estimated:false,included:false,end:repeat==="Once"?"":end});
    }}>
    <h2 id="cash-test-title" tabIndex={-1}>{extra?"Timing and job":"What-if forecast"}</h2>
-   {!extra&&<small>QuickBooks stays unchanged. Client payments change cash. Other income also changes operating income. <button type="button" onClick={trial}>Model another job</button></small>}
-   {!extra&&<div className="cp-actions">
-    <button type="button" onClick={()=>change("timing")}>Move a payment</button>
-    <button type="button" onClick={()=>change("jobs")}>Edit a job</button>
-    <button type="button" onClick={()=>change("expenses")}>Change a bill</button>
-    <button type="button" onClick={()=>change("reserves")}>Adjust savings</button>
-   </div>}
+   {!extra&&<small>Preview only. QuickBooks stays unchanged.</small>}
    <div className="cp-quick">
     {!extra?<>
     <label>What changes?<select value={kind} onChange={e=>{select(e.target.value);setRepeat(defaultRepeat(e.target.value))}}>
      <option value="Contractor">Contractor</option><option value="Client payment">Client payment</option><option value="Subscription">Subscription</option>{["Other income","Accounting","Content","Vehicle","Facilities","Licenses","Advertising","Payroll","Payroll tax","Benefits","Owner pay","Materials","Equipment","Job labor","Permits","Freight","Insurance","Debt service","Other expense"].map(k=><option key={k} value={k}>{costName(k)}</option>)}
     </select></label>
-    <label>Amount ($)<input required inputMode="decimal" value={amount} placeholder="0.00" onChange={e=>setAmount(e.target.value.replace(/[$,]/g,""))}/></label>
+    <label>Amount ($)<input required inputMode="decimal" value={amount} placeholder="0.00" aria-invalid={!!amount&&!ok} aria-describedby={!ok&&amount?"mp-amount-error":undefined} onChange={e=>setAmount(e.target.value.replace(/[$,]/g,""))}/></label>
     </>:<>
     <label>First date<input type="date" min={data.today} max={periodEnd(data.today)} value={when} onChange={e=>setWhen(e.target.value)}/></label>
     <label>Repeat<select value={repeat} onChange={e=>setRepeat(e.target.value as Entry["repeat"])}>{cadences.map(c=><option key={c}>{c}</option>)}</select></label>
@@ -160,10 +154,19 @@ function QuickWhatIf({data,done,back,trial,change}:{change:(id:string)=>void;tri
     <label>Job<select value={job} onChange={e=>setJob(Number(e.target.value))}><option value={0}>Company</option>{data.jobs.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
    </>}
    </div>
+   {!extra&&amount&&!ok&&<small role="alert" id="mp-amount-error">Enter $0.01 to $1 billion. Use up to two decimals.</small>}
    <button type="button" className="cp-timing" onClick={()=>setExtra(!extra)}>{extra?"Back to amount":(when===data.today?"Today":date(when))+" · "+repeat+" · Edit timing or job"}</button>
-   {amount&&!ok&&<p role="alert">Enter a positive amount up to $1 billion with at most two decimal places.</p>}
    {!dates&&<p role="alert">Choose a day within the next 36 months.</p>}
    {extra&&!ok&&<small>Go back to enter the amount.</small>}<div className="cp-actions"><button className="cp-primary" disabled={!ok||!dates} type="submit">Preview impact</button><button type="button" onClick={back}>Cancel</button></div>
+   {!extra&&<h3>Change an existing plan</h3>}
+   {!extra&&<div className="cp-actions">
+    <button type="button" onClick={()=>change("timing")}>Move a payment</button>
+    <button type="button" onClick={()=>change("jobs")}>Edit a job</button>
+    <button type="button" onClick={()=>change("expenses")}>Change a bill</button>
+    <button type="button" onClick={()=>change("reserves")}>Adjust savings</button>
+    <button type="button" onClick={trial}>Model another job</button>
+   </div>}
+   {!extra&&<small>Client payments change cash. Other income also changes operating income.</small>}
  </form>
 }
 
@@ -455,7 +458,11 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       const el=(id==="private-plans"||id==="map-history"?root?.querySelector<HTMLElement>("details"):null)??root;
       if(!el)return;
       for(let node:HTMLElement|null=el;node;node=node.parentElement)if(node instanceof HTMLDetailsElement)node.open=true;
-      (el.querySelector("summary")??el).focus({preventScroll:true});el.scrollIntoView({block:"start"});
+      (el.querySelector("summary")??el).focus({preventScroll:true});
+      const bar=document.querySelector(".admin-bar")?.getBoundingClientRect();
+      // Several nested admin layouts provide scroll padding. Offset once
+      // against the visible bar so the active form fits on short screens.
+      window.scrollBy({top:el.getBoundingClientRect().top-Math.max(0,bar?.bottom??0)-8,behavior:"instant"});
     });
  };
  const launch=(trial:Scenario)=>{

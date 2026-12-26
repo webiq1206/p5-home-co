@@ -143,14 +143,14 @@
 }
 .cp .mp-tools details>summary:after,.cp .mp details>summary:after,.cp .mp-expert>summary:after {transform:none;border:none;width:auto;height:auto;margin:0;position:static;line-height:1}
 @media(max-width:639px){
- .cp .mp .mp-head{row-gap:2px}
+ .cp .mp .mp-head{row-gap:4px}
  .cp .mp-head select{margin:0}
  .cp .mp-source{padding:4px 0}
- .cp .mp-snapshot>.mp-stat{padding:5px 4px}
- .cp .mp-totals{padding-block:2px}
- .cp .mp-callout{padding:12px 14px}
- .cp .mp-posted summary{padding:6px 0}
- .cp .mp .mp-callout p{margin:3px 0}
+ .cp .mp-snapshot>.mp-stat{padding:4px}
+ .cp .mp-totals{padding-block:0}
+ .cp .mp-callout{padding:12px 16px}
+ .cp .mp-posted summary{padding:8px 0}
+ .cp .mp .mp-callout p{margin:4px 0}
 }
 @media(min-width:1024px){
  .cp .mp-table table button{display:block}
@@ -162,17 +162,17 @@
  .cp .mp-head>h1,.cp .mp-head>select{grid-row:1}
  .cp .mp-head>h1{font-size:1.75rem;line-height:44px;align-self:flex-start;max-width:54%}
  .cp .mp-head>select{align-self:flex-end;margin-top:-44px;max-width:46%}
- .cp .mp .mp-head>.mp-switch{order:3;margin-top:6px}
+ .cp .mp .mp-head>.mp-switch{order:3;margin-top:8px}
  .cp .mp>.mp-posted,.cp .mp .mp-source{order:2}
  .cp .mp>.mp-callout{order:1;padding:8px 12px;gap:4px}
  .cp .mp .mp-context{display:none}
  .cp .mp>.mp-more{order:4}
  .cp .mp>:is(.mp-details,.mp-compare,.mp-table,.mp-foot,.mp-chart,small){order:5}
- .cp .mp .mp-snapshot{padding-block:2px}
+ .cp .mp .mp-snapshot{padding-block:0}
  .cp .mp .mp-totals{padding:0 8px}
  .cp .mp .mp-totals button.mp-stat{min-height:44px;padding:0}
- .cp .mp .mp-snapshot>.mp-stat{gap:1px;padding-block:2px}
- .cp .mp .mp-callout h2{font-size:1.13rem;margin:1px 0}
+ .cp .mp .mp-snapshot>.mp-stat{gap:0;padding-block:0}
+ .cp .mp .mp-callout h2{font-size:1.13rem;margin:0}
  .cp .mp .mp-callout p{margin:0;font-size:.94rem;line-height:1.35}
  .cp .mp-callout .mp-link{display:block}
 }
@@ -189,4 +189,22 @@
  .cp .mp .mp-totals button.mp-stat:not(:last-child){display:block}
  .cp .mp .mp-totals button.mp-stat:nth-child(2){text-align:right}
  .cp .mp .mp-totals button.mp-stat:last-child{grid-column:span 2}
+}
+.cp .mp-reserves .mp-options-row{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 8px}
+.cp .mp-reserves .mp-options-row button{flex:1;padding:4px;font-size:.94rem}
+.cp .mp-reserves .mp-options-row button[aria-pressed=true]{background:var(--mp-dark);color:white}
+.cp .mp-reserves [hidden]{display:none}
+.cp .mp-reserves .mp-fields label{margin:0}
+@media(max-width:420px){
+ .cp .mp-tools .mp-reserves .mp-fields{grid-template-columns:1fr;margin:8px 0}
+ .cp .mp-tools .mp-reserves .mp-fields label{display:grid;grid-template-columns: minmax(0,1fr) minmax(0,1.35fr);align-items:center;line-height:1.25;gap:8px;font-size:.94rem}
+ .cp .mp-tools .mp-reserves .mp-fields :is(select,input){width:100%;margin:0;padding:8px;min-height:44px}
+ .cp .mp-tools .mp-reserves .cp-actions{margin:4px 0}
+}
+@media(max-width:420px){
+ .cp .mp-tools #reserves>summary{padding-block:4px;min-height:44px}
+ .cp .mp-tools #reserves{padding-top:0}
+ .cp .mp-tools .mp-reserves .mp-fields :is(input,select){height:44px}
+ .cp .mp-tools .mp-reserves .cp-actions{padding:0;margin:0}
+ .cp .mp-tools .mp-reserves .cp-actions button{padding:4px 8px}
 }
