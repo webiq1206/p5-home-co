@@ -59,8 +59,8 @@ export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
       (SELECT max(id)::text FROM finance_audit WHERE action NOT IN ('forecast_watch','export')) AS latest_local,
       b.profit::text,b.balance::text,b.recurring::text,b.stamp::text AS reports,b.budget::text,
       (SELECT max(synced_at)::text FROM qbo_time_activity) AS labor,(g.entities->>'ProjectBudget')::int AS budget_count,
-      EXISTS(SELECT 1 FROM qbo_customer a WHERE a.is_project AND a.active AND
-        NOT EXISTS(SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=a.qbo_id)) AS unregistered,
+      EXISTS(SELECT 1 FROM qbo_customer a LEFT JOIN p5_project p ON p.qbo_customer_id=a.qbo_id
+        WHERE a.is_project AND a.active AND p.id IS NULL) AS unregistered,
       (b.profit IS NULL OR b.balance IS NULL OR b.recurring IS NULL OR
        least(b.profit,b.balance,b.recurring)<g.started_at) AS stale_report,
       b.failed>=b.recurring AS recurring_error,
