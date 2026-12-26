@@ -916,8 +916,31 @@ describe("site estimates into QuickBooks", { skip: TEST_DB ? false : "TEST_DATAB
     assert.deepEqual(await site.settleSiteEstimates(), { attempted: 0, finished: 0 });
   });
 
-  test("QuickBooks failing part way: the retry finishes it with the same customer and one estimate", async () => {
+  test("An uncertain estimate submission stays on hold even after QuickBooks recovers", async () => {
     estimateCreateDown = true;
+    await (await post(request({ estimate: RANGE }))).finish();
+    const requests = () => qboRequests.filter((r) => r === "POST /estimate").length;
+    const intents = () => query("SELECT status, attempts FROM qbo_write_intent WHERE entity='Estimate'");
+    assert.equal(requests(), 1);
+    assert.deepEqual(await intents(), [{ status: "needs_review", attempts: 1 }]);
+
+    // A second POST could duplicate a saved estimate whose reply never arrived.
+    estimateCreateDown = false;
+    for (let check = 0; check < 2; check++) {
+      await age(7);
+      assert.deepEqual(await site.settleSiteEstimates(), { attempted: 1, finished: 0 });
+      assert.equal(requests(), 1);
+      assert.deepEqual(await intents(), [{ status: "needs_review", attempts: 1 }]);
+      assert.equal(customers.size, 1);
+      assert.equal(estimates.size, 0);
+      assert.deepEqual(await audits("site_estimate_created"), []);
+      assert.ok((await audits("site_estimate_pending")).some((note) => !note.succeeded));
+    }
+  });
+
+  test("Missing products before submission: the retry uses the same customer and creates one estimate", async () => {
+    const catalog = items;
+    items = new Map();
     await (await post(request({ estimate: RANGE }))).finish();
     assert.equal(customers.size, 1, "the customer was made");
     assert.equal(estimates.size, 0);
@@ -930,9 +953,11 @@ describe("site estimates into QuickBooks", { skip: TEST_DB ? false : "TEST_DATAB
     assert.equal(estimates.size, 0);
     assert.deepEqual(await site.settleSiteEstimates(), { attempted: 0, finished: 0 });
 
-    estimateCreateDown = false;
+    assert.ok(!qboRequests.includes("POST /estimate"), "no estimate was submitted without products");
+    items = catalog;
     await age(7);
     assert.deepEqual(await site.settleSiteEstimates(), { attempted: 1, finished: 1 });
+    assert.equal(qboRequests.filter((r) => r === "POST /estimate").length, 1);
     assert.equal(customers.size, 1, "never a second customer");
     assert.equal(only(estimates.values()).TotalAmt, 36000);
     assert.equal((await projects()).length, 1);
