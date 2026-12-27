@@ -9,7 +9,7 @@ import {reserveBalance,reserveDraft,reserveLimitInput} from "./reserve-summary.t
 import "./reserve-planner.css";
 
 type Props={
-  d:Snapshot;view:MapView;book:Book;scenario?:Scenario;coverage?:PositionDay[];preview?:boolean;
+  minimumOnly?:boolean;d:Snapshot;view:MapView;book:Book;scenario?:Scenario;coverage?:PositionDay[];preview?:boolean;
   returnToForm:()=>void;apply:(b:Book)=>void;update:(s:Partial<Scenario>)=>void;
 };
 type Screen="Balances"|"Schedule"|"Adjust";
@@ -88,7 +88,7 @@ function Rules({policy,book,scenario,onChange}:{policy:Policy;book:Book;scenario
  </details>;
 }
 
-export default function ReservePlanner({d,view,book,scenario,preview=false,coverage,apply,update,returnToForm}:Props){
+export default function ReservePlanner({minimumOnly,d,view,book,scenario,preview=false,coverage,apply,update,returnToForm}:Props){
  const {policy,days}=view;
  const due=days.filter(v=>v.due);
  const [screen,show]=useState<Screen>("Balances");
@@ -96,6 +96,7 @@ export default function ReservePlanner({d,view,book,scenario,preview=false,cover
  const [last,until]=useState(date);
  const [year,choose]=useState(date?.slice(0,4));
  const [target,through]=useState("");
+ const [error,say]=useState("");
  const [edits,edit]=useState<Edits>({});
  if(view.failures.length||!due.length)return <p role="alert">Check the forecast before planning savings. {view.failures[0]}</p>;
  const start=due.find(p=>p.date===date)?.date??due[0].date;
@@ -112,6 +113,17 @@ export default function ReservePlanner({d,view,book,scenario,preview=false,cover
    }});
    edit({});
  };
+ if(minimumOnly)return <form className="cr-form" onSubmit={event=>{
+    event.preventDefault();
+    const minimum=readMoney(String(new FormData(event.currentTarget).get("minimum")));
+    if(minimum===null||minimum<0||minimum>1e11)return say("Enter $0 to $1 billion.");
+    change({...policy,minimum},true);
+ }}>
+   <p>Choose how much cash to keep after savings. This changes the warning threshold and how much the plan can set aside. No money moves.</p>
+   <label>Minimum after savings ($)<input inputMode="decimal" name="minimum" required defaultValue={view.minimumSet?(policy.minimum/100).toFixed(2):""}/></label>
+   {error&&<p role="alert">{error}</p>}
+   <button type="submit" className="cp-primary">Preview minimum</button>
+ </form>;
  const span=due.filter(p=>p.date>=start&&p.date<=end);
  const draft=reserveDraft(policy,span.map(p=>p.date),edits);
  const forecast=screen==="Adjust"&&coverage&&"plan" in draft&&draft.plan!==policy

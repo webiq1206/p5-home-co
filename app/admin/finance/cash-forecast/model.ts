@@ -197,6 +197,9 @@ export type Snapshot = {
     previewJobs?:{include:number[];exclude:number[]};
     budgetCoverage?:import("./budget-coverage.ts").BudgetCoverage;
     evidence?: import("../../../lib/finance/qbo/recovery.ts").FinanceSyncEvidence;
+    bankPreview?:boolean;
+    bankRecord?:import("./bank-record.ts").BankRecord;
+    bankObservation?:import("./bank-opening.ts").Opening;
     bankCheck?: import("./statement.ts").BankCheck;
     collectionHistory?:import("./collection-history.ts").CollectionHistory;
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
@@ -869,7 +872,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
         list.push(e);
         byDate.set(e.date, list);
     }
-    const minimum=r.minimum??0;
+    const minimum=scenario?.reservePlan?.minimum??r.minimum??b.base.reservePlan?.minimum??0;
     const build=d.reserveBuild;
     if(build&&r.savingsBy&&r.savingsBy<=build.start)errors.push("Set the savings deadline after the start of the savings plan.");
     const target=build&&r.savingsBy&&r.savingsBy>build.start?{...d,reserveBuild:{...build,finish:r.savingsBy}}:d;

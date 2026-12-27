@@ -23,13 +23,15 @@ import {combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
 import {contractReceipt,protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
-import {catchUpBooks,savePlan,checkBalanceSheet,restoreRevision,refreshBooks} from "./actions.ts";
+import {catchUpBooks,currentBookRevision,savePlan,checkBalanceSheet,restoreRevision,refreshBooks} from "./actions.ts";
 import {LiveBooks} from "../projects/LiveBooks.tsx";
 import {Costs,gaps} from "./Costs.tsx";
 import {costName} from "./cost-rules.ts";
 import {Income} from "./Income.tsx";
 import {EntryEditor} from "./EntryEditor.tsx";
 import {MapLightbox} from "./MapLightbox.tsx";
+import {OpeningReview} from "./OpeningReview.tsx";
+import {previewOpening,statementMatches,type Opening} from "./bank-opening.ts";
 import {MoneyMap,type Selection} from "./MoneyMap.tsx";
 import SheetReview from "./SheetReview.tsx";
 import {mapFor} from "./map-reserves.ts";
@@ -225,7 +227,7 @@ function SavedComparison({scenario,baseline,f,d,update,preview,existing}:{
  </details>;
 }
 
-export default function Planner({data:raw,initial,detail=null,reviews=null,history:forecastHistory=null,activity,alerts}:{activity?:BankActivity|null;alerts?:{count:number;critical?:string}|null;history?:HistoryRow[]|null;data:Snapshot;reviews?:ReviewData|null;initial:Saved;detail?:FinancialDetails|null}){
+export default function Planner({data:ledger,initial,detail=null,reviews=null,history:forecastHistory=null,activity,alerts}:{activity?:BankActivity|null;alerts?:{count:number;critical?:string}|null;history?:HistoryRow[]|null;data:Snapshot;reviews?:ReviewData|null;initial:Saved;detail?:FinancialDetails|null}){
  const router=useRouter();
  const [unlocked,allow]=useState<Set<string>>(()=>new Set());
  const [past,back]=useState<{book:Book;id:string}[]>([]),[future,forward]=useState<{book:Book;id:string}[]>([]);
@@ -250,6 +252,9 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [expert,setExpert]=useState(false);
  const [choices,chooseProjects]=useState<ProjectChoices>({});
  const [mapYear,setMapYear]=useState("");
+ const [opening,setOpening]=useState<{entry:Opening;revision:string}|null>(null);
+ const revision=JSON.stringify([ledger.today,ledger.accounts,ledger.ownerDraw,ledger.cards,ledger.moves]);
+ const raw=useMemo(()=>previewOpening(ledger,opening?.revision===revision?opening.entry:undefined),[ledger,opening,revision]);
  const confirmedData=useMemo(()=>committedView(raw),[raw]);
  const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState("base");
  const available=useMemo(()=>visibleScenarios(book.cases),[book.cases]);
@@ -342,24 +347,43 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  if(detail?.jobs.some(j=>j.flags.length>0))problems.push("Review differences in Projects and QuickBooks detail.");
  if(!book.budget)problems.push("No monthly operating plan is loaded. Set the budget in Costs.");
  if(book.budget&&r.burn!==null)problems.push("The pooled budget override replaces the monthly plan. Clear the override in Plans to restore category allowances.");
+ const [syncProblem,notifySync]=useState("");
+ const lastCatchup=useRef(0);
  useEffect(()=>{
-   if(dirty || busy || editor || prompt || !d.connected||!!tool||!!selected)return;
-   let stopped=false;
+   if(dirty||busy||editor||prompt||checking||tool||selected||!d.connected)return;
+   let stopped=false,running=false,last=0;
+   const ready=()=>!stopped&&document.visibilityState==="visible"&&!document.querySelector("dialog[open]")&&
+     !document.activeElement?.matches("input,textarea,select,[contenteditable=true]");
    const poll=async()=>{
-     if(document.visibilityState!=="visible")return;
+     if(!ready()||running||Date.now()-last<2000)return;
+     running=true;last=Date.now();
      try{
-       const update=await catchUpBooks();
-       if(update&&!stopped){if(!update.ok)say(update.message);router.refresh()}
-
-     }catch{if(!stopped)say("Background check failed. Check QuickBooks before using this plan.")}
+       // Only the existing rate-limited worker can start a provider sync.
+       // Detect changes from webhooks or other viewers even when it did no work.
+       const due=Date.now()-lastCatchup.current>=300000;
+       if(due)lastCatchup.current=Date.now();
+       const update=due?await catchUpBooks():null;
+       if(!ready())return;
+       const latest=d.evidence?await currentBookRevision():null;
+       if(!ready())return;
+       const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+       const failed=!!d.evidence&&!latest||!!update&&!update.ok;
+       notifySync(failed?"Couldn’t verify the latest books. Balances may be out of date.":"");
+       if(update||latest&&(latest!==d.evidence?.revision||today!==d.today))router.refresh();
+     }catch{if(!stopped)notifySync("Update failed. Check QuickBooks before relying on this plan.")}
+     finally{running=false}
    };
    void poll();
-   const timer=setInterval(poll,300000);
-   return ()=>{stopped=true;clearInterval(timer)};
- },[dirty,busy,editor,prompt,d.connected,router,tool,selected]);
+   const timer=setInterval(poll,30000);
+   document.addEventListener("visibilitychange",poll);
+   window.addEventListener("focus",poll);
+   window.addEventListener("pageshow",poll);
+   return ()=>{stopped=true;clearInterval(timer);document.removeEventListener("visibilitychange",poll);
+     window.removeEventListener("focus",poll);window.removeEventListener("pageshow",poll)};
+ },[dirty,busy,editor,prompt,d.connected,d.evidence,d.today,router,tool,selected,checking]);
  const shortDay=f.days.find(row=>row.low<0);
  const provisional=!detail?.months.length||!!detail?.jobs.some(j=>j.flags.length>0)||!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
- const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||selection.active||!reviews||!!reviews.rows.some(row=>row.flag);
+ const needsReview=!!syncProblem||!statementMatches(d)||provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||selection.active||!reviews||!!reviews.rows.some(row=>row.flag);
  const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
    [d,comparison,f,book,mode,combined,scenario,needsReview]);
  const openSection=(to:typeof tabs[number])=>{closeLayers();setMenu(false);setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
@@ -382,7 +406,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    back(rows=>[...rows.slice(-19),{book,id:current}]);forward([]);
    setBook(markNewScenarios(book,b));say("Forecast preview. QuickBooks is unchanged.");
  };
- const guard=dirty?lockedChange(saved.book,book,d.today,unlocked):undefined;
+ const guard=d.bankPreview?"Return to QuickBooks estimates before sharing edits.":dirty?lockedChange(saved.book,book,d.today,unlocked):undefined;
  const rewind=(redo=false)=>{
     const item=(redo?future:past).at(-1);
     if(!item)return;
@@ -477,7 +501,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const check=decisions(confirmedData,clean,book,mode,scenario,true);
    return {f:clean,view:mapFor(confirmedData,clean,book,scenario,check)};
  },[tool,selection.active,confirmedData,book,mode,scenario]);
- const titles:Record<string,string>={"project-list":"Choose projects","cfo-method":"CFO calculations","cash-checks":"Verify balances",advisor:"Ask CFO",timing:"Edit payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
+ const titles:Record<string,string>={minimum:"Cash minimum",opening:"Check starting cash","project-list":"Choose projects","cfo-method":"CFO calculations","cash-checks":"Verify balances",advisor:"Ask CFO",timing:"Edit payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
  const returnMap=()=>{
     closeLayers();setMenu(false);go("Overview");setExpert(false);
     requestAnimationFrame(()=>{window.scrollTo(0,0);document.getElementById("map-top")?.focus({preventScroll:true})});
@@ -499,7 +523,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     if(panel&&!dirty&&!canRestore)say("");
     go("Overview");
     requestAnimationFrame(()=>{
-      if(id==="cash-checks"||id==="cfo-method")return;
+      if(id==="opening"||id==="cash-checks"||id==="cfo-method")return;
       const root=document.getElementById(id);
       const el=(id==="private-plans"||id==="map-history"?root?.querySelector<HTMLElement>("details"):null)??root;
       if(!el)return;
@@ -570,9 +594,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  }}>
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt||!!selected||!!tool}/>
- {(dirty||editor)&&<DraftStatus revision={d.evidence?.revision}/>}
+ {(dirty||editor)&&<DraftStatus revision={sourceAtEdit??d.evidence?.revision}/>}
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<div inert={busy}>
+ {syncProblem&&<p role="alert" className="mp-warning">{syncProblem}</p>}
  <div className="mp-home"><MoneyMap selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
    raw={raw} projects={selection} mapYear={mapYear} setMapYear={setMapYear}
    scope={<div className="my-scope">{scopeSwitches}</div>}
@@ -601,7 +626,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       <button onClick={()=>visit("map-history")}>Month history</button>
       <button onClick={()=>visit("compare-source")}>Compare spreadsheet</button>
       <button onClick={()=>visit("book-review")}>Review payments</button>
-      <button onClick={()=>openSection("Plans")}>Plan settings</button>
+      {tool!=="minimum"&&<button onClick={()=>openSection("Plans")}>Plan settings</button>}
       <button onClick={()=>openSection("Calendar")}>Calendar</button><button onClick={()=>openSection("Income")}>Income</button>
       <button onClick={()=>visit("finance-tools")}>All CFO tools</button>
       <a href="/admin/finance/alerts">All alerts</a>
@@ -631,13 +656,16 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     <button onClick={()=>ask({title:"Discard changes?",message:"Return to the saved operating plan.",action:"Discard",run:discard})}>Discard</button></div></details>}
    </div>}/></div>
  <MapLightbox id="map-editor" open={!!tool} trigger={trigger} title={titles[tool]??"Edit plan"}
-   backLabel={selected?"Back to "+(selected.low?"Lowest cash after savings":selected.focus):"Back to map"}
+   backLabel={selected?"Back to "+(selected.focus==="In the bank"?"Starting cash":selected.low?"Lowest cash after savings":selected.focus):"Back to map"}
    onBack={()=>exitEditor(()=>setTool(""))} onClose={()=>exitEditor(closeLayers)}>
  <div className="mp-tools" hidden={!tool} data-tool={tool}>
  {tool==="cfo-method"&&<section className="md-sheet">
    <h3>How much more work do we need?</h3>
    <DecisionMethod d={d} report={reportFor} go={openSection}/>
  </section>}
+ {tool==="opening"&&<OpeningReview source={ledger} value={raw.bankPreview?raw.bankObservation:undefined} apply={entry=>{
+   setOpening(entry?{entry,revision}:null);returnMap();
+ }}/>}
  {tool==="cash-checks"&&<section className="md-sheet">
    <BalanceSources d={d}/>
    <div className="cp-actions"><a href="#cash-checks" onClick={closeLayers}>Open bank reconciliation tools</a></div>
@@ -660,8 +688,8 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    <button onClick={()=>openSection("Jobs")}>Job details and inclusion</button></details>
  <details className="mp-editor" id="expenses"><summary>Expenses and owner pay</summary><ExpensePlanner key={current} {...options}/>
    <button onClick={()=>openSection("Costs")}>Review budget and other costs</button></details>
- <details className="mp-editor" id="reserves"><summary>Reserve plan</summary>
-   <ReservePlanner d={d} coverage={reportFor.expected.coverage} preview={needsReview||!!scenario||mode!=="Expected"} returnToForm={()=>navigate("reserves")} key={current} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
+ <details className="mp-editor" id={tool==="minimum"?"minimum":"reserves"}><summary>Reserve plan</summary>
+   <ReservePlanner minimumOnly={tool==="minimum"} d={d} coverage={reportFor.expected.coverage} preview={needsReview||!!scenario||mode!=="Expected"} returnToForm={()=>navigate("reserves")} key={current+String(tool==="minimum")} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
    <button onClick={()=>openSection("Plans")}>Plan settings</button></details>
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||selection.active||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>

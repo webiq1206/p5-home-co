@@ -25,6 +25,7 @@ const code=await build({
    d.moves[0].date="2032-01-01";
    d.moves[1].date="2031-12-31";
  }
+ if(location.hash==="#risk")d.moves.push({id:"late",date:"2032-05-17",amount:-8000000,kind:"Materials",source:"Registry",estimated:true,job:0,label:"Late payment"});
  if(location.hash==="#mismatch")d.accounts[0].balance+=1;
  if(location.hash==="#proposals"){
    d.jobs.push({id:1,name:"Sample",brand:"Test",status:"Active",signed:true,contract:0,approved:0,pending:0,
@@ -62,7 +63,7 @@ const code=await build({
 const styles=await Promise.all(["app/admin/staff.css","app/admin/admin.css","app/admin/finance/finance.css",root+"/planner.css",root+"/lens.css"].map(f=>readFile(f,"utf8")));
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
 try{
- for(const [width,height,december,extra] of [[390,844],[1280,720],[320,568],[360,640],[430,920],[768,1024],[1024,768],[1440,900],[1920,1080],[390,844,true],[320,568,false,"proposals"],[430,932,false,"mismatch"]]){
+ for(const [width,height,december,extra] of [[390,844],[1280,720],[320,568],[360,640],[430,920],[768,1024],[1024,768],[1440,900],[1920,1080],[390,844,true],[320,568,false,"proposals"],[430,932,false,"mismatch"],[390,844,false,"risk"]]){
   const p=await browser.newPage({viewport:{width,height}});
   const errors=[];p.setDefaultTimeout(4500);
   p.on("pageerror",e=>{errors.push(e.message);console.error(e.stack)});
@@ -93,7 +94,30 @@ try{
   const toolBack=p.locator(".mp-tool-head button").first();
   assert.equal(await p.locator(".mp-table table[data-cards], .mp-table [data-label]").count(),0);
   if(extra){
-    if(extra==="mismatch"){
+    if(extra==="risk"){
+      const risk=map.locator(".cr");
+      assert.equal(await risk.getAttribute("data-risk"),"negative");
+      assert.match(await risk.locator(".cr-alert").innerText(),/5,110.00/);
+      await year.selectOption("2031");
+      assert.match(await risk.locator(".cr-alert").innerText(),/2032/);
+      await risk.locator(".cr-alert").click();
+      assert.match(await detail.innerText(),/Late payment/);
+      await back();
+      await map.locator(".cr-opening button").first().click();
+      const form=p.locator("#map-editor .cr-form");
+      for(const [key,value] of Object.entries({current:"48000",available:"47000",tax:"0",operating:"1000"})){
+        await form.locator("input[name="+key+"]").fill(value);
+      }
+      await capture("bank-preview");
+      await form.getByRole("button",{name:"Preview with bank figures"}).click();
+      assert.match(await risk.locator(".cr-alert").innerText(),/2031/);
+      assert.match(await map.locator(".mp-stat").first().innerText(),/47,000/);
+      await risk.locator(".cr-title button").click();
+      await form.locator("input").fill("1234.56");
+      await form.getByRole("button",{name:"Preview minimum"}).click();
+      assert.match(await risk.locator(".cr-title").innerText(),/1,234.56/);
+      await capture("risk-adjusted");
+    }else if(extra==="mismatch"){
       assert.match(await map.innerText(),/Forecast paused/);
       assert.equal(await map.locator(".mp-table,.mp-snapshot,.mp-chart").count(),0);
       await map.getByRole("button",{name:"Review forecast"}).click();
@@ -138,7 +162,11 @@ try{
   assert.ok(await tools.isHidden(),"No editing panels on first load");
   const graph=await chart.boundingBox();
   const table=await map.locator(".mp-table table").first().boundingBox();
-  assert.ok(graph&&graph.y>=0&&graph.y<height,"Chart should open by default at "+width+" × "+height);
+  const summary=await map.locator(".cr").boundingBox();
+  const warning=await map.locator(".cr-opening").boundingBox();
+  const bar=await map.locator(".mp-bar").boundingBox();
+  assert.ok(warning&&warning.y>=0&&warning.y<height,"Show balance status on the first screen");
+  assert.ok(graph&&bar&&summary&&graph.y>=summary.y+summary.height-1&&graph.y<=bar.y+bar.height+64&&graph.y<Math.max(height,1450),"Chart opens directly below the controls");
   assert.ok(table&&table.y>=graph.y+graph.height-1&&table.y-graph.y-graph.height<100,"Cash table should follow the chart");
   assert.ok(await chart.locator("svg").first().isVisible(),"Cash flow graph should be visible");
   assert.equal(await chart.locator("svg polyline").count(),2,"Both cash flow lines should render");
@@ -253,7 +281,7 @@ try{
       await open.click();
       await editor.waitFor();
       assert.equal(await editor.locator(".mp-tool-head h2").innerText(),name);
-      await editor.getByRole("button",{name:"Back to In the bank",exact:true}).click();
+      await editor.getByRole("button",{name:"Back to Starting cash",exact:true}).click();
       await editor.waitFor({state:"hidden"});
       await settle();
       assert.ok(await open.evaluate((el,top)=>el===document.activeElement&&Math.abs(el.getBoundingClientRect().top-top)<=1,offset));

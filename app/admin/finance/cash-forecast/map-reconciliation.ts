@@ -34,14 +34,21 @@ function checkRows(days:CashPoint[],rows:Period[],label:string,starts:(date:stri
   for(const row of rows){
     const first=days[index];
     if(!first||row.start!==first.date)return "Check the "+label+" dates near "+(first?.date??row.start)+".";
-    let incoming=0,outgoing=0,tax=0,operating=0,low=first,count=0;
+    let incoming=0,outgoing=0,tax=0,operating=0,low=first,count=0,below=0;
     do{
       const p=days[index++];
       if(!samePoint(p,row.points[count++]))return "Check the "+label+" entries for "+p.date+".";
       incoming+=p.incoming;outgoing+=p.outgoing;
       tax+=p.toTax;operating+=p.toOperating;
       if(p.outside<low.outside)low=p;
+      if(p.short>0){
+        if(!row.below[below]||!samePoint(p,row.below[below])||(!below&&row.first!==p.date))
+          return "Check the "+label+" shortfall dates near "+p.date+".";
+        below++;
+      }
     }while(index<days.length&&!starts(days[index].date));
+    if(row.below.length!==below||(!below&&row.first!==undefined))
+      return "Check the "+label+" shortfall count from "+first.date+".";
     const last=days[index-1];
     if(row.end!==last.date||row.points.length!==count)return "Check the "+label+" dates starting "+first.date+".";
     if(![incoming,outgoing,tax,operating].every(Number.isSafeInteger)||

@@ -7,11 +7,14 @@ import type {z} from "zod";
 export type ReservePlan=z.infer<typeof reservePlanSchema>;
 export type Limit=ReservePlan["caps"][number];
 export type Policy=ReservePlan & {minimum:number};
+export function cashMinimum(book:Book,s?:Scenario){
+  return s?.reservePlan?.minimum??book.rules.minimum??book.base.reservePlan?.minimum;
+}
 export function settings(book:Book,s?:Scenario):Policy {
   const base=book.base.reservePlan;
   const chosen=s?.reservePlan??base;
   return {lookAhead:chosen?.lookAhead??180,priority:chosen?.priority??"Tax",
-    minimum:s?.reservePlan?.minimum??book.rules.minimum??base?.minimum??0,caps:chosen?.caps??[]};
+    minimum:cashMinimum(book,s)??0,caps:chosen?.caps??[]};
 }
 
 export function capsOn(plan:Policy,date:string){
@@ -115,12 +118,14 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
   const ledger={days,months,years,halves:group(days,"half"),all,near,policy};
   const failures=reconcileMap(d,f,ledger);
   const problems=[...failures,...report.issues];
+  if(d.bankPreview)problems.unshift("Check bank activity before using this preview for spending.");
   if(d.reserveAccountsVerified===false||!Number.isSafeInteger(d.savings)||d.savings<0||!Number.isSafeInteger(d.taxBasis?.book)||(d.taxBasis?.book??0)<0||(d.taxBasis?.book??0)>d.savings)problems.unshift("Reconcile funded tax savings with the bank accounts.");
   if(!all.balanced)problems.unshift("The bank schedule does not reconcile. Review the source lines.");
-  if(!policy.minimum&&b.rules.minimum===undefined&&s?.reservePlan?.minimum===undefined)
+  const minimumSet=cashMinimum(b,s)!==undefined;
+  if(!minimumSet)
     problems.unshift("Confirm your minimum cash balance in Reserve plan.");
   if(days.some(p=>p.due&&!p.covered))problems.push("Extend coverage before setting money aside.");
   const available=problems.length?null:Math.max(0,Math.min(report.safe,...days.map(p=>p.usable)));
-  return {...ledger,failures,problems,available};
+  return {...ledger,failures,problems,available,minimumSet};
 }
 export type MapView=ReturnType<typeof mapFor>;
