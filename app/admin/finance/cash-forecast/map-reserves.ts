@@ -115,7 +115,7 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
   const ledger={days,months,years,halves:group(days,"half"),all,near,policy};
   const failures=reconcileMap(d,f,ledger);
   const problems=[...failures,...report.issues];
-  if((d.taxBasis?.book??0)>d.savings)problems.unshift("Reconcile funded tax savings with the bank accounts.");
+  if(d.reserveAccountsVerified===false||!Number.isSafeInteger(d.savings)||d.savings<0||!Number.isSafeInteger(d.taxBasis?.book)||(d.taxBasis?.book??0)<0||(d.taxBasis?.book??0)>d.savings)problems.unshift("Reconcile funded tax savings with the bank accounts.");
   if(!all.balanced)problems.unshift("The bank schedule does not reconcile. Review the source lines.");
   if(!policy.minimum&&b.rules.minimum===undefined&&s?.reservePlan?.minimum===undefined)
     problems.unshift("Confirm your minimum cash balance in Reserve plan.");

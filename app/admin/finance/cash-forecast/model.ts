@@ -150,6 +150,7 @@ export type ProjectGuide = {
 export type Job = {
   drawLedger?:import("./draw-ledger.ts").DrawLedger;
     constructionExcluded?:boolean;
+    previewHiddenPhases?:string[];
     phasePlans?:{phase:string;start:string;finish:string;revenue:number;direct:number;office:number;draft?:boolean}[];
     progressOriginals?:{id:string; amount:number}[];
     officePlan?:{management:number;admin:number;accounting:number;rate:number;total:number;included:number;draft:boolean;basis:string};
@@ -192,12 +193,15 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    /** Local forecast switches only. Never part of a stored project, case or plan. */
+    previewJobs?:{include:number[];exclude:number[]};
     budgetCoverage?:import("./budget-coverage.ts").BudgetCoverage;
     evidence?: import("../../../lib/finance/qbo/recovery.ts").FinanceSyncEvidence;
     bankCheck?: import("./statement.ts").BankCheck;
     collectionHistory?:import("./collection-history.ts").CollectionHistory;
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
     integrityChecks?:string[];
+    reserveAccountsVerified?:boolean;
     reserveBuild?:{start:string;finish:string;protected:number};
     taxBasis?:{rate:number;confirmed:boolean;book:number;calculated:number;source:string};
     progressDate?:string;progressFailed?:boolean;
@@ -378,8 +382,11 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
             phasePlans:job.phasePlans?.map(p=>({...p,start:withinWindow(job,window,p.start),finish:withinWindow(job,window,p.finish)}))
         } : job;
     });
-    const selected = new Set(jobs.filter(j=>enabled(j,scenario)).map(j=>j.id));
-    const dropped = new Set([...jobs.filter(j=>!selected.has(j.id)).map(j=>j.id),...scenario?.cancel??[]]);
+    const include=new Set(d.previewJobs?.include),exclude=new Set(d.previewJobs?.exclude);
+    const selected = new Set(jobs.filter(j=>!exclude.has(j.id)&&(enabled(j,scenario)||
+        (include.has(j.id)&&j.stage!=="Completed"&&j.stage!=="Cancelled"))).map(j=>j.id));
+    const dropped = new Set([...jobs.filter(j=>!selected.has(j.id)).map(j=>j.id),
+        ...(scenario?.cancel??[]).filter(id=>!selected.has(id))]);
     // Existing invoices already consume contract value, even if an overdue
     // invoice has no forecast date. Only explicit what-if additions can
     // exceed the balance left after cash received and recorded invoices.
@@ -530,8 +537,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     const eligible = input.filter(e=>{
         if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
         if (e.source==="QuickBooks" || e.committed) return true;
-        if (e.simulation && !scenario?.cancel.includes(e.job)) return true;
-        if(e.source==="Operating plan"||e.source==="Progress plan") removed.push(e);
+        // A temporary project selection can return to its default (off). The
+        // project, not the presence of an explicit exclusion, owns its draft rows.
+        if(e.simulation||e.source==="Operating plan"||e.source==="Progress plan") removed.push(e);
         return false;
     });
     const schedule=(j:typeof jobs[number], rescheduled = windows.has(j.id))=>{
@@ -543,7 +551,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     // A selected bid is a scenario only. Never stack alternative quotes,
     // posted invoices, deposits, or a manually entered receipt on the same bid.
     for(const j of jobs) {
-        if (!selected.has(j.id) || j.stage!=="Potential" || !scenario) continue;
+        // A project switch only selects existing plans. An offer without a
+        // payment schedule is not a dated deposit, even in a payment preview.
+        if (!selected.has(j.id) || j.stage!=="Potential" || !scenario || include.has(j.id)) continue;
         if (eligible.some(e=>e.job===j.id && e.amount>0 && e.source!=="QuickBooks")) continue;
         const price=j.contract+j.approved;
         const available=Math.max(0, price>0 ? Math.min(j.unbilled,price-j.collected-j.open) : (j.offer??0)-j.collected-j.open);
@@ -813,6 +823,11 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
             labor-=inHouse;
             rest-=amount;
         }
+        if(rest&&include.has(j.id)&&j.stage==="Potential"&&
+           (!validDay(j.start)||!validDay(j.finish)||j.finish<start||j.finish<j.start)){
+            errors.push(j.name+" · Add dates for the remaining "+money(rest)+" in proposed costs. Only scheduled amounts are included.");
+            continue;
+        }
         const own=Math.min(rest,labor);
         if(own>offset)
             for(const [date,amt] of spread(own-offset,begin,finish))
@@ -958,7 +973,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
         m.lines.some(l=>(l.kind==="Payroll"||l.kind==="Benefits")&&l.amount>0));
     return { scenario, customerFunds, start, end, stretch, operatingBudget:budget, recentStaffCosts, payLedger, unmatchedDraws, jobs, selected, issues, protectedToday, plannedHolds, events, incompleteReceipts,conditionalReceipts, pending, exceptions, removed, matches, projectOverrun, errors: [...new Set(errors)], floor, free, days, low, lowDate, breach, zero, cash, gap, lead, sign, salesNeeded,
         jobsNeeded: salesNeeded !== null && size > 0 ? Math.ceil(salesNeeded / size) : null,
-        safe: !d.connected || !d.fresh || d.integrityChecks?.length || d.warnings.length || issues.length ||
+        safe: !!d.previewJobs || !d.connected || !d.fresh || d.integrityChecks?.length || d.warnings.length || issues.length ||
             errors.length || incompleteReceipts || conditionalReceipts ? 0 : Math.max(0, Math.min(free, roomForGoal)),
         runway: zero ? monthsUntil(start, zero) : null };
 }

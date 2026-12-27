@@ -48,8 +48,10 @@ test("exclude bank transfers and undeposited funds, deduplicate, count card sett
  const other={...row,qbo_id:"2",raw:{DepositToAccountRef:{value:"holding"}}};
  const transfer={...row,txn_type:"Transfer",raw:{FromAccountRef:{value:"a"},ToAccountRef:{value:"b"}}};
  const card={...row,amount:"18.44",txn_type:"CreditCardPayment",raw:{BankAccountRef:{value:"b"},CreditCardAccountRef:{value:"cc"}}};
- const posted=bankActivity([row,row,other,transfer,card],["a","b"]);
+ const posted=bankActivity([row,row,other,transfer,transfer,card],["a","b"]);
  assert.deepEqual(posted.items.map(i=>i.amount),[8010,-1844]);assert.equal(posted.partial,false);
+ assert.deepEqual(posted.transfers,[{id:"Transfer:1",date:today,from:"a",to:"b",amount:8010}]);
+ assert.equal(bankActivity([transfer],["a"]).items[0].amount,-8010);
  assert.equal(bankActivity([{...row,amount:"?"}],["a"]).partial,true);
 });
 test("matching consumes a receipt once and refuses to infer a project from a name",()=>{
@@ -87,6 +89,6 @@ test("a linked tax payment releases funded money before the daily low",()=>{
 test("bank counteraccounts on a deposit are transfers, including a mixed receipt",()=>{
  const row={date:today,amount:"100",qbo_id:"a",txn_type:"Deposit",raw:{DepositToAccountRef:{value:"a"},
    Line:[{Amount:100,DepositLineDetail:{AccountRef:{value:"b"}}}]}};
- assert.deepEqual(bankActivity([row],["a","b"]),{items:[],partial:false});
+ assert.deepEqual(bankActivity([row],["a","b"]),{items:[],partial:false,transfers:[{id:"Deposit:a:0",date:today,from:"b",to:"a",amount:10000}]});
  assert.equal(bankActivity([{...row,amount:"150"}],["a","b"]).items[0].amount,5000);
 });

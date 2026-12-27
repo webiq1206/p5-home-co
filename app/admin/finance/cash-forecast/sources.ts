@@ -10,6 +10,7 @@ import { currentFinanceAccounts } from "../../../lib/finance/qbo/balance.ts";
 import { storedProfitAndLoss } from "../../../lib/finance/qbo/reports.ts";
 import { query } from "../../../lib/db.ts";
 import { loadCompany, qboLink } from "../../../lib/finance/dashboard.ts";
+import { verifyReserveBalances } from "../../../lib/finance/reporting.ts";
 import { loadFinanceSettings } from "../../../lib/finance/settings.ts";
 import type { RecurringReport } from "../../../lib/finance/qbo/recurring.ts";
 import { actualMonths, expenseKind, splitExpenses } from "./cost-rules.ts";
@@ -200,6 +201,9 @@ async function loadSnapshot(){
     }
     const held = Math.max(owed("customer_deposits"), cents(c.position.heldFromProjects)), cards = owed("credit_cards"), taxDue = owed("payroll") + owed("taxes");
     const banks = accounts.filter(a => a.account_type === "Bank" && a.sub_type !== "UndepositedFunds");
+    const reserveAccountsVerified = c.cash.reserveAccountsVerified === true && verifyReserveBalances(banks, c.cash);
+    if (!reserveAccountsVerified)
+        check("Check QuickBooks for one tax savings account (1030) and one operating savings account (1040). Verify both balances.");
     const fresh = !!(connected && connection[0]?.current_sync && !connection[0]?.unregistered && !connection[0]?.budget_failures && sync && Date.now() - Date.parse(sync) < 4 * 3600000 && c.lastSync.status === "succeeded" && banks.length && banks.every(a => a.current_balance !== null));
     if (!fresh)
         warnings.unshift("QuickBooks is disconnected, incomplete or over four hours old. Update before using this forecast.");
@@ -495,7 +499,7 @@ async function loadSnapshot(){
     const checks=accounts.filter(a=>banks.includes(a)||a.account_type==="Credit Card").map(a=>({
         id:a.qbo_id,name:a.name,balance:a.current_balance==null?null:cents(a.current_balance),card:a.account_type==="Credit Card"
     }));
-    const snapshot:Snapshot={ reconciliation:checks,today,taxBasis,reserveBuild,integrityChecks:[...new Set(integrityChecks)],ownerPayPosted:identifiedDraws, ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
+    const snapshot:Snapshot={ reconciliation:checks,today,taxBasis,reserveBuild,reserveAccountsVerified,integrityChecks:[...new Set(integrityChecks)],ownerPayPosted:identifiedDraws, ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     snapshot.collectionHistory=collectionHistory(rows,documents,historyFrom,today);
     if(start){
         try{

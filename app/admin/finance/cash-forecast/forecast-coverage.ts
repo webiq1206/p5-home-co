@@ -106,6 +106,6 @@ export function compareScope(raw:Snapshot,current:Version,book:Book,mode:Mode,sc
    current.map.years.find(y=>y.start.endsWith("-01-01")&&y.end.endsWith("-12-31"))??current.map.years[0];
  return {byYear,can,baseActive,fullActive,defaultYear:defaultYear.start.slice(0,4),issues,
     reviews:[...new Set([...missing,...full.f.errors,...base.f.errors,
-      ...full.map.problems.filter(v=>v.startsWith("Possible duplicate")).map(v=>"With proposals · "+v)])],phaseTotals};
+      ...full.map.problems.filter(v=>v.startsWith("Possible duplicate")).map(v=>"Proposed work · "+v)])],phaseTotals};
 }
 export type ScopeComparison=ReturnType<typeof compareScope>;

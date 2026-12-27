@@ -8,29 +8,44 @@ import {lenderReceipt} from "./receipt-delay.ts";
 
 // Change the working copy only. Existing bills, invoices, checks and non-optional
 // costs stay on both sides of a comparison, including in unsigned phases.
-export function committedView(d:Snapshot,construction=false,changes=false):Snapshot {
- const excludeScope=(m:Move)=>!!m.optionalScope&&!(m.progress?.phase==="change"?changes:construction);
- const optional=new Set(d.moves.filter(m=>m.source==="Progress plan" && m.amount>0 && excludeScope(m))
-  .map(m=>m.job+":"+m.progress?.phase));
- const exclude=(m:Move)=>m.source==="Progress plan"&&!m.issuedOn&&!m.committed&&
-  (excludeScope(m)||optional.has(m.job+":"+m.planPhase));
- const removed=d.moves.filter(exclude);
- if(!removed.length)return d;
- const ids=new Set(removed.map(m=>m.id));
+export function committedView(d:Snapshot,construction=false,changes=false,selected?:(m:Move)=>boolean):Snapshot {
+ const pending=d.moves.filter(m=>m.source==="Progress plan"&&m.optionalScope&&!m.issuedOn&&!m.committed);
+ const hidden=pending.filter(m=>!(selected?selected(m):m.progress?.phase==="change"?changes:construction));
+ if(!hidden.length)return d;
+ const phases=new Map<number,Set<string>>();
+ for(const m of hidden){
+  const key=m.progress?.phase??m.planPhase;
+  if(key)phases.set(m.job,(phases.get(m.job)??new Set<string>()).add(key));
+ }
+ const removed=new Set(hidden);
+ const moves=d.moves.filter(m=>!removed.has(m)&&!(m.source==="Progress plan"&&m.planPhase&&
+   !m.issuedOn&&!m.committed&&phases.get(m.job)?.has(m.planPhase)));
  // Keep progressOriginals even for hidden phases. The split check needs
  // the original amount to recognize a second installment without its parent.
- const hiddenBuilds=new Set(removed.filter(m=>m.amount>0&&m.optionalScope&&m.progress?.phase!=="change").map(m=>m.job));
+ const warnings=[...d.warnings];
  const jobs=d.jobs.map(j=>{
-  if(j.progressBasis!=="advance"||!hiddenBuilds.has(j.id))return j;
-  // A provisional construction credit cannot leave an advance until work
-  // starts. Only the preconstruction statement can use these funds here.
-  const statements=j.guide?.statements??[];
-  return {...j,constructionExcluded:true,plannedReserve:{
-    start:j.plannedReserve?.start??j.advanceBalance??j.held,
-    entries:statements.map(([date,cost,fee,pay])=>({date,amount:-(cost+fee+pay)}))
-  }};
+  const off=phases.get(j.id);
+  if(!off)return j;
+  const job={...j,previewHiddenPhases:[...off]};
+  if(j.progressBasis!=="advance"||![...off].some(phase=>phase!=="change"))return job;
+  const left=pending.filter(m=>m.job===j.id&&!removed.has(m)&&m.progress?.phase!=="change");
+  job.constructionExcluded=!left.length;
+  // A deposit credited to a proposed phase stays protected if that phase
+  // is off. Preserve the statement schedule plus only verified credits
+  // belonging to the remaining phases. Never release an advance twice.
+  const entries=(j.guide?.statements??[]).map(([date,cost,fee,pay])=>({date,amount:-(cost+fee+pay)}));
+  for(const m of left){
+    const credit=m.progress?.credit??0;
+    if(!credit)continue;
+    const scheduled=-(j.plannedReserve?.entries??[]).reduce((n,x)=>x.date===m.date?n+x.amount:n,0);
+    const used=-entries.reduce((n,x)=>x.date===m.date?n+x.amount:n,0);
+    if(scheduled-used>=credit)entries.push({date:m.date,amount:-credit});
+    else warnings.push(j.name+" · Check the deposit credit for "+m.label+". These funds remain set aside.");
+  }
+  job.plannedReserve={start:j.plannedReserve?.start??j.advanceBalance??j.held,entries};
+  return job;
  });
- return {...d,jobs,moves:d.moves.filter(m=>!ids.has(m.id))};
+ return {...d,jobs,moves,warnings};
 }
 
 // A planned receipt is never proof of cleared funds. Only report outstanding

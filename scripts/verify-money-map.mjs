@@ -18,7 +18,7 @@ const code=await build({
    {id:"d",label:"Rough inspection",source:"Registry",kind:"Lender draw",date:"2031-01-12",amount:7300000,estimated:true,job:0},
    {id:"b",label:"Fixtures",source:"QuickBooks",kind:"Bill",date:"2031-01-12",amount:-4811000,estimated:false,job:0}],
   pipeline:[],actuals:[],accounts:[{name:"Example bank",balance:5000000}],ap:4811000,ar:0,held:0,ytd:0,
-  undeposited:0,savings:0,taxDue:0,cards:0,overdue:0,connected:true,fresh:true,warnings:[]};
+  undeposited:0,savings:0,taxBasis:{confirmed:true,rate:0,calculated:0,book:0,source:"Fixture"},taxDue:0,cards:0,overdue:0,connected:true,fresh:true,warnings:[]};
  if(location.hash==="#december"){
    d.today=d.balanceSync="2031-12-26";
    d.sync=d.today+"T10:00:00Z";
@@ -39,7 +39,7 @@ const code=await build({
  createRoot(document.getElementById("root")).render(<div className="admin-body staff-app">
    <AdminChrome user={{fullName:"Example owner",role:"administrator",id:1}} active="finance" subtitle="Finance"/>
    <FinanceNav/>
-   <Planner data={d} initial={{book,version:"1",viewer:1,history:[]}} alerts={{count:0}} activity={{items:[],partial:false}}/>
+   <Planner data={d} initial={{book,version:"1",viewer:1,history:[]}} alerts={{count:0}} activity={{items:[],partial:false,transfers:[{id:"transfer",date:d.today,amount:12500,from:"1",to:"2"}]}}/>
    <main hidden><table id="ordinary-table">
      <thead><tr><th>Item</th><th>Cost</th></tr></thead>
      <tbody><tr><td>Sample</td><td>$1</td></tr></tbody>
@@ -100,20 +100,24 @@ try{
       assert.match(await detail.innerText(),/Verify opening bank cash/);
       await back();
     }else{
-      const buttons=map.locator(".mv-choices button");
-      const tops=await buttons.locator("b").evaluateAll(list=>list.map(b=>b.getBoundingClientRect().top));
-      assert.ok(Math.abs(tops[0]-tops[1])<1,"Side by side balances should line up");
-      assert.match(await buttons.first().innerText(),/74,890.00/);
-      assert.match(await buttons.last().innerText(),/75,390.01/);
-      await buttons.last().click();
-      assert.match(await map.locator(".mp-stat").last().innerText(),/Needs review/);
-      await map.locator(".mv-check").click();
-      await detail.getByText("Sample · Change order",{exact:false}).first().waitFor();
-      assert.match(await detail.innerText(),/500.01/);
+      const projects=map.locator(".mp-head button").first();
+      const result=p.locator("#project-list .ps-result");
+      assert.match(await map.locator(".ps-close").innerText(),/74,890.00/);
+      await projects.click();
+      const choice=p.getByRole("switch",{name:"Include Sample Change order",exact:true});
+      assert.equal(await choice.getAttribute("aria-checked"),"false");
+      await choice.click();
+      assert.match(await result.innerText(),/75,390.01/);
+      assert.match(await result.innerText(),/500.01/);
       await capture("proposal-checks");
-      await back();
-      await buttons.first().click();
-      assert.equal(await buttons.first().getAttribute("aria-pressed"),"true");
+      await toolBack.click();
+      assert.match(await map.locator(".mp-stat").last().innerText(),/Needs review/);
+      assert.match(await map.locator(".ps-close").innerText(),/75,390.01/);
+      await projects.click();
+      await p.getByRole("button",{name:"Reset selections"}).click();
+      assert.equal(await choice.getAttribute("aria-checked"),"false");
+      await toolBack.click();
+      assert.match(await map.locator(".ps-close").innerText(),/74,890.00/);
     }
     assert.deepEqual(errors,[]);
     console.log("Money Map check verified",extra);
@@ -210,10 +214,10 @@ try{
     assert.match(await detail.innerText(),/Closing cash/);
     assert.match(await detail.innerText(),/74,890/);
     await capture("closing");
-    await detail.getByRole("button",{name:/low outside reserves/i}).first().click();
+    await detail.getByRole("button",{name:/lowest cash after savings/i}).first().click();
   }else await firstMonth.locator(".mp-col2 button").click();
   await detail.waitFor();
-  assert.match(await detail.innerText(),/Low outside reserves/);
+  assert.match(await detail.innerText(),/Lowest cash after savings/);
   assert.match(await detail.innerText(),/Fixtures/);
   assert.match(await detail.innerText(),/1,890\.00/);
   await capture("low");
@@ -229,8 +233,18 @@ try{
   await chart.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture("chart");
   if(width===430){
+    const monthCursor=chart.getByLabel("Explore chart by month");
+    await monthCursor.press("Home");
+    assert.match(await monthCursor.getAttribute("aria-valuetext"),/Jan 1–14, 2031/);
+    await chart.locator(".mc-legend button").first().click();
+    assert.match(await detail.innerText(),/Jan 1–14, 2031/);
+    assert.match(await detail.innerText(),/Rough inspection/);
+    assert.doesNotMatch(await detail.innerText(),/Fixtures/);
+    await back();
     const bank=map.locator(".mp-stat").first();
     await bank.click();
+    assert.match(await detail.innerText(),/Between P5 accounts/);
+    assert.match(await detail.innerText(),/125\.00/);
     const editor=p.locator("dialog#map-editor[open]");
     for(const name of ["Verify balances","CFO calculations","Reserve plan"]){
       const open=detail.getByRole("button",{name,exact:true});
@@ -272,6 +286,7 @@ try{
     assert.equal(await year.inputValue(),"2033");
     assert.equal(await slider.getAttribute("aria-valuetext"),point);
   }
+  await p.getByRole("button",{name:"More tools",exact:true}).click();
   await p.getByRole("button",{name:"Try a change",exact:true}).click();
   await p.getByLabel("Amount ($)",{exact:true}).fill("130");
   await p.getByRole("button",{name:"Preview impact",exact:true}).click();
@@ -281,15 +296,36 @@ try{
   await p.locator("#mp-impact[open]").waitFor();
   await p.getByRole("button",{name:"Undo",exact:true}).first().click();
   assert.equal(await p.locator(".mp-compare").count(),0);
-  await p.getByRole("button",{name:"Edit plan",exact:true}).first().click();
+  await p.getByRole("button",{name:"More tools",exact:true}).first().click();
   if(width===430){
     await p.locator("#mp-options").getByRole("button",{name:/Deposits & payments/}).click();
     await p.locator("#timing[open]").waitFor();
-    await p.getByRole("searchbox",{name:"Search payments"}).fill("Fixtures");
+    await p.getByRole("searchbox",{name:"Find a payment"}).fill("Fixtures");
     assert.match(await p.locator("#timing").innerText(),/Fixtures/);
     assert.doesNotMatch(await p.locator("#timing").innerText(),/Rough inspection/);
     await capture("timing");
+    const timing=p.locator("#timing");
+    await timing.getByRole("searchbox").fill("");
+    await timing.getByRole("button",{name:"Add expense"}).click();
+    const entry=timing.locator(".pm-new");
+    await entry.getByLabel("Payment name").fill("Office supplies");
+    await entry.getByLabel("Amount ($)").fill("15.22");
+    await entry.locator(".pm-settings").click();
+    await entry.getByLabel("Repeat").selectOption({label:"Monthly"});
+    await entry.getByLabel("Last date").fill("2031-03-03");
+    await entry.getByRole("button",{name:"Back to payment"}).click();
+    await entry.getByRole("button",{name:"Done"}).click();
+    await timing.locator(".pm-preview b").first().waitFor();
+    assert.match(await timing.locator(".pm-preview").innerText(),/45\.66/);
+    await timing.getByRole("button",{name:"Undo all"}).click();
+    await timing.getByRole("button",{name:"Select several"}).click();
+    await timing.getByRole("button",{name:"Select all 2",exact:true}).click();
+    await timing.getByLabel("New date").fill("2031-02-10");
+    await timing.getByRole("button",{name:"Move selected payments"}).click();
+    await timing.locator(".pm-preview").waitFor();
+    assert.equal(await timing.locator(".pm-list .pm-row").count(),2);
     await toolBack.click();
+    await p.getByRole("button",{name:"Discard edits"}).click();
     await p.locator("#mp-options").waitFor();
   }
   await p.locator("#mp-options").getByRole("button",{name:"Reserve plan",exact:true}).click();
@@ -312,7 +348,7 @@ try{
   await p.locator(".mp-compare").waitFor();
   assert.ok(await tools.isHidden(),"Reserve preview should return to the map");
   if(width===320){
-    if(await p.locator("#mp-options").isHidden())await p.getByRole("button",{name:"Edit plan",exact:true}).click();
+    if(await p.locator("#mp-options").isHidden())await p.getByRole("button",{name:"More tools",exact:true}).click();
     await p.locator("#mp-options").getByRole("button",{name:"Reserve plan",exact:true}).click();
     await capture("reserve-draft");
     const box=await reserves.getByRole("button",{name:"Preview transfers"}).boundingBox();

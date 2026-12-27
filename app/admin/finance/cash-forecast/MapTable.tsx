@@ -4,7 +4,7 @@ import {MapChart,stamp,label} from "./MapChart.tsx";
 import type {Focus} from "./MapDetails.tsx";
 import {type Period,type MapView} from "./map-reserves.ts";
 
-const headers=["Opening cash","Money in","Low outside reserves","Money out","Net change","Closing cash"] as const;
+const headers=["Opening cash","Money in","Lowest cash after savings","Money out","Net change","Closing cash"] as const;
 const short=["Open","Money in","Low","Money out","Net","Closing"];
 const dollars=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
 function compact(value:number){
@@ -57,8 +57,8 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
      })}
     </tr>
     {!annual&&(open||warn)&&<tr className={"mp-low"+(warn?" mp-breach":"")}><td colSpan={4}>
-      <button onClick={()=>show(row,"Low outside reserves")}>
-        <span>Low outside reserves <span>· {stamp(row.low.date)}</span></span><b>{money(row.low.outside)} ›</b>
+      <button onClick={()=>show(row,"Lowest cash after savings")}>
+        <span>Lowest cash after savings <span>· {stamp(row.low.date)}</span></span><b>{money(row.low.outside)} ›</b>
       </button>
     </td></tr>}
    </Fragment>;
@@ -73,9 +73,9 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
       <button aria-pressed={!both} onClick={()=>{expand([]);halves(false)}}>Monthly</button>
       <button aria-pressed={both} onClick={()=>{expand([]);halves(true)}}>1st &amp; 15th</button>
     </div>
-    <button aria-expanded={chart} onClick={()=>plot(!chart)}>{chart?"Hide chart":"Show chart"}</button>
+    <button aria-label={chart?"Hide chart":"Show chart"} aria-expanded={chart} onClick={()=>plot(!chart)}><span>{chart?"Hide chart":"Show chart"}</span><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3v18h18M6 15l5-6 4 3 6-8"/></svg></button>
    </div>
-   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={r=>show(r,"Closing cash")}/>}
+   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={(r,h)=>show(r,h??"Closing cash")}/>}
    <div className="mp-hint"><span className="mp-small">Rounded USD · Tap any amount for details.</span><span className="mp-wide">Select a month for both halves or an amount for details.</span></div>
    {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
     <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>

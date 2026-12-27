@@ -291,7 +291,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
                     const after=mapFor(d,active,book,preview,report!);
                     const caught=after.days.find(p=>p.date>end&&p.due&&p.taxGap===0&&p.opGap===0);
                     reserveTest={preview,title:next.date+" · Planned set-asides of "+fmt(next.toTax)+" for tax and "+fmt(next.toOperating)+" for operations.",
-                        detail:"Pause through "+end+" and the next 90 days’ low outside reserves changes from "+fmt(base.near.low.outside)+" to "+fmt(after.near.low.outside)+
+                        detail:"Pause through "+end+" and the next 90 days’ lowest cash after savings changes from "+fmt(base.near.low.outside)+" to "+fmt(after.near.low.outside)+
                             ". "+(caught?"Both targets are funded on "+caught.date+".":"The plan does not fully fund both targets within this window.")+
                             " Taxes due and actual payments stay scheduled."};
                 }

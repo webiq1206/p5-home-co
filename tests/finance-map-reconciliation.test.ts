@@ -133,5 +133,5 @@ test("one-cent errors in openings, lows, monthly, annual and full totals fail in
   assert.match(errors,/1st and 15th totals.*2032-01-15/);
   assert.match(errors,/annual totals.*2032-01/);
   assert.match(errors,/full forecast totals/);
-  assert.match(errors,/90-day.*low outside reserves/);
+  assert.match(errors,/90-day.*lowest cash after savings/);
 });
