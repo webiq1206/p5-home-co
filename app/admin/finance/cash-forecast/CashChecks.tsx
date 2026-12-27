@@ -63,7 +63,7 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
    step(n);say("");
    requestAnimationFrame(()=>{title.current?.focus({preventScroll:true});title.current?.scrollIntoView({block:"start"})});
  };
- const ev=d.evidence,b=d.bankCheck,feed=b?.feed;
+ const b=d.bankCheck,feed=b?.feed;
  const chosen=d.reconciliation?.find(a=>a.id===account);
  const comparison=view&&compareStatement(view.rows,view.ledger.lines);
  const checks=b?.checks.filter(c=>c.account===account)??[];
@@ -110,13 +110,8 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
  }
  return <details id="cash-checks" className="cp-panel cc">
    <summary>Check the books and bank · {d.integrityChecks?.length?d.integrityChecks.length+" to review":"See sources"}</summary><div data-guide-return=""/>
-   <p>Last complete QuickBooks check · {when(ev?.lastComplete)}</p>
-   {d.integrityChecks?.length?<ul>{d.integrityChecks.map(v=><li key={v}>{v}</li>)}</ul>:null}
+   <BalanceSources d={d}/>
    <BudgetCoverage d={d}/>
-   <details><summary>When each number was checked</summary>
-    {(Object.keys(labels) as (keyof typeof labels)[]).map(k=><div className="cp-line" key={k}><span>{labels[k]}</span><b>{when(ev?.verifiedAt[k])}</b></div>)}
-    <a href="/admin/finance/health">Check connection and update history</a>
-   </details>
    {d.ownerDraw&&<details><summary>Both owner draws · {d.ownerDraw.date}</summary>
     {["Nick","Other owner"].map(owner=><div key={owner} className="cp-line"><span>{owner} · {money(d.ownerDraw!.total/2)} issued</span>
       <b>{d.ownerDraw!.postedOwners?.includes(owner)?"Found in QuickBooks":"Check payee and draw account"}</b></div>)}
@@ -199,4 +194,16 @@ export function CashChecks({d,locked,admin=false}:{d:Snapshot;locked:boolean;adm
      </div>)}</details>}
    <a href="#cash-proof">Compare today’s account balances</a>
  </details>
+}
+
+export function BalanceSources({d}:{d:Snapshot}){
+ const ev=d.evidence;
+ return <>
+   <p>Last complete QuickBooks check · {when(ev?.lastComplete)}</p>
+   {d.integrityChecks?.length?<ul>{d.integrityChecks.map(v=><li key={v}>{v}</li>)}</ul>:null}
+   <details><summary>When each number was checked</summary>
+    {(Object.keys(labels) as (keyof typeof labels)[]).map(k=><div className="cp-line" key={k}><span>{labels[k]}</span><b>{when(ev?.verifiedAt[k])}</b></div>)}
+    <a href="/admin/finance/health">Check connection and update history</a>
+   </details>
+ </>;
 }

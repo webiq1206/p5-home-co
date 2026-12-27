@@ -8,12 +8,12 @@ import {Walkthrough} from "../../Walkthrough.tsx";
 import {reviewGuide} from "./review-guide.ts";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {committedView,decisions} from "./cfo.ts";
-import {CashChecks,DraftStatus} from "./CashChecks.tsx";
+import {BalanceSources,CashChecks,DraftStatus} from "./CashChecks.tsx";
 import {needsOwner} from "./review-groups.ts";
 import {Checks,type HistoryRow} from "./Checks.tsx";
 import {renewals} from "./controls.ts";
 import {BatchPlan} from "./BatchPlan.tsx";
-import {DecisionBoard} from "./DecisionBoard.tsx";
+import {DecisionBoard,DecisionMethod} from "./DecisionBoard.tsx";
 import {AdvisorPanel} from "./AdvisorPanel.tsx";
 import {FinanceLens} from "./FinanceLens.tsx";
 import {JobDates,ScenarioCosts} from "./ForecastControls.tsx";
@@ -29,7 +29,8 @@ import {Costs,gaps} from "./Costs.tsx";
 import {costName} from "./cost-rules.ts";
 import {Income} from "./Income.tsx";
 import {EntryEditor} from "./EntryEditor.tsx";
-import {MoneyMap} from "./MoneyMap.tsx";
+import {MapLightbox} from "./MapLightbox.tsx";
+import {MoneyMap,type Selection} from "./MoneyMap.tsx";
 import SheetReview from "./SheetReview.tsx";
 import {mapFor} from "./map-reserves.ts";
 import {incorporate} from "./MapComparison.tsx";
@@ -226,6 +227,11 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [jobsFocus,pointJob]=useState<number|undefined>();
  const [sourceAtEdit,source]=useState<string|undefined>();
  const [tool,setTool]=useState("");
+ const [selected,setSelected]=useState<Selection|null>(null);
+ const [menu,setMenu]=useState(false);
+ const trigger=useRef<HTMLElement|null>(null);
+ const closeLayers=()=>{setTool("");setSelected(null)};
+
  // Closing these panels lets their refresh handlers run on each visit.
  useEffect(()=>{
    if(tool!=="private-plans"&&tool!=="map-history")return;
@@ -248,7 +254,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,12),-1)]);
  useEffect(()=>{
    const handleHash=()=>{
-     if(location.hash)setTool(location.hash==="#advisor"?"advisor":"");
+     if(location.hash){setSelected(null);setTool(location.hash==="#advisor"?"advisor":"")}
      if(location.hash==="#guided-review"){setExpert(true);go("Overview");return}
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
@@ -257,7 +263,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
        setExpert(true);go("Overview");setQuick(false);
        requestAnimationFrame(()=>{
          const el=document.getElementById(target==="#finance-review"?"book-review":target.slice(1));
-         if(!el)return;
+         if(!el||target==="#advisor")return;
          for(let node:HTMLElement|null=el;node;node=node.parentElement)if(node instanceof HTMLDetailsElement)node.open=true;
          if(target==="#finance-review"||target==="#book-review")
            window.dispatchEvent(new CustomEvent("p5:inbox",{detail:target==="#finance-review"?"finance":"questions"}));
@@ -350,7 +356,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||!!(optionalBuild&&construction)||!!(optionalChange&&changes)||!reviews||!!reviews.rows.some(row=>row.flag);
  const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
    [d,comparison,f,book,mode,combined,scenario,needsReview]);
- const openSection=(to:typeof tabs[number])=>{setTool("");setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
+ const openSection=(to:typeof tabs[number])=>{closeLayers();setMenu(false);setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
  const inspect=(id:number)=>{
     setExpert(true);filter("");setStatusFilter("");setTarget(id);go("Jobs");
     requestAnimationFrame(()=>{
@@ -458,9 +464,9 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
  const view=useMemo(()=>mapFor(d,comparison??f,book,combined??scenario,reportFor),[d,comparison,f,book,combined,scenario,reportFor]);
- const titles:Record<string,string>={advisor:"Ask CFO",timing:"Deposits & payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
+ const titles:Record<string,string>={"cfo-method":"CFO calculations","cash-checks":"Verify balances",advisor:"Ask CFO",timing:"Deposits & payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
  const returnMap=()=>{
-    setTool("");go("Overview");setExpert(false);
+    closeLayers();setMenu(false);go("Overview");setExpert(false);
     requestAnimationFrame(()=>{window.scrollTo(0,0);document.getElementById("map-top")?.focus({preventScroll:true})});
  };
  const navigate=(id:string)=>{
@@ -469,20 +475,19 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     if(id==="timing"){setDirection("All");setPaymentSearch("")}
     const panel=id==="edit-job"?"jobs":id in titles?id:"";
     setTool(panel);
+    if(!panel){setSelected(null);setMenu(false)}
     if(panel&&!dirty&&!canRestore)say("");
     go("Overview");
     requestAnimationFrame(()=>{
+      if(id==="cash-checks"||id==="cfo-method")return;
       const root=document.getElementById(id);
       const el=(id==="private-plans"||id==="map-history"?root?.querySelector<HTMLElement>("details"):null)??root;
       if(!el)return;
       for(let node:HTMLElement|null=el;node;node=node.parentElement)if(node instanceof HTMLDetailsElement)node.open=true;
       if(panel){
-        const title=document.getElementById("mp-tool-title");
-        title?.focus({preventScroll:true});
-        const bar=document.querySelector(".admin-bar")?.getBoundingClientRect();
-        const head=title?.parentElement;
-        if(head&&innerHeight<660)window.scrollBy({top:head.getBoundingClientRect().top-Math.max(0,bar?.bottom??0)-6,behavior:"instant"});
-        else window.scrollTo(0,0);
+        const box=document.getElementById("map-editor");
+        box?.querySelector("[data-map-scroll]")?.scrollTo({top:0,behavior:"instant"});
+        box?.querySelector("h2")?.focus({preventScroll:true});
         return;
       }
       (el.querySelector("summary")??el).focus({preventScroll:true});
@@ -537,13 +542,18 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     showJob(false);go("Overview");setQuick(false);window.scrollTo(0,0);
  }}/></main>;
  if(editor)return <main data-guide-busy="" data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);setTool("");go(tab==="Costs"?"Costs":"Overview");window.scrollTo(0,0)}}/></main>;
- return <main data-keep className="admin-main cp">
+ return <main data-keep className="admin-main cp" onClickCapture={event=>{
+   // On iPhone the tapped button may never become document.activeElement.
+   const control=event.target instanceof Element?event.target.closest<HTMLElement>("button, a"):null;
+   if(control)trigger.current=control;
+ }}>
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
- <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
+ <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt||!!selected||!!tool}/>
  {(dirty||editor)&&<DraftStatus revision={d.evidence?.revision}/>}
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<fieldset disabled={busy}>
- <div hidden={!!tool} className="mp-home"><MoneyMap confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
+ <div className="mp-home"><MoneyMap selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
+   confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
    alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={construction||changes||privateDraft} revision={saved.version}
    message={guard||message} items={items} navigate={navigate} inspect={id=>{pointJob(id);navigate("edit-job")}}
    planTools={visit=><>
@@ -587,8 +597,18 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     <button disabled={!!guard||privateDraft} onClick={()=>ask({title:"Save shared forecast?",message:"Save these edits for Finance users. No payment or QuickBooks record will change.",action:"Save shared plan",run:save})}>Save shared plan</button>
     <button onClick={()=>ask({title:"Discard changes?",message:"Return to the saved operating plan.",action:"Discard",run:discard})}>Discard</button></div></details>}
    </div>}/></div>
+ <MapLightbox id="map-editor" open={!!tool} trigger={trigger} title={titles[tool]??"Edit plan"}
+   backLabel={selected?"Back to "+(selected.low?"Low outside reserves":selected.focus):"Back to map"}
+   onBack={()=>setTool("")} onClose={closeLayers}>
  <div className="mp-tools" hidden={!tool} data-tool={tool}>
- <div className="mp-tool-head"><button onClick={returnMap}>‹ Money Map</button><h2 id="mp-tool-title" tabIndex={-1}>{titles[tool]}</h2></div>
+ {tool==="cfo-method"&&<section className="md-sheet">
+   <h3>How much more work do we need?</h3>
+   <DecisionMethod d={d} report={reportFor} go={openSection}/>
+ </section>}
+ {tool==="cash-checks"&&<section className="md-sheet">
+   <BalanceSources d={d}/>
+   <div className="cp-actions"><a href="#cash-checks" onClick={closeLayers}>Open bank reconciliation tools</a></div>
+ </section>}
  {tool&&(guard||message&&tool!=="reserves")&&<small role="status">{guard||message}</small>}
  {dirty&&tool!=="reserves"&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length||view.available===null} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")} onTest={launch}/>
@@ -616,9 +636,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||construction||changes||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
  <div id="map-history"><PeriodHistory onAccess={(month,yes)=>allow(prev=>{const n=new Set(prev);if(yes)n.add(month);else n.delete(month);return n})}/></div>
  {tool==="reserves"&&dirty&&<p>Unsaved draft. Review your changes on the Money Map.</p>}
- <button onClick={returnMap}>Back to Money Map</button></div>
+ </div>
+ </MapLightbox>
  </fieldset>}
- <details hidden={!!tool&&tab==="Overview"} className="mp-expert" id="finance-tools" open={expert||tab!=="Overview"} onToggle={e=>{if(e.target===e.currentTarget&&tab==="Overview")setExpert(e.currentTarget.open)}}>
+ <details className="mp-expert" id="finance-tools" open={expert||tab!=="Overview"} onToggle={e=>{if(e.target===e.currentTarget&&tab==="Overview")setExpert(e.currentTarget.open)}}>
  <summary>{tab==="Overview"?"All CFO tools, reports and checks":"Finance tools"}</summary>
  <header className="cp-line"><div><h2>Finance tools</h2><small>{d.evidence?.lastComplete?<>{d.fresh&&!d.evidence.problems?.length?"Reports updated":"Last complete check"} {new Date(d.evidence.lastComplete).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT"}{(!d.fresh||!!d.evidence.problems?.length)&&" · Check QuickBooks"}</>:"QuickBooks check needed"}</small></div>
  <div className="cp-actions">

@@ -1,0 +1,99 @@
+html:has(dialog.mp-lightbox[open]),body:has(dialog.mp-lightbox[open]) {
+  overflow:hidden;
+  overscroll-behavior:none;
+}
+.admin-body .cp dialog.mp-lightbox {
+  --mp-pad:clamp(16px,3vw,28px);
+  --mp-space:max(12px,env(safe-area-inset-top),env(safe-area-inset-bottom));
+  position:fixed;
+  inset:0;
+  width:min(860px,calc(100vw - 28px));
+  max-width:none;
+  max-height:calc(100vh - 32px);
+  max-height:calc(100dvh - 2 * var(--mp-space));
+  height:fit-content;
+  padding:0;
+  margin:auto;
+  overflow:hidden;
+  color:#202d28;
+  background:#fffefa;
+  border:1px solid #d7dcd6;
+  border-radius:20px;
+  text-align:left;
+  font:500 1rem/1.5 var(--font-sans,Manrope),sans-serif;
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+  box-shadow:0 18px 54px #11282035;
+}
+.admin-body .cp dialog.mp-lightbox[open] {display:flex;flex-direction:column}
+.cp dialog.mp-lightbox::backdrop {background:rgb(13 27 24 / .53);backdrop-filter:blur(3px)}
+.cp dialog.mp-lightbox .mp-tool-head {
+  flex:none;
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) 44px;
+  align-items:center;
+  gap:12px;
+  margin:0;
+  padding:14px var(--mp-pad);
+  border-bottom:1px solid #d5dfd9;
+  background:#eff5f1;
+}
+.admin-body .cp dialog.mp-lightbox .mp-tool-head h2 {
+  font:750 clamp(1.1rem,2vw,1.45rem)/1.23 var(--font-sans,Manrope),sans-serif;
+  letter-spacing:-.025em;
+  text-transform:none;
+  margin:0;
+  color:#153f36;
+  outline:none;
+}
+.cp .mp-lightbox .mp-tool-head span {display:block;font-size:.875rem;color:#40594f;margin-top:3px}
+.admin-body .cp dialog.mp-lightbox .mp-tool-head button {
+  width:44px;height:44px;padding:0;
+  display:grid;place-items:center;
+  background:#fffefa;color:#1a4e43;
+  border:1px solid #c6d7cd;border-radius:12px;
+}
+.cp .mp-lightbox .mp-tool-head svg {stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.admin-body .cp dialog.mp-lightbox .mp-tool-head button:hover {background:#deeee5}
+.cp .mp-lightbox .mp-content {
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scroll-padding:12px;
+  padding:var(--mp-pad);
+}
+.cp .mp-lightbox .mp-content[hidden] {display:none}
+.cp .mp-lightbox .mp-content :is(button,a,details,input,select,summary,[id]) {scroll-margin-block:10px}
+.admin-body .cp .mp-lightbox .mp-details {padding:0;margin:0;border:0;background:none}
+.admin-body .cp .mp-lightbox .mp-tools>:is(details[open],div[id]>details[open]) {
+  background:none;border:0;box-shadow:none;margin:0;padding:0;
+}
+.cp .mp-lightbox .mp-content .md-sheet {font-size:1rem;line-height:1.48}
+.cp .mp-lightbox .mp-content .md-sheet h3 {
+  font:730 1.125rem/1.35 var(--font-sans,Manrope),sans-serif;
+  text-transform:none;letter-spacing:-.012em;color:#223c33;
+}
+.cp .mp-lightbox .mp-content .md-sheet p {font-size:.94rem;line-height:1.48;color:#405449;margin:10px 0 14px}
+.cp .mp-lightbox .mp-content .md-sheet .mp-metric {padding:12px 14px}
+.cp .mp-lightbox .mp-content .md-total .mp-metric {padding:14px 16px}
+.cp .mp-lightbox .mp-content .md-sheet details.md-group {border:1px solid #d8e2d9;border-radius:12px;background:#fff;margin-top:8px}
+.cp .mp-lightbox .mp-content details.md-group>summary {padding:14px 16px;border-radius:11px}
+.cp .mp-lightbox .mp-content details.md-group[open]>summary {border-radius:11px 11px 0 0}
+.cp .mp-lightbox .mp-content .mp-low-link {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%;margin:0 0 16px;padding:12px 16px;border:1px solid #cadbd1;background:#edf6ef;border-radius:12px;font-size:.94rem}
+.cp .mp-lightbox .mp-content .mp-low-link.is-short {border-color:#eacbc0;background:#fbeee9;color:#902f1e}
+.cp .mp-lightbox .mp-content .mp-low-link b {white-space:nowrap}
+.cp .mp-lightbox .mp-content .mp-posted {margin-top:18px}
+.cp .mp-lightbox .mp-content .mp-posted>summary {padding:12px 14px}
+.cp .mp-lightbox .mp-content .mp-more-link {margin-top:16px}
+@media(max-width:639px){
+ .admin-body .cp dialog.mp-lightbox {width:calc(100vw - 20px);border-radius:17px}
+ .cp dialog.mp-lightbox .mp-tool-head {padding:12px;gap:10px}
+ .cp .mp-lightbox .mp-tool-head span {font-size:.8125rem}
+ .cp .mp-lightbox .mp-content .md-sheet .mp-metric {padding:11px 12px}
+ .cp .mp-lightbox .mp-content .md-total .mp-metric {padding:13px 14px}
+ .cp .mp-lightbox .mp-content .md-sheet .md-body {padding:6px 10px 12px}
+}
+@media(max-height:620px){
+ .cp dialog.mp-lightbox .mp-tool-head {padding-block:8px}
+ .cp .mp-lightbox .mp-content {padding-block:12px}
+}

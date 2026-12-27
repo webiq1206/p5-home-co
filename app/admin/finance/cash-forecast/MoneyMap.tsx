@@ -1,4 +1,4 @@
-import {useMemo,useRef,useState,type ReactNode} from "react";
+import {useMemo,useState,type ReactNode,type RefObject} from "react";
 import {money,plan,type Snapshot,type Book,type Scenario,type Forecast,type Move,type Mode} from "./model.ts";
 import {decisions,type DecisionReport} from "./cfo.ts";
 import {mapFor,period,type Period} from "./map-reserves.ts";
@@ -8,8 +8,13 @@ import {MapDetails,Metric,type Focus} from "./MapDetails.tsx";
 import {Comparison} from "./MapComparison.tsx";
 import type {BankActivity} from "./map-bank.ts";
 import "./money-map.css";
+import {MapLightbox} from "./MapLightbox.tsx";
+
+export type Selection={start:string;end:string;focus:Focus;low?:boolean};
 
 type Props={
+ selected:Selection|null;setSelected:(selection:Selection|null)=>void;
+ trigger:RefObject<HTMLElement|null>;more:boolean;toggle:(open:boolean)=>void;
  confirmed:Snapshot;view:ReturnType<typeof mapFor>;d:Snapshot;f:Forecast;book:Book;scenario?:Scenario;mode:Mode;report:DecisionReport;original:Book;
  dirty:boolean;busy:boolean;preview:boolean;message:string;revision:string;
  alerts?:{count:number;critical?:string}|null;activity?:BankActivity|null;
@@ -21,7 +26,7 @@ function formatSync(value?:string){
  if(value.length===10)return stamp(value,true);
  return new Date(value).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})+" MT";
 }
-export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
+export function MoneyMap({selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
 
  const originalView=useMemo(()=>{
    if(!dirty&&!scenario&&!preview&&mode==="Expected")return null;
@@ -30,8 +35,6 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
  },[confirmed,original,dirty,scenario,mode,preview,report,activity,alerts]);
  const [date,setDate]=useState(d.today),[filterYear,filter]=useState("");
  const year=view.years.some(y=>y.start.slice(0,4)===filterYear)?filterYear:"";
- const [selected,setSelected]=useState<{start:string;end:string;focus:Focus}|null>(null);
- const opener=useRef<HTMLElement|null>(null);
  const row=view.months.find(p=>p.start===date)??view.months[0];
  const savedMonth=originalView?.map.months.find(p=>p.start===row.start);
  const span=view.years.find(y=>y.start.slice(0,4)===year)??view.near;
@@ -42,7 +45,7 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
  const missing=!d.accounts.length;
  const planName=scenario?"What if · "+scenario.name:preview?"Scope preview":book.base.name;
  const sync=formatSync(d.evidence?.lastComplete??d.sync);
- const [more,toggle]=useState(false);
+
  const ledger=activity&&!activity.partial?activity.items:null;
  const postedIn=ledger?.reduce((n,m)=>n+Math.max(0,m.amount),0)??0;
  const postedOut=ledger?.reduce((n,m)=>n+Math.max(0,-m.amount),0)??0;
@@ -50,24 +53,12 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
  const detail=focused?.length?period(focused):null;
  function show(v:Period,focus:Focus){
    setSelected({start:v.start,end:v.end,focus});
-   requestAnimationFrame(()=>{const panel=document.getElementById("map-detail");panel?.focus({preventScroll:true});panel?.scrollIntoView({block:"start"})});
  }
- const visit=(id:string)=>{toggle(false);navigate(id)};
+ const visit=navigate;
  const checkRisk=()=>missing?visit("cash-checks"):!view.policy.minimum&&book.rules.minimum===undefined?visit("reserves"):show(span,"Low outside reserves");
- function close(){
-   setSelected(null);
-   requestAnimationFrame(()=>{
-     // Picking a different year on the full chart replaces its original button.
-     const target=opener.current?.isConnected?opener.current:document.querySelector<HTMLElement>(".mp-chart .mp-link")??document.getElementById("map-top");
-     target?.focus({preventScroll:true});
-     target?.scrollIntoView({block:"nearest"});
-   });
- }
- return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map" onClickCapture={e=>{
-   // Touch browsers can leave focus on the body when a button is tapped.
-   const button=e.target instanceof Element?e.target.closest("button"):null;
-   if(button&&!button.closest("#map-detail"))opener.current=button;
- }}>
+ const close=()=>setSelected(null);
+ const detailProps={balanceSync:formatSync(d.balanceSync),view:blocked?{...view,available:null}:view,f,d,activity,items,navigate:visit,inspect};
+ return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map">
   <div className="mp-row mp-head">
     <h1>Money Map</h1>
     <div className="mp-switch">
@@ -102,24 +93,30 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
       view.policy.minimum?"Minimum "+money(view.policy.minimum)+(future?" · Next gap "+stamp(future.date,true):""):"Set a minimum to check for shortfalls"}</small>}
     </button>
   </div>
-  {selected&&detail&&<section className="mp-details" id="map-detail" tabIndex={-1} onKeyDown={e=>{if(e.key==="Escape")close()}}>
-    <div className="mp-row"><h2>{selected.focus}</h2><button onClick={close}>Back to map</button></div>
-    {!["Safe to use now","In the bank"].includes(selected.focus)&&<p>{stamp(detail.start,true)} to {stamp(detail.end,true)}</p>}
-    {ledger&&detail.start===d.today&&detail.end===view.months[0].end&&["Money in","Money out"].includes(selected.focus)&&<details><summary>Posted in QuickBooks · {money(selected.focus==="Money in"?postedIn:postedOut)}</summary>
-      {ledger.filter(m=>selected.focus==="Money in"?m.amount>0:m.amount<0).map(m=><Metric key={m.id} label={stamp(m.date)+" · "+m.label} value={m.amount}/>)}
-      <small>Already included in the bank. Remaining amounts follow.</small>
-    </details>}
-    {["Opening cash","Closing cash","Net change","Days and weeks"].includes(selected.focus)&&<button className="mp-low-link" onClick={()=>show(detail,"Low outside reserves")}>
-      Low outside reserves · {stamp(detail.low.date)} · {money(detail.low.outside)} ›
+  {selected&&detail&&<MapLightbox id="map-detail" trigger={trigger}
+   title={selected.low?"Low outside reserves":selected.focus}
+   date={["Safe to use now","In the bank"].includes(selected.focus)?undefined:
+     detail.start===detail.end?stamp(detail.start,true):
+     detail.start.slice(0,7)===detail.end.slice(0,7)?stamp(detail.start)+"–"+Number(detail.end.slice(-2))+", "+detail.end.slice(0,4):
+     stamp(detail.start,true)+" to "+stamp(detail.end,true)}
+   onClose={close} onBack={()=>selected.low?setSelected({...selected,low:false}):close()}
+   backLabel={selected.low?"Back to "+selected.focus:"Back to map"}
+   secondary={selected.low?<MapDetails {...detailProps} row={detail} focus="Low outside reserves"/>:null}>
+   <div className="mp-details">
+    {["Opening cash","Closing cash","Net change","Days and weeks"].includes(selected.focus)&&<button className={"mp-low-link"+(detail.low.short?" is-short":"")} onClick={()=>setSelected({...selected,low:true})}>
+      <span>Low outside reserves · {stamp(detail.low.date)}</span><b>{money(detail.low.outside)} ›</b>
     </button>}
-    <MapDetails balanceSync={formatSync(d.balanceSync)} row={detail} focus={selected.focus} view={blocked?{...view,available:null}:view} f={f} d={d} activity={activity} items={items} navigate={visit} inspect={inspect}/>
-  </section>}
+    <MapDetails {...detailProps} row={detail} focus={selected.focus}/>
+    {ledger?.length&&detail.start===d.today&&detail.end===view.months[0].end&&["Money in","Money out"].includes(selected.focus)?
+     <details className="mp-posted"><summary>Posted in QuickBooks · {money(selected.focus==="Money in"?postedIn:postedOut)}</summary>
+      <small>These amounts are already in the bank and excluded from the forecast above.</small>
+      {ledger.filter(m=>selected.focus==="Money in"?m.amount>0:m.amount<0).map(m=><Metric key={m.id} label={stamp(m.date)+" · "+m.label} value={m.amount}/>)}
+     </details>:null}
+    {dirty&&message&&<p role="status" className="mp-draft">{message}</p>}
+   </div>
+  </MapLightbox>}
   {originalView&&<Comparison original={originalView.map} view={view} before={originalView.f} after={f} focus={row.start}/>}
-  <MapTable view={view} selected={row.start} year={year} filter={y=>{filter(y);setDate(view.months.find(m=>m.start.startsWith(y))!.start);setSelected(null)}} select={v=>{setDate(v);setSelected(null)}} show={(r,focus)=>{
-    if(year&&!r.start.startsWith(year))filter(r.start.slice(0,4));
-    setDate(view.months.find(m=>m.start<=r.start&&m.end>=r.start)!.start);
-    show(r,focus);
-  }}/>
+  <MapTable view={view} selected={row.start} year={year} filter={y=>{filter(y);setDate(view.months.find(m=>m.start.startsWith(y))!.start);setSelected(null)}} select={v=>{setDate(v);setSelected(null)}} show={show}/>
   <div className="mp-row mp-foot">
     <a href="/admin/finance/alerts">See all alerts{alerts?" ("+alerts.count+")":""}</a>
     {view.all.first&&<button className="mp-link" onClick={()=>show(view.all,"Low outside reserves")}>Largest gap · {money(view.all.low.short)} on {stamp(view.all.low.date,true)}</button>}

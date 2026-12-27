@@ -4,7 +4,7 @@
  * minimal text, large touch targets, clear actions, on every screen). Nothing
  * here removes content: it only decides what a phone shows first.
  *
- *  - Tables become a list of cards: each cell is labelled from its column heading.
+ *  - Tables without their own responsive layout become cards labelled from each column heading.
  *  - A long explanatory paragraph shows two lines and opens on a tap.
  *  - A section taller than a screen folds under its heading and opens on a tap.
  *  - An empty "add" form of three fields or more shows only its button; a tap
@@ -24,7 +24,8 @@ const KEEP = ".kb-article, .kb-answer, .fin-pre, pre, form, label, button, .app-
 const FOLD_OVER = 620;
 
 function labelTables(root: HTMLElement) {
-  for (const table of root.querySelectorAll<HTMLTableElement>("table")) {
+  // Self-responsive tables already supply visible labels and a narrow layout.
+  for (const table of root.querySelectorAll<HTMLTableElement>("table:not([data-responsive-table])")) {
     const heads = [...table.querySelectorAll<HTMLTableCellElement>("thead th")].map(th => (th.textContent ?? "").trim());
     if (!heads.length) continue;
     table.setAttribute("data-cards", "");
