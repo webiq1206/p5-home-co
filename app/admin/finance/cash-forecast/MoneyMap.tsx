@@ -49,14 +49,25 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
  const focused=selected&&view.days.filter(p=>p.date>=selected.start&&p.date<=selected.end);
  const detail=focused?.length?period(focused):null;
  function show(v:Period,focus:Focus){
-   if(!document.getElementById("map-detail")?.contains(document.activeElement))opener.current=document.activeElement as HTMLElement;
    setSelected({start:v.start,end:v.end,focus});
    requestAnimationFrame(()=>{const panel=document.getElementById("map-detail");panel?.focus({preventScroll:true});panel?.scrollIntoView({block:"start"})});
  }
  const visit=(id:string)=>{toggle(false);navigate(id)};
  const checkRisk=()=>missing?visit("cash-checks"):!view.policy.minimum&&book.rules.minimum===undefined?visit("reserves"):show(span,"Low outside reserves");
- function close(){setSelected(null);requestAnimationFrame(()=>opener.current?.focus())}
- return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map">
+ function close(){
+   setSelected(null);
+   requestAnimationFrame(()=>{
+     // Picking a different year on the full chart replaces its original button.
+     const target=opener.current?.isConnected?opener.current:document.querySelector<HTMLElement>(".mp-chart .mp-link")??document.getElementById("map-top");
+     target?.focus({preventScroll:true});
+     target?.scrollIntoView({block:"nearest"});
+   });
+ }
+ return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map" onClickCapture={e=>{
+   // Touch browsers can leave focus on the body when a button is tapped.
+   const button=e.target instanceof Element?e.target.closest("button"):null;
+   if(button&&!button.closest("#map-detail"))opener.current=button;
+ }}>
   <div className="mp-row mp-head">
     <h1>Money Map</h1>
     <div className="mp-switch">

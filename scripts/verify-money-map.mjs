@@ -120,6 +120,16 @@ try{
   await p.getByRole("button",{name:"Chart",exact:true}).click();
   await p.locator(".mp-chart").waitFor();
   await capture("chart");
+  if(width===430){
+    await year.selectOption("2033");
+    await p.locator(".mp-chart").getByRole("button",{name:"Full plan"}).click();
+    await p.getByLabel("Explore chart by month").press("Home");
+    await p.locator(".mp-chart .mp-link").click();
+    await detail.waitFor();
+    assert.equal(await year.inputValue(),"2031");
+    await p.keyboard.press("Escape");
+    await p.locator(".mp-chart .mp-link:focus").waitFor();
+  }
   await p.getByRole("button",{name:"Try a change",exact:true}).click();
   await p.getByLabel("Amount ($)",{exact:true}).fill("130");
   await p.getByRole("button",{name:"Preview impact",exact:true}).click();

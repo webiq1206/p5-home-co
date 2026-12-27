@@ -234,3 +234,14 @@
  .cp .mp-table tr.mp-low td button {background:var(--stripe)}
  .cp .mp-table tr.mp-low.mp-breach td button {background:var(--gap)}
 }
+.cp .mp-tools .jp-alloc {scroll-margin-top:8px;gap:10px}
+.cp .mp-tools .jp-alloc .jp-math>summary {padding:10px 12px}
+.cp .mp-tools .jp-alloc .jp-math {padding:0 4px}
+.cp .mp-tools .jp-alloc .jp-math>:not(summary) {padding-inline:12px}
+@media(max-width:639px) {
+ .cp .mp-tools .jp-alloc .jp-fields {grid-template-columns:minmax(0,1fr);gap:8px}
+ .cp .mp-tools .jp-alloc .jp-fields label {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:center;gap:8px;line-height:1.3}
+ .cp .mp-tools .jp-alloc .jp-fields label:has(input[type=date]) {grid-template-columns:3.3em minmax(0,1fr)}
+ .cp .mp-tools .jp-alloc>.jp-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .cp .mp-tools .jp-alloc>.jp-grid dd {font-size:.94rem}
+}
