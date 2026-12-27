@@ -1,3 +1,4 @@
+import {reconcileMap} from "./map-reconciliation.ts";
 import {day, type Day,type Snapshot,type Book,type Scenario,type Forecast} from "./model.ts";
 import type {PositionDay, DecisionReport} from "./cfo.ts";
 import type {reservePlanSchema} from "./map-reserves-schema.ts";
@@ -111,13 +112,15 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
   const days=distribute(d,f.days,report.expected.coverage,policy);
   const months=group(days,"month"),years=group(days,"year");
   const all=period(days),near=period(days.slice(0,90));
-  const problems=[...report.issues];
+  const ledger={days,months,years,halves:group(days,"half"),all,near,policy};
+  const failures=reconcileMap(d,f,ledger);
+  const problems=[...failures,...report.issues];
   if((d.taxBasis?.book??0)>d.savings)problems.unshift("Reconcile funded tax savings with the bank accounts.");
   if(!all.balanced)problems.unshift("The bank schedule does not reconcile. Review the source lines.");
   if(!policy.minimum&&b.rules.minimum===undefined&&s?.reservePlan?.minimum===undefined)
     problems.unshift("Confirm your minimum cash balance in Reserve plan.");
   if(days.some(p=>p.due&&!p.covered))problems.push("Extend coverage before setting money aside.");
   const available=problems.length?null:Math.max(0,Math.min(report.safe,...days.map(p=>p.usable)));
-  return {days,months,years,all,near,policy,problems,available};
+  return {...ledger,failures,problems,available};
 }
 export type MapView=ReturnType<typeof mapFor>;

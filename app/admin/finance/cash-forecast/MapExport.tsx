@@ -1,9 +1,10 @@
 import {useState} from "react";
 import {logFinanceExport} from "./actions.ts";
-import {group,type MapView,type Period} from "./map-reserves.ts";
+import {type MapView,type Period} from "./map-reserves.ts";
 import {money,type Snapshot} from "./model.ts";
-export function MapExport({d,view,name,preview}:{d:Snapshot;view:MapView;name:string;preview:boolean}){
+export function MapExport({d,view,name,preview,scope,notes}:{scope:string;notes:string[];d:Snapshot;view:MapView;name:string;preview:boolean}){
  const [status,say]=useState(""),[busy,wait]=useState(false);
+ if(view.failures.length)return <p role="alert">Exports paused until the cash totals reconcile.</p>;
  async function run(format:"pdf"|"xlsx"){
    wait(true);say("Preparing private report…");
    try{
@@ -12,10 +13,10 @@ export function MapExport({d,view,name,preview}:{d:Snapshot;view:MapView;name:st
        rows:rows.map(r=>[r.start,r.end,r.opening,r.incoming,r.low.outside,r.low.date,r.outgoing,r.net,r.closing])});
      const {exportFinance}=await import("./reports.ts");
      await exportFinance(format,{name:"Money Map · "+name,period:view.all.start+" to "+view.all.end,
-       notes:["Forecast only. Bank cash includes savings. Low excludes funded and projected set-asides.",
+       notes:[...(scope?[scope]:[]),"Forecast only. Bank cash includes savings. Low excludes funded and projected set-asides.",
          "Cash minimum "+money(view.policy.minimum)+". Last successful sync "+(d.sync||"unknown"),
-         ...(preview?["Preview only. Verify before making a decision."]:[]),...view.problems],
-       sections:[table("Monthly forecast",view.months),table("First and fifteenth",group(view.days,"half")),table("Year totals",view.years),
+         ...(preview?["Preview only. Verify before making a decision."]:[]),...view.problems,...notes],
+       sections:[table("Monthly forecast",view.months),table("First and fifteenth",view.halves),table("Year totals",view.years),
         {title:"Reserve plan",headers:["Date","To tax","To operating","Tax gap","Operating gap","Cash gap"],rows:view.days.filter(p=>p.due).map(p=>[p.date,p.toTax,p.toOperating,p.taxGap,p.opGap,p.short])}]});
      say("Report prepared.");
    }catch{say("Export failed. Check Finance access or refresh the plan.")}

@@ -1,3 +1,4 @@
+import {cashDuplicates} from "./cash-duplicates.ts";
 import {plan,day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
 import {distribute,settings} from "./map-reserves.ts";
 import {incomeFor} from "./income.ts";
@@ -16,14 +17,15 @@ export function committedView(d:Snapshot,construction=false,changes=false):Snaps
  const removed=d.moves.filter(exclude);
  if(!removed.length)return d;
  const ids=new Set(removed.map(m=>m.id));
+ // Keep progressOriginals even for hidden phases. The split check needs
+ // the original amount to recognize a second installment without its parent.
+ const hiddenBuilds=new Set(removed.filter(m=>m.amount>0&&m.optionalScope&&m.progress?.phase!=="change").map(m=>m.job));
  const jobs=d.jobs.map(j=>{
-  if(!removed.some(m=>m.job===j.id))return j;
-  const entry={...j,progressOriginals:j.progressOriginals?.filter(r=>!ids.has(r.id))};
-  if(j.progressBasis!=="advance")return entry;
+  if(j.progressBasis!=="advance"||!hiddenBuilds.has(j.id))return j;
   // A provisional construction credit cannot leave an advance until work
   // starts. Only the preconstruction statement can use these funds here.
   const statements=j.guide?.statements??[];
-  return {...entry,constructionExcluded:true,plannedReserve:{
+  return {...j,constructionExcluded:true,plannedReserve:{
     start:j.plannedReserve?.start??j.advanceBalance??j.held,
     entries:statements.map(([date,cost,fee,pay])=>({date,amount:-(cost+fee+pay)}))
   }};
@@ -115,7 +117,7 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  const {known,byMonth}=provisions(extended,d,b,mode,s,extended.end);
  const expected=evaluate(extended,d,byMonth,f.end);
  const drawChecks=scheduledDrawChecks(f,b);
- const issues=new Set<string>();
+ const issues=new Set<string>(cashDuplicates(f));
  if(expected.daily.length!==f.days.length||expected.coverage.length!==f.days.length+365||
     f.days.some((p,i)=>{const x=expected.daily[i];return !x||p.date!==x.date||p.cash!==x.bank||p.low!==x.bankLow||
         p.incoming!==x.inflow||p.outgoing!==x.outflow||p.cash!==p.opening+p.incoming-p.outgoing||

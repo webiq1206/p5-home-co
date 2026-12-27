@@ -25,6 +25,16 @@ const code=await build({
    d.moves[0].date="2032-01-01";
    d.moves[1].date="2031-12-31";
  }
+ if(location.hash==="#mismatch")d.accounts[0].balance+=1;
+ if(location.hash==="#proposals"){
+   d.jobs.push({id:1,name:"Sample",brand:"Test",status:"Active",signed:true,contract:0,approved:0,pending:0,
+     collected:0,open:0,unbilled:0,budget:0,actual:0,paid:0,committed:0,remaining:0,net:null,gross:0,
+     earned:0,held:0,finish:"2031-08-31",start:d.today,notes:[]});
+   d.moves.push({id:"p1",date:"2031-03-15",job:1,kind:"Client payment",amount:250001,source:"Progress plan",estimated:true,
+      label:"Additional work",optionalScope:true,progress:{phase:"change",condition:"Test",gross:250001,credit:0,direct:0,ref:"stage"}},
+    {id:"p2",date:"2031-03-16",job:1,kind:"Project cost",amount:-200000,source:"Progress plan",estimated:true,
+      label:"Additional costs",planPhase:"change"});
+ }
  const book=defaults();book.rules.minimum=500000;book.rules.burn=0;
  createRoot(document.getElementById("root")).render(<div className="admin-body staff-app">
    <AdminChrome user={{fullName:"Example owner",role:"administrator",id:1}} active="finance" subtitle="Finance"/>
@@ -52,12 +62,12 @@ const code=await build({
 const styles=await Promise.all(["app/admin/staff.css","app/admin/admin.css","app/admin/finance/finance.css",root+"/planner.css",root+"/lens.css"].map(f=>readFile(f,"utf8")));
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
 try{
- for(const [width,height,december] of [[390,844],[1280,720],[320,568],[360,640],[430,920],[768,1024],[1024,768],[1440,900],[1920,1080],[390,844,true]]){
+ for(const [width,height,december,extra] of [[390,844],[1280,720],[320,568],[360,640],[430,920],[768,1024],[1024,768],[1440,900],[1920,1080],[390,844,true],[320,568,false,"proposals"],[430,932,false,"mismatch"]]){
   const p=await browser.newPage({viewport:{width,height}});
   const errors=[];p.setDefaultTimeout(4500);
   p.on("pageerror",e=>{errors.push(e.message);console.error(e.stack)});
   await p.route("**/*",r=>r.request().url()==="http://localhost/"?r.fulfill({body:'<meta name="viewport" content="width=device-width"><div id="root"></div>',contentType:"text/html"}):r.abort());
-  await p.goto("http://localhost/"+(december?"#december":""));
+  await p.goto("http://localhost/"+(december?"#december":extra?"#"+extra:""));
   await p.addStyleTag({content:'* {box-sizing:border-box}body{margin:0;font-family:Manrope,sans-serif}:root{--font-display:"Cormorant Garamond",serif;--font-sans:Manrope,sans-serif;--ink:#20231f;--paper:#fbfaf6;--bone:#f1ede4}'+styles.join("\n")+code.outputFiles.find(f=>f.path.endsWith(".css")).text});
   await p.addScriptTag({content:code.outputFiles.find(f=>f.path.endsWith(".js")).text});
   const map=p.locator("#map-top");
@@ -71,7 +81,7 @@ try{
     if(process.env.P5_MAP_SCREENSHOTS)await p.screenshot({path:process.env.P5_MAP_SCREENSHOTS+"/"+width+"-"+key+".png"});
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"Overflow at "+width+" "+key);
   };
-  await capture(december?"december":"home");
+  await capture(extra||(december?"december":"home"));
   const firstMonth=p.locator(".mp-month").first();
   const year=p.getByLabel("Year",{exact:true});
   const halves=p.getByRole("button",{name:"1st & 15th",exact:true});
@@ -82,6 +92,34 @@ try{
   const close=()=>detail.getByRole("button",{name:"Close",exact:true}).click();
   const toolBack=p.locator(".mp-tool-head button").first();
   assert.equal(await p.locator(".mp-table table[data-cards], .mp-table [data-label]").count(),0);
+  if(extra){
+    if(extra==="mismatch"){
+      assert.match(await map.innerText(),/Forecast paused/);
+      assert.equal(await map.locator(".mp-table,.mp-snapshot,.mp-chart").count(),0);
+      await map.getByRole("button",{name:"Review forecast"}).click();
+      assert.match(await detail.innerText(),/Verify opening bank cash/);
+      await back();
+    }else{
+      const buttons=map.locator(".mv-choices button");
+      const tops=await buttons.locator("b").evaluateAll(list=>list.map(b=>b.getBoundingClientRect().top));
+      assert.ok(Math.abs(tops[0]-tops[1])<1,"Side by side balances should line up");
+      assert.match(await buttons.first().innerText(),/74,890.00/);
+      assert.match(await buttons.last().innerText(),/75,390.01/);
+      await buttons.last().click();
+      assert.match(await map.locator(".mp-stat").last().innerText(),/Needs review/);
+      await map.locator(".mv-check").click();
+      await detail.getByText("Sample · Change order",{exact:false}).first().waitFor();
+      assert.match(await detail.innerText(),/500.01/);
+      await capture("proposal-checks");
+      await back();
+      await buttons.first().click();
+      assert.equal(await buttons.first().getAttribute("aria-pressed"),"true");
+    }
+    assert.deepEqual(errors,[]);
+    console.log("Money Map check verified",extra);
+    await p.close();
+    continue;
+  }
   if(width<900){
     const headers=await p.locator(".mp-table table").first().locator("thead th:visible").allInnerTexts();
     assert.deepEqual(headers.map(h=>h.trim().replace(/\s+/g," ").toLowerCase()),["2031","money in","money out","closing"]);
@@ -102,6 +140,13 @@ try{
   assert.equal(await chart.locator("svg polyline").count(),2,"Both cash flow lines should render");
   assert.match(await chart.innerText(),/Money in/i);
   assert.match(await chart.innerText(),/Money out/i);
+  if(width===430||december){
+    await map.locator(".mv-check").click();
+    await detail.getByText("Full forecast checks",{exact:true}).waitFor();
+    await capture(december?"december-checks":"checks");
+    await back();
+    await map.locator(".mv-check:focus").waitFor();
+  }
   await firstMonth.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture(december?"december-table":"table");
   assert.equal(await year.inputValue(),"");
