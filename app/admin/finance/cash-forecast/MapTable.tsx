@@ -1,56 +1,91 @@
 import {Fragment,useState} from "react";
 import {money} from "./model.ts";
-import {stamp,label} from "./MapChart.tsx";
+import {MapChart,stamp,label} from "./MapChart.tsx";
 import type {Focus} from "./MapDetails.tsx";
 import {group,type Period,type MapView} from "./map-reserves.ts";
 
 const headers=["Opening cash","Money in","Low outside reserves","Money out","Net change","Closing cash"] as const;
-export function MapTable({view,rows,select,show,selected,allHalves,halves}:{view:MapView;rows:Period[];selected:string;select:(key:string)=>void;show:(r:Period,focus:Focus)=>void;allHalves:boolean;halves:(a:boolean)=>void}){
+const short=["Open","Money in","Low","Money out","Net","Closing"];
+const dollars=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
+function compact(value:number){
+ if(Math.abs(value)>=99999950)return (value<0?"−":"")+"$"+(Math.abs(value)/1e8).toFixed(2)+"M";
+ return dollars.format(value/100);
+}
+type Props={
+ view:MapView;selected:string;year:string;filter:(year:string)=>void;
+ select:(key:string)=>void;show:(r:Period,focus:Focus)=>void;
+};
+export function MapTable({view,select,show,selected,year,filter}:Props){
  const [expanded,expand]=useState<string[]>([]);
- const year=selected.slice(0,4);
- const total=view.years.find(r=>r.start.startsWith(year))!;
+ const [both,halves]=useState(false),[chart,plot]=useState(false);
+ const years=view.years.filter(r=>r.start.startsWith(year));
+ const rows=view.months.filter(r=>r.start.startsWith(year));
+ const points=both?group(rows.flatMap(r=>r.points),"half"):rows;
  function cells(row:Period,level:"month"|"half"|"year"){
-   const isMonth=level==="month";
-   const text=isMonth?label(row.start):level==="year"?year+" total":stamp(row.start)+" to "+row.end.slice(-2);
-   const open=allHalves!==expanded.includes(row.start);
-   const focus=isMonth&&row.start===selected;
+   const month=level==="month",annual=level==="year";
+   const date=row.start,yr=date.slice(0,4);
+   const text=month?label(date):annual?yr+" total":stamp(date)+" to "+row.end.slice(-2);
+   const begin=Number(date.slice(-2)),end=Number(row.end.slice(-2));
+   const part=annual&&(date.slice(5)!=="01-01"||row.end.slice(5)!=="12-31");
+   const open=month&&both!==expanded.includes(date);
    const amounts=[row.opening,row.incoming,row.low.outside,row.outgoing,row.net,row.closing];
+   const warn=!!row.low.short;
    function click(){
-     if(!isMonth){show(row,"Days and weeks");return}
-     select(row.start);expand(e=>e.includes(row.start)?e.filter(x=>x!==row.start):[...e,row.start]);
+     if(!month){show(row,"Days and weeks");return}
+     select(date);expand(e=>e.includes(date)?e.filter(x=>x!==date):[...e,date]);
    }
-   return <tr key={row.start+level} className={"mp-"+level+(focus?" mp-active":"")}>
-     <th scope="row"><button onClick={click} aria-expanded={isMonth?open:undefined}>
-       {isMonth&&<span aria-hidden>{open?"⌄":"›"}</span>}{text}{row.start===view.days[0].date&&!row.start.endsWith("-01")&&level!=="half"&&<small>From {stamp(row.start)}</small>}</button>
-     </th>
-     {headers.map((h,k)=><td key={h} className={"mp-col"+k+(k===2&&row.low.short?" mp-red":"")}>
-       <button aria-label={text+" "+h+" "+money(amounts[k])+(k===2?" on "+stamp(row.low.date):"")} onClick={()=>show(row,h)}>
-         <span className="mp-narrow">{["Open","In","Low","Out","Net","Close"][k]}</span>
-         <b>{money(amounts[k])}</b>
-         {k===2&&<small>{row.low.short?"Below min · ":""}{stamp(row.low.date)}</small>}
-       </button>
-     </td>)}
-   </tr>;
+   return <Fragment key={date+level}>
+    <tr className={"mp-"+level+(Number(date.slice(5,7))%2?" mp-stripe":"")+(month&&date===selected?" mp-active":"")}>
+     <th scope="row"><button onClick={click} aria-expanded={month?open:undefined} aria-label={text+(part?" partial year":"")}>
+       <span className="mp-wide">{month&&(open?"⌄ ":"› ")}{text}</span>
+       <span className="mp-small">{month?(open?"⌄ ":"› ")+text.slice(0,3):annual?yr:begin+"–"+end}</span>
+       {annual&&<small className={part?"":"mp-small"}>{part?"Partial":"Total"}</small>}
+       {month&&begin!==1&&<small>{begin}–{end}</small>}
+     </button></th>
+     {headers.map((h,k)=>{
+       const n=amounts[k];
+       return <td key={h} className={"mp-col"+k+(k===2&&warn?" mp-breach":"")+(n<0?" mp-negative":"")}>
+         <button aria-label={text+" "+h+" "+money(n)+(k===2?" on "+stamp(row.low.date):"")} onClick={()=>show(row,h)}>
+           <span className="mp-caption">{h}</span>
+           <span className="mp-wide">{(k===3&&n>0)||n<0?"("+money(Math.abs(n))+")":money(n)}</span>
+           <span className="mp-small">{compact(n)}</span>
+           {k===2&&<small>{warn?"Below min · ":""}{stamp(row.low.date)}</small>}
+         </button>
+       </td>;
+     })}
+    </tr>
+    {!annual&&(open||warn)&&<tr className={"mp-low"+(warn?" mp-breach":"")}><td colSpan={4}>
+      <button onClick={()=>show(row,"Low outside reserves")}>
+        <span>Low outside reserves · {stamp(row.low.date)}</span><b>{money(row.low.outside)} ›</b>
+      </button>
+    </td></tr>}
+   </Fragment>;
  }
  return <section className="mp-table" id="money-table">
-   <div className="mp-row">
-    <h2>Cash by month</h2>
-    <div className="mp-switch">
-      <select aria-label="Year" value={year} onChange={e=>select(view.months.find(m=>m.start.startsWith(e.target.value))!.start)}>
-       {view.years.map(y=><option key={y.start}>{y.start.slice(0,4)}</option>)}
-      </select>
-      <button aria-pressed={!allHalves} onClick={()=>{expand([]);halves(false)}}>Monthly</button>
-      <button aria-pressed={allHalves} onClick={()=>{expand([]);halves(true)}}>1st &amp; 15th</button>
+   <div className="mp-bar">
+    <label className="mp-year-label"><span>Year</span><select aria-label="Year" value={year} onChange={e=>filter(e.target.value)}>
+     <option value="">All</option>
+     {view.years.map(y=><option key={y.start}>{y.start.slice(0,4)}</option>)}
+    </select></label>
+    <div className="mp-switch" role="group" aria-label="Period length">
+      <button aria-pressed={!both} onClick={()=>{expand([]);halves(false)}}>Monthly</button>
+      <button aria-pressed={both} onClick={()=>{expand([]);halves(true)}}>1st &amp; 15th</button>
     </div>
+    <button aria-pressed={chart} onClick={()=>plot(!chart)}>Chart</button>
    </div>
-   <table aria-label="Monthly cash forecast"><thead><tr><th scope="col">Period</th>{headers.map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
-    <tbody>{rows.map(m=><Fragment key={m.start}>
-      {cells(m,"month")}
-      {allHalves!==expanded.includes(m.start)&&group(m.points,"half").map(r=>cells(r,"half"))}
-    </Fragment>)}</tbody>
-    <tfoot>{cells(total,"year")}</tfoot>
-   </table>
-   {!total.incoming&&<p>No receipts scheduled for this window. Costs continue. Future sales are unknown.</p>}
-   <small>{stamp(total.start,true)} to {stamp(total.end,true)}. Select a month for both halves or an amount for details.</small>
+   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?group(view.days,"half"):view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={r=>show(r,"Closing cash")}/>}
+   <div className="mp-hint"><span className="mp-small">Rounded USD · Tap any amount for details.</span><span className="mp-wide">Select a month for both halves or an amount for details.</span></div>
+   {years.map(y=><table key={y.start} aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
+    <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
+    <tbody>
+     {!y.incoming&&y.start.slice(0,7)!==y.end.slice(0,7)&&<tr className="mp-divider"><th colSpan={4} scope="rowgroup">No scheduled receipts in {y.start.slice(0,4)}</th></tr>}
+     {rows.filter(m=>m.start.slice(0,4)===y.start.slice(0,4)).map(m=><Fragment key={m.start}>
+       {cells(m,"month")}
+       {both!==expanded.includes(m.start)&&group(m.points,"half").map(r=>cells(r,"half"))}
+     </Fragment>)}
+     {y.start.slice(0,7)!==y.end.slice(0,7)&&cells(y,"year")}
+    </tbody>
+   </table>)}
+   {!rows.some(r=>r.incoming)&&<p>No receipts scheduled for this window. Future sales are unknown.</p>}
  </section>;
 }

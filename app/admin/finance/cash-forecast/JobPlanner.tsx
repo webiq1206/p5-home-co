@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import {useState,type ReactNode} from "react";
+import {useRef,useState,type ReactNode} from "react";
 import {money,cents,plan,type Book,type Scenario,type Forecast,type Job,type Snapshot,type Move,type Payer} from "./model.ts";
 import {attributedCosts,allocationTotals,effectiveAllocation,phaseBudget,type Allocation} from "./job-planning.ts";
 import {jobCoverage,projectUrl} from "./projects.ts";
@@ -44,6 +44,11 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
  const [finish,end]=useState(existingWindow?.finish??defaults.finish);
  const [preview,review]=useState<{patch:Partial<Scenario>;f:Forecast}|null>(null);
  const [applied,notice]=useState("");
+ const [section,chooseSection]=useState("Margin and P5 labor");
+ const panel=useRef<HTMLDivElement>(null);
+ function reveal(){
+   requestAnimationFrame(()=>panel.current?.scrollIntoView({block:"start"}));
+ }
  const earned=byRate?Math.round(Number(hours)*cents(rate)):cents(labor);
  const marginOK=/^-?\d+(\.\d{1,8})?$/.test(margin)&&+margin>=-1000&&+margin<=100;
  const laborOK=(byRate?cash(hours)&&+hours<=1e5&&cash(rate):cash(labor))&&earned<=1e11;
@@ -61,7 +66,7 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
   const patch:Partial<Scenario>=datesOnly?{}:{allocations:reset?remaining:[...remaining,allocation]};
   if(phase==="base"&&(reset||dates))patch.dates=reset?resetWindow:[...resetWindow??[],{job:j.id,start,finish}];
   const forecast=plan(d,scenario?book:{...book,base:{...book.base,...patch}},"Expected",scenario?{...scenario,...patch}:undefined);
-  review({patch,f:forecast});
+  review({patch,f:forecast});reveal();
  }
  const nextJob=preview?.f.jobs.find(q=>q.id===j.id);
  const revised=nextJob&&phaseBudget(nextJob,phase);
@@ -71,7 +76,7 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
  const removed=[...before.values()].filter(m=>!after.some(row=>row.id===m.id));
  const mandatory=phase==="base"?Math.max(original.actual,original.paid)+original.committed:0;
  if(!price)return <p>Confirm the contract amount for this job to estimate profit and labor.</p>;
- if(preview)return <div className="jp-edit">
+ if(preview)return <div ref={panel} className="jp-edit jp-alloc" tabIndex={-1}>
   <h4>Review changes · Expected plan</h4>
   <dl className="jp-grid">
    <Summary name="Outside cost">{revised?.outside==null?"Unknown":money(revised.outside)}</Summary>
@@ -84,39 +89,57 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
    {changed.map(m=>{const was=before.get(m.id);return <p key={m.id}>{m.label} · {was?was.date+" "+money(was.amount):"New"} → {m.date} {money(m.amount)}</p>})}
    {removed.map(m=><p key={m.id}>{m.label} · {m.date} {money(m.amount)} removed</p>)}
   </details>
-  <div className="jp-buttons"><button onClick={()=>review(null)}>Back</button><button className="jp-submit" onClick={()=>{update(preview.patch);review(null);notice("Draft updated. Save the plan to keep it.")}}>Apply to draft</button></div>
+  <div className="jp-buttons"><button onClick={()=>{review(null);reveal()}}>Back</button><button className="jp-submit" onClick={()=>{update(preview.patch);review(null);notice("Draft updated. Save the plan to keep it.")}}>Apply to draft</button></div>
  </div>;
- return <div className="jp-edit">
+ return <div className="jp-edit jp-alloc" ref={panel} tabIndex={-1}>
   <div className="jp-line"><h4>{phases[phase]}</h4><strong>{money(price)}</strong></div>
   {prior&&prior.price!==price&&<p role="alert">The price changed. Review the allocation before applying it.</p>}
-  <div className="jp-fields">
-   <TextField name="Target margin (%)" value={margin} set={changeMargin}/>
-   <TextField name="P5 labor income ($)" value={byRate&&laborOK?dollars(earned):labor} set={changeLabor} disabled={byRate}/>
+  <select aria-label="Job inputs" value={section} onChange={e=>{chooseSection(e.target.value);reveal()}}>
+   <option>Margin and P5 labor</option>
+   <option>Hours and hourly rate</option>
+   <option>Outside cost</option>
+   {phase!=="planning"&&<option>Project dates</option>}
+  </select>
+  {section==="Margin and P5 labor"&&<>
+   <div className="jp-fields">
+    <TextField name="Target margin (%)" value={margin} set={changeMargin}/>
+    <TextField name="P5 labor income ($)" value={byRate&&laborOK?dollars(earned):labor} set={changeLabor} disabled={byRate}/>
+   </div>
+   {byRate&&<small>Labor comes from Hours and hourly rate.</small>}
+  </>}
+  {section==="Outside cost"&&<>
    <TextField name="Fixed outside cost ($, optional)" value={fixed} set={changeFixed}/>
-  </div>
+   <small>Clear this field to use the target margin.</small>
+  </>}
+  {section==="Hours and hourly rate"&&<>
   <label className="jp-check"><input type="checkbox" checked={byRate} onChange={e=>{if(!e.target.checked&&laborOK)changeLabor(dollars(earned));toggle(e.target.checked)}}/>Use hours and hourly rate</label>
   {byRate&&<div className="jp-fields"><TextField name="Hours" value={hours} set={setHours}/><TextField name="Hourly rate ($)" value={rate} set={setRate}/></div>}
-  {fixed&&<small>The fixed cost sets the effective margin. Clear it to use the target.</small>}
-  {!amountOK?<small role="alert">Enter the margin and dollar amounts. Include a target to use when the fixed cost is cleared.</small>:
-   totals.outside<0?<p role="alert">Labor plus target profit exceeds the price.</p>:
+  </>}
+  {section==="Project dates"&&phase!=="planning"&&<>
+   <label className="jp-check"><input type="checkbox" checked={dates} onChange={e=>setDates(e.target.checked)}/>Move linked estimates together</label>
+   {dates&&<div className="jp-fields"><label>Start<input type="date" disabled={lockStart} min={f.start} max={f.end} value={start} onChange={e=>begin(e.target.value)}/></label><label>Finish<input type="date" min={start>f.start?start:f.start} max={f.end} value={finish} onChange={e=>end(e.target.value)}/></label></div>}
+   {!dateOK&&<p role="alert">Select future dates in the forecast, with finish on or after start.</p>}
+  </>}
+  {fixed&&<small>Outside cost sets the margin{amountOK?" to "+pct(totals.profit,price):""}.</small>}
+  {!amountOK?<small role="alert">{!marginOK?"Enter a target margin in Margin and P5 labor.":!laborOK?byRate?"Check Hours and hourly rate.":"Check P5 labor income.":"Check Outside cost."}</small>:
+   totals.outside<0?<p role="alert">Labor plus target profit exceeds the price.</p>:null}
+  {!dateOK&&section!=="Project dates"&&<small role="alert">Check Project dates before previewing.</small>}
+  {amountOK&&mandatory>totals.outside&&<p role="alert">Actuals and commitments are {money(mandatory-totals.outside)} above this budget. Those costs stay in the plan.</p>}
+  <div className="jp-buttons">
+   {dates&&phase==="base"&&section==="Project dates"&&<button disabled={!dateOK} onClick={()=>check(false,true)}>Preview dates only</button>}
+   <button className="jp-submit" disabled={!valid} onClick={()=>check(false)}>Preview changes</button>
+  </div>
+  {amountOK&&totals.outside>=0&&<details className="jp-math">
+   <summary>Profit + P5 labor · {money(totals.combined)}</summary>
    <dl className="jp-grid" aria-live="polite">
     <Summary name="Outside budget">{money(totals.outside)}</Summary>
     <Summary name="Target profit">{money(totals.profit)}</Summary>
     <Summary name="Effective margin">{pct(totals.profit,price)}</Summary>
     <Summary name="Profit + P5 labor">{money(totals.combined)}</Summary>
-   </dl>}
-  {amountOK&&mandatory>totals.outside&&<p role="alert">Actuals and commitments are {money(mandatory-totals.outside)} above this budget. Those costs stay in the plan.</p>}
-  <small>Labor is part of the price. Job profit excludes that labor. Payroll stays in the company schedule.</small>
-  {phase!=="planning"&&<>
-   <label className="jp-check"><input type="checkbox" checked={dates} onChange={e=>setDates(e.target.checked)}/>Move linked estimates together</label>
-   {dates&&<div className="jp-fields"><label>Start<input type="date" disabled={lockStart} min={f.start} max={f.end} value={start} onChange={e=>begin(e.target.value)}/></label><label>Finish<input type="date" min={start>f.start?start:f.start} max={f.end} value={finish} onChange={e=>end(e.target.value)}/></label></div>}
-   {!dateOK&&<p role="alert">Select future dates in the forecast, with finish on or after start.</p>}
-  </>}
-  <div className="jp-buttons">
+   </dl>
+   <small>Labor is part of the price. Job profit excludes that labor. Payroll stays in the company schedule.</small>
+  </details>}
    {(remaining.length!==(active.allocations?.length??0)||phase==="base"&&active.dates?.some(w=>w.job===j.id))&&<button onClick={()=>check(true)}>Restore linked values</button>}
-   {dates&&phase==="base"&&<button disabled={!dateOK} onClick={()=>check(false,true)}>Preview dates only</button>}
-   <button className="jp-submit" disabled={!valid} onClick={()=>check(false)}>Preview changes</button>
-  </div>
   {applied&&<small role="status">{applied}</small>}
  </div>;
 }

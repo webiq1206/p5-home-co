@@ -19,7 +19,7 @@ export function MapChart({months,all,focus,onSelect,minimum}:{months:Period[];al
  return <section className="mp-chart" aria-label="Cash flow chart">
   <div className="mp-row"><h2>Cash flow</h2><div className="mp-switch">
     <button aria-pressed={balance} onClick={()=>toggle(!balance)}>{balance?"Show flows":"Show lows"}</button>
-    <button aria-pressed={wide} onClick={()=>setWide(!wide)}>{wide?"Selected year":"Full plan"}</button>
+    {months!==all&&<button aria-pressed={wide} onClick={()=>setWide(!wide)}>{wide?"Selected year":"Full plan"}</button>}
   </div></div>
   <div className="mp-legend"><strong>{title(current)}</strong>{series.map((line,i)=><span key={i}>{names[i]} <b>{money(line[idx])}</b></span>)}</div>
   <div className="mp-plot">

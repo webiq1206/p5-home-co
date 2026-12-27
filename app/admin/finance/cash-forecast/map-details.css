@@ -1,0 +1,47 @@
+.cp .md-sheet {
+  color: #30453f;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.cp .md-sheet h3 { margin: 22px 0 8px; }
+.cp .md-sheet > h3:first-child, .cp .md-sheet > .md-flow > h3 { margin-top: 0; }
+.cp .md-sheet h4 { margin: 0 0 4px; font-size: 1rem; }
+.cp .md-sheet .mp-metric {
+  gap: 4px 14px;
+  padding: 10px 12px;
+  border-color: #d5dfd9;
+}
+.cp .md-sheet .mp-metric b, .cp .md-sheet .md-group > summary > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cp .md-sheet .md-total { background: #e3f2eb; color: #205b50; border-radius: 8px; }
+.cp .md-sheet .md-total.md-out { background: #fff0ea; color: #a43e29; }
+.cp .md-sheet .md-total .mp-metric { border: 0; font-weight: 650; padding: 12px; }
+.cp .md-sheet .md-total b { font-size: 1.12rem; }
+.cp .md-sheet .md-total + p { margin: 12px 0; }
+.cp .md-sheet .md-columns { display: grid; gap: 16px; }
+.cp .md-sheet .md-reserves .md-columns { margin: 16px 0; }
+.cp .md-sheet details.md-group { margin: 0; border: 0; border-top: 1px solid #d5dfd9; border-radius: 0; }
+.cp .md-sheet .md-group > summary {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, max-content) auto;
+  gap: 8px;
+  padding: 14px 12px;
+}
+.cp .md-sheet .md-group > summary small { font-size: .85rem; color: #50645e; }
+.cp .md-sheet .md-group[open] > summary { background: #eef4f0; }
+.cp .md-sheet .md-body { padding: 8px 12px 12px; }
+.cp .md-sheet .md-day { padding: 12px 0; }
+.cp .md-sheet .mp-break { padding: 4px 0; }
+.cp .md-sheet .mp-break .mp-link { color: #205b50; text-align: left; padding: 10px 12px; }
+.cp .md-sheet .cp-detail > summary { padding: 12px; }
+@container (min-width: 750px) {
+  .cp .md-sheet .md-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
+}
+@container (max-width: 315px) {
+  .cp .md-sheet .md-group > summary { grid-template-columns: 1fr auto; gap: 4px 8px; }
+  .cp .md-sheet .md-group > summary > b { grid-row: 2; text-align: left; }
+  .cp .md-sheet .md-group > summary::after { grid-column: 2; grid-row: 1 / span 2; }
+  .cp .md-sheet .md-body { padding-inline: 4px; }
+}

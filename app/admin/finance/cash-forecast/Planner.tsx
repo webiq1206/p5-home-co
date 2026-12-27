@@ -225,6 +225,15 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [canRestore,setRestore]=useState<{book:Book;current:string;editor:Entry|null;sourceAtEdit?:string;construction:boolean;changes:boolean}|null>(null);
  const [jobsFocus,pointJob]=useState<number|undefined>();
  const [sourceAtEdit,source]=useState<string|undefined>();
+ const [tool,setTool]=useState("");
+ // Closing these panels lets their refresh handlers run on each visit.
+ useEffect(()=>{
+   if(tool!=="private-plans"&&tool!=="map-history")return;
+   const panel=document.getElementById(tool)?.querySelector("details");
+   return ()=>{if(panel)panel.open=false};
+ },[tool]);
+ const [paymentSearch,setPaymentSearch]=useState("");
+ const [direction,setDirection]=useState("All");
  const [expert,setExpert]=useState(false);
  const [construction,build]=useState(false),[changes,propose]=useState(false);
 
@@ -239,10 +248,11 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [range,selectRange]=useState<[string,string]>([d.today,day(month(d.today,12),-1)]);
  useEffect(()=>{
    const handleHash=()=>{
+     if(location.hash)setTool(location.hash==="#advisor"?"advisor":"");
      if(location.hash==="#guided-review"){setExpert(true);go("Overview");return}
      if(location.hash==="#income"){go("Income");setQuick(false)}
      else if(location.hash==="#what-if")setQuick(true);
-     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers","#cfo-compare","#cfo-draws","#cfo-bank-risk"].includes(location.hash)){
+     else if(["#advisor","#book-review","#cfo-pay","#cfo-method","#cfo-now","#cfo-months","#cfo-bills","#cfo-fund","#cfo-holds","#cash-proof","#cf-review","#cash-checks","#bank-feed","#bank-statement","#finance-review","#job-coverage","#draw-payers","#cfo-compare","#cfo-draws","#cfo-bank-risk"].includes(location.hash)){
        const target=location.hash==="#cfo-compare"?"#cfo-months":location.hash;
        setExpert(true);go("Overview");setQuick(false);
        requestAnimationFrame(()=>{
@@ -340,7 +350,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||!!(optionalBuild&&construction)||!!(optionalChange&&changes)||!reviews||!!reviews.rows.some(row=>row.flag);
  const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
    [d,comparison,f,book,mode,combined,scenario,needsReview]);
- const openSection=(to:typeof tabs[number])=>{setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
+ const openSection=(to:typeof tabs[number])=>{setTool("");setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
  const inspect=(id:number)=>{
     setExpert(true);filter("");setStatusFilter("");setTarget(id);go("Jobs");
     requestAnimationFrame(()=>{
@@ -448,16 +458,33 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
  const view=useMemo(()=>mapFor(d,comparison??f,book,combined??scenario,reportFor),[d,comparison,f,book,combined,scenario,reportFor]);
- const returnMap=()=>{go("Overview");setExpert(false);window.scrollTo(0,0)};
+ const titles:Record<string,string>={advisor:"Ask CFO",timing:"Deposits & payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
+ const returnMap=()=>{
+    setTool("");go("Overview");setExpert(false);
+    requestAnimationFrame(()=>{window.scrollTo(0,0);document.getElementById("map-top")?.focus({preventScroll:true})});
+ };
  const navigate=(id:string)=>{
     if(id==="try"){setQuick(true);window.scrollTo(0,0);return}
     if(id==="jobs")pointJob(undefined);
+    if(id==="timing"){setDirection("All");setPaymentSearch("")}
+    const panel=id==="edit-job"?"jobs":id in titles?id:"";
+    setTool(panel);
+    if(panel&&!dirty&&!canRestore)say("");
     go("Overview");
     requestAnimationFrame(()=>{
       const root=document.getElementById(id);
       const el=(id==="private-plans"||id==="map-history"?root?.querySelector<HTMLElement>("details"):null)??root;
       if(!el)return;
       for(let node:HTMLElement|null=el;node;node=node.parentElement)if(node instanceof HTMLDetailsElement)node.open=true;
+      if(panel){
+        const title=document.getElementById("mp-tool-title");
+        title?.focus({preventScroll:true});
+        const bar=document.querySelector(".admin-bar")?.getBoundingClientRect();
+        const head=title?.parentElement;
+        if(head&&innerHeight<660)window.scrollBy({top:head.getBoundingClientRect().top-Math.max(0,bar?.bottom??0)-6,behavior:"instant"});
+        else window.scrollTo(0,0);
+        return;
+      }
       (el.querySelector("summary")??el).focus({preventScroll:true});
       const bar=document.querySelector(".admin-bar")?.getBoundingClientRect();
       // Several nested admin layouts provide scroll padding. Offset once
@@ -509,27 +536,33 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     }
     showJob(false);go("Overview");setQuick(false);window.scrollTo(0,0);
  }}/></main>;
- if(editor)return <main data-guide-busy="" data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);go(tab==="Costs"?"Costs":"Overview");window.scrollTo(0,0)}}/></main>;
+ if(editor)return <main data-guide-busy="" data-keep className="admin-main cp"><EntryEditor value={editor} scope={initial.viewer+":"+saved.version+":"+current} simulation={!!scenario} jobList={f.jobs} onClose={()=>edit(null)} onDone={entry=>{update({entries:[...active.entries.filter(e=>e.id!==entry.id),entry]});edit(null);setTool("");go(tab==="Costs"?"Costs":"Overview");window.scrollTo(0,0)}}/></main>;
  return <main data-keep className="admin-main cp">
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt}/>
  {(dirty||editor)&&<DraftStatus revision={d.evidence?.revision}/>}
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<fieldset disabled={busy}>
- <MoneyMap confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
+ <div hidden={!!tool} className="mp-home"><MoneyMap confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
    alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={construction||changes||privateDraft} revision={saved.version}
    message={guard||message} items={items} navigate={navigate} inspect={id=>{pointJob(id);navigate("edit-job")}}
-   planTools={<>
+   planTools={visit=><>
+     <div className="mp-choices">
+      <button onClick={()=>visit("timing")}>Deposits &amp; payments<small>Dates and amounts</small></button>
+      <button onClick={()=>visit("jobs")}>Jobs &amp; margins<small>Costs and P5 labor</small></button>
+      <button onClick={()=>visit("expenses")}>Expenses &amp; pay<small>Bills and subscriptions</small></button>
+      <button aria-label="Reserve plan" onClick={()=>visit("reserves")}>Reserve plan<small>Tax and savings</small></button>
+     </div>
+     <button className="cp-primary" onClick={()=>add()}>+ Add item</button>
+     <details className="mp-extra"><summary>More tools and exports</summary>
      <div className="cp-actions">
-      <button onClick={()=>navigate("jobs")}>Jobs</button><button onClick={()=>navigate("expenses")}>Expenses and pay</button>
-      <button onClick={()=>navigate("reserves")}>Reserve plan</button><button onClick={()=>add()}>Add item</button>
-      <button onClick={()=>navigate("private-plans")}>Private drafts</button>
-      <button onClick={()=>navigate("map-history")}>Month history</button>
-      <button onClick={()=>navigate("compare-source")}>Compare spreadsheet</button>
-      <button onClick={()=>navigate("book-review")}>Review payments</button>
+      <button onClick={()=>visit("private-plans")}>Private drafts</button>
+      <button onClick={()=>visit("map-history")}>Month history</button>
+      <button onClick={()=>visit("compare-source")}>Compare spreadsheet</button>
+      <button onClick={()=>visit("book-review")}>Review payments</button>
       <button onClick={()=>openSection("Plans")}>Plan settings</button>
       <button onClick={()=>openSection("Calendar")}>Calendar</button><button onClick={()=>openSection("Income")}>Income</button>
-      <button onClick={()=>navigate("finance-tools")}>All CFO tools</button>
+      <button onClick={()=>visit("finance-tools")}>All CFO tools</button>
       <a href="/admin/finance/alerts">All alerts</a>
      </div>
      <div className="mp-fields">
@@ -538,6 +571,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       <button disabled={dirty||checking||!d.connected} onClick={async()=>{check(true);try{const res=await refreshBooks();say(res.message);router.refresh()}catch{say("Unable to refresh. Check QuickBooks.")}finally{check(false)}}}>Refresh QuickBooks</button>
      </div>
      <MapExport d={d} view={view} name={active.name+" · "+mode} preview={dirty||!!scenario||needsReview||view.available===null}/>
+     </details>
    </>}
    draftTools={<div className="cp-actions">
     {canRestore&&<><button onClick={()=>{apply(canRestore.book);choose(canRestore.current);edit(canRestore.editor);source(canRestore.sourceAtEdit);build(canRestore.construction);propose(canRestore.changes);setRestore(null);previewPrivate(true)}}>Preview local draft</button>
@@ -552,27 +586,39 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     <button onClick={()=>navigate("private-plans")}>Save privately</button>
     <button disabled={!!guard||privateDraft} onClick={()=>ask({title:"Save shared forecast?",message:"Save these edits for Finance users. No payment or QuickBooks record will change.",action:"Save shared plan",run:save})}>Save shared plan</button>
     <button onClick={()=>ask({title:"Discard changes?",message:"Return to the saved operating plan.",action:"Discard",run:discard})}>Discard</button></div></details>}
-   </div>}/>
- <div className="mp-tools">
+   </div>}/></div>
+ <div className="mp-tools" hidden={!tool} data-tool={tool}>
+ <div className="mp-tool-head"><button onClick={returnMap}>‹ Money Map</button><h2 id="mp-tool-title" tabIndex={-1}>{titles[tool]}</h2></div>
+ {tool&&(guard||message&&tool!=="reserves")&&<small role="status">{guard||message}</small>}
+ {dirty&&tool!=="reserves"&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length||view.available===null} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")} onTest={launch}/>
- <details id="timing"><summary>Change a payment date or amount</summary>
+ <details className="mp-editor" id="timing"><summary>Change a payment date or amount</summary>
    <p>Choose a forecast payment. Recorded payments stay locked.</p>
-   {items(f.events.filter(m=>!m.issuedOn&&m.date>=d.today))}
+   <div className="mp-fields">
+     <label>Search payments<input type="search" placeholder="Job or payment" value={paymentSearch} onChange={e=>setPaymentSearch(e.target.value)}/></label>
+     <label>Show<select value={direction} onChange={e=>setDirection(e.target.value)}>
+       {["All","Money in","Money out"].map(v=><option key={v}>{v}</option>)}
+     </select></label>
+   </div>
+   {items(f.events.filter(m=>!m.issuedOn&&m.date>=d.today&&
+    (direction==="All"||(direction==="Money in"?m.amount>0:m.amount<0))&&
+    (!paymentSearch.trim()||[m.label,m.kind,m.date,f.jobs.find(j=>j.id===m.job)?.name].join(" ").toLowerCase().includes(paymentSearch.trim().toLowerCase()))))}
  </details>
- <details id="jobs"><summary>Jobs, margins and payments</summary>
+ <details className="mp-editor" id="jobs"><summary>Jobs, margins and payments</summary>
    <div id="edit-job" tabIndex={-1}><JobPlanner key={current+":"+jobsFocus} {...options} job={jobsFocus}/></div>
    <button onClick={()=>openSection("Jobs")}>Job details and inclusion</button></details>
- <details id="expenses"><summary>Expenses and owner pay</summary><ExpensePlanner key={current} {...options}/>
+ <details className="mp-editor" id="expenses"><summary>Expenses and owner pay</summary><ExpensePlanner key={current} {...options}/>
    <button onClick={()=>openSection("Costs")}>Review budget and other costs</button></details>
- <details id="reserves"><summary>Reserve plan</summary>
-   <ReservePlanner returnToForm={()=>navigate("reserves")} key={current} view={view} book={book} scenario={scenario} apply={apply} update={update}/>
+ <details className="mp-editor" id="reserves"><summary>Reserve plan</summary>
+   <ReservePlanner returnToForm={()=>navigate("reserves")} key={current} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
    <button onClick={()=>openSection("Plans")}>Plan settings</button></details>
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||construction||changes||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
  <div id="map-history"><PeriodHistory onAccess={(month,yes)=>allow(prev=>{const n=new Set(prev);if(yes)n.add(month);else n.delete(month);return n})}/></div>
+ {tool==="reserves"&&dirty&&<p>Unsaved draft. Review your changes on the Money Map.</p>}
  <button onClick={returnMap}>Back to Money Map</button></div>
  </fieldset>}
- <details className="mp-expert" id="finance-tools" open={expert||tab!=="Overview"} onToggle={e=>{if(e.target===e.currentTarget&&tab==="Overview")setExpert(e.currentTarget.open)}}>
+ <details hidden={!!tool&&tab==="Overview"} className="mp-expert" id="finance-tools" open={expert||tab!=="Overview"} onToggle={e=>{if(e.target===e.currentTarget&&tab==="Overview")setExpert(e.currentTarget.open)}}>
  <summary>{tab==="Overview"?"All CFO tools, reports and checks":"Finance tools"}</summary>
  <header className="cp-line"><div><h2>Finance tools</h2><small>{d.evidence?.lastComplete?<>{d.fresh&&!d.evidence.problems?.length?"Reports updated":"Last complete check"} {new Date(d.evidence.lastComplete).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT"}{(!d.fresh||!!d.evidence.problems?.length)&&" · Check QuickBooks"}</>:"QuickBooks check needed"}</small></div>
  <div className="cp-actions">
@@ -647,7 +693,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||construction||changes||mode!=="Expected"}/>
  <BookReview data={reviews} d={d} locked={!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={needsReview||!!reportFor.issues.length}/>
- <div id="cf-review" className="cf-target">
+ <div id="cf-review" tabIndex={-1} className="cf-target">
  <SourceCheck d={d} f={f}/>
  {!reviews&&<p role="alert">The payment review could not load. Refresh before spending.</p>}
  <Corrections f={f} inspect={inspect} items={items} plans={()=>go("Plans")}/>

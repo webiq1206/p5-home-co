@@ -124,7 +124,7 @@ export default function FinanceNav() {
     >
       <summary>
         <span>
-          Finance <span aria-hidden="true">/</span> <b>{section.label}</b>
+          Finance <span aria-hidden="true">/</span> <b>{pathname === "/admin/finance" || pathname === "/admin/finance/cash-forecast" ? "Money Map" : section.label}</b>
         </span>
         <span>
           All pages <span aria-hidden="true">⌄</span>
