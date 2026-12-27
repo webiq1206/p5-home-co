@@ -6,6 +6,8 @@
   --staff-border: #ddd7cd;
   --staff-warm: #70543c;
   --staff-gap: clamp(16px, 3vw, 28px);
+  --staff-inset: clamp(16px, 2vw, 24px);
+  --staff-field-inset: clamp(14px, 1.2vw, 16px);
   --app-shadow: 0 1px 3px #20231f0c;
   --app-radius: 15px;
   background: #f4f1eb;
@@ -129,7 +131,8 @@ html:has(.staff-app .staff-dialog[open]) {
   font-weight: 700;
 }
 .staff-app .staff-dialog input {
-  padding: 12px 14px;
+  padding: 12px var(--staff-field-inset);
+  min-width: 0;
   background: white;
   color: #20231f;
   border: 1px solid #928e85;
@@ -277,7 +280,7 @@ html:has(.staff-app .staff-dialog[open]) {
   background: var(--staff-paper);
 }
 .admin-body.staff-app main :is(.dash-tile, .dash-panel, .app-card) {
-  padding: clamp(15px, 2vw, 23px);
+  padding: var(--staff-inset);
 }
 .admin-body.staff-app
   main
@@ -427,6 +430,28 @@ html:has(.staff-app .staff-dialog[open]) {
   line-height: 1.4;
   font-weight: 650;
 }
+/* Only the disclosures that admin.css renders as cards need an inner
+   gutter. Inline rows and cards with their own padded wrapper keep theirs. */
+.admin-body.staff-app main :is(details:not([class]), .app-details) > summary {
+  padding-inline: var(--staff-inset);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.admin-body.staff-app main .app-details > .app-details-body {
+  padding-inline: var(--staff-inset);
+  padding-bottom: var(--staff-inset);
+}
+.admin-body.staff-app main :where(details:not([class])) > :where(:not(summary)) {
+  margin-inline: var(--staff-inset);
+}
+/* Full-width controls directly inside a disclosure also need room for
+   the margins on both sides. */
+.admin-body.staff-app
+  main
+  details:not([class])
+  > :is(input, textarea, select, button, table) {
+  max-width: calc(100% - 2 * var(--staff-inset));
+}
 .staff-app .staff-links a {
   min-height: 44px;
   display: flex;
@@ -449,6 +474,18 @@ html:has(.staff-app .staff-dialog[open]) {
   min-width: 0;
   line-height: 1.4;
   color: var(--staff-ink);
+}
+/* Keep compact inline editors and table controls at their own field widths. */
+.admin-body.staff-app
+  main
+  :is(input, textarea, select):where(:not(
+    table *, .sc-inline *, .sc-small-input,
+    [type="button"], [type="submit"], [type="reset"], [type="image"],
+    [type="color"], [type="file"], [type="radio"], [type="checkbox"],
+    [type="hidden"], [type="range"]
+  )) {
+  padding-inline: var(--staff-field-inset);
+  box-sizing: border-box;
 }
 .staff-app :is(a, button, summary, input, textarea, select):focus-visible {
   outline: 3px solid #80613d;
@@ -611,7 +648,7 @@ html:has(.staff-app .staff-dialog[open]) {
     height: 28px;
   }
   .staff-app .staff-dialog {
-    padding: 14px;
+    padding: var(--staff-inset);
   }
 }
 @media (prefers-reduced-motion: reduce) {
