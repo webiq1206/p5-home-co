@@ -278,6 +278,16 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  // with no one-to-one relationship. Use its complete cost total at job level.
  const independent=!!(locked&&(providerCosts||!local.length)&&nativeCost.size&&native!.items.every(b=>b.cost!==null||b.price!==null));
  const known=independent?[...nativeCost]:priced.filter(r=>r.cost!=null);
+ // A local projection or completion flag may only follow a unique cost row.
+ // Leave the worksheet projection intact if a rename, split or changed budget
+ // broke that relationship. Never attach two overrides to one allowance.
+ const assigned=[...localRows.values()];
+ const reviewOverrides=providerCosts&&local.some(l=>{
+   if(l.projectedEntry==null&&l.progress!=="complete"&&!l.costs?.length)return false;
+   const row=localRows.get(l.id);
+   return !row||!known.includes(row)||assigned.filter(r=>r===row).length!==1;
+ });
+ if(reviewOverrides)notes.add("Match the saved cost adjustments and completed work to the updated QuickBooks lines.");
  const budget=known.reduce((n,r)=>n+r.cost!,0);
  const balanced=estimates.every(d=>!d.conflict);
  const complete=!duplicateConflict&&(!locked||usable)&&known.length>0&&(independent||(balanced&&priced.every(x=>x.cost!==null||
@@ -293,7 +303,11 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  if(docs.some(d=>d.raw.CurrencyRef?.value&&d.raw.CurrencyRef.value!=="USD"))notes.add("Check currency before relying on this job.");
  const totalPrice=accepted.reduce((n,d)=>n+cash(d.total),0);
  const minimum=costs.reduce((n,c)=>n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0);
- const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),0)):null;
+ // On jobs with a P5 worksheet, unmatched charges have always been in
+ // addition to the outstanding line forecasts. Count each such charge once.
+ const coveredCosts=new Set(known.flatMap(r=>r.costs));
+ const extra=providerCosts&&local.length?costs.reduce((n,c)=>coveredCosts.has(c)?n:n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0):0;
+ const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),extra)):null;
  const divisions=[...new Set(priced.map(v=>v.division).filter(Boolean))].sort().map(division=>{
    const list=priced.filter(v=>v.division===division);
    const source=independent?list.filter(v=>nativeCost.has(v)):list;
@@ -302,6 +316,6 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
      (balanced||independent)?source.reduce((n,v)=>n+v.cost!,0):null;
    return {division,price,cost,actual:list.reduce((n,v)=>n+v.actual,0),committed:list.reduce((n,v)=>n+v.committed,0)};
  });
- return {divisions,independent,estimates:estimates.map(({rows,...facts})=>facts),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ return {divisions,independent,reviewOverrides,estimates:estimates.map(({id,doc,project,header,sum,conflict,covered,count,prices})=>({id,doc,project,header,sum,conflict,covered,count,prices})),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 

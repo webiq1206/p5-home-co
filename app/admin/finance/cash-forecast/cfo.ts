@@ -8,9 +8,9 @@ import {lenderReceipt} from "./receipt-delay.ts";
 
 // Change the working copy only. Existing bills, invoices, checks and non-optional
 // costs stay on both sides of a comparison, including in unsigned phases.
-export function committedView(d:Snapshot,construction=false,changes=false,selected?:(m:Move)=>boolean):Snapshot {
+export function committedView(d:Snapshot,construction=false,changes?:boolean,selected?:(m:Move)=>boolean):Snapshot {
  const pending=d.moves.filter(m=>m.source==="Progress plan"&&m.optionalScope&&!m.issuedOn&&!m.committed);
- const hidden=pending.filter(m=>!(selected?selected(m):m.progress?.phase==="change"?changes:construction));
+ const hidden=pending.filter(m=>!(selected?selected(m):m.progress?.phase==="change"?(changes??m.ownerExpected):construction));
  if(!hidden.length)return d;
  const phases=new Map<number,Set<string>>();
  for(const m of hidden){

@@ -102,3 +102,34 @@ test("a new scheduled cost survives an invoice-only plan, before and after colle
     assert.equal(sum(f.events.filter(m=>m.amount>0)),paid?0:80000);
   }
 });
+
+import {createHash} from "node:crypto";
+import {applyExpectedChange} from "../app/admin/finance/cash-forecast/progress-plan.ts";
+import {committedView} from "../app/admin/finance/cash-forecast/cfo.ts";
+import {projectView,switchProject,phaseKey} from "../app/admin/finance/cash-forecast/project-selection.ts";
+
+test("a confirmed planning choice includes the existing pair once without approving the estimate or blocking saves",()=>{
+  const row=structuredClone(saved);
+  row.draws.push([due,"Extra",9000,9000,"change","R!2",""]);
+  row.costs.push(["2031-02-28","Cost",6500,"change","C!2"]);
+  const key=createHash("sha256").update(JSON.stringify([row.key,row.contract,due,9000,"2031-02-28",6500])).digest("hex");
+  const d=read({},row), j=d.jobs[0], book=defaults();
+  const original=committedView(d);
+  const cash=(s:Snapshot)=>sum(plan(s,book,"Expected").events);
+  applyExpectedChange(d,j,row,key);
+  const base=projectView(d,book);
+  assert.equal(base.active,false);
+  assert.equal(j.approved,0);
+  assert.equal(cash(base.d),cash(original)+2500);
+  assert.equal(cash(committedView(d)),cash(base.d));
+  assert.equal(cash(committedView(d,true,true)),cash(base.d));
+  const toggle=phaseKey(j.id,"change");
+  const off=projectView(d,book,switchProject(base,toggle));
+  assert.equal(off.active,true);
+  assert.equal(cash(off.d),cash(original));
+  assert.deepEqual(switchProject(off,toggle),{});
+  const updated=read({contract:109000,unbilled:89000},row);
+  applyExpectedChange(updated,updated.jobs[0],row,key);
+  assert.ok(!updated.moves.some(m=>m.ownerExpected));
+  assert.ok(updated.progressFailed);
+});

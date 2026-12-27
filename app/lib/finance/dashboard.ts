@@ -416,7 +416,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   const target=costTarget({
     contract:result.revisedContract,contractType:h.contractType,target:h.targetNetPct,office:h.office,
     draft:h.tradeDraft,fixed:h.otherCostAmount??0,posted:result.actualCost,committed:result.committed,
-    forecast:invalidLabor||result.projectedNetPct===null||lines.some(l=>l.budget===null)?null:
+    forecast:imported?.projected===null||invalidLabor||result.projectedNetPct===null||lines.some(l=>l.budget===null)?null:
       roundMoney(result.estimateAtCompletion+result.companyCost),
     baseline:roundMoney(result.revisedBudget+result.companyCost)
   });

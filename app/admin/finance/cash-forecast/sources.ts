@@ -238,6 +238,7 @@ async function loadSnapshot(){
         const basis=[h.id,h.qboCustomerId,h.status,cents(r.originalContract),source?.origin].join(":");
         const known = r.revisedBudget > 0 && !linesWithoutBudget;
         const notes = flags.map(f => f.text);
+        if(project.books?.reviewOverrides)check(h.name+" · Match saved cost adjustments to the new QuickBooks budget.");
         if (!known)
             notes.push("Incomplete budget. Margin withheld.");
         if (r.remainingCost > r.committed && !h.plannedCompletion)

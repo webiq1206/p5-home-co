@@ -277,7 +277,7 @@ export type ProjectInput = {
   fallbackOriginalBudget: number;
   fallbackCurrentBudget: number;
   /** Verified current job total. Historical P5 lines still own cost assignments and the original baseline. */
-  quickBooksCost?: {budget:number; projected:number} | null;
+  quickBooksCost?: {budget:number; projected:number|null} | null;
   lines: LineResult[];
   /** Costs on the project in QuickBooks that no budget line claims. */
   unassigned: { paid: number; unpaid: number; committed: number };
@@ -359,7 +359,7 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
 
   const unassignedTotal = roundMoney(input.unassigned.paid + input.unassigned.unpaid + input.unassigned.committed);
   let estimateAtCompletion: number;
-  if (input.quickBooksCost) {
+  if (input.quickBooksCost?.projected!=null) {
     const incurred = roundMoney(actualCost + committed);
     const projection = !hasLines && input.estimateToComplete !== null
       ? roundMoney(incurred + input.estimateToComplete) : input.quickBooksCost.projected;

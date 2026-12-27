@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import type {ChangeOrderView,BudgetLineView} from "../app/lib/finance/dashboard.ts";
+import type {ChangeOrderView,BudgetLineView,CostRow} from "../app/lib/finance/dashboard.ts";
 import {refreshedJob} from "../app/lib/finance/project-refresh.ts";
 import {projectBooks,type SalesDoc,type NativeBudget} from "../app/lib/finance/project-books.ts";
 
@@ -55,4 +55,22 @@ test("wrong links, ambiguous accepted estimates, expired imports, unverified cha
   assert.equal(run([quote(145,120,"1","Pending")]).contract,110);
   assert.equal(run([{...base,raw:{...base.raw,PrivateNote:"Cost-plus, spending cap"}}]).contract,110);
   assert.equal(run([{...base,raw:{...base.raw,TotalCostAmount:24}}]).cost,null);
+});
+
+test("unmatched expenses are additional and an unmatched projection is never silently removed",()=>{
+  const local=[{title:"Scope of work",id:1,price:110,budget:70,projectedEntry:null}] as BudgetLineView[];
+  const docs=[quote(110)];
+  const expense={key:"paid",paid:10,unpaid:0,committed:0,match:{lineId:null},description:"Other"} as CostRow;
+  const source=projectBooks(docs,[expense],local,null,false,{},true);
+  assert.equal(source.projected,8000);
+  assert.equal(source.budget,7000);
+  for(const rows of [[{...local[0],title:"Old title",projectedEntry:99}],
+    [{...local[0],title:"Old title",progress:"complete" as const}],
+    [...local,{...local[0],id:2,projectedEntry:99}]]){
+    const b=projectBooks(docs,[],rows,null,false,{},true);
+    const r=refreshedJob(head,[],link,false,docs,b);
+    assert.equal(r.cost?.budget,70);
+    assert.equal(r.cost?.projected,null);
+    assert.ok(r.review.some(s=>s.includes("adjustments")));
+  }
 });

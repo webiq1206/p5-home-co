@@ -62,7 +62,8 @@ export function refreshedJob(job:Job, changes:ChangeOrderView[], link:ProjectLin
   if(!complete||!(validNative||validEstimate))review.push("Verify the QuickBooks budget or internal estimate costs. Using the saved P5 cost plan.");
   else if(manual.some(c=>c.cost!==0))review.push("Check which change costs the QuickBooks budget covers. Using the saved P5 cost plan.");
   else {
-    cost={budget:source.budget/100,projected:source.projected!/100};
+    if(source.reviewOverrides)review.push("Match the saved cost adjustments to QuickBooks. The forecast still uses the P5 line projections.");
+    cost={budget:source.budget/100,projected:source.reviewOverrides?null:source.projected!/100};
   }
   return {contract,changes:updated,cost,review};
 }

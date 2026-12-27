@@ -1,4 +1,4 @@
-import {createDecipheriv,hkdfSync} from "node:crypto";
+import {createDecipheriv,createHash,hkdfSync} from "node:crypto";
 import {gunzipSync} from "node:zlib";
 import {z} from "zod";
 import {sealed} from "./progress-sealed.ts";
@@ -138,8 +138,30 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
       }
     }
     applyProject(d,j,p,plan.asOf,invoiceTotal,baseline,flag,closed.filter(c=>c.job===job));
+    applyExpectedChange(d,j,p);
   }
   return d;
+}
+
+// Owner's forecast choice for one existing pair in the private schedule.
+// Bind it to the original job, base price and both dated amounts. It grants
+// no QuickBooks approval and never creates a second receipt or payment.
+const ownerChoice="99bc2d74c7fe74f2b81cae3fabae3330b8ef0ddb50e02802883f188e43a10bd3";
+export function applyExpectedChange(d:Snapshot,j:Job,p:ScheduleRow,choice=ownerChoice){
+  if(j.approved||j.registryKey!==p.key||p.mode!=="fixed")return;
+  const draws=p.draws.filter(a=>a[4]==="change"),costs=p.costs.filter(a=>a[3]==="change");
+  if(draws.length!==1||costs.length!==1)return;
+  const [date,,cash,gross]=draws[0], [payDate,,amount]=costs[0];
+  if(cash!==gross||createHash("sha256").update(JSON.stringify([p.key,p.contract,date,cash,payDate,amount])).digest("hex")!==choice)return;
+  const income=d.moves.filter(m=>m.job===j.id&&m.source==="Progress plan"&&m.optionalScope&&m.progress?.phase==="change");
+  const expense=d.moves.filter(m=>m.job===j.id&&m.source==="Progress plan"&&m.planPhase==="change");
+  if(j.contract!==p.contract||income.length!==1||income[0].amount!==cash||expense.length!==1||expense[0].amount!==-amount){
+    d.progressFailed=true;
+    d.warnings.push(j.name+" · Review the expected change against updated prices, invoices and costs.");
+    return;
+  }
+  income[0].ownerExpected=true;
+  income[0].projection=expense[0].projection="Expected change · forecast only";
 }
 
 // A payment reported by the owner is already in the job cost baseline.
