@@ -45,3 +45,16 @@
   .cp .md-sheet .md-group > summary::after { grid-column: 2; grid-row: 1 / span 2; }
   .cp .md-sheet .md-body { padding-inline: 4px; }
 }
+.cp .md-trail .md-total.md-neutral {background:#edf1ee;color:#223f35}
+.cp .md-trail .md-check {padding:12px 16px;border-radius:8px;background:#fff3dc;color:#68451d}
+.cp .md-trail .md-entry {padding:12px 0 0}
+.cp .md-trail .md-entry > small {display:block;padding-inline:12px;font-size:.875rem;color:#425a4d;line-height:1.45}
+.admin-body .cp .md-trail .md-entry .map-payment {padding:8px 12px 12px}
+.admin-body .cp .md-trail .md-entry .map-payment span {flex:1 1 9rem;min-width:0}
+.admin-body .cp .md-trail .md-entry .map-payment small {line-height:1.4;margin-top:4px}
+.cp .md-trail details.md-earlier {margin:16px 0;border:1px solid #ccdbd3;border-radius:10px}
+.cp .md-trail .md-group > summary {color:#1b4f42;min-height:44px}
+.cp .md-trail .md-group > summary small {display:block;margin-top:4px}
+.cp .md-trail .md-group > summary > b {align-self:center}
+.cp .md-trail .md-steps {padding-bottom:12px}
+.cp .md-trail > button {margin-top:12px}

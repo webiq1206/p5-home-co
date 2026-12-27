@@ -22,8 +22,8 @@ export function DraftStatus({revision}:{revision?:string}){
    if(active)set(!revision||!current||revision!==current);
   };
   const timer=setInterval(tick,30000);
-  document.addEventListener("visibilitychange",tick);
-  return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",tick)};
+  document.addEventListener("visibilitychange",tick);window.addEventListener("focus",tick);window.addEventListener("pageshow",tick);
+  return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",tick);window.removeEventListener("focus",tick);window.removeEventListener("pageshow",tick)};
  },[revision]);
  return changed?<p role="status" className="cp-bad">The books changed or couldn’t be checked. Your draft is safe. Save or discard it, then review the updated totals.</p>:null;
 }

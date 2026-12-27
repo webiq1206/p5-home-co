@@ -1,3 +1,4 @@
+import {restrictedCash} from "./bank-opening.ts";
 import {reconcileMap} from "./map-reconciliation.ts";
 import {day, type Day,type Snapshot,type Book,type Scenario,type Forecast} from "./model.ts";
 import type {PositionDay, DecisionReport} from "./cfo.ts";
@@ -7,11 +8,14 @@ import type {z} from "zod";
 export type ReservePlan=z.infer<typeof reservePlanSchema>;
 export type Limit=ReservePlan["caps"][number];
 export type Policy=ReservePlan & {minimum:number};
+export function cashMinimum(book:Book,s?:Scenario){
+  return s?.reservePlan?.minimum??book.rules.minimum??book.base.reservePlan?.minimum;
+}
 export function settings(book:Book,s?:Scenario):Policy {
   const base=book.base.reservePlan;
   const chosen=s?.reservePlan??base;
   return {lookAhead:chosen?.lookAhead??180,priority:chosen?.priority??"Tax",
-    minimum:s?.reservePlan?.minimum??book.rules.minimum??base?.minimum??0,caps:chosen?.caps??[]};
+    minimum:cashMinimum(book,s)??0,caps:chosen?.caps??[]};
 }
 
 export function capsOn(plan:Policy,date:string){
@@ -50,7 +54,7 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
         const protectedJobs=Math.max(p.jobMoney,coverage[k-1]?.jobMoney??d.held);
         const principal=Math.max(p.debt,coverage[k-1]?.debt??0);
         const remainingTax=Math.max(0,tax-Math.max(0,(p.releasedTax??released)-released));
-        room=Math.min(room,p.bankLow-protectedJobs-principal-minimum-operating-remainingTax);
+        room=Math.min(room,p.bankLow-restrictedCash(d,p.date)-protectedJobs-principal-minimum-operating-remainingTax);
       }
       room=Math.max(0,room);
       for(const type of policy.priority==="Tax"?["tax","operating"]:["operating","tax"]){
@@ -65,8 +69,9 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
         }
       }
     }
-    const outside=Math.min(before-toTax-toOperating,bank.cash-tax-operating);
-    return {...bank,outside,short:Math.max(0,minimum-outside),tax,operating,toOperating,toTax,
+    const restricted=restrictedCash(d,date);
+    const outside=Math.min(before-toTax-toOperating,bank.cash-tax-operating)-restricted;
+    return {...bank,restricted,outside,short:Math.max(0,minimum-outside),tax,operating,toOperating,toTax,
       operatingTarget,taxTarget,due,covered,cap,jobMoney:pos.jobMoney,
       taxGap:Math.max(0,taxTarget-tax),opGap:Math.max(0,operatingTarget-operating),
       // ownRoom already protects all tax, client holds and loan proceeds.
@@ -115,12 +120,15 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
   const ledger={days,months,years,halves:group(days,"half"),all,near,policy};
   const failures=reconcileMap(d,f,ledger);
   const problems=[...failures,...report.issues];
+  if(d.bankRecord)problems.unshift("Confirm bank activity and card balances before spending.");
+  if(d.bankPreview)problems.unshift("Check bank activity before using this preview for spending.");
   if(d.reserveAccountsVerified===false||!Number.isSafeInteger(d.savings)||d.savings<0||!Number.isSafeInteger(d.taxBasis?.book)||(d.taxBasis?.book??0)<0||(d.taxBasis?.book??0)>d.savings)problems.unshift("Reconcile funded tax savings with the bank accounts.");
   if(!all.balanced)problems.unshift("The bank schedule does not reconcile. Review the source lines.");
-  if(!policy.minimum&&b.rules.minimum===undefined&&s?.reservePlan?.minimum===undefined)
+  const minimumSet=cashMinimum(b,s)!==undefined;
+  if(!minimumSet)
     problems.unshift("Confirm your minimum cash balance in Reserve plan.");
   if(days.some(p=>p.due&&!p.covered))problems.push("Extend coverage before setting money aside.");
   const available=problems.length?null:Math.max(0,Math.min(report.safe,...days.map(p=>p.usable)));
-  return {...ledger,failures,problems,available};
+  return {...ledger,failures,problems,available,minimumSet};
 }
 export type MapView=ReturnType<typeof mapFor>;

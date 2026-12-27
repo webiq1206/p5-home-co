@@ -11,6 +11,8 @@ import {MapDetails,Metric,type Focus} from "./MapDetails.tsx";
 import {Comparison} from "./MapComparison.tsx";
 import type {BankActivity} from "./map-bank.ts";
 import "./money-map.css";
+import {CashRisk} from "./CashRisk.tsx";
+import {statementMatches} from "./bank-opening.ts";
 import {MapLightbox} from "./MapLightbox.tsx";
 
 export type Selection={start:string;end:string;focus:Focus|"Forecast checks";low?:boolean};
@@ -45,16 +47,16 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
  const [date,setDate]=useState(d.today);
  const year=view.years.some(y=>y.start.slice(0,4)===mapYear)?mapYear:"";
  const row=view.months.find(p=>p.start===date)??view.months[0];
- const span=view.years.find(y=>y.start.slice(0,4)===year)??view.near;
- const risk=span.low;
+ const record=d.bankRecord;
+ const checked=statementMatches(d);
  const annual=displayYear(view,year);
  const savedYear=originalView&&!originalView.map.failures.length?displayYear(originalView.map,year):null;
  const saving=savedNow(d);
  const changeInCash=savedYear?annual.closing-savedYear.closing:null;
  const broken=view.failures.length>0;
  const review=()=>setSelected({start:annual.start,end:annual.end,focus:"Forecast checks"});
- const future=span.first?null:view.days.find(p=>p.date>span.end&&p.short>0);
- const blocked=saving.tax===null||broken||!!comparison?.issues.length||!!preview||!!dirty||!!scenario||mode!=="Expected"||!activity||!!activity.partial||!!alerts?.critical||!alerts;
+ const receipts=view.months[0].points.flatMap(p=>p.items.filter(m=>m.amount>0));
+ const blocked=!checked||saving.tax===null||broken||!!comparison?.issues.length||!!preview||!!dirty||!!scenario||mode!=="Expected"||!activity||!!activity.partial||!!alerts?.critical||!alerts;
  const safe=blocked?null:view.available;
  const missing=!d.accounts.length;
  const planName=scenario?"Preview · "+scenario.name:preview?"Preview":book.base.name;
@@ -69,7 +71,6 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
    setSelected({start:v.start,end:v.end,focus});
  }
  const visit=navigate;
- const checkRisk=()=>missing?visit("cash-checks"):!view.policy.minimum&&book.rules.minimum===undefined?visit("reserves"):show(span,"Lowest cash after savings");
  const close=()=>setSelected(null);
  const detailProps={scope,preview:!!(dirty||scenario||preview||mode!=="Expected"),balanceSync:formatSync(d.balanceSync),view:blocked?{...view,available:null}:view,f,d,activity,items,navigate:visit,inspect};
  return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map">
@@ -83,7 +84,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
   </div>
   <section id="mp-options" hidden={!more} className="mp-more">{planTools(visit)}</section>
   <div className="mp-source">
-    <span>{planName}{mode!=="Expected"?" · "+mode:""}{dirty?" · Draft":""} · {d.fresh?"QuickBooks":"Check QuickBooks"} · <time title={sync}>{sync.split(",").slice(0,2).join(",")}</time></span>
+    <span>{planName}{mode!=="Expected"?" · "+mode:""}{dirty?" · Draft":""} · {d.fresh?"QuickBooks":"Check QuickBooks"} · <time title={sync}>{sync}</time></span>
     {!broken&&<button className="mv-check" onClick={review}>{reviews.length?"Review forecast":"Forecast checks"} ›</button>}
   </div>
   {(!d.connected||!d.fresh||missing)&&<p className="mp-warning" role="alert">{!d.connected?"QuickBooks is disconnected.":missing?"Bank balances unavailable.":"Using the last saved figures."} <a href="/admin/finance/health">Check sync</a></p>}
@@ -96,9 +97,21 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
    <b>Forecast paused. The totals don’t match.</b><p>{view.failures[0]}</p>
    <button onClick={review}>Review forecast</button>
    </div>:<>
+   {!missing&&<section className="cr-opening" aria-label="Source of starting cash">
+    <button onClick={()=>visit("opening")}>
+     <span><b>{d.bankPreview?"Bank preview · "+stamp(d.today,true):record?"Bank as of "+stamp(record.date,true):checked?"Statement checked":"Bank balance unverified"}</b>
+     <small>{d.bankPreview?"Review payments already deducted by the bank.":record?money(record.current+record.share)+" total · "+money(record.hold+record.share-record.shareAvailable)+" unavailable. "+(d.holdRelease?"Hold release estimated "+stamp(d.holdRelease)+". ":"")+"Check cards and later activity.":checked?"Pending items can change what’s available.":"All projections use QuickBooks records. Available cash may differ."}</small></span>
+     <strong>{d.bankPreview?"Edit":"Check cash"} ›</strong>
+    </button>
+    <button onClick={()=>show(view.months[0],"Money in")}>
+     <span>{receipts.length===1?"Only receipt expected":"Expected receipts ("+receipts.length+")"} through {stamp(view.months[0].end)}
+     {receipts.length===1&&<small>{d.jobs.find(j=>j.id===receipts[0].job)?.name??receipts[0].label} · {stamp(receipts[0].date)}</small>}</span>
+     <b>{money(view.months[0].incoming)} ›</b>
+    </button>
+   </section>}
    <div className="mp-snapshot">
     <button className="mp-stat" onClick={()=>show(view.months[0],"In the bank")}>
-      <span>In the bank ›</span><b>{missing?"Unavailable":money(d.bank)}</b>
+      <span>{d.bankPreview?"Bank preview":record?"Bank available":"QuickBooks total"} ›</span><b>{missing?"Unavailable":money(!d.bankPreview&&record?record.available:d.bank)}</b>
     </button>
     <button className="mp-stat" onClick={()=>show(view.months[0],"Safe to spend now")}>
       <span>Safe to spend now&nbsp;›</span><b className={safe===null?"mp-red":""}>{safe===null?"Needs review":money(safe)}</b>
@@ -106,18 +119,14 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
     <button className="ps-savings" onClick={()=>visit("reserves")} aria-label="View savings and reserve plan">
       <span>Tax savings<b>{saving.tax===null?"Check split":money(saving.tax)}</b></span>
       <span>Operating savings<b>{saving.operating===null?"Check split":money(saving.operating)}</b></span>
-      <span>Cash after savings ›<b>{saving.remaining===null?"Unavailable":money(saving.remaining)}</b></span>
+      <span>{d.bankPreview||record?"After savings":"Book cash less savings"} ›<b>{saving.remaining===null?"Unavailable":money(saving.remaining)}</b></span>
     </button>
-    <button className={"mp-callout"+(risk.short||risk.outside<0||missing?" mp-danger":"")} onClick={checkRisk}>
-     <span>{year||"Next 90 days"} · Lowest cash after savings&nbsp;›</span>
-     <b>{missing?"Check bank balances":money(risk.outside)+" on "+stamp(risk.date,true)}</b>
-     {!missing&&<small>{risk.short?
-      money(risk.short)+" below your minimum"+(span.first===risk.date?"":" · First dip "+stamp(span.first!,true)):
-      view.policy.minimum?"Minimum "+money(view.policy.minimum)+(future?" · Below it on "+stamp(future.date,true):""):"Set a minimum balance in your reserve plan"}</small>}
-    </button>
+    <CashRisk view={view} year={year} open={p=>show(p,"Lowest cash after savings")}
+      openDay={p=>show(period([p]),"Lowest cash after savings")} setMinimum={()=>visit("minimum")}
+      verified={saving.tax!==null} missing={missing} check={()=>visit("cash-checks")}/>
    </div>
    <div className="ps-close">
-    <button onClick={()=>show(annual,"Net change")}><span>Bank on {stamp(annual.end,true)}</span>
+    <button onClick={()=>show(annual,"Net change")}><span>{d.bankPreview?"Preview on ":"Projected bank on "}{stamp(annual.end,true)}</span>
       <b className={annual.closing<0?"mp-red":""}>{missing?"Unavailable":money(annual.closing)} ›</b>
     </button>
     {changeInCash!==null&&<button className="ps-diff" aria-label="View impact" onClick={()=>visit("mp-impact")}>
@@ -126,7 +135,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
    </div>
   </>}
   {selected&&detail&&<MapLightbox id="map-detail" trigger={trigger}
-   title={selected.low?"Lowest cash after savings":selected.focus==="Net change"&&detail.start.slice(0,7)!==detail.end.slice(0,7)?"Cash flow explained":selected.focus}
+   title={selected.focus==="In the bank"?"Starting cash":selected.low?"Lowest cash after savings":selected.focus==="Net change"&&detail.start.slice(0,7)!==detail.end.slice(0,7)?"Cash flow explained":selected.focus}
    date={["Safe to spend now","In the bank"].includes(selected.focus)?undefined:
      detail.start===detail.end?stamp(detail.start,true):
      detail.start.slice(0,7)===detail.end.slice(0,7)?stamp(detail.start)+"–"+Number(detail.end.slice(-2))+", "+detail.end.slice(0,4):
@@ -143,7 +152,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
     <MapDetails {...detailProps} row={detail} focus={selected.focus}/>
     {ledger?.length&&detail.start===d.today&&detail.end===view.months[0].end&&["Money in","Money out"].includes(selected.focus)?
      <details className="mp-posted"><summary>Posted in QuickBooks · {money(selected.focus==="Money in"?postedIn:postedOut)}</summary>
-      <small>These amounts are already in the bank and excluded from the forecast above.</small>
+      <small>Already recorded in QuickBooks and excluded above. Bank clearance may differ.</small>
       {ledger.filter(m=>selected.focus==="Money in"?m.amount>0:m.amount<0).map(m=><Metric key={m.id} label={stamp(m.date)+" · "+m.label} value={m.amount}/>)}
      </details>:null}
     </>}

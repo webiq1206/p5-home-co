@@ -197,6 +197,10 @@ export type Snapshot = {
     previewJobs?:{include:number[];exclude:number[]};
     budgetCoverage?:import("./budget-coverage.ts").BudgetCoverage;
     evidence?: import("../../../lib/finance/qbo/recovery.ts").FinanceSyncEvidence;
+    bankPreview?:boolean;
+    holdRelease?:string;
+    bankRecord?:import("./bank-record.ts").BankRecord;
+    bankObservation?:import("./bank-opening.ts").Opening;
     bankCheck?: import("./statement.ts").BankCheck;
     collectionHistory?:import("./collection-history.ts").CollectionHistory;
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
@@ -869,7 +873,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
         list.push(e);
         byDate.set(e.date, list);
     }
-    const minimum=r.minimum??0;
+    const minimum=scenario?.reservePlan?.minimum??r.minimum??b.base.reservePlan?.minimum??0;
     const build=d.reserveBuild;
     if(build&&r.savingsBy&&r.savingsBy<=build.start)errors.push("Set the savings deadline after the start of the savings plan.");
     const target=build&&r.savingsBy&&r.savingsBy>build.start?{...d,reserveBuild:{...build,finish:r.savingsBy}}:d;
@@ -933,7 +937,10 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     const lead = sign ? day(sign, -r.sales) : "";
     const plannedHolds = Math.abs(sum(events.filter(m => !releases.has(m.id) && m.amount < 0 && (!m.estimated||m.source==="Pay review") && !m.simulation && (m.source !== "QuickBooks" || m.kind === "Purchase order") && m.source !== "Reserve hold" && m.kind !== "Card payment" && m.date <= day(start, 29))));
     const customerFunds=customerProtection(jobs,selected,start,d.held);
-    const free = d.bank - customerFunds.opening - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
+    // Today's commitments can only use the available balance at the last
+    // bank check. A future hold release cannot fund a payment today.
+    const availableNow = d.bankPreview ? d.bank : d.bankRecord?.available ?? d.bank;
+    const free = availableNow - customerFunds.opening - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
     const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);

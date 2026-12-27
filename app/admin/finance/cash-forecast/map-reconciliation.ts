@@ -1,3 +1,4 @@
+import {restrictedCash} from "./bank-opening.ts";
 import {validDay} from "../margins/model.ts";
 import {between,day,isProvisionPayment,money,periodEnd,type Forecast,type Move,type Snapshot} from "./model.ts";
 import type {CashPoint,Period,Policy} from "./map-reserves.ts";
@@ -23,7 +24,7 @@ function sameItems(left:Move[],right:Move[]){
 function samePoint(p:CashPoint,q:CashPoint){
   return p===q||!!q&&p.date===q.date&&p.opening===q.opening&&p.cash===q.cash&&
     p.incoming===q.incoming&&p.outgoing===q.outgoing&&p.low===q.low&&p.outside===q.outside&&
-    p.short===q.short&&p.tax===q.tax&&p.operating===q.operating&&p.toTax===q.toTax&&
+    p.restricted===q.restricted&&p.short===q.short&&p.tax===q.tax&&p.operating===q.operating&&p.toTax===q.toTax&&
     p.toOperating===q.toOperating&&sameItems(p.items,q.items);
 }
 
@@ -34,14 +35,21 @@ function checkRows(days:CashPoint[],rows:Period[],label:string,starts:(date:stri
   for(const row of rows){
     const first=days[index];
     if(!first||row.start!==first.date)return "Check the "+label+" dates near "+(first?.date??row.start)+".";
-    let incoming=0,outgoing=0,tax=0,operating=0,low=first,count=0;
+    let incoming=0,outgoing=0,tax=0,operating=0,low=first,count=0,below=0;
     do{
       const p=days[index++];
       if(!samePoint(p,row.points[count++]))return "Check the "+label+" entries for "+p.date+".";
       incoming+=p.incoming;outgoing+=p.outgoing;
       tax+=p.toTax;operating+=p.toOperating;
       if(p.outside<low.outside)low=p;
+      if(p.short>0){
+        if(!row.below[below]||!samePoint(p,row.below[below])||(!below&&row.first!==p.date))
+          return "Check the "+label+" shortfall dates near "+p.date+".";
+        below++;
+      }
     }while(index<days.length&&!starts(days[index].date));
+    if(row.below.length!==below||(!below&&row.first!==undefined))
+      return "Check the "+label+" shortfall count from "+first.date+".";
     const last=days[index-1];
     if(row.end!==last.date||row.points.length!==count)return "Check the "+label+" dates starting "+first.date+".";
     if(![incoming,outgoing,tax,operating].every(Number.isSafeInteger)||
@@ -109,7 +117,8 @@ export function reconcileMap(d:Snapshot,f:Forecast,view:LedgerView):string[]{
     released=used;
     tax=Math.max(0,tax-release)+p.toTax;
     operating+=p.toOperating;
-    const outside=low-tax-operating;
+    const restricted=restrictedCash(d,date),outside=low-tax-operating-restricted;
+    if(p.restricted!==restricted)return ["Check unavailable funds on "+date+"."];
     if(![release,p.toTax,p.toOperating,tax,operating,outside].every(Number.isSafeInteger)||
        used!==(p.taxUsed??0)||release<0||release>taxPaid||used>d.tax||
        p.toTax<0||p.toOperating<0||p.tax!==tax||p.operating!==operating||
