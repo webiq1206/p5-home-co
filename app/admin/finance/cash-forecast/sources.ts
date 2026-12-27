@@ -258,7 +258,7 @@ async function loadSnapshot(){
             division:l.division,price:cents(l.price),budget:l.budget===null?null:cents(l.budget),
             actual:cents(l.actual),committed:cents(l.committed),complete:l.progress==="complete"
         }));
-        const costLines=project.books?.lines.filter(l=>l.docId&&l.lineId).map(l=>({
+        const costLines=project.books?.lines.filter(l=>l.key.startsWith("Estimate:")&&l.docId&&l.lineId).map(l=>({
             docId:l.docId,lineId:l.lineId,
             division:l.division,price:l.price,budget:l.cost,actual:l.actual,committed:l.committed,complete:l.complete
         }));

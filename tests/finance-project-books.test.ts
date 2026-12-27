@@ -52,7 +52,7 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
    INSERT INTO p5_project (p5_id,name,division,project_type,contract_type,status,qbo_customer_id,contract_amount)
    VALUES ('A','Fixture','Boise Cabinet Co','Remodel','Fixed Price','Active','40',100)`);
   await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES ('test',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("sample")]);
-  let pages=0,linked="802",locked=false;
+  let pages=0,linked="802",locked=false,unitCost=40;
   globalThis.fetch=async(input,opts)=>{
    const u=new URL(String(input));
    if(u.pathname.endsWith("/query")){
@@ -68,7 +68,7 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
    pages++;
    const more=!request.variables.page.after;
    return Response.json({data:{businessPlanningBudget:{budgetId:"777",linkedEntityId:linked,deleted:false,state:locked?"LOCKED":"DRAFT",budgetType:"PROJECT",syncToken:"1",
-     budgetDetailsPaginated:{edges:[{node:{type:"ITEM",sequenceId:more?"1":"2",itemId:more?"1":"2",quantity:1,unitCost:more?40:25}}],totalCount:2,pageInfo:{hasNextPage:more,endCursor:"next"}}}}});
+     budgetDetailsPaginated:{edges:[{node:{type:"ITEM",sequenceId:more?"1":"2",itemId:more?"1":"2",quantity:1,unitCost:more?unitCost:25}}],totalCount:2,pageInfo:{hasNextPage:more,endCursor:"next"}}}}});
   };
   assert.equal((await refreshProject(1)).count,2);
   assert.equal((await db.query("SELECT * FROM qbo_txn_line")).rows.length,4);
@@ -89,6 +89,20 @@ test("read-only project refresh, identity checks, pagination, lock state and rea
   linked="other";await assert.rejects(downloadBudget(l,"777"),/link/);
   assert.equal((await storedBudget(l))?.project,"802");
   assert.equal((await db.query("SELECT * FROM project_budget_line")).rows.length,0);
+  // Existing registry, worksheet and initial contract must not shadow subsequent imports.
+  await db.exec(`UPDATE p5_project SET contract_amount=90,current_budget=71,original_budget=68;
+    INSERT INTO project_budget_line (project_id,title,price,original_cost,revised_cost) VALUES (1,'Work 1',90,68,71)`);
+  const revised=await loadProject(1,settings);
+  assert.equal(revised?.result.revisedContract,100);
+  assert.equal(revised?.result.revisedBudget,65);
+  assert.equal(revised?.result.originalBudget,68);
+  linked="802";unitCost=55;await downloadBudget(l,"777");
+  const again=await loadProject(1,settings);
+  assert.equal(again?.result.revisedBudget,80);
+  assert.equal(again?.result.estimateAtCompletion,80);
+  assert.equal(again?.result.revisedContract,100);
+  assert.equal(again?.head.contract,90);
+  assert.equal(again?.lines[0].budget,71);
  }finally{
    globalThis.fetch=send;globalThis.__p5Pool=old;
    if(url===undefined)delete process.env.DATABASE_URL;else process.env.DATABASE_URL=url;

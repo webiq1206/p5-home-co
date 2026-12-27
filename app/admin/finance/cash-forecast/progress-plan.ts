@@ -130,9 +130,12 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
         if(!m.date||m.date<=plan.asOf)m.date=draw[0];
         m.projection=projected("invoice");
         m.progress={gross:m.amount,direct:0,credit:0,condition:draw[6],phase:"invoice",ref:draw[5]};
-      }else if(j.collected<p.contract)flag(j.name+" · Check the open invoice and customer link.");
+      }else if(j.collected<j.contract+j.approved)flag(j.name+" · Check the open invoice and customer link.");
       // Invoiced jobs never get a second placeholder receipt.
-      if(!exact.length&&j.collected>=p.contract&&!p.costs.length)continue;
+      if(!exact.length&&j.collected>=j.contract+j.approved&&!p.costs.length){
+        if(j.budget&&j.budget!==p.budget)flag(j.name+" · Invoice settled. Check the revised budget and remaining payments.");
+        continue;
+      }
     }
     applyProject(d,j,p,plan.asOf,invoiceTotal,baseline,flag,closed.filter(c=>c.job===job));
   }
@@ -191,7 +194,24 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   const additions=p.draws.filter(a=>a[4]==="change").reduce((n,a)=>n+a[3],0);
   const changed=!!j.approved && j.approved!==additions;
   if(changed)flag(j.name+" · Approved changes differ from the plan. Check the new amounts.");
-  const old=d.moves.filter(m=>m.job===job&&(m.kind==="Lender draw"||["Milestone","Invoice note","Job budget"].includes(m.source)));
+  // Fixed-price schedules carry optional work separately. Lender and advance
+  // budgets already include the full funding and credit schedule.
+  const changeCost=p.mode==="fixed"&&j.approved&&!changed?
+    p.costs.reduce((n,a)=>n+(a[3]==="change"?a[2]:0),0):0;
+  const scheduledBudget=p.budget+changeCost;
+  const difference=j.budget>0?j.budget-scheduledBudget:0;
+  const budgetMissing=!j.budget&&scheduledBudget>0&&j.estimates?.some(e=>e.status==="Accepted"||e.status==="Closed");
+  if(difference||budgetMissing){
+    const reason=budgetMissing?"Check the missing cost budget before using the saved payment dates.":
+      "The current budget is "+money(j.budget)+". The saved payment plan had "+money(scheduledBudget)+
+      ". Review the "+money(Math.abs(difference))+" difference and payment dates.";
+    j.notes.push(reason);
+    flag(j.name+" · "+reason);
+  }
+  // An invoice-only plan without installments cannot replace new budget rows.
+  const keepBudget=p.mode==="invoice"&&!p.costs.length&&!!difference&&j.remaining>0;
+  const old=d.moves.filter(m=>m.job===job&&(m.kind==="Lender draw"||["Milestone","Invoice note"].includes(m.source)||
+    m.source==="Job budget"&&!keepBudget));
   // Replace a provisional schedule, never a posted invoice, bill or payment.
   d.moves=d.moves.filter(m=>!old.includes(m)||m.committed||m.source==="QuickBooks");
   j.capped=0;
@@ -201,9 +221,9 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   j.start=j.start||start;j.finish=j.finish||finish;
   j.stage=j.start>d.today?"Upcoming":"Active";
   j.signed=true;
-  j.progressBasis=p.mode;
+  j.progressBasis=keepBudget?undefined:p.mode;
   j.guide=p.guide;
-  j.phasePlans=phaseBudgets(p,j);
+  j.phasePlans=p.mode==="advance"&&(difference||budgetMissing||p.contract!==j.contract)?[]:phaseBudgets(p,j);
   if((p.mode==="bank"||p.mode==="advance")&&j.estimates&&
       !j.estimates.some(e=>e.status!=="Pending"&&e.amount===p.contract))
     flag(j.name+" · Check the accepted QuickBooks amount against this schedule.");
@@ -298,7 +318,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     j.notes.push(p.draws.some(a=>a[2]!==a[3])?
       "The bank pays some trades directly. Verify the split.":
       "Full draws and costs are included. Confirm who receives each lender check before spending.");
-    if(!j.incomePlan&&j.contract===p.contract&&!j.approved&&p.budget>0&&j.actual<=p.budget&&
+    if(!j.incomePlan&&!budgetMissing&&j.contract===p.contract&&!j.approved&&p.budget>0&&j.actual<=p.budget&&
         ((!j.actual&&!j.earned)||(j.actual>0&&j.earned>0&&j.earned<=j.contract))&&
         (!j.budget||j.budget===p.budget)){
       // The lender schedule already reserves the entire trade budget.
@@ -309,14 +329,12 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
       j.incomeIssue=office?"Estimated from the lender budget. Verify the P5 labor split and remaining trade costs.":
         "Estimated from the lender budget. P5 labor has not been split out of profit.";
     }
-    if(j.budget&&j.budget!==p.budget)flag(j.name+" · Cost budget changed. Review lender payments.");
   }
   if(advance){
     if(j.advanceBalance!==p.held)flag(j.name+" · QuickBooks and the plan show different unused advances. Check the first construction credit.");
     j.incomePlan=null;j.incomeIssue="Preconstruction is billed at cost plus a fee. Future construction prices still need approval.";
     j.notes.push("The advance was received earlier. Its remaining credit reduces the opening construction payment once.");
   }
-  if(p.mode==="invoice"&&j.budget&&j.budget!==p.budget)flag(j.name+" · Cost totals differ from the planning allowance.");
   // Gross budget and open bank disbursements are different. Funds retained
   // for a job are tracked separately from draws and vendor payments.
   j.plannedReserve={start:p.held,entries:p.holds.map(([date,amount])=>({date,amount}))};
@@ -332,19 +350,32 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   // in both directions, within this job, before releasing a completed line.
   // A posted invoice, a date passing or reaching budget never closes a line.
   const allocations=(p.lines??[]).map(([division,price,budget,spent,indices,docId,lineId])=>{
-    const direct=(j.costLines??[]).filter(l=>docId&&l.docId===docId&&l.lineId===lineId);
+    const direct=(j.costLines??[]).filter(l=>docId&&lineId&&l.docId===docId&&l.lineId===lineId);
     const local=(j.costLines??[]).filter(l=>!l.docId&&l.division===division&&l.budget===budget&&l.price===price);
     const source=direct.length===1?direct[0]:undefined;
-    if(source&&(source.price!==price||source.budget!==null&&source.budget!==budget)){
+    if(docId&&lineId&&j.costLines&&(!source||p.lines!.filter(l=>l[5]===docId&&l[6]===lineId).length!==1)){
+      flag(j.name+" · Match the missing or repeated QuickBooks line to one payment schedule.");
+      return {indices,spent,line:!direct.length&&local.length===1?local[0]:undefined};
+    }
+    if(source&&(source.price!==price||source.budget!==budget)){
       flag(j.name+" · A QuickBooks estimate line changed. Check its price and remaining cost.");
-      return {indices,spent,line:undefined};
     }
     // The local budget controls completion. If the approved row has an
     // explicit link to costs, use it only once, never add it to the local row.
     const line=local.length===1?local[0]:source;
-    return {indices,spent,line};
+    // Only an exact, single remaining installment can absorb a revised
+    // allowance without guessing a split, payment date or payroll share.
+    const index=indices[0];
+    const revision=p.mode==="fixed"&&difference&&source&&line===source&&!local.length&&
+      source.budget!==null&&source.budget>spent&&source.budget!==budget&&
+      indices.length===1&&p.costs[index][3]==="base"&&p.costs[index][2]===budget-spent?
+      source.budget-budget:0;
+    return {indices,spent,line,revision};
   });
-  for(const {indices,spent,line} of allocations){
+  // Apply the revised allowances only as a reconciled set. Keep the original
+  // IDs so manual dates still apply and old splits can be checked separately.
+  const reconcile=!!difference&&allocations.reduce((n,a)=>n+(a.revision??0),0)===difference;
+  for(const {indices,spent,line,revision} of allocations){
     if(!line||allocations.filter(a=>a.line===line).length!==1)continue;
     const increase=Math.max(0,line.actual+line.committed-spent-(line.priorIssued??0));
     // A real overrun belongs to this line. Never use it to shrink a
@@ -353,11 +384,11 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     absorbed-=reduction;
     for(const i of [...indices].sort((a,b)=>p.costs[a][0].localeCompare(p.costs[b][0]))){
       if(line.complete)cleared.add(i);
-      const planned=p.costs[i][2];
+      const planned=p.costs[i][2]+(reconcile&&revision?revision:0);
       const debit=Math.min(planned,reduction);
       reduction-=debit;
       if(line.complete||planned===debit)matched.add(i);
-      else if(debit)residual.set(i,planned-debit);
+      else if(debit||planned!==p.costs[i][2])residual.set(i,planned-debit);
     }
   }
   if(j.costLines?.some(line=>line.complete&&!line.docId&&!allocations.some(a=>a.line===line)))
@@ -373,7 +404,8 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     if(matched.has(index))continue;
     const estimate=residual.get(index)??amount;
     const effective=phase==="change"&&j.approved&&!changed?"approved":phase;
-    d.moves.push({id:workId(job,ref,index),job,label,date,amount:-estimate,projection:projected(effective),
+    const review=budgetMissing||difference&&!reconcile;
+    d.moves.push({id:workId(job,ref,index),job,label,date,amount:-estimate,projection:review?"Check the updated cost and date":projected(effective),
       kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:effective});
   }
 }
