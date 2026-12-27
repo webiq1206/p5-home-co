@@ -49,9 +49,9 @@ export function Comparison({original,view,before,after,focus,expanded=true}:{exp
  };
  const a=values(original),b=values(view);
  return <details id="mp-impact" className="mp-compare" open={expanded}>
-  <summary>Impact of changes · {changed.length} dated lines</summary>
+  <summary>See all changes · {changed.length} {changed.length===1?'payment':'payments'}</summary>
   <div className="mp-compare-line"><b>Measure</b><b>Saved plan</b><b>Preview</b></div>
-  {["Month close","Month low","Month gap","First gap","Days short","Worst gap","Final close","Next payroll low","Reserves funded","Safe now"].map((label,i)=><div key={label} className="mp-compare-line"><span>{label}</span><span>{a[i]}</span><b>{b[i]}</b></div>)}
+  {["Month close","Month low","Month gap","First gap","Days short","Worst gap","Final close","Next payroll low","Reserves funded","Safe to spend"].map((label,i)=><div key={label} className="mp-compare-line"><span>{label}</span><span>{a[i]}</span><b>{b[i]}</b></div>)}
   <MetricDiff amount={view.all.closing-original.all.closing}/>
   <details><summary>Review affected dates</summary>
     {changed.length===0&&<p>No bank movements changed. Review settings, transfers and scenario assumptions separately.</p>}

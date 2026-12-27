@@ -171,6 +171,7 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     if(advance&&!phases.some(r=>r.phase==="planning")&&!j.guide?.statements.length)
       missing(j.name+" · Preconstruction","Check cost-plus statements and labor.");
     for(const phase of ["garage","house","change"]){
+      if(j.previewHiddenPhases?.includes(phase))continue;
       if(phase!=="change"&&j.constructionExcluded)continue;
       if(visiblePhase(phase)&&!phases.some(r=>r.phase===phase))
         missing(j.name+" · "+phaseLabels[phase],"Confirm the phase price and direct budget.");
@@ -180,6 +181,7 @@ export function incomeFor(f:Forecast, scenario:Scenario|undefined, from:string, 
     const statements={revenue:0,cost:0,office:0};
     for(const part of phases){
       const {phase,start,finish,revenue,direct,office}=part;
+      if(j.previewHiddenPhases?.includes(phase))continue;
       if(finish<from||start>through)continue;
       const name=j.name+" · "+(phaseLabels[phase]??phase);
       if(phase==="planning"){

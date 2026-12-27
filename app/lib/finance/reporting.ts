@@ -17,9 +17,31 @@ export type CashPosition = {
   operating: number;      // bank accounts other than the reserve accounts
   taxReserve: number;     // account 1030
   operatingReserve: number; // account 1040
+  reserveAccountsVerified?: boolean;
   undeposited: number;    // processor/undeposited funds
   asOf: Date | null;
 };
+
+type ReserveAccount = {
+  acct_num: string | null;
+  account_type: string;
+  sub_type: string | null;
+  current_balance: string | null;
+};
+
+// A zero-dollar reserve is valid only when the account actually reported zero.
+// Check each balance independently. Equal and opposite differences can otherwise
+// cancel out when the combined bank total is compared with the balance sheet.
+export function verifyReserveBalances(rows: readonly ReserveAccount[], cash: Pick<CashPosition, "taxReserve" | "operatingReserve">) {
+  function matches(number: string, expected: number) {
+    const accounts = rows.filter(r => r.account_type === "Bank" && r.sub_type !== "UndepositedFunds" && r.acct_num === number);
+    if (accounts.length !== 1) return false;
+    const value = accounts[0].current_balance;
+    return value !== null && /^\d+(?:\.\d{1,2}0*)?$/.test(value) &&
+      Number(value) === expected && Number.isSafeInteger(Math.round(expected * 100));
+  }
+  return matches("1030", cash.taxReserve) && matches("1040", cash.operatingReserve);
+}
 
 export async function cashPosition(): Promise<CashPosition> {
   const rows = await query<{
@@ -49,6 +71,7 @@ export async function cashPosition(): Promise<CashPosition> {
     else pos.operating += bal;
     if (!pos.asOf || r.synced_at > pos.asOf) pos.asOf = r.synced_at;
   }
+  pos.reserveAccountsVerified = verifyReserveBalances(rows, pos);
   return pos;
 }
 

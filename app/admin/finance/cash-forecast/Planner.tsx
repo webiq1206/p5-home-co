@@ -34,7 +34,13 @@ import {MoneyMap,type Selection} from "./MoneyMap.tsx";
 import SheetReview from "./SheetReview.tsx";
 import {mapFor} from "./map-reserves.ts";
 import {incorporate} from "./MapComparison.tsx";
-import {coverageNotes,scopeLabel} from "./forecast-coverage.ts";
+import {paymentRows} from "./payment-changes.ts";
+import {PaymentChanges} from "./PaymentChanges.tsx";
+import {ProjectSelection} from "./ProjectSelection.tsx";
+import {projectView,type ProjectChoices} from "./project-selection.ts";
+import {ProjectImpact} from "./MapCoverage.tsx";
+import {displayYear} from "./map-summary.ts";
+import {coverageNotes} from "./forecast-coverage.ts";
 import {MapExport} from "./MapExport.tsx";
 import ReservePlanner from "./ReservePlanner.tsx";
 import {JobPlanner,ExpensePlanner} from "./JobPlanner.tsx";
@@ -224,7 +230,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [unlocked,allow]=useState<Set<string>>(()=>new Set());
  const [past,back]=useState<{book:Book;id:string}[]>([]),[future,forward]=useState<{book:Book;id:string}[]>([]);
  const [privateDraft,previewPrivate]=useState(false);
- const [canRestore,setRestore]=useState<{book:Book;current:string;editor:Entry|null;sourceAtEdit?:string;construction:boolean;changes:boolean}|null>(null);
+ const [canRestore,setRestore]=useState<{book:Book;current:string;editor:Entry|null;sourceAtEdit?:string;choices:ProjectChoices}|null>(null);
  const [jobsFocus,pointJob]=useState<number|undefined>();
  const [sourceAtEdit,source]=useState<string|undefined>();
  const [tool,setTool]=useState("");
@@ -239,15 +245,17 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    const panel=document.getElementById(tool)?.querySelector("details");
    return ()=>{if(panel)panel.open=false};
  },[tool]);
- const [paymentSearch,setPaymentSearch]=useState("");
- const [direction,setDirection]=useState("All");
+ const paymentDirty=useRef(false);
+ const [paymentId,goPayment]=useState<string>();
  const [expert,setExpert]=useState(false);
- const [construction,build]=useState(false),[changes,propose]=useState(false);
-
+ const [choices,chooseProjects]=useState<ProjectChoices>({});
+ const [mapYear,setMapYear]=useState("");
  const confirmedData=useMemo(()=>committedView(raw),[raw]);
- const d=useMemo(()=>committedView(raw,construction,changes),[raw,construction,changes]);
- const optionalBuild=raw.moves.some(m=>m.optionalScope&&m.progress?.phase!=="change");
- const optionalChange=raw.moves.some(m=>m.optionalScope&&m.progress?.phase==="change");
+ const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState("base");
+ const available=useMemo(()=>visibleScenarios(book.cases),[book.cases]);
+ const scenario=available.find(s=>s.id===current),active=scenario??book.base;
+ const selection=useMemo(()=>projectView(raw,book,choices,scenario),[raw,book,choices,scenario]);
+ const d=selection.d;
  const [prompt,ask]=useState<DecisionPrompt|null>(null);
  const [quick,setQuick]=useState(false);
  const [openJob,showJob]=useState(false);
@@ -279,15 +287,12 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    window.addEventListener("hashchange",handleHash);
    return ()=>{cancelAnimationFrame(frame);window.removeEventListener("hashchange",handleHash)};
  },[]);
- const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState("base");
  const [mix,setMix]=useState<string[]>([]);
  const choose=(id:string)=>{setMix([]);setCurrent(id)};
  const [checking,check]=useState(false),[report,reportStatus]=useState("");
  const [busy,wait]=useState(false),[message,say]=useState(""),[editor,edit]=useState<Entry|null>(null);
  const [statusFilter,setStatusFilter]=useState(""),[target,setTarget]=useState(0);
  const [brand,filter]=useState(""),[name,setName]=useState(""),[search,find]=useState("");
- const available=useMemo(()=>visibleScenarios(book.cases),[book.cases]);
- const scenario=available.find(s=>s.id===current),active=scenario??book.base;
  const dirty=JSON.stringify(book)!==JSON.stringify(saved.book);
  const cacheKey="cash-session:"+initial.viewer+":"+saved.version;
  // Restore browser-only state once per viewer and revision. Never clear a new
@@ -301,7 +306,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
        const draft=JSON.parse(sessionStorage.getItem(cacheKey)??"null");
        if(draft&&Date.now()-draft.at<1800000&&draft.book?.base&&Array.isArray(draft.book.cases)&&tabs.includes(draft.tab)){
          const show=draft.current==="base"||visibleScenarios(draft.book.cases).some(s=>s.id===draft.current);
-         setRestore({book:draft.book,current:show?draft.current:"base",editor:show?draft.editor:null,sourceAtEdit:draft.sourceAtEdit,construction:!!draft.construction,changes:!!draft.changes});
+         setRestore({book:draft.book,current:show?draft.current:"base",editor:show?draft.editor:null,sourceAtEdit:draft.sourceAtEdit,choices:draft.choices??{}});
          say("A recent unsaved draft is available on this device.");
        }
      }catch{}
@@ -313,10 +318,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    if(ready!==cacheKey||canRestore)return;
    try{
      if(!dirty&&!editor)sessionStorage.removeItem(cacheKey);
-     else sessionStorage.setItem(cacheKey,JSON.stringify({book,current,editor,tab,construction,changes,sourceAtEdit,at:Date.now()}));
+     else sessionStorage.setItem(cacheKey,JSON.stringify({book,current,editor,tab,choices,sourceAtEdit,at:Date.now()}));
    }catch{}
- },[cacheKey,dirty,editor,tab,current,book,ready,construction,changes,canRestore,sourceAtEdit]);
- if(!prompt&&!dirty&&!editor&&!busy&&ready===cacheKey&&Number(initial.version)>Number(saved.version)){
+ },[cacheKey,dirty,editor,tab,current,book,ready,choices,canRestore,sourceAtEdit]);
+ if(!prompt&&!dirty&&!editor&&!busy&&!tool&&!selected&&ready===cacheKey&&Number(initial.version)>Number(saved.version)){
    setSaved(initial);setBook(initial.book);choose("base");
  }
  const parts=useMemo(()=>mix.length>1?available.filter(s=>mix.includes(s.id)):scenario?[scenario]:[],[mix,available,scenario]);
@@ -338,7 +343,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  if(!book.budget)problems.push("No monthly operating plan is loaded. Set the budget in Costs.");
  if(book.budget&&r.burn!==null)problems.push("The pooled budget override replaces the monthly plan. Clear the override in Plans to restore category allowances.");
  useEffect(()=>{
-   if(dirty || busy || editor || prompt || !d.connected)return;
+   if(dirty || busy || editor || prompt || !d.connected||!!tool||!!selected)return;
    let stopped=false;
    const poll=async()=>{
      if(document.visibilityState!=="visible")return;
@@ -351,10 +356,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    void poll();
    const timer=setInterval(poll,300000);
    return ()=>{stopped=true;clearInterval(timer)};
- },[dirty,busy,editor,prompt,d.connected,router]);
+ },[dirty,busy,editor,prompt,d.connected,router,tool,selected]);
  const shortDay=f.days.find(row=>row.low<0);
  const provisional=!detail?.months.length||!!detail?.jobs.some(j=>j.flags.length>0)||!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
- const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||!!(optionalBuild&&construction)||!!(optionalChange&&changes)||!reviews||!!reviews.rows.some(row=>row.flag);
+ const needsReview=provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||selection.active||!reviews||!!reviews.rows.some(row=>row.flag);
  const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
    [d,comparison,f,book,mode,combined,scenario,needsReview]);
  const openSection=(to:typeof tabs[number])=>{closeLayers();setMenu(false);setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
@@ -388,10 +393,11 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  };
  const discard=()=>{
     setBook(saved.book);choose("base");say("");back([]);forward([]);previewPrivate(false);
-    setMode("Expected");build(false);propose(false);setRestore(null);source(undefined);
+    setMode("Expected");chooseProjects({});setRestore(null);source(undefined);
  };
  const update=(patch:Partial<Scenario>)=>apply(scenario?{...book,cases:book.cases.map(s=>s.id===current?{...s,...patch}:s)}:{...book,base:{...active,...patch}});
  const save=async()=>{
+   if(selection.active){say("Reset project choices before saving. They only affect your preview.");return}
    if(guard){say(guard);return}
    if(privateDraft){say("Review and accept the private draft before sharing.");return}
    wait(true);say("Saving…");
@@ -465,34 +471,28 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
  const view=useMemo(()=>mapFor(d,comparison??f,book,combined??scenario,reportFor),[d,comparison,f,book,combined,scenario,reportFor]);
- function scopeNames(change:boolean){
-   const projects=new Map<number,Set<string>>();
-   for(const m of raw.moves){
-     if(!m.optionalScope||(m.progress?.phase==="change")!==change)continue;
-     const list=projects.get(m.job)??new Set<string>();
-     const phase=m.progress?.phase;
-     if(phase==="house"||phase==="garage")list.add(phase);
-     projects.set(m.job,list);
-   }
-   return raw.jobs.filter(j=>projects.has(j.id)).map(j=>{
-     const list=projects.get(j.id)!;
-     return j.name+(list.size?" ("+[...list].join(" & ")+")":"");
-   }).join(", ");
- }
- const scopeSwitches=(optionalBuild||optionalChange)&&<>
-   {optionalBuild&&<button type="button" aria-pressed={construction} onClick={()=>build(!construction)}>Proposed construction · {construction?"On":"Off"}<small>{scopeNames(false)}</small></button>}
-   {optionalChange&&<button type="button" aria-pressed={changes} onClick={()=>propose(!changes)}>Pending changes · {changes?"On":"Off"}<small>{scopeNames(true)}</small></button>}
-   <small>Turn on a preview to include its receipts and costs across the forecast. Posted bills and invoices stay in both views.</small>
- </>;
- const titles:Record<string,string>={"cfo-method":"CFO calculations","cash-checks":"Verify balances",advisor:"Ask CFO",timing:"Deposits & payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
+ const projectBase=useMemo(()=>{
+   if(tool!=="project-list"||!selection.active)return null;
+   const clean=plan(confirmedData,book,mode,scenario);
+   const check=decisions(confirmedData,clean,book,mode,scenario,true);
+   return {f:clean,view:mapFor(confirmedData,clean,book,scenario,check)};
+ },[tool,selection.active,confirmedData,book,mode,scenario]);
+ const titles:Record<string,string>={"project-list":"Choose projects","cfo-method":"CFO calculations","cash-checks":"Verify balances",advisor:"Ask CFO",timing:"Edit payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
  const returnMap=()=>{
     closeLayers();setMenu(false);go("Overview");setExpert(false);
     requestAnimationFrame(()=>{window.scrollTo(0,0);document.getElementById("map-top")?.focus({preventScroll:true})});
  };
+ const editable=useMemo(()=>new Set(paymentRows(f,book,scenario).map(({m})=>m.id)),[f,book,scenario]);
+ const exitEditor=(run:()=>void)=>{
+    if(tool==="timing"&&paymentDirty.current)ask({title:"Discard payment edits?",message:"You haven’t previewed these changes yet. Closing will discard them.",action:"Discard edits",run});
+    else run();
+ };
  const navigate=(id:string)=>{
-    if(id==="try"){setQuick(true);window.scrollTo(0,0);return}
+    if(id==="try"){setMenu(false);setQuick(true);window.scrollTo(0,0);return}
     if(id==="jobs")pointJob(undefined);
-    if(id==="timing"){setDirection("All");setPaymentSearch("")}
+    if(id==="timing"||id.startsWith("payment/")){
+      goPayment(id==="timing"?undefined:id.slice("payment/".length));id="timing";
+    }
     const panel=id==="edit-job"?"jobs":id in titles?id:"";
     setTool(panel);
     if(!panel){setSelected(null);setMenu(false)}
@@ -517,6 +517,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       window.scrollBy({top:el.getBoundingClientRect().top-Math.max(0,bar?.bottom??0)-8,behavior:"instant"});
     });
  };
+ const scopeSwitches=<button type="button" onClick={()=>navigate("project-list")}>Choose projects · {selection.summary}</button>;
  const launch=(trial:Scenario)=>{
     const existing=book.cases.some(s=>s.id===trial.id);
     const next=existing?book.cases.map(c=>c.id===trial.id?trial:c):[...book.cases,trial];
@@ -524,7 +525,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     apply({...book,cases:next});choose(trial.id);returnMap();
  };
  const canAdopt=!!scenario&&!scenario.trialJobs?.length&&!scenario.include?.length&&!scenario.cancel.length&&
-    !scenario.overrun&&!scenario.excludeKinds?.length&&!construction&&!changes&&mode==="Expected";
+    !scenario.overrun&&!scenario.excludeKinds?.length&&!selection.active&&mode==="Expected";
  const applyScenario=()=>{
     if(!scenario||!canAdopt)return;
     const adopted=incorporate(book,scenario);
@@ -571,13 +572,18 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt||!!selected||!!tool}/>
  {(dirty||editor)&&<DraftStatus revision={d.evidence?.revision}/>}
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
- {tab==="Overview"&&<fieldset disabled={busy}>
+ {tab==="Overview"&&<div inert={busy}>
  <div className="mp-home"><MoneyMap selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
-   raw={raw} controls={{construction,changes,choose:all=>{build(all&&optionalBuild);propose(all&&optionalChange)}}}
-   scope={scopeSwitches&&<div className="my-scope"><h3>Proposed work</h3>{scopeSwitches}</div>}
+   raw={raw} projects={selection} mapYear={mapYear} setMapYear={setMapYear}
+   scope={<div className="my-scope">{scopeSwitches}</div>}
    confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
-   alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={construction||changes||privateDraft} revision={saved.version}
-   message={guard||message} items={items} navigate={navigate} inspect={id=>{pointJob(id);navigate("edit-job")}}
+   alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={selection.active||privateDraft} revision={saved.version}
+   message={guard||message}
+   items={list=><Rows list={list} render={m=>!editable.has(m.id)?<div key={m.id} className="map-payment">
+     <span>{m.label}<small>{[date(m.date,true),d.jobs.find(j=>j.id===m.job)?.name,m.issuedOn?"Sent":"Read only"].filter(Boolean).join(" · ")}</small></span>
+     <b>{money(m.amount)}</b></div>:<button type="button" key={m.id} className="map-payment" onClick={()=>navigate("payment/"+m.id)}>
+     <span>{m.label}<small>{[date(m.date,true),d.jobs.find(j=>j.id===m.job)?.name,m.issuedOn?"Sent":m.estimated?"Estimated":"Scheduled"].filter(Boolean).join(" · ")}</small></span>
+     <b>{money(m.amount)} ›</b></button>}/>} navigate={navigate} inspect={id=>{pointJob(id);navigate("edit-job")}}
    planTools={visit=><>
      <div className="mp-choices">
       <button onClick={()=>visit("timing")}>Deposits &amp; payments<small>Dates and amounts</small></button>
@@ -585,7 +591,10 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       <button onClick={()=>visit("expenses")}>Expenses &amp; pay<small>Bills and subscriptions</small></button>
       <button aria-label="Reserve plan" onClick={()=>visit("reserves")}>Reserve plan<small>Tax and savings</small></button>
      </div>
-     <button className="cp-primary" onClick={()=>add()}>+ Add item</button>
+     <div className="cp-actions">
+       <button onClick={()=>visit("try")}>Try a change</button>
+       <button onClick={()=>add()}>Add recurring item</button>
+     </div>
      <details className="mp-extra"><summary>More tools and exports</summary>
      <div className="cp-actions">
       <button onClick={()=>visit("private-plans")}>Private drafts</button>
@@ -602,12 +611,12 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       <label>Outlook<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></label>
       <button disabled={dirty||checking||!d.connected} onClick={async()=>{check(true);try{const res=await refreshBooks();say(res.message);router.refresh()}catch{say("Unable to refresh. Check QuickBooks.")}finally{check(false)}}}>Refresh QuickBooks</button>
      </div>
-     <MapExport d={d} view={view} scope={scopeLabel({construction:optionalBuild,changes:optionalChange},{construction,changes})}
-      notes={coverageNotes(d,f,view)} name={active.name+" · "+mode} preview={dirty||!!scenario||needsReview||view.available===null}/>
+     <MapExport d={d} view={view} scope={selection.summary}
+      notes={[...selection.notes,...coverageNotes(d,f,view)]} name={active.name+" · "+mode} preview={dirty||!!scenario||needsReview||view.available===null}/>
      </details>
    </>}
    draftTools={<div className="cp-actions">
-    {canRestore&&<><button onClick={()=>{apply(canRestore.book);choose(canRestore.current);edit(canRestore.editor);source(canRestore.sourceAtEdit);build(canRestore.construction);propose(canRestore.changes);setRestore(null);previewPrivate(true)}}>Preview local draft</button>
+    {canRestore&&<><button onClick={()=>{apply(canRestore.book);choose(canRestore.current);edit(canRestore.editor);source(canRestore.sourceAtEdit);chooseProjects(canRestore.choices);setRestore(null);previewPrivate(true)}}>Preview local draft</button>
       <button onClick={()=>{setRestore(null);say("")}}>Dismiss</button></>}
     {!!past.length&&<button onClick={()=>rewind()}>Undo</button>}
     {!!future.length&&<button onClick={()=>rewind(true)}>Redo</button>}
@@ -616,13 +625,14 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     {canAdopt&&<button onClick={applyScenario}>Apply case</button>}
     {guard&&<button onClick={()=>navigate("map-history")}>Review closed months</button>}
     {privateDraft&&<button onClick={()=>ask({title:"Use this private draft?",message:"This replaces the draft for review. Save separately to share it.",action:"Use this draft",run:()=>previewPrivate(false)})}>Review for sharing</button>}
-    <button onClick={()=>navigate("private-plans")}>Save privately</button>
-    <button disabled={!!guard||privateDraft} onClick={()=>ask({title:"Save shared forecast?",message:"Save these edits for Finance users. No payment or QuickBooks record will change.",action:"Save shared plan",run:save})}>Save shared plan</button>
+    {selection.active&&<p>Project choices are temporary. Reset them to save your payment changes. <button onClick={()=>chooseProjects({})}>Reset project choices</button></p>}
+    <button disabled={selection.active} onClick={()=>navigate("private-plans")}>Save privately</button>
+    <button disabled={!!guard||privateDraft||selection.active} onClick={()=>ask({title:"Save shared forecast?",message:"Save these edits for Finance users. No payment or QuickBooks record will change.",action:"Save shared plan",run:save})}>Save shared plan</button>
     <button onClick={()=>ask({title:"Discard changes?",message:"Return to the saved operating plan.",action:"Discard",run:discard})}>Discard</button></div></details>}
    </div>}/></div>
  <MapLightbox id="map-editor" open={!!tool} trigger={trigger} title={titles[tool]??"Edit plan"}
-   backLabel={selected?"Back to "+(selected.low?"Low outside reserves":selected.focus):"Back to map"}
-   onBack={()=>setTool("")} onClose={closeLayers}>
+   backLabel={selected?"Back to "+(selected.low?"Lowest cash after savings":selected.focus):"Back to map"}
+   onBack={()=>exitEditor(()=>setTool(""))} onClose={()=>exitEditor(closeLayers)}>
  <div className="mp-tools" hidden={!tool} data-tool={tool}>
  {tool==="cfo-method"&&<section className="md-sheet">
    <h3>How much more work do we need?</h3>
@@ -632,36 +642,34 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    <BalanceSources d={d}/>
    <div className="cp-actions"><a href="#cash-checks" onClick={closeLayers}>Open bank reconciliation tools</a></div>
  </section>}
- {tool&&(guard||message&&tool!=="reserves")&&<small role="status">{guard||message}</small>}
- {dirty&&tool!=="reserves"&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
+ {tool&&(guard||message&&!["reserves","timing","project-list"].includes(tool))&&<small role="status">{guard||message}</small>}
+ {dirty&&!["reserves","timing","project-list"].includes(tool)&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length||view.available===null} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")} onTest={launch}/>
- <details className="mp-editor" id="timing"><summary>Change a payment date or amount</summary>
-   <p>Choose a forecast payment. Recorded payments stay locked.</p>
-   <div className="mp-fields">
-     <label>Search payments<input type="search" placeholder="Job or payment" value={paymentSearch} onChange={e=>setPaymentSearch(e.target.value)}/></label>
-     <label>Show<select value={direction} onChange={e=>setDirection(e.target.value)}>
-       {["All","Money in","Money out"].map(v=><option key={v}>{v}</option>)}
-     </select></label>
-   </div>
-   {items(f.events.filter(m=>!m.issuedOn&&m.date>=d.today&&
-    (direction==="All"||(direction==="Money in"?m.amount>0:m.amount<0))&&
-    (!paymentSearch.trim()||[m.label,m.kind,m.date,f.jobs.find(j=>j.id===m.job)?.name].join(" ").toLowerCase().includes(paymentSearch.trim().toLowerCase()))))}
- </details>
+ {tool==="project-list"&&<div id="project-list">
+   <ProjectImpact row={displayYear(view,mapYear)} original={displayYear(projectBase?.view??view,mapYear)}
+     failed={!!(view.failures.length||projectBase?.view.failures.length)} before={projectBase?.f??f} after={f}/>
+   <ProjectSelection selection={selection} onChange={chooseProjects} forecast={f}/>
+   <button className="cp-primary" onClick={closeLayers}>See forecast</button>
+ </div>}
+ {tool==="timing"&&<details open className="mp-editor" id="timing"><summary>Edit payments</summary>
+   <PaymentChanges dirtyRef={paymentDirty} d={d} book={book} scenario={scenario} mode={mode} busy={busy||checking} initialId={paymentId}
+     onPreview={next=>{launch(next);setMenu(false)}}/>
+ </details>}
  <details className="mp-editor" id="jobs"><summary>Jobs, margins and payments</summary>
    <div id="edit-job" tabIndex={-1}><JobPlanner key={current+":"+jobsFocus} {...options} job={jobsFocus}/></div>
    <button onClick={()=>openSection("Jobs")}>Job details and inclusion</button></details>
  <details className="mp-editor" id="expenses"><summary>Expenses and owner pay</summary><ExpensePlanner key={current} {...options}/>
    <button onClick={()=>openSection("Costs")}>Review budget and other costs</button></details>
  <details className="mp-editor" id="reserves"><summary>Reserve plan</summary>
-   <ReservePlanner returnToForm={()=>navigate("reserves")} key={current} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
+   <ReservePlanner d={d} coverage={reportFor.expected.coverage} preview={needsReview||!!scenario||mode!=="Expected"} returnToForm={()=>navigate("reserves")} key={current} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
    <button onClick={()=>openSection("Plans")}>Plan settings</button></details>
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
- <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||construction||changes||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
+ <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||selection.active||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
  <div id="map-history"><PeriodHistory onAccess={(month,yes)=>allow(prev=>{const n=new Set(prev);if(yes)n.add(month);else n.delete(month);return n})}/></div>
  {tool==="reserves"&&dirty&&<p>Unsaved draft. Review your changes on the Money Map.</p>}
  </div>
  </MapLightbox>
- </fieldset>}
+ </div>}
  <details className="mp-expert" id="finance-tools" open={expert||tab!=="Overview"} onToggle={e=>{if(e.target===e.currentTarget&&tab==="Overview")setExpert(e.currentTarget.open)}}>
  <summary>{tab==="Overview"?"All CFO tools, reports and checks":"Finance tools"}</summary>
  <header className="cp-line"><div><h2>Finance tools</h2><small>{d.evidence?.lastComplete?<>{d.fresh&&!d.evidence.problems?.length?"Reports updated":"Last complete check"} {new Date(d.evidence.lastComplete).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})+"\u00a0MT"}{(!d.fresh||!!d.evidence.problems?.length)&&" · Check QuickBooks"}</>:"QuickBooks check needed"}</small></div>
@@ -681,7 +689,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <select aria-label="Outlook" value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select>
  </div>
 
- <BatchPlan key={current+":"+saved.version} d={d} book={book} scenario={scenario} mode={mode} busy={busy||checking} version={saved.version} onApply={(b,id,message)=>{apply(b);choose(id);say(message)}} previewOnly={construction||changes}/>
+ <BatchPlan key={current+":"+saved.version} d={d} book={book} scenario={scenario} mode={mode} busy={busy||checking} version={saved.version} onApply={(b,id,message)=>{apply(b);choose(id);say(message)}} previewOnly={selection.active}/>
  {scopeSwitches&&<div className="cp-actions my-options">{scopeSwitches}</div>}
  {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target">
  <b>{scenario.name}</b><small>{dirty?"Unsaved what-if":"Saved what-if"} · QuickBooks unchanged</small>
@@ -689,7 +697,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {dirty&&<button className="cp-primary" onClick={save} aria-label="Save scenario">Save</button>}
  <button aria-label="Return to baseline" onClick={()=>choose("base")}>Baseline</button></div>
  <SavedComparison scenario={scenario} baseline={baseline} f={f} d={d} update={update}
-   existing={saved.book.cases.some(s=>s.id===scenario.id)} preview={mode!=="Expected"||construction||changes}/>
+   existing={saved.book.cases.some(s=>s.id===scenario.id)} preview={mode!=="Expected"||selection.active}/>
  <details className="sv-comparison"><summary>Live comparison over 36 months</summary>
  <div className="cp-compare">
  <Line label="Least cash in our usual plan" value={money(baseline.low)}/>
@@ -717,7 +725,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
     }}/>}
  {tab==="Overview"&&<>
  <nav className="cc-nav" aria-label="Finance checks">
- <Walkthrough guide={reviewGuide(d,book,reviews,reportFor,!!(scenario||dirty||construction||changes||mode!=="Expected"))}
+ <Walkthrough guide={reviewGuide(d,book,reviews,reportFor,!!(scenario||dirty||selection.active||mode!=="Expected"))}
    label="Guide me" listen storageKey={"p5.finance.review.v1."+initial.viewer} lockLinks={dirty||busy}/>
  <a href="#cfo-months">Monthly breakdown</a>
  <a href="#book-review">{reviews?"Inbox · "+reviews.rows.filter(needsOwner).length+" quick questions · "+reviews.rows.filter(x=>x.flag&&!needsOwner(x)).length+" with Finance":"Check inbox"}</a>
@@ -729,9 +737,9 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <ProgressPayments funds={book.funds} f={f} items={items} goJobs={()=>openSection("Jobs")}/>
  </details>
  {d.ownerDraw&&<p className="cp-line"><span>Owner draws paid {date(d.ownerDraw.date,true)} · {money(d.ownerDraw.total)}<small>{d.ownerDraw.remaining?money(d.ownerDraw.remaining)+" set aside until it shows in QuickBooks. No second payment.":"Both payments are in QuickBooks."}</small></span><a href="#cash-checks">Check each payment</a></p>}
- <CashChecks d={d} admin={reviews?.canPost} locked={!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
- <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||construction||changes||mode!=="Expected"}/>
- <BookReview data={reviews} d={d} locked={!!scenario||construction||changes||dirty||checking||busy||!!editor||mode!=="Expected"}/>
+ <CashChecks d={d} admin={reviews?.canPost} locked={!!scenario||selection.active||dirty||checking||busy||!!editor||mode!=="Expected"}/>
+ <Checks d={d} book={book} f={f} apply={apply} history={forecastHistory} preview={busy||checking||!!scenario||selection.active||mode!=="Expected"}/>
+ <BookReview data={reviews} d={d} locked={!!scenario||selection.active||dirty||checking||busy||!!editor||mode!=="Expected"}/>
  <FinanceLens d={d} f={f} detail={detail} book={book} mode={mode} scenario={scenario} viewer={initial.viewer} inspect={inspect} items={items} provisional={needsReview||!!reportFor.issues.length}/>
  <div id="cf-review" tabIndex={-1} className="cf-target">
  <SourceCheck d={d} f={f}/>

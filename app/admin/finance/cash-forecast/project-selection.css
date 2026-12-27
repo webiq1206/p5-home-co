@@ -1,0 +1,42 @@
+.admin-body .cp .pj-pick {
+  display:grid;gap:12px;grid-template-columns:minmax(0,1fr);margin-top:16px;
+  font-size:1rem;line-height:1.4;text-align:left;overflow-wrap:anywhere;
+}
+.admin-body .cp .pj-pick p {margin:0}
+.admin-body .cp .pj-pick .pj-head {
+  display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;
+}
+.admin-body .cp .pj-pick .pj-head button {
+  background:#fffefa;border:1px solid #a3b2ab;color:#204b41;border-radius:8px;
+  padding:8px 12px;min-height:44px;font-size:1rem;
+}
+.admin-body .cp .pj-pick button:disabled {opacity:1;color:#53625a;cursor:default;border-color:#cbd4ce}
+.admin-body .cp .pj-pick label {display:grid;gap:4px;font-size:1rem}
+.admin-body .cp .pj-pick input {font:inherit;min-width:0;width:100%;min-height:44px;padding:8px 12px}
+.admin-body .cp .pj-pick .pj-job {
+  border:1px solid #cdd8d0;border-radius:12px;background:#fff;overflow:hidden;
+}
+.admin-body .cp .pj-pick .pj-switch {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;
+  width:100%;min-height:48px;align-items:center;justify-items:start;
+  background:transparent;padding:12px 16px;color:#1c332a;border:0;border-radius:0;
+  text-align:left;font:inherit;line-height:1.4;white-space:normal;overflow-wrap:anywhere;
+}
+.admin-body .cp .pj-pick .pj-switch:focus-visible {outline:3px solid #276551;outline-offset:-4px}
+.admin-body .cp .pj-pick .pj-switch:not(:disabled):hover {background:#ecf3ef}
+.admin-body .cp .pj-pick .pj-switch small {display:block;margin-top:4px;color:#47594e;font-size:.875rem}
+.admin-body .cp .pj-pick .pj-state {
+  font-size:.875rem;line-height:1.5;font-weight:700;text-align:center;min-width:48px;
+  padding:4px 8px;border:1px solid #a5b2ab;border-radius:16px;color:#48564d;background:#fff;
+}
+.admin-body .cp .pj-pick .pj-switch[aria-checked="true"] .pj-state {
+  background:#235b4d;color:#fff;border-color:#235b4d;
+}
+.admin-body .cp .pj-pick .pj-note {padding:0 16px 12px;color:#794126;font-size:.875rem}
+.admin-body .cp .pj-pick .pj-parts {border-top:1px solid #d8e3dc;background:#f4f7f3}
+.admin-body .cp .pj-pick .pj-parts strong {display:block;padding:12px 16px 4px;color:#44594d;font-size:.875rem}
+.admin-body .cp .pj-pick .pj-parts button {padding:8px 16px}
+.admin-body .cp .pj-pick .pj-parts button+button {border-top:1px solid #d9e4db}
+.admin-body .cp .pj-pick details>summary {padding:12px 16px;min-height:44px}
+.admin-body .cp .pj-pick details p {padding:8px 16px}
+.admin-body .cp .pj-pick ul {margin:0;padding:4px 16px 16px 32px}

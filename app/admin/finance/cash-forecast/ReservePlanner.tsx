@@ -1,84 +1,198 @@
 import {useState} from "react";
-import {money,type Book,type Scenario} from "./model.ts";
-import type {MapView,ReservePlan} from "./map-reserves.ts";
+import {money,type Book,type Scenario,type Snapshot} from "./model.ts";
+import {distribute,type MapView,type Policy} from "./map-reserves.ts";
+import type {PositionDay} from "./cfo.ts";
+import {stamp} from "./MapChart.tsx";
+import {savedNow} from "./map-summary.ts";
 import {readMoney} from "./statement.ts";
+import {reserveBalance,reserveDraft,reserveLimitInput} from "./reserve-summary.ts";
+import "./reserve-planner.css";
 
-type Props={returnToForm:()=>void;view:MapView;book:Book;scenario?:Scenario;apply:(b:Book)=>void;update:(s:Partial<Scenario>)=>void};
-const dollars=(v?:number)=>v==null?"":(v/100).toFixed(2);
-export default function ReservePlanner({view,book,scenario,apply,update,returnToForm}:Props){
-  const {policy:p,days}=view;
-  const due=days.filter(v=>v.due);
-  const [start,select]=useState(due[0].date);
-  const [end,until]=useState(start);
-  const row=due.find(v=>v.date===start)??due[0];
-  const [err,error]=useState("");
-  const [viewMode,show]=useState("Transfers");
-  const [year,choose]=useState(start.slice(0,4));
-  const next=due.find(v=>v.date>end&&(v.toOperating||v.toTax));
-  const caught=due.find(v=>v.date>end&&!v.taxGap&&!v.opGap);
-  const change=(v:ReservePlan)=>{
-    error("");
-    if(scenario)update({reservePlan:v});
-    else{
-      const {minimum,...rest}=v;
-      apply({...book,rules:{...book.rules,minimum},base:{...book.base,reservePlan:rest}});
-    }
-  };
-  const at=(date:string)=>{select(date);until(date);choose(date.slice(0,4));error("")};
-  return <section className="mp-reserves">
-    <div className="mp-options-row">{["Transfers","Settings","Schedule"].map(v=><button key={v} aria-pressed={viewMode===v} onClick={()=>{show(v);error("")}}>{v}</button>)}</div>
-    {err&&viewMode==="Settings"&&<p role="alert">{err}</p>}
-    <div hidden={viewMode!=="Settings"}>
-    <form key={JSON.stringify(p)} onSubmit={e=>{
-      e.preventDefault();
-      const form=new FormData(e.currentTarget);
-      const minimum=readMoney(String(form.get("min")));
-      if(minimum===null||minimum<0||minimum>1e11)return error("Enter a valid minimum in dollars.");
-      change({...p,minimum,lookAhead:Number(form.get("days")),priority:form.get("priority")==="Tax"?"Tax":"Operating"});
-    }}>
-    <div className="mp-fields">
-      <label>Minimum outside reserves ($)<input name="min" inputMode="decimal" defaultValue={dollars(scenario?.reservePlan?.minimum??book.rules.minimum??book.base.reservePlan?.minimum)} required/></label>
-      <label>Look ahead (days)<input name="days" type="number" min={1} max={365} required defaultValue={p.lookAhead}/></label>
-      <label>Fund first<select name="priority" defaultValue={p.priority}><option>Tax</option><option>Operating</option></select></label>
-      <button>Preview settings</button>
-    </div></form>
-    <p>Operating target {money(book.rules.reserve??days.at(-1)!.operatingTarget)}. The tax target uses the Finance provision. Review the targets in Plan settings.</p>
-    </div>
-    <div hidden={viewMode!=="Transfers"}>
-    <form key={start+JSON.stringify(row.cap)} onSubmit={e=>{
-      e.preventDefault();
-      const form=new FormData(e.currentTarget);
-      const entries=["tax","operating"].map(key=>{const str=String(form.get(key)).trim();return str?readMoney(str):undefined});
-      if(entries.some(n=>n===null||n!==undefined&&(n<0||n>1e11)))return error("Enter $0 to $1 billion, or clear.");
-      // Normalize overrides per transfer day. Splitting a range keeps earlier
-      // dates unchanged and allows a later return to Auto.
-      const caps=p.caps.filter(c=>c.end<days[0].date||c.date>days.at(-1)!.date);
-      const [tax,operating]=entries;
-      for(const point of due){
-        const cap=point.date>=start&&point.date<=end?{tax:tax??undefined,operating:operating??undefined}:point.cap;
-        if(cap.tax!==undefined||cap.operating!==undefined)caps.push({date:point.date,end:point.date,...cap});
-      }
-      change({...p,caps});
-    }}>
-    {err?<small role="alert">{err}</small>:<small>Blank for Auto. Use 0 to pause.</small>}
-    <div className="mp-fields">
-      <label>From<select value={start} onChange={e=>at(e.target.value)}>{due.map(v=><option key={v.date}>{v.date}</option>)}</select></label>
-      <label>Through<select value={end} onChange={e=>until(e.target.value)}>{due.filter(v=>v.date>=start).map(v=><option key={v.date}>{v.date}</option>)}</select></label>
-      <label>Tax cap ($)<input name="tax" placeholder="Auto" defaultValue={dollars(row.cap.tax)} inputMode="decimal"/></label>
-      <label>Operating cap ($)<input name="operating" placeholder="Auto" defaultValue={dollars(row.cap.operating)} inputMode="decimal"/></label>
-    </div>
-    <div className="cp-actions"><button className="cp-primary">Preview transfers</button></div>
-    </form>
-    </div>
-    <p aria-live="polite">After {end}, {next?"the next projected transfer is "+money(next.toTax+next.toOperating)+" on "+next.date+".":"there is no room for a further transfer under these rules."} {caught?"Both targets are covered on "+caught.date+".":"Both targets are not fully covered together in the remaining plan."}</p>
-    <details><summary>How transfers work</summary><p>Test transfers after bills with {p.lookAhead} days of coverage. Cash between P5 accounts stays in the bank. Pausing a transfer never changes tax due.</p></details>
-    {viewMode==="Schedule"&&<>
-    <div className="cp-actions">{view.years.map(y=><button key={y.start} aria-pressed={year===y.start.slice(0,4)} onClick={()=>choose(y.start.slice(0,4))}>{y.start.slice(0,4)}</button>)}</div>
-    {due.filter(v=>v.date.startsWith(year)).map(v=><button key={v.date} className="mp-limit" onClick={()=>{at(v.date);show("Transfers");returnToForm()}}>
-      <b>{v.date}</b><span>Tax {money(v.toTax)}<small>Still needed {money(v.taxGap)}</small></span>
-      <span>Operating {money(v.toOperating)}<small>Still needed {money(v.opGap)}</small></span>
-      <span>{!v.covered?"Check coverage":v.short?"Below minimum":v.cap.tax===0&&v.cap.operating===0?"Paused":v.cap.tax!==undefined||v.cap.operating!==undefined?"Limited":"Auto"}</span>
-    </button>)}
-    </>}
-  </section>;
+type Props={
+  d:Snapshot;view:MapView;book:Book;scenario?:Scenario;coverage?:PositionDay[];preview?:boolean;
+  returnToForm:()=>void;apply:(b:Book)=>void;update:(s:Partial<Scenario>)=>void;
+};
+type Screen="Balances"|"Schedule"|"Adjust";
+type Edits={tax?:string;operating?:string};
+const format=(v:number|string)=>typeof v==="number"?money(v):v;
+const asDate=(date:string)=>stamp(date,true);
+
+function Amount({name,value}:{name:string;value:number|string}){
+ return <div className="rv-amount"><span>{name}</span><b className={typeof value==="number"&&value<0?"rv-loss":undefined}>{format(value)}</b></div>;
+}
+
+function Balances({d,view,preview,through,select}:{d:Snapshot;view:MapView;preview:boolean;through:string;select:(date:string)=>void}){
+ const totals=reserveBalance(d,view.days,through);
+ const spend=preview||!totals||!d.fresh||!d.connected?null:view.available;
+ const point=totals?.point;
+ const rows=totals&&point?[
+   ["Saved now",totals.openingTax,totals.openingOperating],
+   ["+ Add",totals.addedTax,totals.addedOperating],
+   ["− Use",-totals.paid,0],
+   ["Balance",point.tax,point.operating],
+   ["Goal",point.taxTarget,point.operatingTarget],
+   ["Still needed",point.taxGap,point.opGap]
+ ] as const:null;
+ return <>
+   <div className="rv-now">
+     <Amount name="Saved now" value={savedNow(d).total??"Check bank"}/>
+     <Amount name="Safe to spend now" value={spend??"Needs review"}/>
+   </div>
+   {(!d.fresh||!d.connected)&&<p role="alert">Check QuickBooks. These are the last saved balances.</p>}
+   {spend===null&&<small>{view.problems[0]??(preview?"Check the saved plan before spending.":"Check the bank balances before spending.")}</small>}
+   <label className="rv-through">Forecast through
+     <select value={through} onChange={e=>select(e.target.value)}>
+       {view.months.map(m=><option key={m.end} value={m.end}>{asDate(m.end)}</option>)}
+     </select>
+   </label>
+   {rows&&totals&&point?<>
+     <div role="table" aria-label={"Savings from "+asDate(d.today)+" through "+asDate(through)}
+       className={"rv-ledger"+(rows.some(([,a,b])=>Math.max(Math.abs(a),Math.abs(b))>=10000000)?" rv-wide":"")}>
+       <div role="row"><span role="columnheader">Reserve</span><b role="columnheader">Tax</b><b role="columnheader">Operating</b></div>
+       {rows.map(([name,tax,operating])=><div role="row" className={name==="Balance"?"rv-balance":undefined} key={name}>
+         <span role="rowheader">{name}</span><span role="cell">{money(tax)}</span><span role="cell">{money(operating)}</span>
+       </div>)}
+     </div>
+     <div className="rv-total">
+       <Amount name="Projected bank balance" value={point.cash}/>
+       <Amount name="Total set aside" value={totals.total}/>
+       <Amount name="Cash after savings" value={totals.after}/>
+     </div>
+     <p>Moving money to savings keeps the bank total unchanged. Upcoming bills and customer deposits can limit what’s safe to spend.</p>
+     {totals.paid>0&&<p>Tax payments use {money(totals.paid)} of savings. The bank balance already includes those payments.</p>}
+     {!d.taxBasis?.confirmed&&<small>Verify the estimated tax goal with your accountant.</small>}
+   </>:<p role="alert">Check the tax and operating balances in QuickBooks before using the breakdown.</p>}
+ </>;
+}
+
+function Rules({policy,book,scenario,onChange}:{policy:Policy;book:Book;scenario?:Scenario;onChange:(v:Policy)=>void}){
+ const [error,say]=useState("");
+ const minimum=scenario?.reservePlan?.minimum??book.rules.minimum??book.base.reservePlan?.minimum;
+ return <details className="rv-rules">
+   <summary>Automatic savings rules</summary>
+   <p>On the 1st and 15th, the forecast sets aside what fits after upcoming bills, protected funds and your minimum balance.</p>
+   <form key={JSON.stringify(policy)} onSubmit={e=>{
+     e.preventDefault();
+     const form=new FormData(e.currentTarget);
+     const min=readMoney(String(form.get("min")));
+     if(min===null||min<0||min>1e11)return say("Enter a minimum from $0 to $1 billion.");
+     say("");
+     onChange({...policy,minimum:min,lookAhead:Number(form.get("days")),priority:form.get("priority")==="Tax"?"Tax":"Operating"});
+   }}>
+     <label>Minimum to keep after savings ($)<input name="min" inputMode="decimal" defaultValue={minimum===undefined?"":(minimum/100).toFixed(2)} required/></label>
+     <label>Days of bills to check<input name="days" type="number" min={1} max={365} required defaultValue={policy.lookAhead}/></label>
+     <label>Save for this first<select name="priority" defaultValue={policy.priority}><option>Tax</option><option>Operating</option></select></label>
+     {error&&<p role="alert">{error}</p>}
+     <button className="cp-primary">Preview settings</button>
+   </form>
+ </details>;
+}
+
+export default function ReservePlanner({d,view,book,scenario,preview=false,coverage,apply,update,returnToForm}:Props){
+ const {policy,days}=view;
+ const due=days.filter(v=>v.due);
+ const [screen,show]=useState<Screen>("Balances");
+ const [date,select]=useState(due[0]?.date);
+ const [last,until]=useState(date);
+ const [year,choose]=useState(date?.slice(0,4));
+ const [target,through]=useState("");
+ const [edits,edit]=useState<Edits>({});
+ if(view.failures.length||!due.length)return <p role="alert">Check the forecast before planning savings. {view.failures[0]}</p>;
+ const start=due.find(p=>p.date===date)?.date??due[0].date;
+ const end=due.find(p=>p.date===last&&p.date>=start)?.date??start;
+ const close=view.months.find(m=>m.end===target)?.end??view.months.find(m=>m.end>=start)!.end;
+ const activeYear=due.some(p=>p.date.startsWith(year))?year:due[0].date.slice(0,4);
+ const at=(next:string)=>{select(next);until(next);choose(next.slice(0,4));edit({})};
+ const change=(plan:Policy,settings=false)=>{
+   // Adjusting a transfer must never silently confirm an unset cash minimum.
+   const {minimum,...rest}=plan;
+   if(scenario)update({reservePlan:{...rest,minimum:settings?minimum:scenario.reservePlan?.minimum}});
+   else apply({...book,rules:settings?{...book.rules,minimum}:book.rules,base:{
+     ...book.base,reservePlan:{...rest,minimum:settings?undefined:book.base.reservePlan?.minimum}
+   }});
+   edit({});
+ };
+ const span=due.filter(p=>p.date>=start&&p.date<=end);
+ const draft=reserveDraft(policy,span.map(p=>p.date),edits);
+ const forecast=screen==="Adjust"&&coverage&&"plan" in draft&&draft.plan!==policy
+   ?distribute(d,days,coverage,draft.plan):days;
+ const selected=forecast.filter(p=>p.due&&p.date>=start&&p.date<=end);
+ const lastPoint=selected.at(-1)!;
+ const dates=due.filter(v=>v.date.startsWith(activeYear));
+ const known=savedNow(d).tax!==null;
+ const added=dates.reduce((n,p)=>n+p.toTax+p.toOperating,0);
+ const next=forecast.find(v=>v.date>end&&(v.toOperating||v.toTax));
+ const caught=forecast.find(v=>v.date>end&&!v.taxGap&&!v.opGap);
+ return <section className="mp-reserves rv">
+   <div className="rv-tabs" role="group" aria-label="Savings views">
+     {(["Balances","Schedule","Adjust"] as const).map(v=><button key={v} type="button" aria-pressed={screen===v} onClick={()=>show(v)}>{v}</button>)}
+   </div>
+   {screen==="Balances"&&<>
+     <Balances d={d} view={view} preview={preview} through={close} select={through}/>
+     <Rules policy={policy} book={book} scenario={scenario} onChange={plan=>change(plan,true)}/>
+   </>}
+   {screen==="Schedule"&&<>
+     <label className="rv-through">Planned transfers
+       <select value={activeYear} onChange={e=>choose(e.target.value)}>
+         {[...new Set(due.map(v=>v.date.slice(0,4)))].map(y=><option key={y}>{y}</option>)}
+       </select>
+     </label>
+     <p>{!known?"Check the bank balances to see planned transfers.":added?
+       "The forecast sets aside "+money(added)+" across these dates.":"No transfers are planned for these dates."} Pick a date to adjust it.</p>
+     {known&&dates.some(v=>v.short>0)&&<small>Cash drops below your minimum on some dates. Savings wait until there’s room.</small>}
+     <div className={"rv-dates"+(dates.some(v=>Math.max(v.toTax,v.toOperating)>=10000000)?" rv-wide":"")}>
+       <div className="rv-labels"><span>Date</span><span>Tax</span><span>Operating</span></div>
+       {dates.map(v=>{
+         const status=!v.covered?"Check upcoming bills":v.cap.tax===0&&v.cap.operating===0?"Paused":
+           v.cap.tax!==undefined||v.cap.operating!==undefined?"Limits set":"";
+         return <button key={v.date} type="button" className="mp-limit"
+           aria-label={"Edit "+asDate(v.date)+(known?", tax "+money(v.toTax)+", operating "+money(v.toOperating):", check balances")+(status?", "+status:"")}
+           onClick={()=>{at(v.date);show("Adjust");returnToForm()}}>
+           <b>{stamp(v.date)}</b><span>{known?money(v.toTax):"Check"}</span><span>{known?money(v.toOperating):"Check"}</span>
+           {status&&<small>{status}</small>}
+         </button>;
+       })}
+     </div>
+   </>}
+   {screen==="Adjust"&&<form onSubmit={e=>{e.preventDefault();if("plan" in draft)change(draft.plan)}}>
+     <div className="rv-fields">
+       <label>From<select value={start} onChange={e=>{
+         const value=e.target.value;
+         select(value);choose(value.slice(0,4));
+         if(start===end||value>end)until(value);
+       }}>
+         {due.map(p=><option key={p.date} value={p.date} label={asDate(p.date)}>{p.date}</option>)}
+       </select></label>
+       <label>Through<select value={end} onChange={e=>until(e.target.value)}>
+         {due.filter(p=>p.date>=start).map(p=><option key={p.date} value={p.date} label={asDate(p.date)}>{p.date}</option>)}
+       </select></label>
+       {(["tax","operating"] as const).map(field=>{
+         const input=reserveLimitInput(span,field);
+         return <label key={field}>{field==="tax"?"Tax":"Operating"} limit ($)
+           <input name={field} inputMode="decimal" value={edits[field]??input.value}
+             placeholder={edits[field]===undefined?input.placeholder:"Automatic"} onChange={e=>edit({...edits,[field]:e.target.value})}/>
+         </label>;
+       })}
+     </div>
+     <div className="rv-actions">
+       <button type="button" onClick={()=>edit({tax:"0",operating:"0"})}>Pause both</button>
+       <button type="button" onClick={()=>edit({tax:"",operating:""})}>Resume both</button>
+     </div>
+     {"error" in draft?<p role="alert">{draft.error}</p>:<button className="cp-primary">Preview transfers</button>}
+     <p>Limits apply on each selected date. Clear a limit for automatic savings. Enter $0 to pause it.</p>
+     {(["tax","operating"] as const).some(k=>edits[k]===undefined&&reserveLimitInput(span,k).placeholder==="Varies")&&
+       <small>“Varies” keeps each date’s own limit unless you type a new one or resume both.</small>}
+     {"plan" in draft&&(!known||!coverage?<p>Check the bank balances and upcoming bills before relying on this plan.</p>:<div aria-live="polite">
+       <h3>{selected.length===1?asDate(start):selected.length+" scheduled dates"}</h3>
+       <div className="rv-total">
+         <Amount name="Move to tax savings" value={selected.reduce((n,p)=>n+p.toTax,0)}/>
+         <Amount name="Move to operating" value={selected.reduce((n,p)=>n+p.toOperating,0)}/>
+         <Amount name={"Total saved by "+asDate(end)} value={lastPoint.tax+lastPoint.operating}/>
+       </div>
+       <p>{next?"Next transfer after this period is "+money(next.toTax+next.toOperating)+" on "+asDate(next.date)+".":"No later transfer is planned."}
+         {" "}{lastPoint.taxGap||lastPoint.opGap?caught?"Both goals are reached on "+asDate(caught.date)+".":"The forecast does not catch up to both goals.":"Both goals are covered on "+asDate(end)+"."}</p>
+     </div>)}
+     <small>This preview moves no money at the bank. Pausing tax savings does not change tax due.</small>
+   </form>}
+ </section>;
 }

@@ -25,14 +25,14 @@ function scale(values:number[]){
  return {ticks,y:(v:number)=>7+86*(top-v)/(top-bottom)};
 }
 
-export function MapChart({months,all,focus,onSelect,minimum}:{months:Period[];all:Period[];focus:string;minimum:number;onSelect:(r:Period)=>void}){
+export function MapChart({months,all,focus,onSelect,minimum}:{months:Period[];all:Period[];focus:string;minimum:number;onSelect:(r:Period,focus?:"Money in"|"Money out"|"Lowest cash after savings")=>void}){
  const [wide,setWide]=useState(false),[balance,toggle]=useState(false);
  const [cursor,point]=useState(""),[hover,preview]=useState("");
  const rows=wide?all:months;
  const selected=rows.find(r=>r.start===cursor)??rows.find(r=>r.start===focus)??rows[0];
  const current=rows.find(r=>r.start===hover)??selected;
  const series=balance?[rows.map(r=>r.low.outside),rows.map(()=>minimum)]:[rows.map(r=>r.incoming),rows.map(r=>r.outgoing)];
- const names=balance?["Low outside reserves","Minimum"]:["Money in","Money out"];
+ const names=balance?["Lowest cash after savings","Minimum"]:["Money in","Money out"];
  const {ticks,y}=scale(series.flat());
  const last=rows.length-1,index=rows.indexOf(current),pinned=rows.indexOf(selected);
  const x=(i:number)=>last?100*i/last:50;
@@ -45,10 +45,16 @@ export function MapChart({months,all,focus,onSelect,minimum}:{months:Period[];al
      {periodName(current)} <span aria-hidden="true">›</span>
    </button>
    <div className="mc-options">
-    <button aria-pressed={balance} onClick={()=>toggle(!balance)}>{balance?"Show flows":"Show lows"}</button>
+    <button aria-pressed={balance} onClick={()=>toggle(!balance)}>{balance?"Money in & out":"Show cash lows"}</button>
     {months!==all&&<button aria-pressed={wide} onClick={()=>setWide(!wide)}>{wide?"Selected year":"Full plan"}</button>}
    </div>
-   <div className="mc-legend">{series.map((line,i)=><div key={i}><span>{names[i]}</span><b>{money(line[index])}</b></div>)}</div>
+   <div className="mc-legend">{series.map((line,i)=>{
+    const first=current.points.find(p=>i?p.outgoing:p.incoming);
+    return <button type="button" key={i} onClick={()=>onSelect(current,balance?"Lowest cash after savings":i?"Money out":"Money in")}>
+     <span>{names[i]}</span><b>{money(line[index])} ›</b>
+     {!balance&&first&&<small>First on {stamp(first.date)}</small>}
+    </button>;
+   })}</div>
   </div>
   <div className="mc-grid">
    <div className="mc-scale" aria-hidden="true">

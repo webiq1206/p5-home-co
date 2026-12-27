@@ -1,40 +1,88 @@
-.admin-body .cp .mp .mv-coverage {
-  background:#fffefa;border:1px solid #ced9d2;border-radius:12px;overflow:hidden;
-  margin-top:12px;font-size:1rem;font-variant-numeric:tabular-nums;
+.admin-body .cp .mp .mp-source {
+ display:flex;flex-wrap:wrap;gap:0 8px;align-items:center;justify-content:space-between;
+ font-size:.875rem;line-height:1.4;padding:0;
 }
-.admin-body .cp .mp .mv-coverage button {
-  display:block;min-height:44px;width:100%;padding:12px 16px;border:0;
-  border-radius:0;text-align:left;font:inherit;line-height:1.35;
+.admin-body .cp .mp .mv-check {
+ min-height:44px;color:#235847;font-size:.875rem;border:0;
+ background:none;text-align:right;padding:8px 0;
 }
-.admin-body .cp .mp .mv-coverage .mv-check {
-  display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:8px 16px;flex-wrap:wrap;font-weight:600;color:#245144;
+.admin-body .cp .mp .mp-switch .ps-active {background:#e2f2ec;border-color:#286356;color:#214d42}
+.admin-body .cp .mp .mp-snapshot {
+ display:grid;grid-template-columns:1fr 1fr minmax(320px,1.5fr);
 }
-.admin-body .cp .mp .mv-coverage .mv-check.warn b {color:#824124}
-.cp .mp .mv-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid #d1dcd5}
-.admin-body .cp .mp .mv-choices button {
-  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto;gap:4px;align-items:start;
-  min-height:56px;overflow-wrap:anywhere;
+.admin-body .cp .mp .mp-snapshot .mp-callout {grid-area:1/3/3/4;gap:4px}
+.admin-body .cp .mp .mp-snapshot .ps-savings {
+ grid-column:1/3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+ align-items:end;gap:12px;padding:12px 16px;color:#244a40;
+ background:#eef6f2;border-top:1px solid #cedbd3;border-left:0;
 }
-.cp .mp .mv-choices b {display:block;font-size:1.125rem;font-weight:760;letter-spacing:-.015em}
-.cp .mp .mv-choices .loss {color:#9c321e}
-.admin-body .cp .mp .mv-choices button[aria-pressed=true] {background:#e0f0e8;color:#164b3d;box-shadow:inset 0 -3px #245d4d;font-weight:700}
-.admin-body .cp .mp .mv-choices button+button {border-left:1px solid #d1dcd5}
-.cp .mp .mv-coverage p {padding:12px 16px;margin:0}
+.cp .mp .mp-snapshot .ps-savings b {display:block;font-size:1.0625rem;letter-spacing:-.01em}
+.admin-body .cp .mp .ps-close {
+ background:#fffefa;border:1px solid #ced9d2;border-radius:12px;
+ margin-top:8px;overflow:hidden;
+}
+.admin-body .cp .mp .ps-close button,.cp .ps-amount,.admin-body .cp .map-payment {
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+ gap:4px 8px;padding:8px 16px;border:0;border-radius:0;
+ color:#19483c;text-align:left;width:100%;min-height:44px;font-size:1rem;
+}
+.admin-body .cp .mp .ps-close .ps-diff {border-top:1px solid #ced9d2;background:#f1f6f3}
+.admin-body .cp .mp .ps-close b,.cp .ps-amount b,.admin-body .cp .map-payment b {margin-left:auto}
+.admin-body .cp .map-payment {border-bottom:1px solid #d5dfd9;padding:12px 4px;color:#243b35;background:transparent}
+.admin-body .cp .map-payment small {display:block;color:#45574e}
+.admin-body .cp .map-payment:hover {background:#eef6f2}
+.admin-body .cp .mp-tools[data-tool=project-list]>#project-list {display:block}
+.cp #project-list>.cp-primary {margin-top:16px;width:100%}
+.cp .ps-result {background:#e6f2ec;color:#17483a;border:1px solid #c6dad0;border-radius:12px}
+.cp .ps-result:not(:has(details[open])) {position:sticky;top:0;z-index:2}
+.cp .ps-result .ps-amount {min-height:0;padding:12px 16px 4px}
+.cp .ps-result .ps-amount+.ps-amount {padding-top:0;font-size:.875rem}
+.admin-body .cp .ps-result details {margin:0;background:none;border:0;padding:0}
+.admin-body .cp .ps-result summary {padding:8px 16px;min-height:44px;color:#154e41}
+.cp .ps-result :is(p,.mp-metric) {padding:8px 16px;margin:0}
 .cp .mp-lightbox .mv-details .my-scope {margin:16px 0}
 .cp .mp-lightbox .mv-details p[role=alert] {padding:12px 16px;border-radius:8px;background:#fff1df;color:#66351d}
 .cp .mp-lightbox .mv-details ul {margin:0;padding:4px 8px 4px 20px}
 .cp .mp-lightbox .mv-details li+li {margin-top:8px}
 .cp .mp-lightbox .mv-details .cp-actions {margin-top:16px}
-@container mp-plan (max-width:26rem) {
- .admin-body .cp .mp .mv-coverage button {padding:8px 12px}
- .cp .mp .mv-check span {font-size:.875rem}
+@container mp-plan (max-width:56rem){
+ .admin-body .cp .mp .mp-snapshot {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .admin-body .cp .mp .mp-snapshot .mp-callout {grid-area:auto/1/auto/3;gap:0;border-left:0}
+ .admin-body .cp .mp .mp-snapshot .ps-savings {padding:8px 16px}
+ .cp .mp .mp-snapshot .ps-savings b {font-size:1rem}
 }
-@container mp-plan (min-width:17.01rem) and (max-width:22rem) {
- .cp .mp .mv-choices span {max-width:6em}
- .cp .mp .mv-choices b {font-size:1rem}
+@container mp-plan (max-width:26rem){
+ .admin-body .cp .mp .mp-snapshot .ps-savings {padding:8px 12px;gap:8px}
+ .admin-body .cp .mp .mp-snapshot .ps-savings span {font-size:.875rem;line-height:1.25}
+ .admin-body .cp .mp .mp-snapshot .ps-savings b {margin-top:4px;font-size:.9375rem}
+ .admin-body .cp .mp .ps-close button {padding:8px 12px;font-size:.9375rem}
+ .admin-body .cp .mp .mp-source>span {flex:1;min-width:9rem}
+ .admin-body .cp .mp .mp-head .mp-switch {gap:4px}
+ .admin-body .cp .mp .mp-head .mp-switch button {font-size:1rem;padding:8px}
 }
-@container mp-plan (max-width:17rem) {
- .cp .mp .mv-choices {grid-template-columns:1fr}
- .admin-body .cp .mp .mv-choices button+button {border-left:0;border-top:1px solid #d1dcd5}
+@container mp-plan (max-width:22rem){
+ .admin-body .cp .mp .mp-head .mp-switch button span {display:none}
+ .admin-body .cp .mp .mp-snapshot .ps-savings {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .admin-body .cp .mp .mp-snapshot .ps-savings span:last-child {grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+}
+@container mp-plan (max-width:18rem){
+ .admin-body .cp .mp .mp-head .mp-switch button {font-size:.9375rem;padding:8px}
+}
+@container mp-plan (max-width:17rem){
+ .admin-body .cp .mp .mp-snapshot,.admin-body .cp .mp .mp-snapshot .ps-savings {grid-template-columns:minmax(0,1fr)}
+ .admin-body .cp .mp .mp-snapshot :is(.ps-savings,.mp-callout) {grid-column:1/-1}
+ .admin-body .cp .mp .mp-snapshot button+button {border-left:0;border-top:1px solid #ccd8d3}
+}
+@media(max-height:650px) {
+ .cp #project-list .ps-result:not(:has(details[open])) {position:static}
+}
+.cp .mp .mp-bar button svg {display:none}
+@container mp-plan (min-width:17.9rem) and (max-width:22rem) {
+ .admin-body .cp .mp .mp-bar>.mp-switch {order:0;flex:0 1 auto;gap:0}
+ .admin-body .cp .mp .mp-bar>.mp-switch button {padding:6px}
+ .admin-body .cp .mp .mp-bar>button {min-width:44px;min-height:44px}
+ .admin-body .cp .mp .mp-bar>button span {display:none}
+ .admin-body .cp .mp .mp-bar>button svg {display:block;margin:auto}
+ .admin-body .cp .mp .mp-snapshot .mp-stat span {letter-spacing:-.02em}
+ .admin-body .cp .mp .mp-snapshot .mp-stat {padding-inline:10px}
 }

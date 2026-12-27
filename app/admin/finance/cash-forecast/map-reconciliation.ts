@@ -49,7 +49,7 @@ function checkRows(days:CashPoint[],rows:Period[],label:string,starts:(date:stri
        row.outgoing!==outgoing||row.net!==incoming-outgoing||row.opening+row.net!==row.closing)
       return "Check the "+label+" totals for "+first.date+" to "+last.date+". They differ from daily cash.";
     if(row.toTax!==tax||row.toOperating!==operating||!samePoint(low,row.low))
-      return "Check the "+label+" transfers and low outside reserves for "+first.date+" to "+last.date+".";
+      return "Check the "+label+" transfers and lowest cash after savings for "+first.date+" to "+last.date+".";
   }
   if(index<days.length)return "The "+label+" schedule is missing dates starting "+days[index].date+".";
 }
@@ -114,7 +114,7 @@ export function reconcileMap(d:Snapshot,f:Forecast,view:LedgerView):string[]{
        used!==(p.taxUsed??0)||release<0||release>taxPaid||used>d.tax||
        p.toTax<0||p.toOperating<0||p.tax!==tax||p.operating!==operating||
        p.outside!==outside||p.short!==Math.max(0,policy.minimum-outside))
-      return ["Check tax releases and reserve transfers on "+date+". Verify the low outside reserves."];
+      return ["Check tax releases and reserve transfers on "+date+". Verify the lowest cash after savings."];
   }
   const missing=remaining.values().next().value;
   if(missing)return ["Check "+missing.label+" on "+missing.date+". The scheduled amount is missing from daily cash."];

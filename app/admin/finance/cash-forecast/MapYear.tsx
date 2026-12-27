@@ -54,6 +54,6 @@ export function MapYear({row,f,scope}:{row:Period;f:Forecast;scope?:ReactNode}){
      {bills.map(([key,total])=>amount(titles[key],total))}
      {bills.length>1&&<div className="md-total">{amount("Total company payments",company)}</div>}
    </>}
-   <p>Transfers between P5 accounts change what’s available to spend. They don’t increase money out.</p>
+   <p>Moving money between P5 accounts leaves total cash unchanged. Moving money into savings leaves less available for bills.</p>
  </section>;
 }
