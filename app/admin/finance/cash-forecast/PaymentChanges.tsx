@@ -24,6 +24,10 @@ export function PaymentChanges({d,book,scenario,mode,busy,initialId,dirtyRef,onP
   const [draft,setDraft]=useState(empty);
   const [search,find]=useState(""),[filter,show]=useState("All payments"),[limit,more]=useState(12);
   const [open,expand]=useState(initialId??"");
+  const [options,configure]=useState("");
+  const [invalid,explain]=useState("");
+  const adding=draft.added.some(r=>r.id===open);
+  const secondary=adding&&open===options;
   const [bulk,select]=useState(false),[picked,pick]=useState<string[]>([]);
   const [date,setDate]=useState(""),[days,setDays]=useState("7"),[action,setAction]=useState("Move to date");
   const [bulkError,fail]=useState("");
@@ -46,7 +50,7 @@ export function PaymentChanges({d,book,scenario,mode,busy,initialId,dirtyRef,onP
     if(!open&&!bulk)return;
     const frame=requestAnimationFrame(()=>(bulk?group:activeRow).current?.scrollIntoView({block:"start"}));
     return ()=>cancelAnimationFrame(frame);
-  },[open,bulk]);
+  },[open,bulk,secondary]);
   const deferred=useDeferredValue(draft);
   const stale=source.d!==d||source.book!==book||source.scenario!==scenario;
   const result=useMemo(()=>{
@@ -70,9 +74,20 @@ export function PaymentChanges({d,book,scenario,mode,busy,initialId,dirtyRef,onP
   const add=(income:boolean)=>{
     const id=uid();
     const row:BatchRow={id,label:"",job:0,kind:income?"Client payment":"Other expense",dollars:"",date:f.start,repeat:"Once",end:""};
-    setDraft({...draft,added:[row,...draft.added]});resetSelection();expand(id);
+    configure("");explain("");setDraft({...draft,added:[row,...draft.added]});resetSelection();expand(id);
   };
-  const update=(row:BatchRow,patch:Partial<BatchRow>)=>setDraft({...draft,added:draft.added.map(r=>r===row?{...r,...patch}:r)});
+  const update=(row:BatchRow,patch:Partial<BatchRow>)=>{
+    explain("");setDraft({...draft,added:draft.added.map(r=>r===row?{...r,...patch}:r)});
+  };
+  const finish=(row:BatchRow)=>{
+    if(!row.label.trim())return explain("Enter a payment name.");
+    try{parseAmount(row.dollars)}catch{return explain("Enter an amount greater than zero.")}
+    if(!row.date||row.date<f.start||row.date>f.end)return explain("Choose a date in the forecast.");
+    if(row.repeat!=="Once"&&row.end&&(row.end<row.date||row.end>f.end)){
+      configure(row.id);explain("Check the last payment date.");return;
+    }
+    explain("");expand("");
+  };
   const undo=(id:string)=>{
     setDraft({...draft,added:draft.added.filter(r=>r.id!==id),edits:draft.edits.filter(e=>e.id!==id)});expand("");
   };
@@ -106,29 +121,40 @@ export function PaymentChanges({d,book,scenario,mode,busy,initialId,dirtyRef,onP
       <button type="button" onClick={()=>add(false)}>Add expense</button>
     </div>
     {draft.added.map(r=><div className="pm-box" key={r.id} ref={open===r.id?activeRow:null}>
-      {open===r.id?<div className="pm-body">
-        <b>{incoming(r.kind)?"New income":"New expense"}</b>
-        <div className="pm-inputs">
-          <label>Payment name<input value={r.label} maxLength={120} placeholder={incoming(r.kind)?"Client deposit":"Materials"} onChange={e=>update(r,{label:e.target.value})}/></label>
-          <label>Project<select value={r.job} onChange={e=>{
-            const job=Number(e.target.value);
-            update(r,{job,kind:job&&r.kind==="Other expense"?"Project cost":r.kind});
-          }}><option value={0}>Company</option>{activeJobs.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
-          {amountInput(r.dollars,v=>update(r,{dollars:v}))}
-          {dateInput("Expected date",r.date,v=>update(r,{date:v}))}
-          <label>Category<select value={r.kind} onChange={e=>update(r,{kind:e.target.value})}>
-            {kinds.filter(k=>incoming(k)===incoming(r.kind)).map(k=><option key={k}>{k}</option>)}
-          </select></label>
-          <label>Repeat<select value={r.repeat} onChange={e=>update(r,{repeat:e.target.value as BatchRow["repeat"]})}>
-            {cadences.map(k=><option key={k}>{k}</option>)}
-          </select></label>
-          {r.repeat!=="Once"&&dateInput("Last date (optional)",r.end,v=>update(r,{end:v}))}
-        </div>
-        <small>Only included projects appear here. This adds {incoming(r.kind)?"an extra receipt":"an extra expense"} to the forecast.</small>
-        <div className="pm-actions"><button type="button" onClick={()=>undo(r.id)}>Remove</button>
-          <button type="button" onClick={()=>expand("")}>Done</button></div>
-      </div>:<button type="button" className="pm-row" onClick={()=>expand(r.id)}>
-        <span>{r.label||"New payment"}<small>{names.get(r.job)??"Company"} · {dateText(r.date)}</small></span>
+      {open===r.id?<div className="pm-body pm-new">
+        {secondary?<><b>Payment details</b>
+          <div className="pm-inputs">
+            <label>Project<select value={r.job} onChange={e=>{
+              const job=Number(e.target.value);
+              update(r,{job,kind:job&&r.kind==="Other expense"?"Project cost":!job&&r.kind==="Project cost"?"Other expense":r.kind});
+            }}><option value={0}>Company</option>{activeJobs.map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
+            <label>Category<select value={r.kind} onChange={e=>update(r,{kind:e.target.value})}>
+              {kinds.filter(k=>incoming(k)===incoming(r.kind)).map(k=><option key={k}>{k}</option>)}
+            </select></label>
+            <label>Repeat<select value={r.repeat} onChange={e=>update(r,{repeat:e.target.value as BatchRow["repeat"]})}>
+              {cadences.map(k=><option key={k}>{k}</option>)}
+            </select></label>
+            {r.repeat!=="Once"&&dateInput("Last date (optional)",r.end,v=>update(r,{end:v}))}
+          </div>
+          {invalid&&<p role="alert">{invalid}</p>}
+          <button type="button" onClick={()=>{configure("");explain("")}}>Back to payment</button>
+        </>:<>
+          <b>{incoming(r.kind)?"New income":"New expense"}</b>
+          <div className="pm-inputs">
+            <label className="pm-name">Payment name<input value={r.label} maxLength={120} placeholder={incoming(r.kind)?"Client deposit":"Materials"} onChange={e=>update(r,{label:e.target.value})}/></label>
+            {amountInput(r.dollars,v=>update(r,{dollars:v}))}
+            {dateInput("Expected date",r.date,v=>update(r,{date:v}))}
+          </div>
+          <button type="button" className="pm-settings" onClick={()=>{configure(r.id);explain("")}}>
+            Project, category &amp; repeat ›
+            {(!!r.job||r.repeat!=="Once"||!["Client payment","Other expense"].includes(r.kind))&&<small>{[names.get(r.job)??"Company",r.kind,r.repeat].join(" · ")}</small>}
+          </button>
+          {invalid&&<p role="alert">{invalid}</p>}
+          <div className="pm-actions"><button type="button" onClick={()=>undo(r.id)}>Remove</button>
+            <button type="button" className="cp-primary" onClick={()=>finish(r)}>Done</button></div>
+        </>}
+      </div>:<button type="button" className="pm-row" onClick={()=>{configure("");explain("");expand(r.id)}}>
+        <span>{r.label||"New payment"}<small>{names.get(r.job)??"Company"} · {dateText(r.date)} · {r.repeat}</small></span>
         <b>{amount(r.dollars,incoming(r.kind))}</b>
       </button>}
     </div>)}
@@ -202,7 +228,7 @@ export function PaymentChanges({d,book,scenario,mode,busy,initialId,dirtyRef,onP
         group.current?.querySelector("select")?.focus({preventScroll:true});
       }}>Review selection ({selection.length})</button>
     </div>}
-    {!bulk&&dirty&&<div className="pm-preview">
+    {!bulk&&dirty&&!adding&&<div className="pm-preview">
       <div role="status">
         {stale?<p>Payments changed. Reopen the editor to review updated dates and amounts.</p>:
          deferred!==draft?<small>Updating…</small>:result&&"error" in result?<p>{result.error}</p>:

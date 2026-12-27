@@ -537,8 +537,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     const eligible = input.filter(e=>{
         if (!dropped.has(e.job) && (!e.job || selected.has(e.job))) return true;
         if (e.source==="QuickBooks" || e.committed) return true;
-        if (e.simulation && !scenario?.cancel.includes(e.job) && !exclude.has(e.job)) return true;
-        if(e.source==="Operating plan"||e.source==="Progress plan") removed.push(e);
+        // A temporary project selection can return to its default (off). The
+        // project, not the presence of an explicit exclusion, owns its draft rows.
+        if(e.simulation||e.source==="Operating plan"||e.source==="Progress plan") removed.push(e);
         return false;
     });
     const schedule=(j:typeof jobs[number], rescheduled = windows.has(j.id))=>{

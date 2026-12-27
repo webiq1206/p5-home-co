@@ -44,7 +44,7 @@ export function projectView(raw:Snapshot,book:Book,choices:ProjectChoices={},sce
  ]);
  if(closed.length)notes.push("Closed or canceled · "+closed.map(j=>j.name).join(", "));
  if(exclude.length||rows.some(j=>!j.on)||closed.length)notes.push("Recorded invoices, bills and commitments stay in the forecast even when projects are off.");
- const off=rows.reduce((n,j)=>n+(j.on?j.parts.filter(p=>!p.on).length:1),0);
+ const off=rows.reduce((n,j)=>n+j.parts.filter(p=>!p.on).length+Number(!j.on&&j.stage==="Potential"),0);
  return {d,rows,choices,closed,active,summary,notes,count,total,proposals,off};
 }
 export type ProjectView=ReturnType<typeof projectView>;

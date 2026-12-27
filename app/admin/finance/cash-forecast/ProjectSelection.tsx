@@ -12,7 +12,8 @@ type Props={
 
 export function ProjectSelection({selection,onChange,forecast}:Props){
  const [search,find]=useState("");
- const {rows,closed,count,total}=selection;
+ const {rows,closed,off,proposals}=selection;
+ const total=rows.length,active=rows.filter(j=>j.stage!=="Potential");
  const visible=total>8&&search.trim()?rows.filter(j=>j.name.toLowerCase().includes(search.trim().toLowerCase())):rows;
  const first=new Map<number,string>(),deposits=new Set<string|number>();
  for(const m of forecast?.events??[]){
@@ -27,7 +28,8 @@ export function ProjectSelection({selection,onChange,forecast}:Props){
  return <section className="pj-pick" aria-label="Choose projects">
    <p>Only the forecast changes. Recorded invoices, bills and commitments stay in.</p>
    <div className="pj-head">
-    <strong>{count} of {total} {total===1?"project":"projects"} on</strong>
+    <strong>{active.length>0&&<span>{active.filter(j=>j.on).length} of {active.length} {active.length===1?"project":"projects"} on</span>}
+      {proposals+off>0&&<span>{proposals} of {proposals+off} {proposals+off===1?"proposal":"proposals"} on</span>}</strong>
     <button type="button" disabled={!Object.keys(selection.choices).length} onClick={()=>onChange({})}>Reset selections</button>
    </div>
    {total>8&&<label>Find a project<input type="search" value={search} onChange={e=>find(e.target.value)}/></label>}

@@ -302,6 +302,18 @@ try{
     await capture("timing");
     const timing=p.locator("#timing");
     await timing.getByRole("searchbox").fill("");
+    await timing.getByRole("button",{name:"Add expense"}).click();
+    const entry=timing.locator(".pm-new");
+    await entry.getByLabel("Payment name").fill("Office supplies");
+    await entry.getByLabel("Amount ($)").fill("15.22");
+    await entry.locator(".pm-settings").click();
+    await entry.getByLabel("Repeat").selectOption({label:"Monthly"});
+    await entry.getByLabel("Last date").fill("2031-03-03");
+    await entry.getByRole("button",{name:"Back to payment"}).click();
+    await entry.getByRole("button",{name:"Done"}).click();
+    await timing.locator(".pm-preview b").first().waitFor();
+    assert.match(await timing.locator(".pm-preview").innerText(),/45\.66/);
+    await timing.getByRole("button",{name:"Undo all"}).click();
     await timing.getByRole("button",{name:"Select several"}).click();
     await timing.getByRole("button",{name:"Select all 2",exact:true}).click();
     await timing.getByLabel("New date").fill("2031-02-10");

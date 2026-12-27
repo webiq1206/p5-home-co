@@ -1,3 +1,4 @@
+import {paymentPreview,paymentRows} from "../app/admin/finance/cash-forecast/payment-changes.ts";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {phaseKey,projectKey,projectView,switchProject,type ProjectChoices} from "../app/admin/finance/cash-forecast/project-selection.ts";
@@ -115,4 +116,27 @@ test("turning off one part of a proposal suppresses both halves of its split rec
  const full=plan(projectView(raw,book,{...on,[phaseKey(8,"house")]:true},trial).d,book,"Expected",trial);
  assert.equal(full.cash,f.cash+10000);
  assert.equal(full.events.find(e=>e.id==="part")?.splitOf,stage.id);
+});
+
+test("a new deposit and cost follow the proposal through reset, off and back on",()=>{
+ const book=defaults(),key=projectKey(6);
+ const data={...opening,jobs:[job(6,{stage:"Potential",contract:0,unbilled:0,offer:50000})]};
+ const initial=projectView(data,book);
+ const active=projectView(data,book,switchProject(initial,key));
+ const {next}=paymentPreview(active.d,book,undefined,{id:"draft",edits:[],added:[
+   {id:"client",label:"New deposit",job:6,dollars:"450",kind:"Client payment",date:today,repeat:"Once",end:""},
+   {id:"cost",label:"New cost",job:6,dollars:"110",kind:"Project cost",date:finish,repeat:"Once",end:""},
+   {id:"office",label:"Office",job:0,dollars:"37",kind:"Other expense",date:today,repeat:"Once",end:""}
+ ]});
+ const on=projectView(data,book,active.choices,next);
+ assert.equal(plan(on.d,book,"Expected",next).cash,opening.bank+30300);
+ for(const choices of [switchProject(on,key),{}, {[key]:false}]){
+   const off=projectView(data,book,choices,next);
+   const f=plan(off.d,book,"Expected",next);
+   assert.deepEqual(f.events.map(m=>m.id),["office"]);
+   assert.equal(f.cash,opening.bank-3700);
+   assert.equal(paymentRows(f,book,next).some(r=>r.m.job===6),false);
+   const again=projectView(data,book,switchProject(off,key),next);
+   assert.equal(plan(again.d,book,"Expected",next).cash,opening.bank+30300);
+ }
 });

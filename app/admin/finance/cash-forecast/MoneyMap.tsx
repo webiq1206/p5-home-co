@@ -76,7 +76,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
   <div className="mp-row mp-head">
     <h1>Money Map</h1>
     <div className="mp-switch">
-      <button onClick={()=>visit("project-list")} className={projects.active?"ps-active":""}>Projects{projects.total>0&&<span> · {projects.off?projects.off+" off":"all on"}</span>}</button>
+      <button onClick={()=>visit("project-list")} className={projects.active?"ps-active":""}>Projects{projects.off>0&&<small>{projects.off} {projects.off===1?"proposal":"proposals"} off</small>}</button>
       <button className="cp-primary" onClick={()=>visit("timing")}>Edit payments</button>
       <button aria-label={more?"Done":"More tools"} aria-expanded={more} aria-controls="mp-options" onClick={()=>toggle(!more)}>{more?"Done":"More"}</button>
     </div>

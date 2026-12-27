@@ -86,3 +86,9 @@
  .admin-body .cp .mp .mp-snapshot .mp-stat span {letter-spacing:-.02em}
  .admin-body .cp .mp .mp-snapshot .mp-stat {padding-inline:10px}
 }
+.admin-body .cp .mp .mp-head .mp-switch button:has(small) {padding-block:4px}
+.admin-body .cp .mp .mp-head .mp-switch button small {display:block;font-size:.8125rem;line-height:1.35;color:#3c574e}
+.cp .pj-pick .pj-head strong span {display:block}
+@container mp-plan (max-width:22rem) {
+ .admin-body .cp .mp .mp-head .mp-switch button small {display:none}
+}

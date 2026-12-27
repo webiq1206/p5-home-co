@@ -70,3 +70,13 @@
  .admin-body .cp .pm-change :is(input,select,button) {scroll-margin-bottom:8px}
 }
 .admin-body .cp .pm-change .pm-preview.pm-selected {grid-template-columns:minmax(0,1fr);padding:8px}
+.admin-body .cp .pm-new .pm-name {grid-column:1/-1}
+.admin-body .cp .pm-new .pm-settings {color:#1b5847;background:#edf5ef}
+.admin-body .cp .pm-change .pm-new :is(input,select,button) {scroll-margin-bottom:8px}
+@media(max-height:700px) {
+ .admin-body .cp .pm-change .pm-new,.admin-body .cp .pm-new .pm-inputs {gap:8px}
+ .admin-body .cp .pm-change .pm-new {padding:8px 12px}
+ .admin-body .cp .pm-change .pm-new label :is(input:not([type=checkbox]),select) {min-height:48px;margin-top:4px}
+ .admin-body .cp .pm-change .pm-settings {padding-inline:6px}
+ .admin-body .cp .pm-change:has(.pm-open) .pm-preview {position:static}
+}
