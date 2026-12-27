@@ -1,5 +1,5 @@
 import {validDay} from "../margins/model.ts";
-import {assumptions, blank, maxTimingDays, between, day, goalOn, money, month, plan, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
+import {assumptions, blank, maxTimingDays, between, day, goalOn, money, month, plan, reserveSchedule, sum, type Book, type Forecast, type Mode, type Move, type Scenario, type Snapshot} from "./model.ts";
 import {incomeFor,receiptChecks} from "./income.ts";
 import {revenueGoal} from "./insights.ts";
 import {mapFor,period} from "./map-reserves.ts";
@@ -152,6 +152,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     if(scenario)warn("This is a what-if plan. Compare the changes with our regular plan.");
     const reserve=!problem&&kind==="reserve"?
         duration?Math.ceil(parameters.burn*12*duration/365):input.amount??parameters.reserve:parameters.reserve;
+    const schedule=reserveSchedule(d,book.rules);
     const protectedNow=d.tax+Math.max(book.rules.minimum??0,d.reserveBuild?.protected??0);
     const floor=Math.max(reserve+d.tax,protectedNow);
     if(reserve<parameters.reserve)warn("Saving less leaves us less room for surprises. Check our savings goal.");
@@ -246,7 +247,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
                     ceiling=Math.min(ceiling,Math.min(onTime.ownRoom,base?.days[i]?.usable??Infinity)+difference);
                 }
             }
-            const target=Math.max(protectedNow,d.tax+(book.rules.minimum??0),goalOn(d.reserveBuild&&book.rules.savingsBy?{...d,reserveBuild:{...d.reserveBuild,finish:book.rules.savingsBy}}:d,reserve,row.date))-(row.taxUsed??0);
+            const target=Math.max(protectedNow,goalOn(schedule,reserve,row.date))-(row.taxUsed??0);
             if(trough<target&&!breaches.has(mode))breaches.set(mode,row.date);
             if(trough<0&&!firstShort)firstShort=row.date;
             if(trough-target<headroom){
@@ -392,9 +393,9 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
         if(suggested>floor-d.tax)actions.push("When bills are covered, test a longer-term savings goal of "+fmt(suggested)+" before taking extra owner draws.");
     }
     calculations.push("We start with "+fmt(d.bank)+" in the bank. Each day we count bills before deposits.");
-    if(d.reserveBuild){
-        calculations.push("Protect "+fmt(d.reserveBuild.protected)+" already saved and "+fmt(d.tax)+" for taxes today. "+
-            "The monthly savings goals rise toward "+fmt(floor-d.tax)+" by "+d.reserveBuild.finish+". Only add savings when bills are covered. This does not move money or add an expense.");
+        if(schedule.reserveBuild){
+            calculations.push("Protect "+fmt(schedule.reserveBuild.protected)+" already set aside and "+fmt(d.tax)+" for taxes today. "+
+            "The operating goal rises on the 1st and 15th to "+fmt(Math.max(reserve,schedule.reserveBuild.protected))+" by "+schedule.reserveBuild.finish+". Only add savings when bills are covered. This does not move money or add an expense.");
     }else calculations.push("We aim to keep "+fmt(floor)+" for savings and taxes.");
     if(expected.customerFunds.opening)calculations.push(fmt(expected.customerFunds.opening)+" of the bank balance is set aside for customers. We leave it out of what we can spend.");
     const tightest=(h:Horizon)=>h.low<0?"we’d be short by "+fmt(-h.low)+" on "+h.lowDate:"we’d have as little as "+fmt(h.low)+" left on "+h.lowDate;

@@ -14,7 +14,8 @@ export function parseOpening(data:unknown,today:string):Opening|null{
 export function restrictedCash(d:Snapshot,date:string){
  const bank=d.bankRecord;
  if(!bank||d.bankPreview)return 0;
- return bank.share-bank.shareAvailable+(!d.holdRelease||date<d.holdRelease?bank.hold:0);
+ const held=!d.holdRelease||date<d.holdRelease;
+ return bank.share-bank.shareAvailable+(bank.unassigned??0)+(held?bank.hold-(bank.overlap??0):0);
 }
 export function statementMatches(d:Snapshot){
  const bank=d.bankCheck;
@@ -35,4 +36,11 @@ export function previewOpening(data:Snapshot,entry?:Opening|null):Snapshot{
    accounts:[{name:"Available across included accounts",balance:bank}],
    taxBasis:{...data.taxBasis??{confirmed:false,rate:0,calculated:0,source:"Check tax settings"},book:tax},
    integrityChecks:[...(data.integrityChecks??[]),"Bank preview only. Review pending items against scheduled payments."]};
+}
+
+// The bank has already subtracted the check hold from available funds.
+// Protect only the additional part of any unmatched deposits.
+export function planningCash(d:Snapshot){
+ const bank=d.bankRecord;
+ return d.bankPreview||!bank?d.bank:bank.available-(bank.unassigned??0)+(bank.overlap??0);
 }

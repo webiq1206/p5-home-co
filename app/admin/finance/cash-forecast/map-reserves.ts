@@ -1,6 +1,6 @@
 import {restrictedCash} from "./bank-opening.ts";
 import {reconcileMap} from "./map-reconciliation.ts";
-import {day, type Day,type Snapshot,type Book,type Scenario,type Forecast} from "./model.ts";
+import {day,reserveSchedule,type Day,type Snapshot,type Book,type Scenario,type Forecast} from "./model.ts";
 import type {PositionDay, DecisionReport} from "./cfo.ts";
 import type {reservePlanSchema} from "./map-reserves-schema.ts";
 import type {z} from "zod";
@@ -26,6 +26,51 @@ export function capsOn(plan:Policy,date:string){
   };
 }
 
+export type FundingLimit={
+  date:string;beforeDeposits:boolean;bank:number;restricted:number;jobs:number;principal:number;
+  minimum:number;operating:number;tax:number;room:number;
+};
+type Transfer={
+  operatingRequested:number;taxRequested:number;
+  operatingReason?:string;taxReason?:string;
+  operatingLimit?:FundingLimit;taxLimit?:FundingLimit;
+};
+const dollars=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
+const dateLabel=new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
+function reason(requested:number,sent:number,cap:number|undefined,limit?:FundingLimit){
+  if(sent>=requested)return;
+  if(cap===0)return "Paused for this date.";
+  if(!limit)return "More dates are needed to check upcoming bills.";
+  if(cap===sent)return "Limited to "+dollars.format(sent/100)+" for this date.";
+  const when=dateLabel.format(Date.parse(limit.date));
+  return (limit.room<0?dollars.format(-limit.room/100)+" short":dollars.format(limit.room/100)+" left")+
+    " on "+when+" after bills and protected funds.";
+}
+
+// Check the same two moments as the CFO schedule. A new client deposit or
+// loan cannot pay a morning bill or restrict money before it arrives.
+function fundingLimit(d:Snapshot,coverage:PositionDay[],i:number,{lookAhead,minimum}:Policy,
+  operating:number,tax:number,released:number,protectTax:boolean){
+  let limit:FundingLimit|undefined;
+  for(let k=i;k<i+lookAhead;k++){
+    const p=coverage[k];
+    const held=p.jobMoneyBefore??coverage[k-1]?.jobMoney??d.held;
+    const debt=p.debtBefore??coverage[k-1]?.debt??0;
+    const beforeDeposits=p.bankLow-held-debt<=p.bank-p.jobMoney-p.debt;
+    const bank=beforeDeposits?p.bankLow:p.bank;
+    const jobs=beforeDeposits?held:p.jobMoney,principal=beforeDeposits?debt:p.debt;
+    const restricted=restrictedCash(d,p.date);
+    const remainingTax=Math.max(0,tax-Math.max(0,(p.releasedTax??released)-released));
+    // A linked tax payment already lowered bank cash. Only remaining funded
+    // tax or, when tax comes first, the larger unpaid estimate is protected.
+    const protectedTax=protectTax?Math.max(remainingTax,p.tax):remainingTax;
+    const room=bank-jobs-principal-restricted-minimum-operating-protectedTax;
+    if(!limit||room<limit.room)
+      limit={date:p.date,beforeDeposits,bank,jobs,principal,restricted,minimum,operating,tax:protectedTax,room};
+  }
+  return limit;
+}
+
 // Only actually funded balances, not outstanding targets, come off bank cash.
 // The full CFO test remains separate and protects all tax and customer obligations.
 export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:Policy){
@@ -45,39 +90,37 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
     const due=date.endsWith("-01")||date.endsWith("-15");
     const cap=capsOn(policy,date);
     const covered=coverage[i+lookAhead-1]?.date===day(date,lookAhead-1);
-    if(due&&covered){
-      let room=Infinity;
-      // Hold customer money and principal out throughout the window. Recheck
-      // after each allocation, using no deposits ahead of their clearing order.
-      for(let k=i;k<i+lookAhead;k++){
-        const p=coverage[k];
-        const protectedJobs=Math.max(p.jobMoney,coverage[k-1]?.jobMoney??d.held);
-        const principal=Math.max(p.debt,coverage[k-1]?.debt??0);
-        const remainingTax=Math.max(0,tax-Math.max(0,(p.releasedTax??released)-released));
-        room=Math.min(room,p.bankLow-restrictedCash(d,p.date)-protectedJobs-principal-minimum-operating-remainingTax);
-      }
-      room=Math.max(0,room);
+    const transfer:Transfer|undefined=due?{
+      taxRequested:Math.max(0,taxTarget-tax),operatingRequested:Math.max(0,operatingTarget-operating)
+    }:undefined;
+    if(transfer){
       for(const type of policy.priority==="Tax"?["tax","operating"]:["operating","tax"]){
+        const requested=type==="tax"?transfer.taxRequested:transfer.operatingRequested;
+        if(!requested)continue;
+        const limit=covered?fundingLimit(d,coverage,i,policy,operating,tax,released,
+          type==="operating"&&policy.priority==="Tax"):undefined;
+        const capAmount=type==="tax"?cap.tax:cap.operating;
+        const sent=Math.min(Math.max(0,limit?.room??0),capAmount??Infinity,requested);
         if(type==="tax"){
-          toTax=Math.min(room,cap.tax??Infinity,Math.max(0,taxTarget-tax));
-          tax+=toTax;room-=toTax;
+          toTax=sent;tax+=sent;
+          transfer.taxLimit=limit;
+          transfer.taxReason=reason(requested,sent,capAmount,limit);
         }else{
-          // An unfunded provision remains protected even when transfers are paused.
-          toOperating=Math.min(room,
-            cap.operating??Infinity,Math.max(0,operatingTarget-operating));
-          operating+=toOperating;room-=toOperating;
+          toOperating=sent;operating+=sent;
+          transfer.operatingLimit=limit;
+          transfer.operatingReason=reason(requested,sent,capAmount,limit);
         }
       }
     }
     const restricted=restrictedCash(d,date);
     const outside=Math.min(before-toTax-toOperating,bank.cash-tax-operating)-restricted;
     return {...bank,restricted,outside,short:Math.max(0,minimum-outside),tax,operating,toOperating,toTax,
-      operatingTarget,taxTarget,due,covered,cap,jobMoney:pos.jobMoney,
+      operatingTarget,taxTarget,due,covered,cap,transfer,jobMoney:pos.jobMoney,
       taxGap:Math.max(0,taxTarget-tax),opGap:Math.max(0,operatingTarget-operating),
       // ownRoom already protects all tax, client holds and loan proceeds.
       // Replace only the goal deduction for the outside-minimum test.
-      usable:Math.min(pos.ownRoom,outside-minimum,
-        pos.ownRoom+pos.goal-minimum-operating-Math.max(0,tax-taxTarget))};
+      usable:Math.min(pos.ownRoom-restricted,outside-minimum,
+        pos.ownRoom+pos.goal-restricted-minimum-operating-Math.max(0,tax-taxTarget))};
   });
   return points;
 }
@@ -129,6 +172,9 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
     problems.unshift("Confirm your minimum cash balance in Reserve plan.");
   if(days.some(p=>p.due&&!p.covered))problems.push("Extend coverage before setting money aside.");
   const available=problems.length?null:Math.max(0,Math.min(report.safe,...days.map(p=>p.usable)));
-  return {...ledger,failures,problems,available,minimumSet};
+  const build=reserveSchedule(d,b.rules).reserveBuild;
+  const operatingGoal=Math.max(b.rules.reserve??d.reserve,build?.protected??0);
+  const operatingDeadline=build?.finish;
+  return {...ledger,failures,problems,available,minimumSet,operatingGoal,operatingDeadline};
 }
 export type MapView=ReturnType<typeof mapFor>;

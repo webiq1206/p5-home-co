@@ -1,0 +1,131 @@
+/* The authenticated map dialog owns focus, scrolling and safe-area padding. */
+.cp .mp-lightbox .st-view {
+  color:var(--mp-ink);
+  font-size:1rem;
+  font-variant-numeric:tabular-nums;
+  container:statement / inline-size;
+}
+.cp .mp-lightbox .st-view small {
+  display:block;
+  color:var(--mp-muted);
+  font-size:.875rem;
+  line-height:1.45;
+}
+.cp .mp-lightbox .st-view .st-note {margin:8px 0}
+.cp .st-view .st-figures {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:1px;
+  background:var(--mp-line);
+  border:1px solid var(--mp-line);
+  border-radius:12px;
+  overflow:hidden;
+}
+.cp .st-view .st-figures>div {
+  display:grid;
+  align-content:space-between;
+  padding:12px;
+  gap:4px;
+  background:var(--mp-paper);
+}
+.cp .st-view .st-figures b {font-size:clamp(1rem,5.4cqi,1.125rem);line-height:1.3}
+.cp .st-view .st-figures>div:nth-child(2) b {color:var(--mp-success)}
+.cp .st-view .st-figures>div:last-child {background:var(--sheet);color:white}
+.cp .st-view .st-figures>div:last-child small {color:inherit}
+.cp .st-view .st-line,.cp .st-view .st-actions,.cp .st-view .st-after,.cp .st-view .st-day h4 {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px 12px;
+  padding:8px;
+  line-height:1.4;
+  font-size:.9375rem;
+}
+.cp .st-view .st-line>span {flex:1 1 8rem;min-width:0}
+.cp .st-view .st-line>b {margin-left:auto}
+.cp .st-view .st-marker {padding:12px;border-radius:8px;background:#eef5f1;color:#224a3f;margin-block:8px}
+.cp .st-view .st-marker .st-line {padding:0;font-weight:700}
+.cp .st-view .st-marker time {display:inline-block}
+.cp .st-view .st-marker small {color:inherit;margin-top:4px}
+.cp .st-view .st-marker.st-short {background:#fff0ea;color:var(--mp-danger)}
+.cp .st-view .st-actions {gap:8px;padding:8px 0;border-bottom:1px solid var(--mp-line)}
+.admin-body .cp .mp .st-view .st-actions button {padding:8px 12px;font-size:.9375rem}
+.admin-body .cp .mp .st-view .mp-link {color:var(--sheet);font-size:.9375rem}
+.cp .st-view .st-columns {display:grid;grid-template-columns:minmax(0,1fr);margin-bottom:16px}
+.cp .st-view .st-category h4,.cp .st-view .st-day h4,.cp .st-view .st-head {
+  background:#f1f5f2;
+  border-radius:8px;
+  margin:12px 0 0;
+  padding:8px;
+  font-weight:700;
+  font-size:.9375rem;
+  text-transform:none;
+  letter-spacing:0;
+}
+.cp .st-view .st-category>.st-line+.st-line,.cp .st-view .st-category+.st-category>.st-line:first-child {border-top:1px solid var(--mp-line)}
+.cp .st-view .st-total {background:#e4f1ec;color:#1b4d41;font-weight:700;border-radius:8px}
+.cp .st-view>.st-total {padding:4px 8px}
+.cp .st-view>.st-total>.st-line:last-child {border-top:1px solid #b4ccc2}
+.cp .st-view .st-projects {container:projects / inline-size}
+.cp .st-view .st-projects>[role=row] {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,7.25em));
+  gap:4px;
+  padding:8px 4px;
+  align-items:center;
+  font-size:.875rem;
+  line-height:1.4;
+}
+.cp .st-view .st-projects>[role=row]:not(.st-head,.st-total) {border-bottom:1px solid var(--mp-line)}
+.cp .st-view .st-projects [role=row]>:not(:first-child) {text-align:right}
+.cp .st-view .st-projects small {display:none}
+.admin-body .cp .mp .st-projects button {
+  display:block;
+  width:100%;
+  padding:4px;
+  border:none;
+  font:inherit;
+  font-weight:650;
+  text-align:left;
+  color:var(--sheet);
+}
+.cp .st-view .st-day {margin-top:20px}
+.cp .st-view .st-day h4 span {font-weight:550}
+.cp .st-view .st-transaction {padding-block:4px;border-bottom:1px solid var(--mp-line)}
+.admin-body .cp .mp .st-view .map-payment {
+  padding:8px;
+  font-size:1rem;
+  border:0;
+  line-height:1.4;
+}
+.admin-body .cp .mp .st-view .map-payment span {min-width:0;flex:1 1 9rem}
+.cp .st-view .st-after {padding:0 8px 8px;font-size:.875rem;color:var(--mp-muted)}
+.cp .st-view .st-after span:last-child {margin-left:auto}
+.cp .st-view .st-end {background:var(--mp-paper)}
+.cp .st-view .st-end .st-line {padding:4px 8px}
+.cp .st-view .st-end .st-line:last-child {color:var(--sheet)}
+.cp .st-view [tabindex]:focus-visible {outline:2px solid var(--sheet);outline-offset:2px}
+@container statement (min-width:45rem) {
+  .cp .st-view .st-figures:not(.st-wide) {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .cp .st-view .st-columns {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+  .cp .st-view .st-columns>section:nth-child(2) {grid-area:1/2/3/3}
+}
+@container statement (width < 20rem) {
+  .cp .st-view .st-figures.st-wide {grid-template-columns:1fr}
+  .cp .st-view .st-actions button {flex:auto}
+}
+@container statement (width < 16rem) {
+  .cp .st-view .st-figures {grid-template-columns:1fr}
+}
+@container projects (width < 21rem) {
+  .cp .st-view .st-projects>[role=row] {grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}
+  .cp .st-view .st-projects>[role=row]>:first-child {grid-column:1 / -1}
+  .cp .st-view .st-projects>[role=row]>:nth-child(2) {text-align:left}
+  .cp .st-view .st-projects>[role=row].st-head {display:none}
+  .cp .st-view .st-projects small {display:block}
+}
+@container projects (width < 19rem) {
+  .cp .st-view .st-projects.st-wide>[role=row] {grid-template-columns:1fr}
+  .cp .st-view .st-projects.st-wide>[role=row]>:last-child {text-align:left}
+}

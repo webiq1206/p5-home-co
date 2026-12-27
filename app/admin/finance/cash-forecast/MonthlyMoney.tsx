@@ -2,6 +2,7 @@
 import {useMemo,useState,useRef} from "react";
 import {money,type Snapshot,type Forecast,type Move} from "./model.ts";
 import {monthlyMoney,type MonthlyRow} from "./monthly-money.ts";
+import {savedNow} from "./map-summary.ts";
 import {stamp} from "./FlowChart.tsx";
 import type {DecisionReport} from "./cfo.ts";
 import "./monthly-money.css";
@@ -35,6 +36,7 @@ export function MonthlyMoney({d,f,report,items}:Props){
  const m=months[ix];
  if(!m)return <p className="cp-alert">No months available. Check the plan dates.</p>;
  const bank=!!d.sync&&d.accounts.length>0;
+ const verified=savedNow(d).tax!==null;
  const rate=d.taxBasis?.rate;
  const known=rate!=null&&Number.isFinite(rate)&&rate>=0&&rate<=1;
  const check=!d.connected||!d.fresh||!bank;
@@ -74,31 +76,41 @@ export function MonthlyMoney({d,f,report,items}:Props){
      <small>Job costs include payments tied to a job. Owner pay and company bills appear separately. Payments already sent count once while they clear.</small>
     </div>
     <div className="mm-hold">
-     <h3>Money to set aside this month</h3>
-     <small>These amounts stay in the bank. They don’t count as spending.</small>
-     {line("Operating reserve goal change",signed(m.goalChange))}
-     {line("New tax estimate",known?money(m.taxAdded):"Check rate")}
-     {!!m.used&&line("Tax reserve used for payments",-m.used)}
+     <h3>Planned savings this month</h3>
+     <small>Transfers stay in the bank and don’t count as spending.</small>
+     {line("To operating savings",verified?m.savings.toOperating:"Check balances")}
+     {line("To tax savings",verified?m.savings.toTax:"Check balances")}
+     {line("Ending tax savings",verified?m.savings.tax:"Check balances")}
      <details><summary>How we calculated reserves</summary>
-      <p>Operating goal starts at {money(m.goalOpening)} and ends at {money(m.goal)}. It includes the operating minimum. The plan moves no money.</p>
-      <p>We start with {money(m.taxOpening)} for taxes. {known?"The plan uses "+Number((rate*100).toFixed(2))+"% of projected earnings. It adds to the reserve only when the year’s estimated tax rises above its previous high.":"No valid tax rate. Only known holds are included."} A linked payment reduces the reserve once.</p>
+      {line("Operating goal change",signed(m.goalChange))}
+      {line("New tax estimate",known?money(m.taxAdded):"Check rate")}
+      {!!m.used&&line("Linked tax payments",-m.used)}
+      <p>The operating goal starts at {money(m.goalOpening)} and ends at {money(m.goal)}. On the 1st and 15th, the forecast checks bills, protected funds and the {money(m.savings.minimum)} checking minimum before planning a transfer. No money moves.</p>
+      <p>The tax estimate starts at {money(m.taxOpening)}. {known?"The plan uses "+Number((rate*100).toFixed(2))+"% of projected earnings. The estimate rises when the year’s projected tax exceeds its previous high.":"No valid tax rate. Only known holds are included."} A linked tax payment reduces the estimate once.</p>
       <a href="#cfo-method">Check the assumptions</a>
      </details>
      {(!known||!d.taxBasis?.confirmed)&&<small className="mm-note">Tax estimate needs accountant review.</small>}
      <h3>What’s left at month end</h3>
      {bank?<>
       {line("Ending bank balance",m.bank)}
-      {line("Held for jobs",m.jobMoney)}
-      {line("Held for taxes",m.tax)}
-      {!!m.debt&&line("Borrowed money still owed",m.debt)}
-      {line(m.left<0?"Short after these holds":"Left after these holds",Math.abs(m.left),m.left<0?"mm-total mm-red":"mm-total")}
-      <div className="mm-progress"><b>Operating reserve</b>
+      {verified?<><div className="mm-progress"><b>Operating reserve</b>
        {line("Goal by month end",m.goal)}
-       {line("Cash that could cover it",m.covered)}
+       {line("Projected balance",m.savings.operating)}
        {m.goal>0&&<progress aria-label="Operating goal covered" value={m.covered} max={m.goal}/>}
-       {m.unfunded>0?line("Still needed for the goal",m.unfunded,"mm-red"):line("Above the goal",m.extra)}
+       {m.unfunded>0?line("Behind schedule",m.unfunded,"mm-red"):m.extra>0?line("Above the goal",m.extra):<small>On schedule</small>}
       </div>
-      <small>{m.missing>0?"The bank can’t cover all the holds in this plan. ":""}This shows what the plan could cover. Verify the bank and open items before spending. <a href="#cfo-holds">Why keep job money aside?</a></small>
+      {line("Total in both reserves",-m.savings.tax-m.savings.operating)}
+      {!!m.savings.restricted&&line("Holds and unmatched deposits",-m.savings.restricted)}
+      {line("Cash after savings",m.afterSavings,m.afterSavings<0?"mm-total mm-red":"mm-total")}
+      <details><summary>What else must this cash cover?</summary>
+       {line("Customer funds",-m.jobMoney)}
+       {!!m.taxGap&&line("Taxes still to set aside",-m.taxGap)}
+       {!!m.debt&&line("Borrowed money still owed",-m.debt)}
+       {line("Checking minimum",-m.savings.minimum)}
+       {line("After these amounts",m.afterHolds,m.afterHolds<0?"mm-total mm-red":"mm-total")}
+       <small>Later bills may need this money. <a href="#cfo-holds">Why keep job money aside?</a></small>
+      </details>
+      </>:<small>Check the opening reserve balances before using the projected amounts.</small>}
      </>:<small>Check the bank connection to see how much of the reserve is covered.</small>}
     </div>
    </div>

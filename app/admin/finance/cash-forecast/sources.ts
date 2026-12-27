@@ -1,13 +1,16 @@
+import {readJobRegister} from "./job-register-server.ts";
 import {startingValues,drawPosition,ownerIdentity} from "./starting-plan.ts";
 import {collectionHistory} from "./collection-history.ts";
 import {cache} from "react";
 import {officeTotal,rateFor} from "../../../lib/finance/office-budget.ts";
 import {estimateRow} from "../margins/model.ts";
 import {closedStageInvoices,registryLedger,isHoldback} from "./draw-ledger.ts";
+import {constructionInput,type ConstructionInput} from "./construction-budget.ts";
 import {openSchedule,progressSnapshot} from "./progress-plan.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
 import {applyRecord,bankRecord} from "./bank-record.ts";
 import {statementMatches} from "./bank-opening.ts";
+import {cardSchedule} from "./card-schedule.ts";
 import { currentFinanceAccounts } from "../../../lib/finance/qbo/balance.ts";
 import { storedProfitAndLoss } from "../../../lib/finance/qbo/reports.ts";
 import { query } from "../../../lib/db.ts";
@@ -54,17 +57,21 @@ export async function readSources(): Promise<Snapshot> {
     const first=await financeSyncEvidence().catch(()=>null);
     const [{snapshot,projects,links},bank]=await Promise.all([loadSnapshot(),bankRecord().catch(()=>null)]);
     const {readBankCheck}=await import("./statement-store.ts");
-    const bankCheck=await readBankCheck(snapshot.today).catch(()=>undefined);
+    const [bankCheck,register]=await Promise.all([
+        readBankCheck(snapshot.today).catch(()=>undefined),readJobRegister(projects).catch(()=>undefined)
+    ]);
     const evidence=await financeSyncEvidence().catch(()=>undefined);
     const problems=[...(evidence?.problems??["Could not check the time of the last complete QuickBooks update."])];
     if(evidence&&first?.revision!==evidence.revision)problems.push("The books changed while we calculated. Refresh for new totals.");
     const current=!!(snapshot.fresh&&snapshot.sync&&evidence?.lastComplete===snapshot.sync&&!problems.length);
     const coverage=budgetCoverage(projects,snapshot.jobs,links,current);
     if(current&&coverage.activeReview)problems.push("Check job budgets before using projected profit. Open Job budgets below.");
+    if(!register)problems.push("Could not load the QuickBooks job list.");
+    else if(register.issues.length)problems.push("Check job and estimate links in Job totals.");
     if(!bankCheck)problems.push("Bank activity checks are unavailable.");
     else problems.push(...bankCheck.issues);
     if(!statementMatches({...snapshot,bankCheck}))problems.push("The QuickBooks balance has not been reconciled to today’s bank records.");
-    return applyRecord({...snapshot,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]},bank);
+    return applyRecord({...snapshot,register,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]},bank);
 }
 
 async function loadSnapshot(){
@@ -202,7 +209,7 @@ async function loadSnapshot(){
         }
         return Math.max(0, total);
     }
-    const held = Math.max(owed("customer_deposits"), cents(c.position.heldFromProjects)), cards = owed("credit_cards"), taxDue = owed("payroll") + owed("taxes");
+    const held = Math.max(owed("customer_deposits"), cents(c.position.heldFromProjects)), taxDue = owed("payroll") + owed("taxes");
     const banks = accounts.filter(a => a.account_type === "Bank" && a.sub_type !== "UndepositedFunds");
     const reserveAccountsVerified = c.cash.reserveAccountsVerified === true && verifyReserveBalances(banks, c.cash);
     if (!reserveAccountsVerified)
@@ -222,6 +229,7 @@ async function loadSnapshot(){
             check(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
     const links=new Map((await sourceInfo().catch(()=>{check("Project links could not be checked. Refresh QuickBooks before relying on job totals.");return []})).map(row=>[Number(row.id),row] as const));
+    const construction=new Map<number,ConstructionInput|null>();
     const jobs: Job[] = c.projects.map(project => {
         const { head:h, result:r, linesWithoutBudget,warnings:flags,labor }=project;
         const row=estimateRow(project,"",priceCheck(links.get(h.id)));
@@ -252,6 +260,12 @@ async function loadSnapshot(){
         const estimates=links.get(h.id)?.unique_job?(source?.estimates??[]).map(e=>({
             url:qboLink("Estimate",e.id)!,number:e.number??"",amount:cents(e.amount),status:e.status
         })):undefined;
+        const link=links.get(h.id);
+        const basisForBuild=constructionInput(h.p5Id,project.books,{
+            linked:!!(link?.leaf&&link.unique_job&&link.cap),
+            estimates:source?.estimates,changes:project.changeOrders
+        });
+        if(basisForBuild!==undefined)construction.set(h.id,basisForBuild);
         // Use one source of line status. A populated budget is not proof
         // that the work is done. Local completion is an explicit job decision.
         const localCosts=project.lines.map(l=>({
@@ -263,7 +277,7 @@ async function loadSnapshot(){
             docId:l.docId,lineId:l.lineId,
             division:l.division,price:l.price,budget:l.cost,actual:l.actual,committed:l.committed,complete:l.complete
         }));
-        return { officePlan, costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { officePlan, costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryAssigned:cents(labor.covered), salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";
@@ -418,14 +432,32 @@ async function loadSnapshot(){
             }
         }
     }
-    let cardLeft = cards;
+    const checks=accounts.filter(a=>banks.includes(a)||a.account_type==="Credit Card").map(a=>({
+        id:a.qbo_id,name:a.name,balance:a.current_balance==null?null:cents(a.current_balance),card:a.account_type==="Credit Card"
+    }));
+    const hierarchy = checks.some(a => a.card) ? await query<{
+        id:string; parent:string|null; sub:boolean; rollup:string|null;
+    }>(`SELECT qbo_id AS id, raw#>>'{ParentRef,value}' AS parent, raw->>'SubAccount'='true' AS sub,
+               raw->>'CurrentBalanceWithSubAccounts' AS rollup
+        FROM qbo_account WHERE active AND account_type='Credit Card'`) : [];
+    const cardAccounts = checks.filter(a => a.card).map(a => {
+        const meta = hierarchy.find(row => row.id === a.id);
+        if (!meta || (meta.sub && !meta.parent))
+            check(a.name + " · Check the card account link and subaccounts in QuickBooks.");
+        return {...a, parent:meta?.parent, fromReport:report.has(a.id),
+            rollup:meta?.rollup == null ? null : cents(meta.rollup)};
+    });
+    const cardPlan = cardSchedule(today, cents(c.liabilities.byGroup.credit_cards), cardAccounts, scheduled.filter(s => s.kind === "Card payment").map(s => ({
+        id: s.id, label: s.label, reference: s.reference, date: s.on_date,
+        amount: s.amount == null ? null : cents(s.amount),
+    })));
+    const cards = cardPlan.owed;
+    moves.push(...cardPlan.moves);
+    cardPlan.issues.forEach(check);
     for (const s of scheduled) {
+        if (s.kind === "Card payment") continue;
         const job = Number(s.job ?? 0), project = c.projects.find(q => q.head.id === job);
         let amount = cents(s.amount ?? 0);
-        if (s.kind === "Card payment") {
-            amount = Math.min(amount, cardLeft);
-            cardLeft -= amount;
-        }
         if (s.kind === "Contractor") {
             const balance=subcontractBalance(amount,s.reference,s.contract_ref,project?.costs);
             if(balance.review)warnings.push(s.label+" · Check the unpaid subcontract amount. Only costs that name this subcontract reduced the hold.");
@@ -446,10 +478,8 @@ async function loadSnapshot(){
 
         if(s.kind==="Insurance"&&!s.on_date)warnings.push(s.label+" · Check next premium date and frequency. Holding one installment today. Expiration is not a billing date.");
         const date=s.on_date??(amount>0 && s.kind!=="Lender draw"?today:"");
-        moves.push({ committed, needsDate:!s.on_date, id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date, repeat: !s.on_date || s.kind === "Card payment" ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor","Debt service"].includes(s.kind) });
+        moves.push({ committed, needsDate:!s.on_date, id: s.id, label: s.label, amount: s.kind === "Lender draw" ? amount : -amount, job, kind: s.kind, source: "Registry", date, repeat: !s.on_date ? "Once" : labelCadence(s.cadence), end: s.stop ?? "", estimated: ["Insurance", "Lender draw"].includes(s.kind), included: ["Subscription", "Insurance", "Contractor","Debt service"].includes(s.kind) });
     }
-    if (cardLeft)
-        moves.push({ id: "cards", label: "Card balance · confirm due date", amount: -cardLeft, date: today, kind: "Card payment", job: 0, estimated: false, source: "Reserve hold" });
     if (taxDue)
         moves.push({ id: "taxDue", label: "Payroll and taxes payable · confirm due date", amount: -taxDue, date: today, kind: "Payroll tax", job: 0, estimated: false, source: "Reserve hold" });
     if (c.ownerWeeklyPay > 0)
@@ -500,16 +530,13 @@ async function loadSnapshot(){
     const openBills=moves.filter(m=>m.source==="QuickBooks"&&m.kind==="Bill").reduce((s,m)=>s-m.amount,0);
     if(openReceipts!==ar || openBills!==ap)
         check("Open documents and the company totals disagree. Check the latest payments, bills and credits.");
-    const checks=accounts.filter(a=>banks.includes(a)||a.account_type==="Credit Card").map(a=>({
-        id:a.qbo_id,name:a.name,balance:a.current_balance==null?null:cents(a.current_balance),card:a.account_type==="Credit Card"
-    }));
     const snapshot:Snapshot={ reconciliation:checks,today,taxBasis,reserveBuild,reserveAccountsVerified,integrityChecks:[...new Set(integrityChecks)],ownerPayPosted:identifiedDraws, ownerDraw, sync, overhead, costsPosted, actualSync, actualMonths:history?actualMonths(history.report):[], recurringSync, postedTemplates:posted, balanceSync, connected, fresh, warnings: [...new Set(warnings)], accounts: banks.map(a => ({ name: a.name, balance: cents(a.current_balance ?? 0) })), bank, operating: cents(c.cash.operating), savings: cents(c.cash.operatingReserve + c.cash.taxReserve), undeposited: cents(c.cash.undeposited), held, tax: Math.max(cents(p.taxSetAside), cents(c.cash.taxReserve)), reserve: Math.max(cents(p.reserves), cents(c.cash.operatingReserve)), cards, taxDue, burn: cents(p.monthlyBurn), ar, ap, overdue: cents(c.overdueInvoices), ytd: c.pnl ? cents(c.ytdNetIncome) : null, jobs, moves, pipeline, actuals };
     snapshot.collectionHistory=collectionHistory(rows,documents,historyFrom,today);
     if(start){
         try{
             const schedule=openSchedule(start.salt);
             const settled=closedStageInvoices(documents,c.projects,schedule.asOf,today,id=>qboLink("Invoice",id)??undefined);
-            return {snapshot:progressSnapshot(snapshot,schedule,settled),projects:c.projects,links};
+            return {snapshot:progressSnapshot(snapshot,schedule,settled,construction),projects:c.projects,links};
         }
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}
     }

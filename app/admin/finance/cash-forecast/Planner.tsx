@@ -5,6 +5,7 @@ import {confirmed, stages, type ForecastJob, type Stage} from "./projects.ts";
 import {useRouter} from "next/navigation";
 import {BookReview} from "./BookReview.tsx";
 import {Walkthrough} from "../../Walkthrough.tsx";
+import {scheduleChecks} from "./job-register.ts";
 import {reviewGuide} from "./review-guide.ts";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {committedView,decisions} from "./cfo.ts";
@@ -203,7 +204,7 @@ function SavedComparison({scenario,baseline,f,d,update,preview,existing}:{
  const notes=useMemo(()=>ref?comparisonChanges(ref,baseline,f,d.sync,preview):[],[ref,baseline,f,d.sync,preview]);
  if(!ref)return <div>
    <label><input type="checkbox" checked={!!scenario.keepOrigin} onChange={event=>update({keepOrigin:event.target.checked||undefined})}/> Keep a copy of both forecasts when I save</label>
-   <small>{existing?"No earlier comparison was recorded. ":""}Captures expected dates and costs for 36 months. Optional work stays out. Future changes still update the live view.</small>
+   <small>{existing?"No earlier comparison was recorded. ":""}Captures expected dates and costs for 36 months. Each copy uses the work included in that plan when you save. Future changes still update the live view.</small>
  </div>;
  const show=(s:string)=>s?date(s,true):"None in this period";
  const totals=(title:string,r:OriginalTotals)=><div className="cp-compare">
@@ -387,7 +388,8 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  },[dirty,busy,editor,prompt,d.connected,d.evidence,d.today,router,tool,selected,checking]);
  const shortDay=f.days.find(row=>row.low<0);
  const provisional=!detail?.months.length||!!detail?.jobs.some(j=>j.flags.length>0)||!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
- const needsReview=!!syncProblem||!statementMatches(d)||provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||selection.active||!reviews||!!reviews.rows.some(row=>row.flag);
+ const openChecks=useMemo(()=>scheduleChecks(d,comparison??f),[d,comparison,f]);
+ const needsReview=!!openChecks.length||privateDraft||!!syncProblem||!statementMatches(d)||provisional||dirty||!!d.integrityChecks?.length||checking||!activity||activity.partial||!alerts||!!alerts.critical||selection.active||!reviews||!!reviews.rows.some(row=>row.flag);
  const reportFor=useMemo(()=>decisions(d,comparison??f,book,mode,combined??scenario,needsReview),
    [d,comparison,f,book,mode,combined,scenario,needsReview]);
  const openSection=(to:typeof tabs[number])=>{closeLayers();setMenu(false);setExpert(to!=="Overview");go(to);window.scrollTo(0,0)};
@@ -876,7 +878,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  <details className="cp-detail"><summary>Recurring commitments</summary>{d.moves.filter(e=>e.repeat&&e.repeat!=="Once").map(e=><Line key={e.id} label={e.label+" · "+e.repeat} value={e.amount}/>)}<a href="/admin/finance/registries">Manage recurring expenses</a></details>
  </section>
  <section className="cp-panel"><h2>Forecast assumptions</h2><p>Shared by all plans. Clear a dollar field to use P5 figures. Adjustments take effect when you leave the field.</p>
- <details className="cp-detail"><summary>Monthly spending and reserves</summary><p>Without an override, each expense category has its own weekly allowance. An override pools all included company expenses. Monthly average from Finance is {money(d.burn)}. Build savings in monthly steps through {r.savingsBy??d.reserveBuild?.finish??"the target date"}. The Money Map measures the minimum outside funded savings. The CFO also checks the savings target and commitments. Save only when bills, job money and taxes are covered. This goal does not move money.</p>{rule("Monthly operating budget ($)","burn")}{rule("Operating minimum ($)","minimum")}<label>Reach the savings goal by<input type="date" min={d.reserveBuild?day(d.reserveBuild.start,1):d.today} max="2100-12-31" value={r.savingsBy??d.reserveBuild?.finish??""} onChange={e=>{if(e.target.validity.valid)apply({...book,rules:{...r,savingsBy:e.target.value||undefined}})}}/></label>{rule("Operating savings goal ($)","reserve")}{rule("Stretch goal ($, optional)","stretch")}<small>The stretch goal is a second comparison. It does not change the money needed for bills or the first savings goal.</small></details>
+ <details className="cp-detail"><summary>Monthly spending and reserves</summary><p>Without an override, each expense category has its own weekly allowance. An override pools all included company expenses. Monthly average from Finance is {money(d.burn)}. Plan savings on the 1st and 15th through {r.savingsBy??d.reserveBuild?.finish??"the target date"}. The Money Map measures the minimum outside funded savings. The CFO also checks the savings target and commitments. Save only when bills, job money and taxes are covered. This goal does not move money.</p>{rule("Monthly operating budget ($)","burn")}{rule("Operating minimum ($)","minimum")}<label>Reach the savings goal by<input type="date" min={d.reserveBuild?day(d.reserveBuild.start,1):d.today} max="2100-12-31" value={r.savingsBy??d.reserveBuild?.finish??""} onChange={e=>{if(e.target.validity.valid)apply({...book,rules:{...r,savingsBy:e.target.value||undefined}})}}/></label>{rule("Operating savings goal ($)","reserve")}{rule("Stretch goal ($, optional)","stretch")}<small>The stretch goal is a second comparison. It does not change the money needed for bills or the first savings goal.</small></details>
  <details className="cp-detail"><summary>Typical project</summary><p>Automatic values use confirmed jobs with budgets. Set job size and gross margin to estimate new work needed. Zero uses the calculated value.</p>{rule("Contract value ($)","size")}{rule("Gross margin (%)","gross")}</details>
  <details className="cp-detail"><summary>Sales and collection timing</summary>{rule("Lead to signing (days)","sales")}{rule("Signing to start (days)","start")}{rule("Collection delay (days)","collection")}</details>
  <details className="cp-detail"><summary>Conservative outlook</summary>{rule("Receipts delayed (days)","late")}{rule("Estimated costs increase (%)","overrun")}</details>

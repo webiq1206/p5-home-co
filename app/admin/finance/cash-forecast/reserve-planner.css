@@ -30,6 +30,11 @@
 .cp .rv-now,.cp .rv-total {padding:8px 16px;border-radius:12px;background:#edf5f1}
 .cp .rv-now {margin-bottom:12px}
 .cp .rv-total {margin-top:12px}
+.admin-body .cp .rv-note {margin:12px 0;padding:12px 16px;background:#fff5e1;color:#603d19;border-radius:12px}
+.admin-body .cp .rv-note p {line-height:1.5;margin:0}
+.admin-body .cp .rv-note details {border:0;background:none;margin:4px 0 0;padding:0}
+.admin-body .cp .rv-note summary {min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:10px 0;color:#603d19;font-size:1rem}
+.admin-body .cp .rv-note .rv-loss {color:#913721}
 .cp .rv-amount {display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:8px 0;line-height:1.4}
 .cp .rv-amount b {margin-left:auto}
 .cp .rv-amount+.rv-amount {border-top:1px solid #cfdfd6}

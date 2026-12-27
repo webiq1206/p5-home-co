@@ -1,6 +1,7 @@
 import {createDecipheriv,createHash,hkdfSync} from "node:crypto";
 import {gunzipSync} from "node:zlib";
 import {z} from "zod";
+import {constructionSchedule,type ConstructionInput} from "./construction-budget.ts";
 import {sealed} from "./progress-sealed.ts";
 import {isHoldback,linkStages,type ClosedStageInvoice} from "./draw-ledger.ts";
 import {day,money,type Job,type Snapshot} from "./model.ts";
@@ -92,7 +93,8 @@ function phaseBudgets(p:ScheduleRow,j:Job):NonNullable<Job["phasePlans"]>{
   return result;
 }
 
-export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedStageInvoice[]=[]):Snapshot{
+export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedStageInvoice[]=[],
+  construction:ReadonlyMap<number,ConstructionInput|null>=new Map()):Snapshot{
   const d={...input,jobs:input.jobs.map(j=>({...j,notes:[...j.notes]})),moves:input.moves.map(m=>({...m})),warnings:[...input.warnings],progressDate:plan.asOf,progressFailed:false};
   const flag=(s:string)=>{d.progressFailed=true;d.warnings.push(s)};
   for(const p of plan.jobs){
@@ -106,7 +108,9 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
       ...p.draws.map(r=>({id:drawId(j.id,r[5]),amount:r[2]})),
       ...p.costs.map((r,i)=>({id:workId(j.id,r[4],i),amount:-r[2]}))
     ];
-    const baseline=p.spent-outstandingPayment(d,j,p,flag);
+    const issued=outstandingPayment(d,j,p,flag);
+    if(issued)j.unpostedCost=issued;
+    const baseline=p.spent-issued;
     if(["Closed","Warranty","Cancelled"].includes(j.status))continue;
     if(!["Active","Ready to Start","Deposit Pending","Substantial Completion","Closeout"].includes(j.status)||j.contract<=0||j.uniqueCustomer===false){
       const reason="Check the project status, price and customer link before using the draw plan.";
@@ -137,7 +141,25 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
         continue;
       }
     }
-    applyProject(d,j,p,plan.asOf,invoiceTotal,baseline,flag,closed.filter(c=>c.job===job));
+    const basis=construction.get(job);
+    const build=basis&&j.contract===p.contract&&!j.approved&&constructionSchedule(p,basis);
+    if(build){
+      j.constructionPlan=build.summary;
+      // Saved payment splits must refer to the current quote and draw credit.
+      j.progressOriginals=[
+        ...build.planned.draws.map(r=>({id:drawId(j.id,r[5]),amount:r[2]})),
+        ...build.planned.costs.map((r,i)=>({id:workId(j.id,r[4],i),amount:-r[2]}))
+      ];
+      if(build.summary.price!==build.summary.scheduled){
+        const message=money(build.summary.price-build.summary.scheduled)+" of the combined construction estimate has no deposit date. It stays out of cash.";
+        j.notes.push(message);
+        flag(j.name+" · "+message);
+      }
+    }else if(basis!==undefined){
+      flag(j.name+" · Review the construction estimate, project link, costs and payment schedule. Construction profit is excluded.");
+    }
+    applyProject(d,j,build?build.planned:p,plan.asOf,invoiceTotal,baseline,flag,closed.filter(c=>c.job===job),
+      build?build.prices:basis!==undefined?null:undefined);
     applyExpectedChange(d,j,p);
   }
   return d;
@@ -162,6 +184,25 @@ export function applyExpectedChange(d:Snapshot,j:Job,p:ScheduleRow,choice=ownerC
   }
   income[0].ownerExpected=true;
   income[0].projection=expense[0].projection="Expected change · forecast only";
+}
+
+// One declined vendor quote in the original private lender plan. Require
+// the full contract value, vendor token, quote number and exact amount.
+// This never waives a real purchase, commitment, bill or replacement cost.
+const declinedQuote="46d1d512c5bb73ec84c77b55d382426bd7a5953a16e8abbf2c8c1076179070aa";
+export function declinedAllowance(p:ScheduleRow,choice=declinedQuote){
+ if(p.mode!=="bank")return -1;
+ const matches=p.costs.flatMap(([,label,value,phase],i)=>{
+   if(phase!=="lender")return [];
+   const tokens=label.toLowerCase().match(/[a-z]+|[0-9]+/g)??[];
+   for(const token of tokens.filter(t=>/^[a-z]+$/.test(t))){
+     for(const number of tokens.filter(t=>/^[0-9]+$/.test(t))){
+       if(createHash("sha256").update(JSON.stringify([p.contract,token,number,value])).digest("hex")===choice)return [i];
+     }
+   }
+   return [];
+ });
+ return matches.length===1?matches[0]:-1;
 }
 
 // A payment reported by the owner is already in the job cost baseline.
@@ -211,7 +252,8 @@ function outstandingPayment(d:Snapshot,j:Job,p:ScheduleRow,flag:(s:string)=>void
   return amount;
 }
 
-function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,baseline:number,flag:(s:string)=>void,closed:ClosedStageInvoice[]){
+function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,baseline:number,flag:(s:string)=>void,closed:ClosedStageInvoice[],
+  prices?:{garage:number;house:number}|null){
   const job=j.id;
   const additions=p.draws.filter(a=>a[4]==="change").reduce((n,a)=>n+a[3],0);
   const changed=!!j.approved && j.approved!==additions;
@@ -220,11 +262,13 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   // budgets already include the full funding and credit schedule.
   const changeCost=p.mode==="fixed"&&j.approved&&!changed?
     p.costs.reduce((n,a)=>n+(a[3]==="change"?a[2]:0),0):0;
-  const scheduledBudget=p.budget+changeCost;
+  // Compare the accepted scope only with its own scheduled costs.
+  const scheduledBudget=p.budget+changeCost-(j.constructionPlan?.cost??0);
   const difference=j.budget>0?j.budget-scheduledBudget:0;
   const budgetMissing=!j.budget&&scheduledBudget>0&&j.estimates?.some(e=>e.status==="Accepted"||e.status==="Closed");
   if(difference||budgetMissing){
-    const reason=budgetMissing?"Check the missing cost budget before using the saved payment dates.":
+    const reason=budgetMissing?(prices?"Check the preconstruction budget separately from the construction estimate.":
+      "Check the missing cost budget before using the saved payment dates."):
       "The current budget is "+money(j.budget)+". The saved payment plan had "+money(scheduledBudget)+
       ". Review the "+money(Math.abs(difference))+" difference and payment dates.";
     j.notes.push(reason);
@@ -245,7 +289,14 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   j.signed=true;
   j.progressBasis=keepBudget?undefined:p.mode;
   j.guide=p.guide;
-  j.phasePlans=p.mode==="advance"&&(difference||budgetMissing||p.contract!==j.contract)?[]:phaseBudgets(p,j);
+  const reviewAdvance=p.mode==="advance"&&!!(difference||budgetMissing||p.contract!==j.contract);
+  j.phasePlans=phaseBudgets(p,j).flatMap(part=>{
+    if(part.phase==="garage"||part.phase==="house"){
+      if(prices)return [{...part,revenue:prices[part.phase]}];
+      if(prices===null)return [];
+    }
+    return reviewAdvance?[]:[part];
+  });
   if((p.mode==="bank"||p.mode==="advance")&&j.estimates&&
       !j.estimates.some(e=>e.status!=="Pending"&&e.amount===p.contract))
     flag(j.name+" · Check the accepted QuickBooks amount against this schedule.");
@@ -320,6 +371,7 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
     const held=isHoldback(label);
     d.moves.push({id:drawId(job,ref),label,amount,job,kind:"Client payment",source:"Progress plan",
       estimated:true,date:held&&!override?"":when,needsDate:held&&!override,projection:reduction?"Minimum pending review":projected(mode),optionalScope:separate,
+      ...(prices&&(mode==="garage"||mode==="house")?{ownerExpected:true}:{}),
       progress:{phase:mode,ref,condition:(held?"Verify who releases the holdback and when. ":"")+
         (reduction?"Minimum only. Match billing or revised terms to confirm this draw. ":"")+condition,gross:grossLeft,direct,credit}});
   }
@@ -422,12 +474,18 @@ function applyProject(d:Snapshot,j:Job,p:ScheduleRow,asOf:string,open:number,bas
   // vendor charge, even for the exact amount, may be unrelated work.
   if(absorbed>0)flag(j.name+" · Match "+(absorbed/100).toLocaleString("en-US",{style:"currency",currency:"USD"})+
     " of recorded costs to budget lines. Unmatched allowances stay in the forecast and could overlap.");
+  const declined=declinedAllowance(p);
   for(const [index,[date,label,amount,phase,ref]] of [...p.costs.entries()].sort((a,b)=>a[1][0].localeCompare(b[1][0]))){
     if(matched.has(index))continue;
     const estimate=residual.get(index)??amount;
+    if(index===declined&&estimate===amount&&j.contract===p.contract){
+      j.notes.push("Declined quote removed from dated payments · "+money(amount)+". The QuickBooks budget remains unchanged.");
+      continue;
+    }
     const effective=phase==="change"&&j.approved&&!changed?"approved":phase;
-    const review=budgetMissing||difference&&!reconcile;
-    d.moves.push({id:workId(job,ref,index),job,label,date,amount:-estimate,projection:review?"Check the updated cost and date":projected(effective),
+    const combined=prices&&(phase==="garage"||phase==="house");
+    const review=!combined&&(budgetMissing||difference&&!reconcile);
+    d.moves.push({id:workId(job,ref,index),job,label,date,amount:-estimate,projection:combined?"Combined budget · estimated split":review?"Check the updated cost and date":projected(effective),
       kind:"Project cost",source:"Progress plan",estimated:true,included:true,planPhase:effective});
   }
 }

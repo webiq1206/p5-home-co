@@ -4,8 +4,9 @@ import {costName} from "./cost-rules.ts";
 
 export const titles={
  jobs:"Project costs",owners:"Owner pay",staff:"Employee pay",paytax:"Payroll taxes & benefits",
- ads:"Marketing",vehicles:"Fuel & vehicle costs",loans:"Loan & vehicle payments",
- insurance:"Insurance",accounting:"Bookkeeping & accounting",tools:"Subscriptions",
+ ads:"Advertising",social:"Social media & content",vehicles:"Fuel & vehicle allowance",loans:"Other loan payments",
+ truckPayments:"Truck payments",truckInsurance:"Commercial auto insurance",
+ insurance:"Other insurance",accounting:"Bookkeeping & accounting",tools:"Subscriptions",
  office:"Office & licenses",cards:"Credit card payments",taxes:"Tax payments",
  cushion:"Unexpected costs allowance",other:"Other payments",sent:"Already sent, waiting to clear",
  review:"Pay to verify before sending"
@@ -13,14 +14,18 @@ export const titles={
 export type Bucket=keyof typeof titles;
 const company:Record<string,Bucket>={
  "Owner pay":"owners",Payroll:"staff","Payroll tax":"paytax",Benefits:"paytax",
- Advertising:"ads",Content:"ads",Vehicle:"vehicles","Debt service":"loans",Insurance:"insurance",
+ Advertising:"ads",Content:"social",Vehicle:"vehicles","Debt service":"loans",Insurance:"insurance",
  Accounting:"accounting",Subscription:"tools",Facilities:"office",Licenses:"office",
  "Card payment":"cards",Tax:"taxes",Contingency:"cushion"
 };
 export function bucket(m:Move):Bucket{
+ if(m.job||m.source==="Scenario job")return "jobs";
  if(m.source==="Issued payment"||m.issuedOn||m.source==="Owner draw")return "sent";
  if(m.source==="Pay review")return "review";
- if(m.job||m.source==="Scenario job")return "jobs";
+ // Use the saved payment identity. Never split a combined allowance by guesswork.
+ const template=m.id.split("@")[0];
+ if(m.kind==="Debt service"&&(template==="truck-payments"||/\b(?:truck|vehicle|auto)(?: #?\d+)? (?:loan|payments?)\b/i.test(m.label)))return "truckPayments";
+ if(m.kind==="Insurance"&&(template==="truck-cover"||/\b(?:commercial auto|(?:auto|truck|vehicle) insurance)\b/i.test(m.label)))return "truckInsurance";
  return Object.hasOwn(company,m.kind)?company[m.kind]:"other";
 }
 
@@ -29,8 +34,8 @@ export function bucket(m:Move):Bucket{
 export function monthlyMoney(d:Snapshot,f:Forecast,r:DecisionReport){
  const jobs=new Map(f.jobs.map(j=>[j.id,j.name]));
  let index=0,opening=d.bank,tax=d.tax,released=0;
- let target=d.reserveBuild?.protected??Math.max(0,f.protectedToday-d.tax);
- return r.expected.monthly.map(m=>{
+ let target=d.reserveBuild?.protected??r.savings[0]?.goal??0;
+ return r.expected.monthly.map((m,monthIndex)=>{
    const rows:Move[]=[];
    const start=f.days[index]?.date;
    let low=opening,lowDate=start,valid=!!start&&start.slice(0,7)===m.date.slice(0,7);
@@ -73,15 +78,19 @@ export function monthlyMoney(d:Snapshot,f:Forecast,r:DecisionReport){
    }
    const out=payments.reduce((a,g)=>a+g.total,0),incoming=sum(receipts);
    const paid=f.days[index-1]?.taxUsed??0,used=paid-released;
-   const taxAdded=m.tax-tax+used,goalChange=m.goal-target;
-   const covered=Math.min(m.goal,Math.max(0,m.left));
-   const balanced=valid&&incoming===m.inflow&&out===m.outflow&&opening+incoming-out===m.bank&&running===m.bank&&
+   const savings=r.savings[monthIndex],goal=savings?.goal??0;
+   const taxAdded=m.tax-tax+used,goalChange=goal-target;
+   const covered=Math.min(goal,savings?.operating??0);
+   const afterSavings=m.bank-savings.tax-savings.operating-savings.restricted;
+   const taxGap=Math.max(0,m.tax-savings.tax);
+   const afterHolds=afterSavings-m.jobMoney-m.debt-taxGap-savings.minimum;
+   const balanced=valid&&savings?.date===m.date&&incoming===m.inflow&&out===m.outflow&&opening+incoming-out===m.bank&&running===m.bank&&
      m.left===m.bank-m.tax-m.debt-m.jobMoney&&m.bankLow===low&&taxAdded>=0&&used>=0&&f.days[index-1]?.date===m.date;
    const line={...m,key:m.date.slice(0,7),opening,start,partial:!start?.endsWith("-01")||!day(m.date,1).endsWith("-01"),
      receipts,received:split(receipts),payments:payments.map(g=>({...g,parts:split(g.items)})),
      change:incoming-out,lowDate,balanced,taxAdded,used,taxOpening:tax,goalOpening:target,goalChange,
-     covered,unfunded:m.goal-covered,missing:Math.max(0,-m.left),extra:Math.max(0,m.left-m.goal)};
-   opening=m.bank;tax=m.tax;released=paid;target=m.goal;
+     savings,goal,covered,afterSavings,taxGap,afterHolds,unfunded:goal-covered,missing:Math.max(0,-afterHolds),extra:Math.max(0,(savings?.operating??0)-goal)};
+   opening=m.bank;tax=m.tax;released=paid;target=goal;
    return line;
  });
 }

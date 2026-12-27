@@ -5,7 +5,7 @@ import {analyzeDecision,billChoices,iccuDraws,windows,type WindowName,type Decis
 import {drawTiming,eligibleDraws} from "./draw-timing.ts";
 import {interpretQuestion} from "./interpret.ts";
 import {localIntent,questionToDecision,questionWindow} from "./questions.ts";
-import {money,plan,type Snapshot,type Book,type Scenario,type Mode} from "./model.ts";
+import {money,plan,reserveSchedule,type Snapshot,type Book,type Scenario,type Mode} from "./model.ts";
 import type {DecisionReport} from "./cfo.ts";
 import {Stat} from "./LensDetails.tsx";
 import {stamp} from "./FlowChart.tsx";
@@ -39,6 +39,7 @@ export function AdvisorPanel({d,book,scenario,provisional,mode="Expected",onTest
  const timing=useMemo(()=>report&&decision.funding?drawTiming(d,book,scenario,mode,report,decision.funding,lead[0],lead[1],lead[2],near.through):null,
     [d,book,scenario,mode,report,decision.funding,lead,near.through]);
  const blocked=provisional||result.provisional;
+ const deadline=reserveSchedule(d,book.rules).reserveBuild?.finish;
  const ownerQuestion=!!last&&!last.clarify&&decision.kind==="priorities"&&(decision.payDay||/pay ourselves|pay us|owner pay|owner compensation|paycheck|payday|payroll/i.test(last.text));
  const payday=report?.paydays.find(p=>!decision.payDay||Number(p.date.slice(-2))===decision.payDay);
  const payYear=payday?.date.slice(0,4);
@@ -150,14 +151,14 @@ export function AdvisorPanel({d,book,scenario,provisional,mode="Expected",onTest
     <ol start={4}>{result.actions.slice(3).map((s,i)=><li key={i}>{dates(s)}</li>)}</ol></details>}
    <details className="cp-detail"><summary>Spending and sales targets</summary>
    <div className="fl-stats">
-    <Stat title={d.reserveBuild?"Savings and taxes by "+stamp(d.reserveBuild.finish):"Savings and tax goal"} n={result.targets.reserve}
+    <Stat title={deadline?"Savings and taxes by "+stamp(deadline):"Savings and tax goal"} n={result.targets.reserve}
      note={d.reserveBuild?money(result.targets.protectedNow)+" protected today":undefined}/>
     <Stat title="Extra we can spend" n={blocked?null:result.targets.safeSpend} note={blocked?"Checks pending":"Even if things go worse"}/>
     <Stat title="Yearly sales to cover costs" n={blocked?null:result.targets.breakEven}/>
     <Stat title="Extra yearly sales needed" n={blocked?null:result.targets.additionalSales} note={blocked?"Checks pending":decision.amount&&["profit","revenue"].includes(decision.kind)?"For the requested target":"To keep $18 of each $100"}/>
    </div>
    <small>Extra spending checks the full 36 months, even when the comparison shows fewer days. Annual sales targets cover the next 12 months.</small></details>
-   {d.reserveBuild&&<p>Pay bills first. Keep existing savings and taxes set aside. Build savings a little each month as cash allows. A missed savings goal alone does not mean bills will go unpaid.</p>}
+   {d.reserveBuild&&<p>Pay bills first. Keep existing savings and taxes set aside. The forecast checks what you can save on the 1st and 15th. A missed savings goal alone does not mean bills will go unpaid.</p>}
    <div className="fa-cases">{result.horizons.filter(r=>r.label===horizon).map(r=><div key={r.mode}>
      <b>{labels[r.mode]}{r.mode===mode?" · selected":""}</b><small>Before this change · {least(r.baselineLow)}</small>
      <strong className={r.low<result.targets.protectedNow?"cp-bad":""}>{least(r.low)}</strong><small>Before deposits on {stamp(r.lowDate)}</small>

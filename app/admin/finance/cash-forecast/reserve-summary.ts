@@ -1,10 +1,28 @@
 import {day,type Snapshot} from "./model.ts";
-import {capsOn,type CashPoint,type Limit,type Policy} from "./map-reserves.ts";
+import {capsOn,type CashPoint,type Limit,type MapView,type Policy} from "./map-reserves.ts";
 import {savedNow} from "./map-summary.ts";
 import {readMoney} from "./statement.ts";
 
 type ReserveKey="tax"|"operating";
 type Edited=Partial<Record<ReserveKey,string>>;
+
+// The scheduled amount can be lower than the full goal. A missed transfer
+// stays in the gap until a later transfer covers that day's cumulative goal.
+export function reserveProgress(view:MapView,point:CashPoint){
+ const {days,operatingGoal,operatingDeadline}=view;
+ const last=days.findLast(p=>p.due&&p.date<=point.date);
+ const deadline=days.find(p=>p.date===operatingDeadline);
+ const reached=days.find(p=>p.operating>=operatingGoal);
+ return {
+   remaining:Math.max(0,operatingGoal-point.operating),
+   deadlineGap:deadline?Math.max(0,operatingGoal-deadline.operating):undefined,
+   reached:reached?.date,
+   operatingMiss:point.opGap&&last?.transfer?.operatingReason?last:undefined,
+   taxMiss:point.taxGap&&last?.transfer?.taxReason?last:undefined,
+   operatingCatchUp:point.opGap?days.find(p=>p.due&&p.date>point.date&&!p.opGap)?.date:undefined,
+   next:days.find(p=>p.due&&p.date>point.date)?.date
+ };
+}
 
 // Only a bank balance belongs in "saved now". A goal or a tax estimate
 // never supplies an opening amount, even if it covers the same expense.

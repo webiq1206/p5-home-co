@@ -1,3 +1,4 @@
+import {planningCash} from "./bank-opening.ts";
 import type {Snapshot,Forecast} from "./model.ts";
 import type {Period,MapView} from "./map-reserves.ts";
 
@@ -6,7 +7,7 @@ export function savedNow(d:Snapshot){
  const tax=d.taxBasis?.book;
  const total=d.reserveAccountsVerified!==false&&Number.isSafeInteger(d.bank)&&d.accounts.length&&Number.isSafeInteger(d.savings)&&d.savings>=0?d.savings:null;
  const split=total!==null&&tax!==undefined&&Number.isSafeInteger(tax)&&tax>=0&&tax<=total;
- return {total,tax:split?tax:null,operating:split?total-tax:null,remaining:total===null?null:(d.bankPreview?d.bank:d.bankRecord?.available??d.bank)-total};
+ return {total,tax:split?tax:null,operating:split?total-tax:null,remaining:total===null?null:planningCash(d)-total};
 }
 
 export function displayYear(view:MapView,year:string){
