@@ -329,8 +329,8 @@ function scenarioPayments(d:Snapshot, b:Book, scenario:Scenario|undefined, selec
         const {original}=matches[0];
         const source=current.get(original.id);
         if(!source || source.amount!==original.amount || !selected.has(entry.job)){
-            // QBO already replaced all or part of this payment. Fall back to
-            // the operating plan's remaining balance, never the old two halves.
+            // A source payment can be settled, reduced or switched off.
+            // Keep any remaining source balance without either old installment.
             const base=b.base.changes.find(c=>c.id===original.id);
             if(base && base.amount===undefined)adjust.set(original.id,base);
             else adjust.delete(original.id);
@@ -393,7 +393,17 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
         room.set(j.id, Math.max(0, Math.min(j.unbilled, price - j.collected - open)));
     }
     const exceptions: Move[] = [], pending: Move[] = [], events: Move[] = [], removed: Move[] = [];
+    const beyond: Move[] = [];
     const seen = new Set<string>(), errors: string[] = [];
+    // De-duplicate a repeated import, but never silently choose between
+    // different dates or amounts that claim to be the same source entry.
+    const imported=new Map<string,Move>();
+    for(const m of d.moves){
+        const first=imported.get(m.id);
+        if(first&&(m.job!==first.job||m.amount!==first.amount||m.date!==first.date||m.issuedOn!==first.issuedOn))
+            errors.push("Conflicting source entries for "+first.label+". Check the project, payment dates and amounts before relying on this plan.");
+        if(!first)imported.set(m.id,m);
+    }
     const reported = d.ownerDraw;
     const validDraw = reported && validDay(reported.date) && reported.total>0 &&
         [reported.total,reported.remaining,reported.cleared].every(n=>Number.isSafeInteger(n) && n>=0 && n<=reported.total);
@@ -451,7 +461,9 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
         const date = change?.date || m.date;
         const item = { ...m, baseAmount, date, original: m.date, retimed: !!change?.date };
         if (date > end) {
-            errors.push("Some payments fall beyond the 36-month forecast.");
+            // A moved expense still covers its original allowance. Show it
+            // for review after the budget has been calculated.
+            beyond.push(item);
             return;
         }
         if (!date || (date < start && m.amount > 0) || (date < start && !m.committed && ["Operating plan", "What-if"].includes(m.source))) {
@@ -818,13 +830,22 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     // have their final amounts. Keep lender dates in every outlook, even when
     // the general customer timing assumption changes.
     if (mode !== "Expected") {
-        const sources = {jobs,events:[...events,...pending.filter(e=>e.source!=="Possible duplicate")]};
-        for (const item of events) {
+        const sources = {jobs,events:[...events,...beyond,...pending.filter(e=>e.source!=="Possible duplicate")]};
+        for (let i=events.length-1;i>=0;i-=1) {
+            const item=events[i];
             if (item.amount <= 0 || item.kind === "Financing" || item.issuedOn ||
                 item.source === "Issued payment" || lenderReceipt(item,sources,b.funds)) continue;
             const shifted = day(item.date, mode === "Conservative" ? r.late : -r.early);
             item.date = shifted < start ? start : shifted;
+            if(item.date>end){
+                beyond.push(item);
+                events.splice(i,1);
+            }
         }
+    }
+    if(beyond.length){
+        errors.push("Some payments fall beyond the forecast ending "+end+".");
+        pending.push(...beyond);
     }
     const byDate = new Map<string, Move[]>();
     events.sort((a, b) => a.date.localeCompare(b.date) || a.amount - b.amount);
@@ -901,6 +922,8 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");
     const issues=collectIssues(d,jobs,selected,pending,exceptions,events,removed);
+    for(const issue of issues)if(issue.move&&issue.move.date>end&&issue.move.source!=="Possible duplicate")
+        issue.detail="Scheduled for "+issue.move.date+", after the forecast ends on "+end+". Excluded from cash.";
     const carry=payLedger.filter(row=>row.withheld);
     const payReview=carry.reduce((n,row)=>n+row.due,0);
     if(payReview)issues.unshift({job:0,title:"Check past owner pay",amount:payReview,

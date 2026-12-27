@@ -102,6 +102,13 @@ try{
   assert.equal(await chart.locator("svg polyline").count(),2,"Both cash flow lines should render");
   assert.match(await chart.innerText(),/Money in/i);
   assert.match(await chart.innerText(),/Money out/i);
+  if(width===430||december){
+    await map.locator(".mv-check").click();
+    await detail.getByText("Full forecast checks",{exact:true}).waitFor();
+    await capture(december?"december-checks":"checks");
+    await back();
+    await map.locator(".mv-check:focus").waitFor();
+  }
   await firstMonth.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture(december?"december-table":"table");
   assert.equal(await year.inputValue(),"");

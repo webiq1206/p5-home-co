@@ -2,7 +2,7 @@ import {Fragment,useState} from "react";
 import {money} from "./model.ts";
 import {MapChart,stamp,label} from "./MapChart.tsx";
 import type {Focus} from "./MapDetails.tsx";
-import {group,type Period,type MapView} from "./map-reserves.ts";
+import {type Period,type MapView} from "./map-reserves.ts";
 
 const headers=["Opening cash","Money in","Low outside reserves","Money out","Net change","Closing cash"] as const;
 const short=["Open","Money in","Low","Money out","Net","Closing"];
@@ -21,7 +21,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
  const [both,halves]=useState(false),[chart,plot]=useState(true);
  const years=view.years.filter(r=>r.start.startsWith(year));
  const rows=view.months.filter(r=>r.start.startsWith(year));
- const points=both?group(rows.flatMap(r=>r.points),"half"):rows;
+ const points=both?view.halves.filter(r=>r.start.startsWith(year)):rows;
  function cells(row:Period,level:"month"|"half"|"year"){
    const month=level==="month",annual=level==="year";
    const date=row.start,yr=date.slice(0,4);
@@ -75,7 +75,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
     </div>
     <button aria-expanded={chart} onClick={()=>plot(!chart)}>{chart?"Hide chart":"Show chart"}</button>
    </div>
-   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?group(view.days,"half"):view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={r=>show(r,"Closing cash")}/>}
+   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={r=>show(r,"Closing cash")}/>}
    <div className="mp-hint"><span className="mp-small">Rounded USD · Tap any amount for details.</span><span className="mp-wide">Select a month for both halves or an amount for details.</span></div>
    {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
     <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
@@ -83,7 +83,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
      {!y.incoming&&y.start.slice(0,7)!==y.end.slice(0,7)&&<tr className="mp-divider"><th colSpan={4} scope="rowgroup">No scheduled receipts in {y.start.slice(0,4)}</th></tr>}
      {rows.filter(m=>m.start.slice(0,4)===y.start.slice(0,4)).map(m=><Fragment key={m.start}>
        {cells(m,"month")}
-       {both!==expanded.includes(m.start)&&group(m.points,"half").map(r=>cells(r,"half"))}
+       {both!==expanded.includes(m.start)&&view.halves.filter(r=>r.start.slice(0,7)===m.start.slice(0,7)).map(r=>cells(r,"half"))}
      </Fragment>)}
      {y.start.slice(0,7)!==y.end.slice(0,7)&&cells(y,"year")}
     </tbody>

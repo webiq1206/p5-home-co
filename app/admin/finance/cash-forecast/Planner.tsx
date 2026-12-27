@@ -34,6 +34,7 @@ import {MoneyMap,type Selection} from "./MoneyMap.tsx";
 import SheetReview from "./SheetReview.tsx";
 import {mapFor} from "./map-reserves.ts";
 import {incorporate} from "./MapComparison.tsx";
+import {coverageNotes,scopeLabel} from "./forecast-coverage.ts";
 import {MapExport} from "./MapExport.tsx";
 import ReservePlanner from "./ReservePlanner.tsx";
 import {JobPlanner,ExpensePlanner} from "./JobPlanner.tsx";
@@ -572,6 +573,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<fieldset disabled={busy}>
  <div className="mp-home"><MoneyMap selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
+   raw={raw} controls={{construction,changes,choose:all=>{build(all&&optionalBuild);propose(all&&optionalChange)}}}
    scope={scopeSwitches&&<div className="my-scope"><h3>Proposed work</h3>{scopeSwitches}</div>}
    confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
    alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={construction||changes||privateDraft} revision={saved.version}
@@ -600,7 +602,8 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
       <label>Outlook<select value={mode} onChange={e=>setMode(e.target.value as Mode)}>{presets.map(v=><option key={v}>{v}</option>)}</select></label>
       <button disabled={dirty||checking||!d.connected} onClick={async()=>{check(true);try{const res=await refreshBooks();say(res.message);router.refresh()}catch{say("Unable to refresh. Check QuickBooks.")}finally{check(false)}}}>Refresh QuickBooks</button>
      </div>
-     <MapExport d={d} view={view} name={active.name+" · "+mode} preview={dirty||!!scenario||needsReview||view.available===null}/>
+     <MapExport d={d} view={view} scope={scopeLabel({construction:optionalBuild,changes:optionalChange},{construction,changes})}
+      notes={coverageNotes(d,f,view)} name={active.name+" · "+mode} preview={dirty||!!scenario||needsReview||view.available===null}/>
      </details>
    </>}
    draftTools={<div className="cp-actions">
