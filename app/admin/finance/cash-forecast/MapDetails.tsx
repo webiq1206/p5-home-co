@@ -78,7 +78,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
        <Metric label="Ending balance" value={last.operating}/>
        <Metric label="Left to save" value={last.opGap}/></div>
    </div>
-   <div className="md-total"><Metric label="Closing cash after savings" value={row.closing-last.tax-last.operating}/></div></>}
+   <div className="md-total"><Metric label="Closing cash after savings" value={row.closing-last.tax-last.operating-last.restricted}/></div></>}
    <button onClick={()=>navigate("reserves")}>Plan savings transfers</button>
  </div>;
  if(focus==="Safe to spend now"||focus==="In the bank")return <div className="md-sheet">
@@ -87,6 +87,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    <p>{d.bankPreview||record?startingCash:"Compare each balance with your bank. Pending payments and deposits can make the amounts differ."}</p>
    {d.accounts.map((a,i)=><Metric key={i} label={a.name} value={a.balance}/>)}
    <div className="md-total"><Metric label={d.bankPreview?"Preview total":record?"Starting cash":"QuickBooks total"} value={d.bankPreview||d.accounts.length?d.bank:"Unavailable"}/></div>
+   {record&&!d.bankPreview&&<Metric label="Unavailable at last check" value={-record.share+record.shareAvailable-record.hold}/>}
    <Metric label="Tax savings" value={savings.tax??"Check balance"}/>
    <Metric label="Operating savings" value={savings.operating??"Check balance"}/>
    <Metric label="Cash after savings" value={savings.remaining??"Unavailable"}/>
@@ -98,6 +99,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      <Metric label="Unavailable share" value={-record.share+record.shareAvailable}/>
      <Metric label="Check hold" value={-record.hold}/>
      <div className="md-total"><Metric label="Available at bank" value={record.available}/></div>
+     {d.holdRelease&&<p>Estimated release · {stamp(d.holdRelease,true)}. The check hold frees up existing cash. There’s no second deposit.</p>}
      <p>The bank already deducted these checks. The forecast matches them to the issued payments by amount and timing. Confirm the payees in QuickBooks.</p>
      <Metric label="Two owner checks" value={-record.owner}/>
      <Metric label="Project check" value={-record.issued}/>
@@ -153,9 +155,10 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      <Metric label={"Opening on "+stamp(low.date)} value={low.opening}/>
      <Metric label="Payments due" value={-low.outgoing}/>
      <Metric label="Bank before deposits" value={low.low}/>
+     {low.restricted>0&&<Metric label="Unavailable at bank" value={-low.restricted}/>}
      {known?<><Metric label="Less tax savings" value={-low.tax}/>
        <Metric label="Less operating savings" value={-low.operating}/></>:
-       <Metric label="Estimated savings" value={low.outside-low.low}/>}
+       <Metric label="Estimated savings" value={low.outside-low.low+low.restricted}/>}
      <div className={"md-total"+(low.short?" md-out":" md-neutral")}><Metric label="Cash after savings" value={low.outside}/></div>
      {minimum>0&&<Metric label="Minimum to keep" value={minimum}/>}
      {low.short>0&&<Metric label={minimum?"Needed to keep minimum":"Gap to $0"} value={low.short}/>}
@@ -179,6 +182,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
              <Metric label="Bank at close" value={p.cash}/>
              {p.toTax>0&&<Metric label="Moved to tax savings" value={p.toTax}/>}
              {p.toOperating>0&&<Metric label="Moved to operating savings" value={p.toOperating}/>}
+             {p.restricted>0&&<Metric label="Unavailable at bank" value={-p.restricted}/>}
              <Metric label={known?"Low after savings":"Estimated low after savings"} value={p.outside}/>
            </div>
          </details>)}

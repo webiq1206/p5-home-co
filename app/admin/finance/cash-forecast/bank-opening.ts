@@ -15,6 +15,11 @@ export function inputOpening(form:FormData,today:string){
  const [current,available,tax,operating]=["current","available","tax","operating"].map(k=>readMoney(String(form.get(k))));
  return parseOpening({date:today,current,available,tax,operating},today);
 }
+export function restrictedCash(d:Snapshot,date:string){
+ const bank=d.bankRecord;
+ if(!bank||d.bankPreview)return 0;
+ return bank.share-bank.shareAvailable+(!d.holdRelease||date<d.holdRelease?bank.hold:0);
+}
 export function statementMatches(d:Snapshot){
  const bank=d.bankCheck;
  const accounts=d.reconciliation?.filter(a=>!a.card);

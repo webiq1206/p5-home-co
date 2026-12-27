@@ -97,7 +97,7 @@ try{
     if(extra==="risk"){
       const risk=map.locator(".cr");
       assert.equal(await risk.getAttribute("data-risk"),"negative");
-      assert.match(await risk.locator(".cr-alert").innerText(),/5,110.00/);
+      assert.match(await risk.locator(".cr-alert").innerText(),/6,110.00/);
       await year.selectOption("2031");
       assert.match(await risk.locator(".cr-alert").innerText(),/2032/);
       await risk.locator(".cr-alert").click();

@@ -253,8 +253,12 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  const [choices,chooseProjects]=useState<ProjectChoices>({});
  const [mapYear,setMapYear]=useState("");
  const [opening,setOpening]=useState<{entry:Opening;revision:string}|null>(null);
- const revision=JSON.stringify([ledger.today,ledger.accounts,ledger.ownerDraw,ledger.cards,ledger.moves]);
- const raw=useMemo(()=>previewOpening(ledger,opening?.revision===revision?opening.entry:undefined),[ledger,opening,revision]);
+ const revision=useMemo(()=>JSON.stringify([ledger.today,ledger.accounts,ledger.ownerDraw,ledger.cards,ledger.moves]),[ledger]);
+ const [release,setRelease]=useState<{date:string;revision:string}|null>(null);
+ const raw=useMemo(()=>{
+   const source=release?.revision===revision&&ledger.bankRecord?{...ledger,holdRelease:release.date}:ledger;
+   return previewOpening(source,opening?.revision===revision?opening.entry:undefined);
+ },[ledger,opening,revision,release]);
  const confirmedData=useMemo(()=>committedView(raw),[raw]);
  const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState("base");
  const available=useMemo(()=>visibleScenarios(book.cases),[book.cases]);
@@ -663,7 +667,9 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
    <h3>How much more work do we need?</h3>
    <DecisionMethod d={d} report={reportFor} go={openSection}/>
  </section>}
- {tool==="opening"&&<OpeningReview source={ledger} value={raw.bankPreview?raw.bankObservation:undefined} apply={entry=>{
+ {tool==="opening"&&<OpeningReview release={raw.holdRelease} changeRelease={date=>{
+   setRelease({date,revision});setOpening(null);returnMap();
+ }} source={ledger} value={raw.bankPreview?raw.bankObservation:undefined} apply={entry=>{
    setOpening(entry?{entry,revision}:null);returnMap();
  }}/>}
  {tool==="cash-checks"&&<section className="md-sheet">

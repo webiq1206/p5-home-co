@@ -3,10 +3,20 @@ import {money,type Snapshot} from "./model.ts";
 import {inputOpening,type Opening} from "./bank-opening.ts";
 import {stamp} from "./MapChart.tsx";
 
-export function OpeningReview({source,value,apply}:{source:Snapshot;value?:Opening;apply:(v:Opening|null)=>void}){
+export function OpeningReview({source,value,apply,release,changeRelease}:{release?:string;changeRelease:(date:string)=>void;source:Snapshot;value?:Opening;apply:(v:Opening|null)=>void}){
  const [error,setError]=useState("");
  const [draft,setDraft]=useState<Opening|null>(value??null);
- return <form className="cr-form" onSubmit={event=>{
+ return <>
+ {source.bankRecord&&release&&<form className="cr-form" onSubmit={e=>{
+   e.preventDefault();const date=String(new FormData(e.currentTarget).get("release"));
+   if(date>=source.today&&/^\d{4}-\d{2}-\d{2}$/.test(date))changeRelease(date);
+ }}>
+   <b>Check hold · {money(source.bankRecord.hold)}</b>
+   <p>This money is already in checking. Releasing it increases available cash without adding another deposit. The date is an estimate.</p>
+   <label>Expected release<input type="date" name="release" required min={source.today} defaultValue={release}/></label>
+   <button type="submit">Preview date with bank snapshot</button>
+ </form>}
+ <form className="cr-form" onSubmit={event=>{
    event.preventDefault();
    const entry=inputOpening(new FormData(event.currentTarget),source.today);
    if(!entry)return setError("Enter each amount in dollars. Set-asides must fit within the available balance.");
@@ -29,5 +39,5 @@ export function OpeningReview({source,value,apply}:{source:Snapshot;value?:Openi
    <button className="cp-primary">Preview with bank figures</button>
    <small>For this preview only. QuickBooks and the shared plan stay unchanged.</small>
    {value&&<button type="button" onClick={()=>apply(null)}>Reset starting cash</button>}
- </form>;
+ </form></>;
 }

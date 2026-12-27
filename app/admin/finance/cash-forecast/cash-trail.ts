@@ -23,7 +23,7 @@ export function traceCashLow(view:Pick<MapView,"days"|"policy"|"failures">,low:C
    }
    running-=outgoing;
    if(point.incoming!==incoming||point.outgoing!==outgoing||point.low!==running||
-     running-point.tax-point.operating!==point.outside||
+     running-point.tax-point.operating-point.restricted!==point.outside||
      point.short!==Math.max(0,view.policy.minimum-point.outside))return null;
    running+=incoming;
    if(point.cash!==running)return null;
@@ -32,7 +32,7 @@ export function traceCashLow(view:Pick<MapView,"days"|"policy"|"failures">,low:C
  const dates=prior.filter(p=>p.incoming||p.outgoing||p.toTax||p.toOperating);
  return {opening,start:prior[0]?.date??low.date,end:prior.at(-1)?.date,received,paid,dates,
    payments:low.items.filter(m=>m.amount<0),deposits:low.items.filter(m=>m.amount>0),
-   after:low.cash-low.tax-low.operating,
+   after:low.cash-low.tax-low.operating-low.restricted,
    recovered:low.short?view.days.find(p=>p.date>low.date&&!p.short)?.date:undefined};
 }
 

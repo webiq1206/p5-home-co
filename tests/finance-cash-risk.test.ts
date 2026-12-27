@@ -74,10 +74,18 @@ test("bank snapshot excludes unavailable cash and matching checks once, without 
  const data:Snapshot={...base,ownerDraw:{date:when,total:20000,remaining:20000,cleared:0},
    reconciliation:[{id:"test",name:"Fixture",balance:100000,card:false}],
    moves:[{...move("issued:1:"+when,when,-7000),job:1,original:when,source:"Issued payment",committed:true},move("keep",today,-7000)]};
- const record:BankRecord={date:today,book:100000,account:"test",current:73000,available:65000,from:100000,issued:7000,owner:20000,
-   share:0,shareAvailable:0,other:0,hold:8000,rows:[[when,"Check A",-10000,null],[when,"Check B",-10000,null],[when,"Check C",-7000,null]]};
+ const record:BankRecord={date:today,book:100000,account:"test",current:73000,available:65000,from:92000,issued:7000,owner:20000,
+   share:0,shareAvailable:0,other:0,hold:8000,rows:[[when,"Deposit",8000,null],[when,"Book receipt",null,8000],[when,"Check A",-10000,null],[when,"Check B",-10000,null],[when,"Check C",-7000,null]]};
  const v=applyRecord(data,record);
- assert.equal(v.bank,65000);
+ assert.equal(v.bank,73000);
+ assert.equal(v.operating,65000);
+ const {view}=read(v);
+ assert.deepEqual(view.failures,[]);
+ assert.equal(view.days[0].restricted,8000);
+ assert.equal(view.days[4].restricted,0);
+ assert.equal(view.days[4].outside,66000);
+ assert.equal(view.all.incoming,0);
+ assert.equal(view.all.outgoing,7000);
  assert.equal(v.ownerDraw?.remaining,0);
  assert.equal(v.moves.length,1);
  assert.equal(data.moves.length,2);

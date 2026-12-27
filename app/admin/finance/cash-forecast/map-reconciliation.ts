@@ -1,3 +1,4 @@
+import {restrictedCash} from "./bank-opening.ts";
 import {validDay} from "../margins/model.ts";
 import {between,day,isProvisionPayment,money,periodEnd,type Forecast,type Move,type Snapshot} from "./model.ts";
 import type {CashPoint,Period,Policy} from "./map-reserves.ts";
@@ -23,7 +24,7 @@ function sameItems(left:Move[],right:Move[]){
 function samePoint(p:CashPoint,q:CashPoint){
   return p===q||!!q&&p.date===q.date&&p.opening===q.opening&&p.cash===q.cash&&
     p.incoming===q.incoming&&p.outgoing===q.outgoing&&p.low===q.low&&p.outside===q.outside&&
-    p.short===q.short&&p.tax===q.tax&&p.operating===q.operating&&p.toTax===q.toTax&&
+    p.restricted===q.restricted&&p.short===q.short&&p.tax===q.tax&&p.operating===q.operating&&p.toTax===q.toTax&&
     p.toOperating===q.toOperating&&sameItems(p.items,q.items);
 }
 
@@ -116,7 +117,8 @@ export function reconcileMap(d:Snapshot,f:Forecast,view:LedgerView):string[]{
     released=used;
     tax=Math.max(0,tax-release)+p.toTax;
     operating+=p.toOperating;
-    const outside=low-tax-operating;
+    const restricted=restrictedCash(d,date),outside=low-tax-operating-restricted;
+    if(p.restricted!==restricted)return ["Check unavailable funds on "+date+"."];
     if(![release,p.toTax,p.toOperating,tax,operating,outside].every(Number.isSafeInteger)||
        used!==(p.taxUsed??0)||release<0||release>taxPaid||used>d.tax||
        p.toTax<0||p.toOperating<0||p.tax!==tax||p.operating!==operating||

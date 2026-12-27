@@ -20,7 +20,7 @@ export function reserveBalance(d:Snapshot,days:CashPoint[],through:string){
  const paid=opening+tax-point.tax;
  if(paid<0||paid>(point.taxUsed??0)||initial+operating!==point.operating)return null;
  return {point,openingTax:opening,openingOperating:initial,addedTax:tax,addedOperating:operating,
-   paid,total:point.tax+point.operating,after:point.cash-point.tax-point.operating};
+   paid,total:point.tax+point.operating,after:point.cash-point.tax-point.operating-point.restricted};
 }
 
 export function reserveLimitInput(due:CashPoint[],field:ReserveKey){

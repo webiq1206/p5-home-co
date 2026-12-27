@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
 import {z} from "zod";
-import type {Snapshot} from "./model.ts";
+import {day,type Snapshot} from "./model.ts";
 
 const digest="70fad261feca308c85e8a2705651e59f6a31736bd2750133eaa9dfb753350bc3";
 const cents=z.number().int().min(-1e11).max(1e11);
@@ -40,8 +40,13 @@ export function applyRecord(d:Snapshot,bank:BankRecord|null):Snapshot{
     !sent[0].id.startsWith("issued:")||!sent[0].committed||
     rows.filter(r=>r[2]===-owner/2&&r[3]===null&&r[0]>=draw.date).length!==2||
     rows.filter(r=>r[2]===-issued&&r[3]===null).length!==1)return d;
- return {...d,bankRecord:bank,bank:available,operating:available,savings:0,
-   accounts:[{name:"Bank available at last check",balance:available}],
+ // A dated check hold restricts access to existing cash. Its estimated
+ // release changes availability only, never the ledger or client income.
+ const deposits=rows.filter(row=>row[2]!==null&&row[2]>=bank.hold&&row[3]===null);
+ if(bank.hold&&deposits.length!==1)return d;
+ const holdRelease=bank.hold?day(deposits[0][0],7):undefined;
+ return {...d,bankRecord:bank,bank:current+share,operating:available,savings:0,holdRelease,
+   accounts:[{name:"Checking",balance:current},{name:"Membership share",balance:share}],
    ownerDraw:{...draw,remaining:0,cleared:owner},moves:d.moves.filter(m=>m!==sent[0]),
    integrityChecks:[...(d.integrityChecks??[]),"Check bank matches, pending card activity and the disconnected card before spending."]};
 }

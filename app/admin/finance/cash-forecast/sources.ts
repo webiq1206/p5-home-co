@@ -6,6 +6,7 @@ import {estimateRow} from "../margins/model.ts";
 import {closedStageInvoices,registryLedger,isHoldback} from "./draw-ledger.ts";
 import {openSchedule,progressSnapshot} from "./progress-plan.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
+import {applyRecord,bankRecord} from "./bank-record.ts";
 import {statementMatches} from "./bank-opening.ts";
 import { currentFinanceAccounts } from "../../../lib/finance/qbo/balance.ts";
 import { storedProfitAndLoss } from "../../../lib/finance/qbo/reports.ts";
@@ -51,7 +52,7 @@ const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
     const first=await financeSyncEvidence().catch(()=>null);
-    const {snapshot,projects,links}=await loadSnapshot();
+    const [{snapshot,projects,links},bank]=await Promise.all([loadSnapshot(),bankRecord().catch(()=>null)]);
     const {readBankCheck}=await import("./statement-store.ts");
     const bankCheck=await readBankCheck(snapshot.today).catch(()=>undefined);
     const evidence=await financeSyncEvidence().catch(()=>undefined);
@@ -63,7 +64,7 @@ export async function readSources(): Promise<Snapshot> {
     if(!bankCheck)problems.push("Bank activity checks are unavailable.");
     else problems.push(...bankCheck.issues);
     if(!statementMatches({...snapshot,bankCheck}))problems.push("The QuickBooks balance has not been reconciled to today’s bank records.");
-    return {...snapshot,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]};
+    return applyRecord({...snapshot,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]},bank);
 }
 
 async function loadSnapshot(){

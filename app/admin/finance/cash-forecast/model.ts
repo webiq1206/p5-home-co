@@ -198,6 +198,7 @@ export type Snapshot = {
     budgetCoverage?:import("./budget-coverage.ts").BudgetCoverage;
     evidence?: import("../../../lib/finance/qbo/recovery.ts").FinanceSyncEvidence;
     bankPreview?:boolean;
+    holdRelease?:string;
     bankRecord?:import("./bank-record.ts").BankRecord;
     bankObservation?:import("./bank-opening.ts").Opening;
     bankCheck?: import("./statement.ts").BankCheck;

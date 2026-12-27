@@ -100,7 +100,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
    {!missing&&<section className="cr-opening" aria-label="Source of starting cash">
     <button onClick={()=>visit("opening")}>
      <span><b>{d.bankPreview?"Bank preview · "+stamp(d.today,true):record?"Bank as of "+stamp(record.date,true):checked?"Statement checked":"Bank balance unverified"}</b>
-     <small>{d.bankPreview?"Review payments already deducted by the bank.":record?money(record.current+record.share)+" total · "+money(record.hold+record.share-record.shareAvailable)+" unavailable. Check cards and later activity.":checked?"Pending items can change what’s available.":"All projections use QuickBooks records. Available cash may differ."}</small></span>
+     <small>{d.bankPreview?"Review payments already deducted by the bank.":record?money(record.current+record.share)+" total · "+money(record.hold+record.share-record.shareAvailable)+" unavailable. "+(d.holdRelease?"Hold release estimated "+stamp(d.holdRelease)+". ":"")+"Check cards and later activity.":checked?"Pending items can change what’s available.":"All projections use QuickBooks records. Available cash may differ."}</small></span>
      <strong>{d.bankPreview?"Edit":"Check cash"} ›</strong>
     </button>
     <button onClick={()=>show(view.months[0],"Money in")}>
@@ -111,7 +111,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
    </section>}
    <div className="mp-snapshot">
     <button className="mp-stat" onClick={()=>show(view.months[0],"In the bank")}>
-      <span>{d.bankPreview||record?"Bank available":"QuickBooks total"} ›</span><b>{missing?"Unavailable":money(d.bank)}</b>
+      <span>{d.bankPreview?"Bank preview":record?"Bank available":"QuickBooks total"} ›</span><b>{missing?"Unavailable":money(!d.bankPreview&&record?record.available:d.bank)}</b>
     </button>
     <button className="mp-stat" onClick={()=>show(view.months[0],"Safe to spend now")}>
       <span>Safe to spend now&nbsp;›</span><b className={safe===null?"mp-red":""}>{safe===null?"Needs review":money(safe)}</b>
@@ -126,7 +126,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
       verified={saving.tax!==null} missing={missing} check={()=>visit("cash-checks")}/>
    </div>
    <div className="ps-close">
-    <button onClick={()=>show(annual,"Net change")}><span>Projected on {stamp(annual.end,true)}</span>
+    <button onClick={()=>show(annual,"Net change")}><span>{d.bankPreview?"Preview on ":"Projected bank on "}{stamp(annual.end,true)}</span>
       <b className={annual.closing<0?"mp-red":""}>{missing?"Unavailable":money(annual.closing)} ›</b>
     </button>
     {changeInCash!==null&&<button className="ps-diff" aria-label="View impact" onClick={()=>visit("mp-impact")}>

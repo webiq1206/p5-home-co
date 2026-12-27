@@ -45,7 +45,7 @@
 .admin-body .cp .cr-form input{font-size:16px;padding:12px;width:100%;min-width:0}
 .admin-body .cp .cr-form .cr-result{padding:12px 16px;background:#eef5f0}
 .admin-body .cp .cr-form .cr-result span,.admin-body .cp .mp .cr-opening button{display:flex;align-items:center;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
-.admin-body .cp .mp .cr-opening{display:grid;grid-template-columns:1fr 1fr;border:1px solid #dbd1bc;border-radius:12px;overflow:hidden;background:#fff7e5}
+.admin-body .cp .mp .cr-opening{margin-bottom:10px;display:grid;grid-template-columns:1fr 1fr;border:1px solid #dbd1bc;border-radius:12px;overflow:hidden;background:#fff7e5}
 .admin-body .cp .mp .cr-opening button{padding:12px 16px;min-height:44px;border:0;border-radius:0;background:transparent;color:#644620;text-align:left;line-height:1.3;font-size:.94rem}
 .admin-body .cp .mp .cr-opening button+button{background:#fff;color:#214a40}
 .admin-body .cp .mp .cr-opening button span{flex:1 1 10rem;min-width:0;overflow-wrap:anywhere}

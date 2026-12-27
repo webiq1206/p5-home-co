@@ -56,6 +56,7 @@ function Balances({d,view,preview,through,select}:{d:Snapshot;view:MapView;previ
      <div className="rv-total">
        <Amount name="Projected bank balance" value={point.cash}/>
        <Amount name="Total set aside" value={totals.total}/>
+       {point.restricted>0&&<Amount name="Unavailable at bank" value={point.restricted}/>}
        <Amount name="Cash after savings" value={totals.after}/>
      </div>
      <p>Moving money to savings keeps the bank total unchanged. Upcoming bills and customer deposits can limit what’s safe to spend.</p>
