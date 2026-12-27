@@ -1,4 +1,4 @@
-import {useState,useRef} from "react";
+import {useState,useRef,useEffect} from "react";
 import {money,type Snapshot} from "./model.ts";
 import {parseOpening,type Opening} from "./bank-opening.ts";
 import {readMoney} from "./statement.ts";
@@ -10,15 +10,38 @@ const fields=[
  ["tax","Available tax savings","How much of that available cash is for taxes? Enter 0 if none."],
  ["operating","Available operating savings","Exclude any membership share you can’t withdraw. Enter 0 if none."]
 ] as const;
-type Props={release?:string;changeRelease:(date:string)=>void;source:Snapshot;value?:Opening;apply:(v:Opening|null)=>void};
+type Props={session:string;release?:string;changeRelease:(date:string)=>void;source:Snapshot;value?:Opening;apply:(v:Opening|null)=>void};
 
-export function OpeningReview({source,value,apply,release,changeRelease}:Props){
+export function OpeningReview({session,source,value,apply,release,changeRelease}:Props){
  const [error,setError]=useState("");
- const [step,move]=useState(0);
- const [inputs,setInputs]=useState(()=>fields.map(([key])=>value?(value[key]/100).toFixed(2):""));
+ const keyName=session+":opening";
+ const [draftStep]=useState(()=>{
+   try{
+     const v=JSON.parse(sessionStorage.getItem(keyName)??"null");
+     if(v&&Date.now()-v.at<1800000&&v.at<=Date.now()&&Number.isInteger(v.step)&&v.step>=0&&v.step<=fields.length&&
+        Array.isArray(v.inputs)&&v.inputs.length===fields.length&&v.inputs.every((a:unknown)=>typeof a==="string"&&a.length<=32)){
+       const [current,available,tax,operating]=v.inputs.map(readMoney);
+       if(v.step<fields.length||parseOpening({date:source.today,current,available,tax,operating},source.today))
+         return v as {step:number;inputs:string[]};
+     }
+   }catch{}
+ });
+ const [step,move]=useState(draftStep?.step??0);
+ const [inputs,setInputs]=useState(()=>draftStep?.inputs??fields.map(([key])=>value?(value[key]/100).toFixed(2):""));
  const target=useRef<HTMLInputElement>(null);
  const preview=useRef<HTMLElement>(null);
+ const clear=()=>{try{sessionStorage.removeItem(keyName)}catch{}};
+ useEffect(()=>{
+   if(step<0)return;
+   try{sessionStorage.setItem(keyName,JSON.stringify({inputs,step,at:Date.now()}))}catch{}
+ },[keyName,step,inputs]);
+ useEffect(()=>{
+   const back=()=>{setError("");move(i=>Math.max(0,i-1))};
+   window.addEventListener("popstate",back);
+   return ()=>window.removeEventListener("popstate",back);
+ },[]);
  const next=(to:number)=>{
+   if((to>step&&step>=0)||to<0)history.pushState({...history.state,cashOpening:true},"",location.href);
    setError("");move(to);
    requestAnimationFrame(()=>{
     const el=to===fields.length?preview.current:target.current;
@@ -29,7 +52,7 @@ export function OpeningReview({source,value,apply,release,changeRelease}:Props){
  const bank=source.bankRecord;
  if(step<0&&bank&&release)return <form className="cr-form" onSubmit={e=>{
    e.preventDefault();const date=String(new FormData(e.currentTarget).get("release"));
-   if(date>=source.today&&/^\d{4}-\d{2}-\d{2}$/.test(date))changeRelease(date);
+   if(date>=source.today&&/^\d{4}-\d{2}-\d{2}$/.test(date)){clear();changeRelease(date)}
  }}>
    <label>Expected release · {money(bank.hold)}<input ref={target} type="date" name="release" required min={source.today} defaultValue={release}/></label>
    <div className="cr-actions"><button type="button" onClick={()=>next(0)}>Back</button>
@@ -47,14 +70,14 @@ export function OpeningReview({source,value,apply,release,changeRelease}:Props){
       <span>After savings <b>{money(draft.available-draft.tax-draft.operating)}</b></span>
     </div>
     <div className="cr-actions"><button onClick={()=>next(0)}>Edit</button>
-      <button className="cp-primary" onClick={()=>apply(draft)}>Preview with bank figures</button></div>
-    <small>Check for pending payments already deducted. This preview keeps the remaining schedule. The shared plan and QuickBooks stay unchanged.</small>
+      <button className="cp-primary" onClick={()=>{clear();apply(draft)}}>Preview with bank figures</button></div>
+    <small>Check for payments already deducted. This preview keeps scheduled payments and never changes QuickBooks.</small>
  </div>;
  const [key,label,hint]=fields[step];
  const amount=readMoney(inputs[step]);
  const problem=amount===null||Math.abs(amount)>1e11?"Enter a dollar amount up to $1 billion.":
    step>1&&(amount<0||amount+(step===3?tax??0:0)>Math.max(0,available??0))?"Savings must fit within available cash.":"";
- return <form className="cr-form" key={key} onSubmit={event=>{
+ return <form className="cr-form cr-step" key={key} onSubmit={event=>{
    event.preventDefault();
    if(problem)return setError(problem);
    next(step+1);
@@ -63,16 +86,16 @@ export function OpeningReview({source,value,apply,release,changeRelease}:Props){
     <input ref={target} onBlur={()=>setError(problem)} name={key} inputMode="decimal" enterKeyHint="next" required autoComplete="off" value={inputs[step]}
      onChange={e=>{setError("");setInputs(inputs.map((v,i)=>i===step?e.target.value:v))}}/>
    </label>
-   {error&&<small role="alert">{error}</small>}
+
    <div className="cr-actions">
     {step>0&&<button type="button" onClick={()=>next(step-1)}>Back</button>}
     <button disabled={!!problem} className="cp-primary">{step===3?"Review balances":"Continue"}</button>
    </div>
-   <small>{hint}</small>
+   {error?<small role="alert">{error}</small>:<small>{hint}</small>}
    {step===0&&<>
     {bank&&release&&<button type="button" onClick={()=>next(-1)}>Edit hold release · {stamp(release)}</button>}
-    <small>{bank?"Bank review · "+stamp(bank.date,true):"QuickBooks total · "+money(source.bank)}. These changes are for this preview only.</small>
-    {value&&<button type="button" onClick={()=>apply(null)}>Reset starting cash</button>}
+    <small>{bank?"Bank review · "+stamp(bank.date,true):"QuickBooks total · "+money(source.bank)}. Preview only.</small>
+    {value&&<button type="button" onClick={()=>{clear();apply(null)}}>Reset starting cash</button>}
    </>}
  </form>;
 }

@@ -79,3 +79,13 @@
  }
  .admin-body .cp .mp .mp-snapshot .cr .cr-dates>div>button{grid-column:1/-1}
 }
+@media (min-width:35rem) and (max-height:31rem){
+ .admin-body .cp .mp-tools .cr-form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:10px 16px}
+ .admin-body .cp .mp-tools .cr-form>:is(label,p){grid-column:1}
+ .admin-body .cp .mp-tools .cr-form>.cr-actions{grid-area:1/2}
+ .admin-body .cp .mp-tools .cr-form>small{align-self:center}
+ .admin-body .cp .mp-tools .cr-form>.cr-result{grid-area:2/1/4/2;align-self:start}
+ .admin-body .cp .mp-tools .cr-form:has(.cr-result)>.cr-actions{grid-area:2/2}
+ .admin-body .cp .mp-tools .cr-form:has(.cr-result)>small{grid-area:3/2}
+ .admin-body .cp .mp-tools .cr-form:not(.cr-step):not(:has(.cr-result))>:is(p,small){grid-column:1/-1}
+}

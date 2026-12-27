@@ -120,7 +120,7 @@ export default function ReservePlanner({minimumOnly,d,view,book,scenario,preview
     if(minimum===null||minimum<0||minimum>1e11)return say("Enter $0 to $1 billion.");
     change({...policy,minimum},true);
  }}>
-   <p>Choose how much cash to keep after savings. This changes the warning threshold and how much the plan can set aside. No money moves.</p>
+   <p>Set the amount to keep after savings. This affects alerts and planned savings. No money moves.</p>
    <label>Minimum after savings ($)<input inputMode="decimal" name="minimum" required defaultValue={view.minimumSet?(policy.minimum/100).toFixed(2):""}/></label>
    {error&&<p role="alert">{error}</p>}
    <button type="submit" className="cp-primary">Preview minimum</button>

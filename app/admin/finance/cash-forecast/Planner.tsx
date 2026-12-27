@@ -667,7 +667,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
    <h3>How much more work do we need?</h3>
    <DecisionMethod d={d} report={reportFor} go={openSection}/>
  </section>}
- {tool==="opening"&&<OpeningReview release={raw.holdRelease} changeRelease={date=>{
+ {tool==="opening"&&<OpeningReview session={cacheKey+":"+ledger.today} release={raw.holdRelease} changeRelease={date=>{
    setRelease({date,revision});setOpening(null);returnMap();
  }} source={ledger} value={raw.bankPreview?raw.bankObservation:undefined} apply={entry=>{
    setOpening(entry?{entry,revision}:null);returnMap();
@@ -676,8 +676,8 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
    <BalanceSources d={d}/>
    <div className="cp-actions"><a href="#cash-checks" onClick={closeLayers}>Open bank reconciliation tools</a></div>
  </section>}
- {tool&&(guard||message&&!["reserves","timing","project-list"].includes(tool))&&<small role="status">{guard||message}</small>}
- {dirty&&!["reserves","timing","project-list"].includes(tool)&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
+ {tool&&!["opening","minimum"].includes(tool)&&(guard||message&&!["reserves","timing","project-list"].includes(tool))&&<small role="status">{guard||message}</small>}
+ {dirty&&!["opening","minimum","reserves","timing","project-list"].includes(tool)&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length||view.available===null} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")} onTest={launch}/>
  {tool==="project-list"&&<div id="project-list">
    <ProjectImpact row={displayYear(view,mapYear)} original={displayYear(projectBase?.view??view,mapYear)}
@@ -696,7 +696,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
    <button onClick={()=>openSection("Costs")}>Review budget and other costs</button></details>
  <details className="mp-editor" id={tool==="minimum"?"minimum":"reserves"}><summary>Reserve plan</summary>
    <ReservePlanner minimumOnly={tool==="minimum"} d={d} coverage={reportFor.expected.coverage} preview={needsReview||!!scenario||mode!=="Expected"} returnToForm={()=>navigate("reserves")} key={current+String(tool==="minimum")} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
-   <button onClick={()=>openSection("Plans")}>Plan settings</button></details>
+   {tool!=="minimum"&&<button onClick={()=>openSection("Plans")}>Plan settings</button>}</details>
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||selection.active||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
  <div id="map-history"><PeriodHistory onAccess={(month,yes)=>allow(prev=>{const n=new Set(prev);if(yes)n.add(month);else n.delete(month);return n})}/></div>
