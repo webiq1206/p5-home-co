@@ -107,6 +107,9 @@ try{
       const form=p.locator("#map-editor .cr-form");
       for(const [key,value] of Object.entries({current:"48000",available:"47000",tax:"0",operating:"1000"})){
         await form.locator("input[name="+key+"]").fill(value);
+        const advance=form.getByRole("button",{name:key==="operating"?"Review balances":"Continue",exact:true});
+        assert.ok(await advance.evaluate(el=>el.getBoundingClientRect().bottom<=window.innerHeight));
+        await advance.click();
       }
       await capture("bank-preview");
       await form.getByRole("button",{name:"Preview with bank figures"}).click();

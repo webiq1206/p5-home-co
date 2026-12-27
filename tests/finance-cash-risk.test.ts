@@ -79,7 +79,8 @@ test("bank snapshot excludes unavailable cash and matching checks once, without 
  const v=applyRecord(data,record);
  assert.equal(v.bank,73000);
  assert.equal(v.operating,65000);
- const {view}=read(v);
+ const {view,f}=read(v);
+ assert.equal(f.free,65000-f.plannedHolds-f.protectedToday-f.customerFunds.opening);
  assert.deepEqual(view.failures,[]);
  assert.equal(view.days[0].restricted,8000);
  assert.equal(view.days[4].restricted,0);

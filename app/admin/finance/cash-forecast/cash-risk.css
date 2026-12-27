@@ -55,3 +55,10 @@
  .admin-body .cp .mp .cr-opening{grid-template-columns:minmax(0,1fr)}
  .admin-body .cp .mp .cr-opening button{padding:10px 12px}
 }
+.admin-body .cp .mp-tools .cr-form{padding:4px;gap:12px}
+.admin-body .cp .mp-tools .cr-form input{margin:0;min-height:44px;padding:10px 12px}
+.admin-body .cp .mp-tools .cr-form label{gap:8px;margin:0}
+.admin-body .cp .cr-actions{display:flex;gap:10px;align-items:stretch}
+.admin-body .cp .cr-actions button{min-height:44px;padding:10px 14px}
+.admin-body .cp .cr-actions .cp-primary{flex:1}
+.admin-body .cp .cr-form .cr-result span{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px}

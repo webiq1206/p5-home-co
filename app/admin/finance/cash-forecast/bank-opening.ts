@@ -1,5 +1,5 @@
 import type {Snapshot} from "./model.ts";
-import {readMoney} from "./statement.ts";
+
 
 // Private, same-day observations. A comparison with a statement still cannot
 // identify every pending withdrawal or guarantee an available balance.
@@ -10,10 +10,6 @@ export function parseOpening(data:unknown,today:string):Opening|null{
  if(date!==today||![current,available,tax,operating].every(v=>Number.isSafeInteger(v)&&Math.abs(v)<=1e11)||
     tax<0||operating<0||tax+operating>Math.max(0,available))return null;
  return {date,current,available,tax,operating};
-}
-export function inputOpening(form:FormData,today:string){
- const [current,available,tax,operating]=["current","available","tax","operating"].map(k=>readMoney(String(form.get(k))));
- return parseOpening({date:today,current,available,tax,operating},today);
 }
 export function restrictedCash(d:Snapshot,date:string){
  const bank=d.bankRecord;

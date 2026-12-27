@@ -114,6 +114,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    </>}
    <h3>What the cash needs to cover</h3>
    <p>These amounts reduce what’s available to spend. Savings count once.</p>
+   {record&&!d.bankPreview&&<Metric label="Available before commitments" value={record.available}/>}
    <Metric label="Customer funds protected" value={f.customerFunds.opening}/>
    <Metric label="Savings and tax protection" value={f.protectedToday}/>
    <Metric label="Unpaid bills" value={d.ap}/><Metric label="Credit cards" value={d.cards}/>
