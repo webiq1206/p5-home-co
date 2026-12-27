@@ -105,6 +105,7 @@ export function MoneyMap({confirmed,view,d,f,book,scenario,mode,report,original,
   </section>}
   {originalView&&<Comparison original={originalView.map} view={view} before={originalView.f} after={f} focus={row.start}/>}
   <MapTable view={view} selected={row.start} year={year} filter={y=>{filter(y);setDate(view.months.find(m=>m.start.startsWith(y))!.start);setSelected(null)}} select={v=>{setDate(v);setSelected(null)}} show={(r,focus)=>{
+    if(year&&!r.start.startsWith(year))filter(r.start.slice(0,4));
     setDate(view.months.find(m=>m.start<=r.start&&m.end>=r.start)!.start);
     show(r,focus);
   }}/>

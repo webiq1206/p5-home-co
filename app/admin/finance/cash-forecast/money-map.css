@@ -63,6 +63,7 @@
 }
 
 /* Keep the bank, forecast and the reason for a shortfall together. */
+.cp .mp-home {container:mp-plan / inline-size}
 .cp .mp {--sheet:#20584e;--stripe:#f1f6f3;--wash:#e6f3ec;--gap:#fbe7df}
 .cp .mp-head {gap:4px 16px}
 .cp .mp .mp-low-link {padding:10px 14px;text-align:left;margin-bottom:8px;color:var(--sheet)}
@@ -78,14 +79,14 @@
 .cp .mp .mp-snapshot button:hover {box-shadow:inset 0 0 0 2px var(--sheet)}
 .cp .mp-warning,.cp .mp-draft {padding:12px var(--staff-inset,16px);margin-bottom:12px;border-radius:10px}
 .cp .mp-draft {background:#fff6df;border:1px solid #d6cbaa}
-.cp .mp-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(204px,100%),1fr));gap:8px;margin-bottom:12px}
+.cp .mp-choices {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .cp .mp .mp-choices button {display:block;padding:12px 16px;text-align:left;color:var(--sheet)}
 .cp .mp-choices small {display:block;color:var(--mp-muted)}
 .cp .mp-extra {margin:12px 0 0}
 .cp .mp .mp-more {margin-top:12px;padding:var(--staff-inset,16px)}
 .cp .mp-extra>summary {padding:8px 14px}
-.cp .mp-bar {display:flex;align-items:center;gap:10px;margin-top:16px}
-.cp .mp-bar .mp-switch {gap:0;flex-wrap:nowrap}
+.cp .mp-bar {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:16px}
+.cp .mp-bar .mp-switch {gap:0}
 .cp .mp-bar .mp-switch button:first-child {border-radius:10px 0 0 10px}
 .cp .mp-bar .mp-switch button+button {border-radius:0 10px 10px 0;border-left:0}
 .cp .mp .mp-bar .mp-year-label {display:flex;gap:10px;align-items:center;font-size:.94rem;margin:0 auto 0 0}
@@ -118,7 +119,7 @@
 .admin-body .cp .mp-table :is(.mp-col1,.mp-col2,.mp-col5,.mp-year) button {font-weight:750}
 .admin-body .cp .mp-table table button:is(:hover,:focus-visible) {background:#1b392515;box-shadow:inset 0 0 0 2px #6c9484}
 .cp .mp-table table small {display:block;font-size:.79rem;color:inherit;line-height:1.2}
-.cp .mp-table :is(.mp-small,.mp-low,.mp-divider),.cp .mp-table table small.mp-small {display:none}
+.cp .mp-table :is(.mp-caption,.mp-small,.mp-low,.mp-divider),.cp .mp-table table small.mp-small {display:none}
 /* A single editor stays open without unmounting drafts or the spreadsheet. */
 .cp :is(.mp-home,.mp-tools,.mp-expert,.mp-more)[hidden],
 .cp .mp-tools> :is(details,div[id]) {display:none}
@@ -131,14 +132,20 @@
 .cp .mp-tools[data-tool=map-history]>#map-history,
 .cp .mp-tools[data-tool=compare-source]>#compare-source {display:block}
 .cp .mp-tools>details>summary,.cp .mp-tools>div[id]>details>summary {display:none}
-.cp .mp-tool-head {display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.cp .mp-tool-head {display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:12px}
 .cp .mp-tool-head h2 {text-transform:none;margin:0;font:700 1.2rem/1.25 var(--font-sans,Manrope),sans-serif;letter-spacing:-.02em}
-.cp .mp-tool-head button {flex-shrink:0;padding:8px 12px}
+.cp .mp-tool-head button {padding:8px 12px}
 .cp .mp-tools>div[id]>details,.cp .mp-tools>details[open] {padding:var(--staff-inset,16px);margin:0}
 .cp .mp-expert {margin-top:16px;border-top:1px solid var(--mp-line)}
 .cp .mp-expert>summary {padding:12px var(--staff-inset,16px)}
 .cp .mp-tools #timing>.cp-detail>summary {padding:12px}
-@media(max-width:899px){
+@container mp-plan (max-width:57rem){
+ .cp .mp-choices {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container mp-plan (max-width:32rem){
+ .cp .mp-choices {grid-template-columns:1fr}
+}
+@container mp-plan (max-width:51.7rem){
  .cp .mp-snapshot {grid-template-columns:repeat(2,minmax(0,1fr))}
  .cp .mp .mp-snapshot button {padding:10px 16px}
  .cp .mp .mp-snapshot button.mp-callout {grid-column:span 2;border-left:0}
@@ -148,13 +155,13 @@
  .cp .mp-table :is(.mp-low,.mp-divider) {display:table-row}
  .cp .mp-table table tr.mp-divider th {background:#d6e5de;padding:5px 12px;font-size:.84rem;color:#28483f}
  .cp .mp-table tr th:first-child {width:18%}
- .cp .mp-table thead th {padding:11px 6px;font-size:clamp(.77rem,3.36vw,.94rem)}
- .admin-body .cp .mp-table table button {padding:6px;font-size:clamp(.75rem,3.43vw,1rem)}
+ .cp .mp-table thead th {padding:11px 6px;font-size:clamp(.8125rem,3.36vw,.94rem)}
+ .admin-body .cp .mp-table table button {padding:6px;font-size:clamp(.8125rem,3.5vw,1rem)}
  .admin-body .cp .mp-table table th button {padding-left:10px}
  .admin-body .cp .mp-table tr.mp-low button {display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;justify-content:space-between;padding:8px 12px;text-align:left}
  .admin-body .cp .mp-table tr.mp-half th button {padding-left:10px}
- .cp .mp-limit {grid-template-columns:1fr 1fr}
 }
+@media(max-width:899px){.cp .mp-limit {grid-template-columns:1fr 1fr}}
 @media(max-width:639px){
  .cp .mp-head h1 {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  .cp .mp-table table small.mp-small {display:block}
@@ -174,17 +181,25 @@
 @media(max-width:405px){.cp .mp-year-label span {display:none}}
 @media(max-width:389px){
  .cp .mp .mp-head .mp-switch button {font-size:.875rem;padding:6px 8px}
- .cp .mp .mp-bar button {font-size:.8rem;padding:6px;white-space:nowrap}
+ .cp .mp .mp-bar button {font-size:.8rem;padding:6px}
  .cp .mp .mp-snapshot button {padding:8px 12px}
  .cp .mp-snapshot :is(span,small) {font-size:.8rem}
  .admin-body .cp .mp-table table :is(th,td) button {padding-inline:4px}
  .cp .mp-table tr th:first-child {width:17%}
- .cp .mp-choices {grid-template-columns:1fr}
 }
 
 .cp .mp-tools>details.mp-editor {background:var(--mp-paper);border:1px solid var(--mp-line);border-radius:12px}
 .cp .mp-tools>details.mp-editor>button {margin-top:12px}
-.cp .mp-tools .mp-reserves .mp-options-row button {padding-inline:4px;white-space:nowrap}
+.cp .mp-tools .mp-reserves .mp-options-row button {padding-inline:4px;flex:1 0 auto}
+.cp .mp-tools .jp {border:0;padding:0;background:none}
+.cp .mp-tools .jp :is(label,input,select),.cp .mp-tools #timing .mp-fields label {margin-block:0}
+.cp .mp-tools .jp .jp-fields {gap:12px}
+.cp .mp-tools .jp>.jp-line:first-child h3 {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.cp .mp-tools .jp>.jp-line:first-child {justify-content:flex-end}
+.cp .mp-tools .jp>.jp-line:first-child a {color:#63472d}
+.cp .mp-tools .jp>.jp-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,116px),1fr));gap:12px}
+.cp .mp-tools .jp>.jp-grid dd {font-size:1rem}
+.cp .mp-tools .jp>.jp-grid dt {font-size:.875rem}
 @media(max-width:359px){
  .cp .mp-tools .mp-reserves .mp-options-row button {font-size:.85rem}
  .cp .mp-tools .mp-reserves .mp-fields label {grid-template-columns: minmax(0,1fr) minmax(0,1.55fr)}
@@ -198,4 +213,24 @@
  .cp .mp-tool-head {margin-bottom:6px}
  .cp .mp-tools>details.mp-editor {padding-block:10px}
  .cp .mp-tools .mp-reserves .mp-fields {gap:5px}
+}
+
+/* Large text needs more than a compressed table can offer. */
+@container mp-plan (max-width:17.9rem){
+ .cp .mp .mp-snapshot {grid-template-columns:minmax(0,1fr)}
+ .cp .mp .mp-snapshot button+button {border-left:0;border-top:1px solid var(--mp-line)}
+ .cp .mp .mp-snapshot button.mp-callout {grid-column:auto}
+ .cp .mp .mp-bar .mp-switch {flex:1 0 100%;gap:6px;order:1}
+ .cp .mp .mp-bar .mp-switch button {flex:1 0 auto;border:1px solid #b2ac9f;border-radius:8px}
+ .cp .mp-table :is(table,tbody,tr,td,th):not(.mp-col0,.mp-col2,.mp-col4) {display:block;width:100%}
+ .cp .mp-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .cp .mp-table table .mp-caption {display:inline}
+ .cp .mp-table th .mp-wide {display:inline}
+ .cp .mp-table th .mp-small {display:none}
+ .admin-body .cp .mp-table table tr :is(th,td) button {padding:8px 12px}
+ .admin-body .cp .mp-table table tr td button {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;text-align:left}
+ .cp .mp-table table tbody tr th:first-child {display:block;width:100%;background:var(--sheet);color:#fff}
+ .cp .mp-table table th button {text-align:left}
+ .cp .mp-table tr.mp-low td button {background:var(--stripe)}
+ .cp .mp-table tr.mp-low.mp-breach td button {background:var(--gap)}
 }

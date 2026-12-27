@@ -46,6 +46,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
        const n=amounts[k];
        return <td key={h} className={"mp-col"+k+(k===2&&warn?" mp-breach":"")+(n<0?" mp-negative":"")}>
          <button aria-label={text+" "+h+" "+money(n)+(k===2?" on "+stamp(row.low.date):"")} onClick={()=>show(row,h)}>
+           <span className="mp-caption">{h}</span>
            <span className="mp-wide">{(k===3&&n>0)||n<0?"("+money(Math.abs(n))+")":money(n)}</span>
            <span className="mp-small">{compact(n)}</span>
            {k===2&&<small>{warn?"Below min · ":""}{stamp(row.low.date)}</small>}

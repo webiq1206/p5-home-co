@@ -226,6 +226,12 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const [jobsFocus,pointJob]=useState<number|undefined>();
  const [sourceAtEdit,source]=useState<string|undefined>();
  const [tool,setTool]=useState("");
+ // Closing these panels lets their refresh handlers run on each visit.
+ useEffect(()=>{
+   if(tool!=="private-plans"&&tool!=="map-history")return;
+   const panel=document.getElementById(tool)?.querySelector("details");
+   return ()=>{if(panel)panel.open=false};
+ },[tool]);
  const [paymentSearch,setPaymentSearch]=useState("");
  const [direction,setDirection]=useState("All");
  const [expert,setExpert]=useState(false);
@@ -583,8 +589,8 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
    </div>}/></div>
  <div className="mp-tools" hidden={!tool} data-tool={tool}>
  <div className="mp-tool-head"><button onClick={returnMap}>‹ Money Map</button><h2 id="mp-tool-title" tabIndex={-1}>{titles[tool]}</h2></div>
- {tool&&(guard||message)&&<small role="status">{guard||message}</small>}
- {dirty&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
+ {tool&&(guard||message&&tool!=="reserves")&&<small role="status">{guard||message}</small>}
+ {dirty&&tool!=="reserves"&&<div className="mp-row mp-draft"><b>Unsaved draft</b><button onClick={returnMap}>Review changes</button></div>}
  <AdvisorPanel d={d} book={book} scenario={scenario} provisional={needsReview||!!reportFor.issues.length||view.available===null} decision={reportFor} mode={mode} onIncome={()=>openSection("Income")} onTest={launch}/>
  <details className="mp-editor" id="timing"><summary>Change a payment date or amount</summary>
    <p>Choose a forecast payment. Recorded payments stay locked.</p>
@@ -609,6 +615,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||construction||changes||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
  <div id="map-history"><PeriodHistory onAccess={(month,yes)=>allow(prev=>{const n=new Set(prev);if(yes)n.add(month);else n.delete(month);return n})}/></div>
+ {tool==="reserves"&&dirty&&<p>Unsaved draft. Review your changes on the Money Map.</p>}
  <button onClick={returnMap}>Back to Money Map</button></div>
  </fieldset>}
  <details hidden={!!tool&&tab==="Overview"} className="mp-expert" id="finance-tools" open={expert||tab!=="Overview"} onToggle={e=>{if(e.target===e.currentTarget&&tab==="Overview")setExpert(e.currentTarget.open)}}>

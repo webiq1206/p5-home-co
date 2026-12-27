@@ -157,6 +157,18 @@ try{
   await p.getByRole("button",{name:"Preview transfers"}).click();
   await p.locator(".mp-compare").waitFor();
   assert.ok(await tools.isHidden(),"Reserve preview should return to the map");
+  if(width===320){
+    await p.getByRole("button",{name:"Edit plan",exact:true}).click();
+    await p.locator("#mp-options").getByRole("button",{name:"Reserve plan",exact:true}).click();
+    await capture("reserve-draft");
+    const box=await reserves.getByRole("button",{name:"Preview transfers"}).boundingBox();
+    assert.ok(box.y>=0&&box.y+box.height<=height-64,"Draft status must not obscure the reserve action");
+    await p.locator(".mp-tool-head button").click();
+    await p.evaluate(()=>{document.documentElement.style.fontSize="200%"});
+    await capture("large-text");
+    assert.ok(await p.locator(".mp-bar button").evaluateAll(buttons=>buttons.every(b=>b.scrollWidth<=b.clientWidth+1)));
+    await p.evaluate(()=>{document.documentElement.style.fontSize=""});
+  }
   await p.getByRole("button",{name:"Ask CFO",exact:true}).click();
   await p.locator("#advisor[open]").waitFor();
   await capture("cfo");
