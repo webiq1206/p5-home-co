@@ -5,13 +5,14 @@ import {group,type Period,type MapView} from "./map-reserves.ts";
 import {stamp} from "./MapChart.tsx";
 import type {BankActivity} from "./map-bank.ts";
 import "./map-details.css";
+import {MapYear} from "./MapYear.tsx";
 
 export type Focus="Opening cash"|"Money in"|"Money out"|"Low outside reserves"|"Net change"|"Closing cash"|"Safe to use now"|"In the bank"|"Days and weeks";
 export function Metric({label,value}:{label:string;value:string|number}){
  return <div className="mp-metric"><span>{label}</span><b>{typeof value==="number"?money(value):value}</b></div>;
 }
 
-export function MapDetails({balanceSync,row,focus,view,d,f,items,activity,inspect,navigate}:{balanceSync:string;row:Period;focus:Focus;view:MapView;d:Snapshot;f:Forecast;items:(list:Move[])=>ReactNode;activity?:BankActivity|null;inspect:(job:number)=>void;navigate:(id:string)=>void}){
+export function MapDetails({balanceSync,row,focus,view,d,f,items,activity,inspect,navigate,scope}:{scope?:ReactNode;balanceSync:string;row:Period;focus:Focus;view:MapView;d:Snapshot;f:Forecast;items:(list:Move[])=>ReactNode;activity?:BankActivity|null;inspect:(job:number)=>void;navigate:(id:string)=>void}){
  const jobs=new Map(f.jobs.map(j=>[j.id,j.name]));
  const {low}=row;
  const limit=view.days.reduce((a,b)=>a.usable<=b.usable?a:b);
@@ -117,14 +118,16 @@ export function MapDetails({balanceSync,row,focus,view,d,f,items,activity,inspec
       </div>
    </details>)}
  </div>;
+ const annual=row.start.slice(0,7)!==row.end.slice(0,7);
  return <div className="md-sheet">
+   {annual?<MapYear row={row} f={f} scope={scope}/>:<>
    <h3>How the balance changes</h3>
    <Metric label="Opening bank balance" value={row.opening}/>
    <Metric label="+ Money in" value={row.incoming}/>
    <Metric label="− Money out" value={row.outgoing}/>
    <div className="md-total"><Metric label="Closing bank balance" value={row.closing}/></div>
    <Metric label="Net change (in − out)" value={row.net}/>
-   <p>The closing balance becomes the next period’s opening balance.</p>
+   <p>The closing balance becomes the next period’s opening balance.</p></>}
    {focus==="Days and weeks"&&history}
    <div className="md-columns">{breakdown(true)}{breakdown(false)}</div>
    {reserves}

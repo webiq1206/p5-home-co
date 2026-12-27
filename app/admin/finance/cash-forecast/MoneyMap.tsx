@@ -13,7 +13,7 @@ import {MapLightbox} from "./MapLightbox.tsx";
 export type Selection={start:string;end:string;focus:Focus;low?:boolean};
 
 type Props={
- selected:Selection|null;setSelected:(selection:Selection|null)=>void;
+ scope?:ReactNode;selected:Selection|null;setSelected:(selection:Selection|null)=>void;
  trigger:RefObject<HTMLElement|null>;more:boolean;toggle:(open:boolean)=>void;
  confirmed:Snapshot;view:ReturnType<typeof mapFor>;d:Snapshot;f:Forecast;book:Book;scenario?:Scenario;mode:Mode;report:DecisionReport;original:Book;
  dirty:boolean;busy:boolean;preview:boolean;message:string;revision:string;
@@ -26,7 +26,7 @@ function formatSync(value?:string){
  if(value.length===10)return stamp(value,true);
  return new Date(value).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})+" MT";
 }
-export function MoneyMap({selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
+export function MoneyMap({scope,selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
 
  const originalView=useMemo(()=>{
    if(!dirty&&!scenario&&!preview&&mode==="Expected")return null;
@@ -57,7 +57,7 @@ export function MoneyMap({selected,setSelected,trigger,more,toggle,confirmed,vie
  const visit=navigate;
  const checkRisk=()=>missing?visit("cash-checks"):!view.policy.minimum&&book.rules.minimum===undefined?visit("reserves"):show(span,"Low outside reserves");
  const close=()=>setSelected(null);
- const detailProps={balanceSync:formatSync(d.balanceSync),view:blocked?{...view,available:null}:view,f,d,activity,items,navigate:visit,inspect};
+ const detailProps={scope,balanceSync:formatSync(d.balanceSync),view:blocked?{...view,available:null}:view,f,d,activity,items,navigate:visit,inspect};
  return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map">
   <div className="mp-row mp-head">
     <h1>Money Map</h1>
@@ -94,7 +94,7 @@ export function MoneyMap({selected,setSelected,trigger,more,toggle,confirmed,vie
     </button>
   </div>
   {selected&&detail&&<MapLightbox id="map-detail" trigger={trigger}
-   title={selected.low?"Low outside reserves":selected.focus}
+   title={selected.low?"Low outside reserves":selected.focus==="Net change"&&detail.start.slice(0,7)!==detail.end.slice(0,7)?"Cash flow explained":selected.focus}
    date={["Safe to use now","In the bank"].includes(selected.focus)?undefined:
      detail.start===detail.end?stamp(detail.start,true):
      detail.start.slice(0,7)===detail.end.slice(0,7)?stamp(detail.start)+"–"+Number(detail.end.slice(-2))+", "+detail.end.slice(0,4):

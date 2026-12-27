@@ -201,6 +201,18 @@ try{
     }
     await close();
     assert.ok(await bank.evaluate(el=>el===document.activeElement));
+    await map.locator(".mp-explain").first().click();
+    assert.match(await detail.innerText(),/Cash flow explained/);
+    assert.match(await detail.innerText(),/24,890.00/);
+    await capture("year");
+    await back();
+    const origin=p.locator(".mp-month .mp-col5 button").nth(5);
+    await origin.click();
+    await detail.locator(".mp-low-link").click();
+    await detail.getByRole("button",{name:"Review transfers",exact:true}).click();
+    await editor.getByRole("button",{name:"Close",exact:true}).click();
+    await settle();
+    assert.ok(await origin.evaluate(el=>el===document.activeElement),"Closing all layers must restore the row");
     await year.selectOption("2033");
     await p.locator(".mp-chart").getByRole("button",{name:"Full plan"}).click();
     const slider=p.getByLabel("Explore chart by month");

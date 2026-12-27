@@ -25,12 +25,15 @@ export function MapLightbox({id,title,date,open=true,backLabel,onBack,onClose,tr
    if(main.current)main.current.scrollTop=0;
    return ()=>{
      el.close();
-     // A draft notice can shift the sheet. Restore the *row*, even after that shift.
-     if(!source?.isConnected||!source.getClientRects().length)return;
-     source.focus({preventScroll:true});
-     const offset=source.getBoundingClientRect().top-start;
-     if(parent)parent.scrollTop+=offset;
-     else window.scrollTo({top:window.scrollY+offset,behavior:"instant"});
+     // Closing stacked dialogs can leave the map inert until both cleanups finish.
+     queueMicrotask(()=>{
+       if(!source?.isConnected||!source.getClientRects().length)return;
+       source.focus({preventScroll:true});
+       // If a draft notice shifted the sheet, keep the same row under the pointer.
+       const offset=source.getBoundingClientRect().top-start;
+       if(parent)parent.scrollTop+=offset;
+       else window.scrollTo({top:window.scrollY+offset,behavior:"instant"});
+     });
    };
  },[open,trigger]);
  useLayoutEffect(()=>{

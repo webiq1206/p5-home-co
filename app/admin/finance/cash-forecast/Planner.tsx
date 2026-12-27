@@ -464,6 +464,25 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  const first=f.days.find(g=>g.date===f.breach);
  const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
  const view=useMemo(()=>mapFor(d,comparison??f,book,combined??scenario,reportFor),[d,comparison,f,book,combined,scenario,reportFor]);
+ function scopeNames(change:boolean){
+   const projects=new Map<number,Set<string>>();
+   for(const m of raw.moves){
+     if(!m.optionalScope||(m.progress?.phase==="change")!==change)continue;
+     const list=projects.get(m.job)??new Set<string>();
+     const phase=m.progress?.phase;
+     if(phase==="house"||phase==="garage")list.add(phase);
+     projects.set(m.job,list);
+   }
+   return raw.jobs.filter(j=>projects.has(j.id)).map(j=>{
+     const list=projects.get(j.id)!;
+     return j.name+(list.size?" ("+[...list].join(" & ")+")":"");
+   }).join(", ");
+ }
+ const scopeSwitches=(optionalBuild||optionalChange)&&<>
+   {optionalBuild&&<button type="button" aria-pressed={construction} onClick={()=>build(!construction)}>Proposed construction · {construction?"On":"Off"}<small>{scopeNames(false)}</small></button>}
+   {optionalChange&&<button type="button" aria-pressed={changes} onClick={()=>propose(!changes)}>Pending changes · {changes?"On":"Off"}<small>{scopeNames(true)}</small></button>}
+   <small>Turn on a preview to include its receipts and costs across the forecast. Posted bills and invoices stay in both views.</small>
+ </>;
  const titles:Record<string,string>={"cfo-method":"CFO calculations","cash-checks":"Verify balances",advisor:"Ask CFO",timing:"Deposits & payments",jobs:"Jobs & margins",expenses:"Expenses & pay",reserves:"Reserve plan","private-plans":"Private drafts","map-history":"Month history","compare-source":"Compare spreadsheet"};
  const returnMap=()=>{
     closeLayers();setMenu(false);go("Overview");setExpert(false);
@@ -553,6 +572,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<fieldset disabled={busy}>
  <div className="mp-home"><MoneyMap selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
+   scope={scopeSwitches&&<div className="my-scope"><h3>Proposed work</h3>{scopeSwitches}</div>}
    confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
    alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={construction||changes||privateDraft} revision={saved.version}
    message={guard||message} items={items} navigate={navigate} inspect={id=>{pointJob(id);navigate("edit-job")}}
@@ -659,11 +679,7 @@ export default function Planner({data:raw,initial,detail=null,reviews=null,histo
  </div>
 
  <BatchPlan key={current+":"+saved.version} d={d} book={book} scenario={scenario} mode={mode} busy={busy||checking} version={saved.version} onApply={(b,id,message)=>{apply(b);choose(id);say(message)}} previewOnly={construction||changes}/>
- {(optionalBuild||optionalChange)&&<div className="cp-actions">
-   {optionalBuild&&<button type="button" aria-pressed={construction} onClick={()=>build(!construction)}>Proposed construction · {construction?"On":"Off"}</button>}
-   {optionalChange&&<button type="button" aria-pressed={changes} onClick={()=>propose(!changes)}>Pending changes · {changes?"On":"Off"}</button>}
-   <small>Preview only. Includes both draws and trade costs when on. Posted bills and invoices stay in both views.</small>
- </div>}
+ {scopeSwitches&&<div className="cp-actions my-options">{scopeSwitches}</div>}
  {scenario&&<div id="cf-impact" tabIndex={-1} className="cp-alert cf-target">
  <b>{scenario.name}</b><small>{dirty?"Unsaved what-if":"Saved what-if"} · QuickBooks unchanged</small>
  <div className="cp-actions">

@@ -32,7 +32,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
    const amounts=[row.opening,row.incoming,row.low.outside,row.outgoing,row.net,row.closing];
    const warn=!!row.low.short;
    function click(){
-     if(!month){show(row,"Days and weeks");return}
+     if(!month){show(row,annual?"Net change":"Days and weeks");return}
      select(date);expand(e=>e.includes(date)?e.filter(x=>x!==date):[...e,date]);
    }
    return <Fragment key={date+level}>
@@ -77,7 +77,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
    </div>
    {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?group(view.days,"half"):view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={r=>show(r,"Closing cash")}/>}
    <div className="mp-hint"><span className="mp-small">Rounded USD · Tap any amount for details.</span><span className="mp-wide">Select a month for both halves or an amount for details.</span></div>
-   {years.map(y=><table key={y.start} className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
+   {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
     <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
     <tbody>
      {!y.incoming&&y.start.slice(0,7)!==y.end.slice(0,7)&&<tr className="mp-divider"><th colSpan={4} scope="rowgroup">No scheduled receipts in {y.start.slice(0,4)}</th></tr>}
@@ -87,7 +87,12 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
      </Fragment>)}
      {y.start.slice(0,7)!==y.end.slice(0,7)&&cells(y,"year")}
     </tbody>
-   </table>)}
+   </table>
+   {y.start.slice(0,7)!==y.end.slice(0,7)&&<button className="mp-explain" onClick={()=>show(y,"Net change")}>
+     <span>{y.net?"Why cash "+(y.net<0?"falls ":"rises ")+compact(Math.abs(y.net)):"Why cash stays level"} in {y.start.slice(0,4)}</span>
+     <span aria-hidden="true">›</span>
+   </button>}
+   </Fragment>)}
    {!rows.some(r=>r.incoming)&&<p>No receipts scheduled for this window. Future sales are unknown.</p>}
  </section>;
 }
