@@ -1,0 +1,21 @@
+.admin-body .cp .mp-table .mp-explain {
+  width:100%;display:flex;align-items:center;justify-content:space-between;
+  margin:8px 0 18px;gap:12px;padding:12px 14px;
+  border:1px solid #cddad3;border-radius:10px;background-color:#f7fbf9;
+  color:#194d42;text-align:left;font-size:.94rem;font-weight:700;
+}
+.cp .mp-table .mp-explain span:last-child {font-size:1.25rem}
+.cp .mp-lightbox .my-year {margin-bottom:22px}
+.cp .mp-lightbox .my-year .mp-metric {border-bottom:1px solid #d5dfd9}
+.cp .mp-lightbox .my-year .md-total .mp-metric {border:none}
+.cp .mp-lightbox .my-scope {padding:14px;border:1px solid #d5dfd9;border-radius:12px;background:#f3f7f4}
+.cp .mp-lightbox .my-scope h3 {margin:0 0 8px}
+.cp .mp-lightbox .my-scope button {width:100%;margin:4px 0;border:1px solid #9bb2a5}
+.cp .mp-lightbox .my-scope small {display:block;margin-top:8px}
+.cp .my-scope button small,.cp .my-options button small {display:block;color:inherit;line-height:1.35;margin:3px 0 0;white-space:normal;overflow-wrap:anywhere}
+
+.admin-body .cp .mp-lightbox .my-scope button,.admin-body .cp .my-options button {
+  display:block;padding:12px 14px;text-align:left;line-height:1.35;white-space:normal;max-width:100%;
+}
+.admin-body .cp .mp-lightbox .my-scope button[aria-pressed=true] {background:#21574c;color:white}
+.admin-body .cp .my-scope button small,.admin-body .cp .my-options button small {font-size:.875rem;font-weight:500}

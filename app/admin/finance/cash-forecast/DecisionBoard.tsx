@@ -149,13 +149,20 @@ export function DecisionBoard({minimum=0,basePaySplits,combined=false,d,f,report
     <button onClick={()=>go("Income")}>Check each project</button>
    </details>
    <details id="cfo-method"><summary>How much more work do we need?</summary><div data-guide-return=""/>
+    <DecisionMethod d={d} report={r} combined={combined} go={go}/>
+   </details>
+  </div>
+ </section>;
+}
+
+export function DecisionMethod({d,report:r,combined,go}:Pick<Props,"d"|"report"|"combined"|"go">){
+ const view=r.expected,held=view.yearEnd;
+ return <>
     <p>We use planned dates through {stamp(view.end.date)}. {r.risk.ownRoom<0?"The largest shortfall against savings is "+money(-r.risk.ownRoom)+" on "+stamp(r.risk.date)+".":"The plan meets the savings goal."}</p>
     {r.sales!==null&&r.sales>0&&<p>At {r.gross}% contribution and a {Number(((d.taxBasis?.rate??0)*100).toFixed(2))}% tax hold, that takes about {money(r.sales)} of extra paid work. This assumes bills are covered as work progresses. Near-term gaps may require funding before new work can pay.</p>}
     <p>Extra spending cannot exceed the smaller of today’s available cash and the cushion on the planned dates. We also check bank lows in the full plan. Any unresolved check pauses that recommendation.</p>
     <p>The tax estimate starts at {money(d.tax)}. {d.taxBasis?"Each month we protect "+Number((d.taxBasis.rate*100).toFixed(2))+"% of positive cumulative operating income if it increases this year’s estimate. We hold prior years separately pending review.":"No verified rate for future income. Check tax settings."} At {stamp(r.through)}, we hold {money(held.tax)}. This is a planning estimate. Linked tax payments reduce the opening hold on their scheduled dates.</p>
     {r.issues.length>0&&<ul>{r.issues.map(msg=><li key={msg}>{msg}</li>)}</ul>}
     <div className="cp-actions"><a href={combined?"/admin/finance/data-quality":"#cf-review"}>See open checks</a><button onClick={()=>go("Plans")}>Review assumptions</button></div>
-   </details>
-  </div>
- </section>;
+ </>;
 }

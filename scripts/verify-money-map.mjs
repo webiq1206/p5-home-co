@@ -11,6 +11,7 @@ const code=await build({
  import Planner from "./${root}/Planner.tsx";
  import {defaults} from "./${root}/model.ts";
  import AdminChrome from "./app/admin/AdminChrome.tsx";
+ import AdminEnhance from "./app/admin/AdminEnhance.tsx";
  import FinanceNav from "./app/admin/finance/FinanceNav.tsx";
  const d={today:"2031-01-01",sync:"2031-01-01T10:00:00Z",balanceSync:"2031-01-01",bank:5000000,operating:5000000,
   reserve:100000,tax:0,burn:0,jobs:[],moves:[
@@ -25,7 +26,16 @@ const code=await build({
    d.moves[1].date="2031-12-31";
  }
  const book=defaults();book.rules.minimum=500000;book.rules.burn=0;
- createRoot(document.getElementById("root")).render(<div className="admin-body staff-app"><AdminChrome user={{fullName:"Example owner",role:"administrator",id:1}} active="finance" subtitle="Finance"/><FinanceNav/><Planner data={d} initial={{book,version:"1",viewer:1,history:[]}} alerts={{count:0}} activity={{items:[],partial:false}}/></div>);
+ createRoot(document.getElementById("root")).render(<div className="admin-body staff-app">
+   <AdminChrome user={{fullName:"Example owner",role:"administrator",id:1}} active="finance" subtitle="Finance"/>
+   <FinanceNav/>
+   <Planner data={d} initial={{book,version:"1",viewer:1,history:[]}} alerts={{count:0}} activity={{items:[],partial:false}}/>
+   <main hidden><table id="ordinary-table">
+     <thead><tr><th>Item</th><th>Cost</th></tr></thead>
+     <tbody><tr><td>Sample</td><td>$1</td></tr></tbody>
+   </table></main>
+   <AdminEnhance/>
+ </div>);
  `,resolveDir:process.cwd(),loader:"tsx"},
  plugins:[{name:"offline",setup(b){
     b.onResolve({filter:/\/StaffFind/},a=>({path:a.path,namespace:"find"}));
@@ -52,8 +62,12 @@ try{
   await p.addScriptTag({content:code.outputFiles.find(f=>f.path.endsWith(".js")).text});
   const map=p.locator("#map-top");
   await map.waitFor();
+  // Wait for the real admin table observer. The Money Map supplies its own
+  // responsive layout. Other admin tables should still get their card labels.
+  await p.locator('#ordinary-table[data-cards] td[data-label="Cost"]').waitFor({state:"attached"});
+  const settle=()=>p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const capture=async key=>{
-    await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    await settle();
     if(process.env.P5_MAP_SCREENSHOTS)await p.screenshot({path:process.env.P5_MAP_SCREENSHOTS+"/"+width+"-"+key+".png"});
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,"Overflow at "+width+" "+key);
   };
@@ -61,12 +75,35 @@ try{
   const firstMonth=p.locator(".mp-month").first();
   const year=p.getByLabel("Year",{exact:true});
   const halves=p.getByRole("button",{name:"1st & 15th",exact:true});
+  const chart=map.locator(".mp-chart");
   const tools=p.locator(".mp-tools");
-  const detail=p.locator("#map-detail");
+  const detail=p.locator("dialog#map-detail[open]");
   const back=()=>detail.getByRole("button",{name:"Back to map",exact:true}).click();
+  const close=()=>detail.getByRole("button",{name:"Close",exact:true}).click();
+  const toolBack=p.locator(".mp-tool-head button").first();
+  assert.equal(await p.locator(".mp-table table[data-cards], .mp-table [data-label]").count(),0);
+  if(width<900){
+    const headers=await p.locator(".mp-table table").first().locator("thead th:visible").allInnerTexts();
+    assert.deepEqual(headers.map(h=>h.trim().replace(/\s+/g," ").toLowerCase()),["2031","money in","money out","closing"]);
+    const columns=await firstMonth.locator("button:visible").evaluateAll(buttons=>buttons.map(b=>{
+      const {left,right,top,height}=b.getBoundingClientRect(),style=getComputedStyle(b);
+      return {left,right,center:top+height/2,inset:Math.min(parseFloat(style.paddingLeft),parseFloat(style.paddingRight))};
+    }));
+    assert.equal(columns.length,4,"Month and three amounts must remain in one row");
+    assert.ok(columns.every(({center,inset,left},i)=>Math.abs(center-columns[0].center)<2&&inset>0&&(!i||left>=columns[i-1].right-1)),
+      "Columns must have inner padding and stay side by side at "+width);
+  }
   assert.ok(await tools.isHidden(),"No editing panels on first load");
-  const rect=await firstMonth.boundingBox();
-  assert.ok(rect&&rect.y>=0&&rect.y<height,"First month must be in view at "+width+" × "+height+" (starts at "+rect?.y+")");
+  const graph=await chart.boundingBox();
+  const table=await map.locator(".mp-table table").first().boundingBox();
+  assert.ok(graph&&graph.y>=0&&graph.y<height,"Chart should open by default at "+width+" × "+height);
+  assert.ok(table&&table.y>=graph.y+graph.height-1&&table.y-graph.y-graph.height<100,"Cash table should follow the chart");
+  assert.ok(await chart.locator("svg").first().isVisible(),"Cash flow graph should be visible");
+  assert.equal(await chart.locator("svg polyline").count(),2,"Both cash flow lines should render");
+  assert.match(await chart.innerText(),/Money in/i);
+  assert.match(await chart.innerText(),/Money out/i);
+  await firstMonth.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await capture(december?"december-table":"table");
   assert.equal(await year.inputValue(),"");
   if(december){
     // A partial December is followed by 36 full months. The New Year
@@ -94,6 +131,30 @@ try{
   assert.equal(await p.locator(".mp-half").count(),0);
   await halves.click();
   assert.equal(await p.locator(".mp-half").count(),72);
+  if(width===430||width===1280){
+    // Exercise a row far below the fold, not just the first month. Back,
+    // Close and Escape must all return to the same expanded half and offset.
+    const amount=p.locator(".mp-half .mp-col3 button").nth(44);
+    await amount.evaluate(b=>b.scrollIntoView({block:"center",behavior:"instant"}));
+    await settle();
+    const position=()=>amount.evaluate(b=>({y:scrollY,top:b.getBoundingClientRect().top,url:location.href}));
+    const before=await position();
+    assert.ok(before.y>height,"Exercise the scrolled map");
+    for(const dismiss of [back,close,()=>p.keyboard.press("Escape")]){
+      await amount.click();
+      await detail.waitFor();
+      assert.ok(await detail.evaluate(el=>el.matches(":modal")&&el.contains(document.activeElement)),"Focus belongs inside the lightbox");
+      assert.equal(p.url(),before.url);
+      await dismiss();
+      await detail.waitFor({state:"hidden"});
+      await settle();
+      assert.ok(await amount.evaluate(b=>b===document.activeElement),"Return focus to the exact amount");
+      const after=await position();
+      assert.ok(Math.abs(after.y-before.y)<=1&&Math.abs(after.top-before.top)<=1,"Return to the exact scroll position");
+      assert.equal(await p.locator(".mp-half").count(),72);
+      assert.equal(await year.inputValue(),"");
+    }
+  }
   await year.selectOption("2031");
   assert.equal(await p.locator(".mp-month").count(),12);
   assert.equal(await p.locator(".mp-year").count(),1);
@@ -104,31 +165,67 @@ try{
     assert.match(await detail.innerText(),/Closing cash/);
     assert.match(await detail.innerText(),/74,890/);
     await capture("closing");
-    const low=detail.getByRole("button",{name:/low outside reserves/i}).first();
-    if(await low.isVisible())await low.click();
-    else {
-      await back();
-      await p.locator(".mp-month + .mp-low button:visible").first().click();
-    }
+    await detail.getByRole("button",{name:/low outside reserves/i}).first().click();
   }else await firstMonth.locator(".mp-col2 button").click();
   await detail.waitFor();
   assert.match(await detail.innerText(),/Low outside reserves/);
   assert.match(await detail.innerText(),/Fixtures/);
   assert.match(await detail.innerText(),/1,890\.00/);
   await capture("low");
+  if(width<900){
+    await detail.getByRole("button",{name:"Back to Closing cash",exact:true}).click();
+    assert.match(await detail.innerText(),/74,890/);
+  }
   await back();
-  await p.getByRole("button",{name:"Chart",exact:true}).click();
-  await p.locator(".mp-chart").waitFor();
+  await p.getByRole("button",{name:"Hide chart",exact:true}).click();
+  await chart.waitFor({state:"hidden"});
+  await p.getByRole("button",{name:"Show chart",exact:true}).click();
+  await chart.waitFor();
+  await chart.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture("chart");
   if(width===430){
+    const bank=map.locator(".mp-stat").first();
+    await bank.click();
+    const editor=p.locator("dialog#map-editor[open]");
+    for(const name of ["Verify balances","CFO calculations","Reserve plan"]){
+      const open=detail.getByRole("button",{name,exact:true});
+      await open.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+      const offset=await open.evaluate(el=>el.getBoundingClientRect().top);
+      await open.click();
+      await editor.waitFor();
+      assert.equal(await editor.locator(".mp-tool-head h2").innerText(),name);
+      await editor.getByRole("button",{name:"Back to In the bank",exact:true}).click();
+      await editor.waitFor({state:"hidden"});
+      await settle();
+      assert.ok(await open.evaluate((el,top)=>el===document.activeElement&&Math.abs(el.getBoundingClientRect().top-top)<=1,offset));
+    }
+    await close();
+    assert.ok(await bank.evaluate(el=>el===document.activeElement));
+    await map.locator(".mp-explain").first().click();
+    assert.match(await detail.innerText(),/Cash flow explained/);
+    assert.match(await detail.innerText(),/24,890.00/);
+    await capture("year");
+    await back();
+    const origin=p.locator(".mp-month .mp-col5 button").nth(5);
+    await origin.click();
+    await detail.locator(".mp-low-link").click();
+    await detail.getByRole("button",{name:"Review transfers",exact:true}).click();
+    await editor.getByRole("button",{name:"Close",exact:true}).click();
+    await settle();
+    assert.ok(await origin.evaluate(el=>el===document.activeElement),"Closing all layers must restore the row");
     await year.selectOption("2033");
     await p.locator(".mp-chart").getByRole("button",{name:"Full plan"}).click();
-    await p.getByLabel("Explore chart by month").press("Home");
+    const slider=p.getByLabel("Explore chart by month");
+    await slider.press("Home");
+    const point=await slider.getAttribute("aria-valuetext");
+    assert.match(point,/2031/);
     await p.locator(".mp-chart .mp-link").click();
     await detail.waitFor();
-    assert.equal(await year.inputValue(),"2031");
+    assert.equal(await p.locator(".mp-year-label select").inputValue(),"2033");
     await p.keyboard.press("Escape");
     await p.locator(".mp-chart .mp-link:focus").waitFor();
+    assert.equal(await year.inputValue(),"2033");
+    assert.equal(await slider.getAttribute("aria-valuetext"),point);
   }
   await p.getByRole("button",{name:"Try a change",exact:true}).click();
   await p.getByLabel("Amount ($)",{exact:true}).fill("130");
@@ -147,16 +244,18 @@ try{
     assert.match(await p.locator("#timing").innerText(),/Fixtures/);
     assert.doesNotMatch(await p.locator("#timing").innerText(),/Rough inspection/);
     await capture("timing");
-    await p.locator(".mp-tool-head button").click();
-    await p.getByRole("button",{name:"Edit plan",exact:true}).click();
+    await toolBack.click();
+    await p.locator("#mp-options").waitFor();
   }
   await p.locator("#mp-options").getByRole("button",{name:"Reserve plan",exact:true}).click();
   await p.locator("#reserves[open]").waitFor();
   await capture("reserves");
   const reserves=p.locator("#reserves");
+  assert.ok(await reserves.evaluate(el=>!!el.closest("dialog:modal")),"Reserve editor opens in a lightbox");
+  assert.equal(await p.locator("#timing:visible,#jobs:visible,#expenses:visible,#advisor:visible").count(),0);
   await reserves.getByRole("button",{name:"Schedule",exact:true}).click();
   await reserves.locator(".mp-limit").nth(1).click();
-  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  await settle();
   assert.equal(await reserves.locator("select").filter({has:p.locator("option", {hasText:"2031-01-15"})}).first().inputValue(),"2031-01-15");
   if(width===320){
     const submit=await reserves.getByRole("button",{name:"Preview transfers"}).boundingBox();
@@ -168,12 +267,14 @@ try{
   await p.locator(".mp-compare").waitFor();
   assert.ok(await tools.isHidden(),"Reserve preview should return to the map");
   if(width===320){
-    await p.getByRole("button",{name:"Edit plan",exact:true}).click();
+    if(await p.locator("#mp-options").isHidden())await p.getByRole("button",{name:"Edit plan",exact:true}).click();
     await p.locator("#mp-options").getByRole("button",{name:"Reserve plan",exact:true}).click();
     await capture("reserve-draft");
     const box=await reserves.getByRole("button",{name:"Preview transfers"}).boundingBox();
     assert.ok(box.y>=0&&box.y+box.height<=height-64,"Draft status must not obscure the reserve action");
-    await p.locator(".mp-tool-head button").click();
+    await toolBack.click();
+    await p.locator("#mp-options").waitFor();
+    await map.getByRole("button",{name:"Done",exact:true}).click();
     await p.evaluate(()=>{document.documentElement.style.fontSize="200%"});
     await capture("large-text");
     assert.ok(await p.locator(".mp-bar button").evaluateAll(buttons=>buttons.every(b=>b.scrollWidth<=b.clientWidth+1)));

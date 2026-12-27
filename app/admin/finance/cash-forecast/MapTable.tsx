@@ -8,7 +8,8 @@ const headers=["Opening cash","Money in","Low outside reserves","Money out","Net
 const short=["Open","Money in","Low","Money out","Net","Closing"];
 const dollars=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
 function compact(value:number){
- if(Math.abs(value)>=99999950)return (value<0?"−":"")+"$"+(Math.abs(value)/1e8).toFixed(2)+"M";
+ if(Math.abs(value)>=99_999_500_000)return (value<0?"−":"")+"$"+(Math.abs(value)/1e11).toFixed(2)+"B";
+ if(Math.abs(value)>=99_999_950)return (value<0?"−":"")+"$"+(Math.abs(value)/1e8).toFixed(2)+"M";
  return dollars.format(value/100);
 }
 type Props={
@@ -17,7 +18,7 @@ type Props={
 };
 export function MapTable({view,select,show,selected,year,filter}:Props){
  const [expanded,expand]=useState<string[]>([]);
- const [both,halves]=useState(false),[chart,plot]=useState(false);
+ const [both,halves]=useState(false),[chart,plot]=useState(true);
  const years=view.years.filter(r=>r.start.startsWith(year));
  const rows=view.months.filter(r=>r.start.startsWith(year));
  const points=both?group(rows.flatMap(r=>r.points),"half"):rows;
@@ -31,7 +32,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
    const amounts=[row.opening,row.incoming,row.low.outside,row.outgoing,row.net,row.closing];
    const warn=!!row.low.short;
    function click(){
-     if(!month){show(row,"Days and weeks");return}
+     if(!month){show(row,annual?"Net change":"Days and weeks");return}
      select(date);expand(e=>e.includes(date)?e.filter(x=>x!==date):[...e,date]);
    }
    return <Fragment key={date+level}>
@@ -44,19 +45,20 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
      </button></th>
      {headers.map((h,k)=>{
        const n=amounts[k];
+       const amount=Math.abs(n)>=1e9?compact(Math.abs(n)):money(Math.abs(n));
        return <td key={h} className={"mp-col"+k+(k===2&&warn?" mp-breach":"")+(n<0?" mp-negative":"")}>
          <button aria-label={text+" "+h+" "+money(n)+(k===2?" on "+stamp(row.low.date):"")} onClick={()=>show(row,h)}>
            <span className="mp-caption">{h}</span>
-           <span className="mp-wide">{(k===3&&n>0)||n<0?"("+money(Math.abs(n))+")":money(n)}</span>
+           <span className="mp-wide">{(k===3&&n>0)||n<0?"("+amount+")":amount}</span>
            <span className="mp-small">{compact(n)}</span>
-           {k===2&&<small>{warn?"Below min · ":""}{stamp(row.low.date)}</small>}
+           {k===2&&<small>{warn?"Below min · ":""}<span>{stamp(row.low.date)}</span></small>}
          </button>
        </td>;
      })}
     </tr>
     {!annual&&(open||warn)&&<tr className={"mp-low"+(warn?" mp-breach":"")}><td colSpan={4}>
       <button onClick={()=>show(row,"Low outside reserves")}>
-        <span>Low outside reserves · {stamp(row.low.date)}</span><b>{money(row.low.outside)} ›</b>
+        <span>Low outside reserves <span>· {stamp(row.low.date)}</span></span><b>{money(row.low.outside)} ›</b>
       </button>
     </td></tr>}
    </Fragment>;
@@ -71,11 +73,11 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
       <button aria-pressed={!both} onClick={()=>{expand([]);halves(false)}}>Monthly</button>
       <button aria-pressed={both} onClick={()=>{expand([]);halves(true)}}>1st &amp; 15th</button>
     </div>
-    <button aria-pressed={chart} onClick={()=>plot(!chart)}>Chart</button>
+    <button aria-expanded={chart} onClick={()=>plot(!chart)}>{chart?"Hide chart":"Show chart"}</button>
    </div>
    {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?group(view.days,"half"):view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={r=>show(r,"Closing cash")}/>}
    <div className="mp-hint"><span className="mp-small">Rounded USD · Tap any amount for details.</span><span className="mp-wide">Select a month for both halves or an amount for details.</span></div>
-   {years.map(y=><table key={y.start} aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
+   {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
     <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
     <tbody>
      {!y.incoming&&y.start.slice(0,7)!==y.end.slice(0,7)&&<tr className="mp-divider"><th colSpan={4} scope="rowgroup">No scheduled receipts in {y.start.slice(0,4)}</th></tr>}
@@ -85,7 +87,12 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
      </Fragment>)}
      {y.start.slice(0,7)!==y.end.slice(0,7)&&cells(y,"year")}
     </tbody>
-   </table>)}
+   </table>
+   {y.start.slice(0,7)!==y.end.slice(0,7)&&<button className="mp-explain" onClick={()=>show(y,"Net change")}>
+     <span>{y.net?"Why cash "+(y.net<0?"falls ":"rises ")+compact(Math.abs(y.net)):"Why cash stays level"} in {y.start.slice(0,4)}</span>
+     <span aria-hidden="true">›</span>
+   </button>}
+   </Fragment>)}
    {!rows.some(r=>r.incoming)&&<p>No receipts scheduled for this window. Future sales are unknown.</p>}
  </section>;
 }
