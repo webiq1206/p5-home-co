@@ -7,18 +7,17 @@ import type {ScopeComparison,ScopeControl} from "./forecast-coverage.ts";
 import type {Period} from "./map-reserves.ts";
 import "./map-coverage.css";
 
-const usd=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
-const rounded=(cents:number)=>usd.format(cents/100);
 const when=(p:Period)=>stamp(p.end,true);
 type Props={comparison:ScopeComparison;controls:ScopeControl;row:Period;checks:string[]};
 
 export function CoverageBar({comparison:c,controls,row,checks,review}:Props&{review:()=>void}){
  const pair=c?.byYear.get(row.start.slice(0,4));
  const invalid=!!c?.issues.length;
- const message=checks.length?"Review forecast":"What’s included";
+ const message=checks.length?"Review":"Details";
  const current=pair&&!c?.baseActive&&!c?.fullActive;
  return <div className="mv-coverage">
-  <button className={"mv-check"+(checks.length?" warn":"")} onClick={review}>
+  <button className={"mv-check"+(checks.length?" warn":"")} onClick={review}
+    aria-label={(pair?"Cash on "+when(row):"Forecast checks")+". "+(checks.length?"Review forecast":"Details of what’s included")}>
     <span>{pair?"Cash on "+when(row):"Forecast checks"}</span><b>{message} ›</b>
   </button>
   {invalid?<p role="alert">Comparison paused. Check the forecast dates and balances.</p>:pair&&c&&<>
@@ -29,7 +28,7 @@ export function CoverageBar({comparison:c,controls,row,checks,review}:Props&{rev
       const pressed=included?c.fullActive:c.baseActive;
       return <button key={label} aria-pressed={pressed} onClick={()=>controls.choose(included)}
        aria-label={label+", cash on "+when(row)+" "+money(value)}>
-        <span>{label}</span><b className={value<0?"loss":""}>{rounded(value)}</b>
+        <span>{label}</span><b className={value<0?"loss":""}>{money(value)}</b>
       </button>;
     })}
    </div>
