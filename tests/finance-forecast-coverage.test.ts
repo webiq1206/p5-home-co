@@ -68,6 +68,20 @@ test("conflicting imports and missing project schedules are called out before sp
  const {d,f,map}=inspect({...base,progressFailed:true,moves:[item,{...item,amount:item.amount+1}]},true,true);
  const notes=checkMessages(d,f,map);
  assert.ok(notes.some(s=>s.includes("Conflicting source entries")));
- assert.ok(notes.some(s=>s.includes("did not load")));
+ assert.ok(notes.some(s=>s.includes("schedule unavailable")));
+ const verified={...d,progressDate:today,warnings:["Invoice amount changed."]};
+ const checks=checkMessages(verified,f,map);
+ assert.ok(checks.includes("Invoice amount changed."));
+ assert.ok(!checks.some(s=>s.includes("schedule unavailable")));
  assert.equal(map.available,null);
+});
+
+test("matching changes to unrelated receipts and costs cannot hide in a zero net difference",()=>{
+ const raw=fixture(),{map,f,c}=inspect(raw);
+ assert.deepEqual(c?.reviews,[]);
+ const year=map.years.find(y=>y.start==="2032-01-01")!;
+ year.incoming+=1;
+ year.outgoing+=1;
+ const check=compareScope(raw,{map,f},defaults(),"Expected",undefined,{construction:false,changes:false});
+ assert.ok(check?.reviews.some(s=>s.includes("outside the listed proposals")&&s.includes("0.01")));
 });

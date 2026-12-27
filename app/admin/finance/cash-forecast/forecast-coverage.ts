@@ -19,8 +19,8 @@ export function checkMessages(d:Snapshot,f:Forecast,view:MapView){
  const names=new Map(f.jobs.map(j=>[j.id,j.name]));
  return [...new Set([...view.failures,...f.errors,
    ...view.problems.filter(v=>v.startsWith("Possible duplicate")),
-   ...(d.progressFailed?["The project schedule did not load. Check deposits and job costs before using this forecast."]:[]),
    ...d.integrityChecks??[],...d.warnings,
+   ...(d.progressFailed&&!d.progressDate?["Project schedule unavailable. Verify deposits and job costs."]:[]),
    ...(f.incompleteReceipts?["Some receipts are missing dates or need review. These totals may be incomplete."]:[]),
    ...(f.conditionalReceipts?["Some deposits still depend on approval or funding."]:[]),
    ...f.issues.map(i=>[names.get(i.job),i.title,i.detail].filter(Boolean).join(" · ")),
@@ -92,6 +92,15 @@ export function compareScope(raw:Snapshot,current:Version,book:Book,mode:Mode,sc
    }
    return [...totals.values()];
  };
+ // Job-level rounding or a matching rule can change other scheduled rows.
+ // A difference in receipts and an equal difference in costs must not cancel.
+ for(const [year,{base:a,full:b}] of byYear){
+   const parts=phaseTotals(b);
+   const otherIn=b.incoming-a.incoming-parts.reduce((s,p)=>s+p.incoming,0);
+   const otherOut=b.outgoing-a.outgoing-parts.reduce((s,p)=>s+p.outgoing,0);
+   if(otherIn||otherOut)missing.add(year+" · Check changes outside the listed proposals. Receipts change by "+
+     money(otherIn)+" and payments by "+money(otherOut)+".");
+ }
  const defaultYear=current.map.years.find(y=>y.start.endsWith("-01-01")&&y.end.endsWith("-12-31")&&
    phaseTotals(byYear.get(y.start.slice(0,4))?.full??y).some(m=>m.incoming||m.outgoing))??
    current.map.years.find(y=>y.start.endsWith("-01-01")&&y.end.endsWith("-12-31"))??current.map.years[0];
