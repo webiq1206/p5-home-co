@@ -1,3 +1,4 @@
+import {planningCash} from "./bank-opening.ts";
 import {applyJobPlanning,shiftEstimate,plannedAllowances,expenseOverride,ownerPaySplit,type Planning} from "./job-planning.ts";
 import {lenderReceipt} from "./receipt-delay.ts";
 import {drawPayroll} from "../../../lib/finance/p5-labor.ts";
@@ -149,8 +150,12 @@ export type ProjectGuide = {
 };
 export type Job = {
   drawLedger?:import("./draw-ledger.ts").DrawLedger;
+    /** Already included in the private spent baseline, pending matching in the books. */
+    unpostedCost?:number;
+    salaryAssigned?:number;
     constructionExcluded?:boolean;
     previewHiddenPhases?:string[];
+    constructionPlan?:{quotePrice?:number;received?:number;number:string;price:number;cost:number;labor:number;scheduled:number;credit:number;linkedPending?:number;source:"guide"|"qbo"};
     phasePlans?:{phase:string;start:string;finish:string;revenue:number;direct:number;office:number;draft?:boolean}[];
     progressOriginals?:{id:string; amount:number}[];
     officePlan?:{management:number;admin:number;accounting:number;rate:number;total:number;included:number;draft:boolean;basis:string};
@@ -193,6 +198,7 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    register?:import("./job-register.ts").Register;
     /** Local forecast switches only. Never part of a stored project, case or plan. */
     previewJobs?:{include:number[];exclude:number[]};
     budgetCoverage?:import("./budget-coverage.ts").BudgetCoverage;
@@ -353,17 +359,28 @@ function scenarioPayments(d:Snapshot, b:Book, scenario:Scenario|undefined, selec
             progress:source.progress?{...source.progress,gross:entry.amount,direct:0,credit:0}:undefined}];
     });
 }
-// A goal is a comparison, never a payment. Grow toward a fixed deadline,
-// without restarting the clock on refresh or counting funded cash twice.
+// Count the 1st and 15th through a civil date, inclusive. The same schedule
+// drives both the CFO comparison and the reserve transfer planner.
+function savingsIndex(date:string){
+    return Number(date.slice(0,4))*24+Number(date.slice(5,7))*2+Number(date.slice(8)>="15");
+}
+export function reserveSchedule(d:Snapshot,r:Rules){
+    const build=d.reserveBuild;
+    return build&&r.savingsBy&&r.savingsBy>build.start?{...d,reserveBuild:{...build,finish:r.savingsBy}}:d;
+}
 export function goalOn(d:Snapshot,reserve:number,date:string) {
     const build=d.reserveBuild;
     if(!build)return reserve+d.tax;
-    const total=monthsUntil(build.start,build.finish);
     const target=Math.max(reserve,build.protected);
-    if(total<=0||date>=build.finish)return target+d.tax;
-    if(date<=build.start)return build.protected+d.tax;
-    const n=Math.floor(monthsUntil(build.start,date));
-    return d.tax+Math.max(build.protected,Math.round(target*Math.max(0,n)/total));
+    if(date>=build.finish)return target+d.tax;
+    if(date<build.start)return build.protected+d.tax;
+    const first=savingsIndex(build.start)-Number(build.start.endsWith("-01")||build.start.endsWith("-15"));
+    const total=savingsIndex(build.finish)-first;
+    if(total<=0)return build.protected+d.tax;
+    // Round cumulative shares, then fund only the gap to the latest target.
+    // Missed dates carry forward and a refresh never restarts the clock.
+    const progress=savingsIndex(date)-first;
+    return d.tax+Math.max(build.protected,Math.round(target*progress/total));
 }
 export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, coverageDays:0|365=0) {
     const r = b.rules, { reserve, size, gross } = assumptions(d, r, b.budget, b.decisions);
@@ -876,7 +893,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     const minimum=scenario?.reservePlan?.minimum??r.minimum??b.base.reservePlan?.minimum??0;
     const build=d.reserveBuild;
     if(build&&r.savingsBy&&r.savingsBy<=build.start)errors.push("Set the savings deadline after the start of the savings plan.");
-    const target=build&&r.savingsBy&&r.savingsBy>build.start?{...d,reserveBuild:{...build,finish:r.savingsBy}}:d;
+    const target=reserveSchedule(d,r);
     const floor = Math.max(minimum,reserve,build?.protected??0) + d.tax;
     const protectedToday=Math.max(minimum,build?.protected??reserve)+d.tax;
     // A verified tax payment consumes its share of the opening hold on
@@ -939,7 +956,7 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
     const customerFunds=customerProtection(jobs,selected,start,d.held);
     // Today's commitments can only use the available balance at the last
     // bank check. A future hold release cannot fund a payment today.
-    const availableNow = d.bankPreview ? d.bank : d.bankRecord?.available ?? d.bank;
+    const availableNow = planningCash(d);
     const free = availableNow - customerFunds.opening - d.ap - d.cards - d.taxDue - protectedToday - plannedHolds;
     const excludedPlans=removed.filter(m=>m.source==="Operating plan" && !excludeKind(m) && !adjust.get(m.id)?.skip);
     if(excludedPlans.length) errors.push(excludedPlans.length+" planned items belong to excluded projects. Review project status and entries in Plans.");

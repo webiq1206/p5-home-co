@@ -1,0 +1,14 @@
+.admin-body .cp .combined-budget {
+  display:grid;gap:8px;padding:16px 16px 0;background:#f4f7f3;color:#1c332a;
+  font-size:1rem;line-height:1.45;overflow-wrap:anywhere;border-radius:10px;
+}
+.admin-body .cp .pj-job .combined-budget {border-radius:0;border-top:1px solid #d9e4db}
+.admin-body .cp .combined-budget small {font-size:.875rem;color:#42564d}
+.admin-body .cp .combined-budget .combined-gap {color:#794126;font-weight:600}
+.admin-body .cp .combined-budget dl {display:grid;gap:6px;margin:4px 0}
+.admin-body .cp .combined-budget dl>div {display:flex;gap:2px 12px;flex-wrap:wrap;align-items:baseline}
+.admin-body .cp .combined-budget dt {margin:0;font-size:.9375rem;color:inherit}
+.admin-body .cp .combined-budget dd {margin:0 0 0 auto;font-size:1rem;font-weight:700;text-align:right}
+.admin-body .cp .combined-budget details {border-top:1px solid #cdd8d0;margin:0;padding:0}
+.admin-body .cp .combined-budget .combined-breakdown>summary {min-height:48px;padding:10px 0}
+.admin-body .cp .combined-budget details>div {display:grid;gap:8px;margin:0;padding-bottom:16px}

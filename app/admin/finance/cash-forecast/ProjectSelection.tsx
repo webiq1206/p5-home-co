@@ -1,6 +1,7 @@
 import {useState} from "react";
 import type {Forecast} from "./model.ts";
 import {stamp} from "./MapChart.tsx";
+import {CombinedBudget} from "./CombinedBudget.tsx";
 import {phaseKey,switchProject,type ProjectChoices,type ProjectView} from "./project-selection.ts";
 import "./project-selection.css";
 
@@ -53,6 +54,7 @@ export function ProjectSelection({selection,onChange,forecast}:Props){
          <span className="pj-state" aria-hidden="true">{p.on?"On":"Off"}</span>
        </button>)}
       </div>}
+      <CombinedBudget job={selection.d.jobs.find(job=>job.id===j.id)} selected={j.parts.filter(p=>p.on).map(p=>p.phase)}/>
     </div>;
    })}
    {closed.length>0&&<details><summary>Closed or canceled projects ({closed.length})</summary>

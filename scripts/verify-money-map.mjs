@@ -84,7 +84,7 @@ try{
   };
   await capture(extra||(december?"december":"home"));
   const firstMonth=p.locator(".mp-month").first();
-  const year=p.getByLabel("Year",{exact:true});
+  const year=map.getByLabel("Year",{exact:true});
   const halves=p.getByRole("button",{name:"1st & 15th",exact:true});
   const chart=map.locator(".mp-chart");
   const tools=p.locator(".mp-tools");
@@ -93,8 +93,10 @@ try{
   const close=()=>detail.getByRole("button",{name:"Close",exact:true}).click();
   const toolBack=p.locator(".mp-tool-head button").first();
   assert.equal(await p.locator(".mp-table table[data-cards], .mp-table [data-label]").count(),0);
+  const panel=name=>map.locator(".mm-modes").getByRole("button",{name,exact:true}).click();
   if(extra){
     if(extra==="risk"){
+      await panel("Bank check");
       const risk=map.locator(".cr");
       assert.equal(await risk.getAttribute("data-risk"),"negative");
       assert.match(await risk.locator(".cr-alert").innerText(),/6,110.00/);
@@ -127,6 +129,7 @@ try{
       assert.match(await detail.innerText(),/Verify opening bank cash/);
       await back();
     }else{
+      await panel("Bank check");
       const projects=map.locator(".mp-head button").first();
       const result=p.locator("#project-list .ps-result");
       assert.match(await map.locator(".ps-close").innerText(),/74,890.00/);
@@ -140,6 +143,12 @@ try{
       await toolBack.click();
       assert.match(await map.locator(".mp-stat").last().innerText(),/Needs review/);
       assert.match(await map.locator(".ps-close").innerText(),/75,390.01/);
+      await map.locator(".jl-summary button").first().click();
+      await detail.locator(".jl-card > summary").first().click();
+      assert.match(await detail.innerText(),/2,500.01/);
+      assert.match(await detail.innerText(),/2,000.00/);
+      await capture("job-totals");
+      await back();
       await projects.click();
       await p.getByRole("button",{name:"Reset selections"}).click();
       assert.equal(await choice.getAttribute("aria-checked"),"false");
@@ -165,8 +174,8 @@ try{
   assert.ok(await tools.isHidden(),"No editing panels on first load");
   const graph=await chart.boundingBox();
   const table=await map.locator(".mp-table table").first().boundingBox();
-  const summary=await map.locator(".cr").boundingBox();
-  const warning=await map.locator(".cr-opening").boundingBox();
+  const summary=await map.locator(".mm-balance").boundingBox();
+  const warning=await map.locator(".mm-balance .mp-stat").boundingBox();
   const bar=await map.locator(".mp-bar").boundingBox();
   assert.ok(warning&&warning.y>=0&&warning.y<height,"Show balance status on the first screen");
   assert.ok(graph&&bar&&summary&&graph.y>=summary.y+summary.height-1&&graph.y<=bar.y+bar.height+64&&graph.y<Math.max(height,1450),"Chart opens directly below the controls");
@@ -176,6 +185,16 @@ try{
   assert.match(await chart.innerText(),/Money in/i);
   assert.match(await chart.innerText(),/Money out/i);
   if(width===430||december){
+    if(!december){
+    await map.locator(".jl-summary button").nth(1).click();
+    await detail.locator(".jl-card > summary").first().click();
+    await detail.locator(".jl-part > summary").first().click();
+    assert.match(await detail.innerText(),/48,110.00/);
+    assert.match(await detail.innerText(),/Fixtures/);
+    await capture("company-payments");
+    await back();
+    await map.locator(".jl-summary button:focus").waitFor();
+    }
     await map.locator(".mv-check").click();
     await detail.getByText("Full forecast checks",{exact:true}).waitFor();
     await capture(december?"december-checks":"checks");
@@ -206,6 +225,29 @@ try{
     await p.close();
     continue;
   }
+  const initial=await map.locator(".mm-end").innerText();
+  await firstMonth.locator("th button").click();
+  await detail.waitFor();
+  assert.match(await detail.innerText(),/Monthly breakdown/);
+  assert.match(await detail.innerText(),/Rough inspection/);
+  assert.match(await detail.innerText(),/Fixtures/);
+  await capture("statement");
+  await back();
+  assert.ok(await firstMonth.locator("th button").evaluate(b=>b===document.activeElement));
+  await panel("Bank check");
+  await capture("bank");
+  assert.match(await map.locator(".mm-bank").innerText(),/Credit cards/);
+  await map.getByLabel("Year",{exact:true}).selectOption("2032");
+  assert.match(await map.locator(".mm-low").innerText(),/2032 low after savings/);
+  await map.getByLabel("Year",{exact:true}).selectOption("2031");
+  await panel("What if?");
+  assert.match(await map.innerText(),/Provisional forecast/);
+  await map.getByLabel("Delay in days").fill("14");
+  await capture("delay");
+  assert.match(await map.locator(".mw-test").innerText(),/2031/);
+  await panel("Expected");
+  await year.selectOption("");
+  assert.equal(await map.locator(".mm-end").innerText(),initial);
   assert.equal(await p.locator(".mp-month").count(),36);
   assert.equal(await p.locator(".mp-year").count(),3);
   assert.equal(await p.locator(".mp-half").count(),0);
@@ -325,6 +367,11 @@ try{
   await capture("compare");
   await p.getByRole("button",{name:"View impact",exact:true}).click();
   await p.locator("#mp-impact[open]").waitFor();
+  await p.locator("#mp-impact > summary").click();
+  await panel("Bank check");
+  await p.getByRole("button",{name:"View impact",exact:true}).click();
+  await p.locator("#mp-impact[open]").waitFor();
+  await panel("Expected");
   await p.getByRole("button",{name:"Undo",exact:true}).first().click();
   assert.equal(await p.locator(".mp-compare").count(),0);
   await p.getByRole("button",{name:"More tools",exact:true}).first().click();

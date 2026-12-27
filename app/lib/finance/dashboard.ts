@@ -104,7 +104,7 @@ export type ProjectView = {
   labor: ReturnType<typeof laborTotals>;
   allocation: ReturnType<typeof officeAllocation>;
   plan: ReturnType<typeof budgetMargin> | null;
-  books?:ReturnType<typeof projectBooks> & {connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
+  books?:ReturnType<typeof projectBooks> & {currentLink?:boolean;connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
@@ -351,6 +351,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
     refreshed=refreshedJob(h,changeOrders,link,stale,own,source);
     changeOrders=refreshed.changes;
     books={...(refreshed.cost||!lines.length?source:load(false)),mapVersion:mapping?.id??"0",
+      currentLink:!!(link.currentSync&&link.uniqueLeaf&&!link.budgetFailures),
       connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last,stale,
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;

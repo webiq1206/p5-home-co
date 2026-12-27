@@ -46,9 +46,12 @@ try {
   await p.getByText("Hold extra spending",{exact:true}).waitFor({timeout:5000});
   const section=p.locator("#cfo-months");
   assert.equal(await p.locator("#board").getByText(/days late|ICCU delay/).count(),0);
-  assert.match(await section.innerText(),/Operating reserve goal change/);
-  assert.match(await section.innerText(),/New tax estimate/);
-  assert.match(await section.innerText(),/Marketing/);
+  assert.match(await section.innerText(),/To operating savings/);
+  assert.match(await section.innerText(),/Check the opening reserve balances/);
+  assert.match(await section.innerText(),/Transfers stay in the bank/);
+  assert.match(await section.innerText(),/To tax savings/);
+  assert.match(await section.innerText(),/Tax estimate needs accountant review/);
+  assert.match(await section.innerText(),/Advertising/);
   assert.match(await section.innerText(),/Owner pay/);
   assert.match(await section.innerText(),/Project costs/);
   assert.match(await section.locator(".mm-math").innerText(),/45,000/);

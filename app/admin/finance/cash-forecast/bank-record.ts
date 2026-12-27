@@ -9,7 +9,20 @@ const record=z.strictObject({
  share:cents,shareAvailable:cents,other:cents,hold:cents.nonnegative(),owner:cents.positive(),issued:cents.positive(),
  rows:z.array(z.tuple([z.iso.date(),z.string(),cents.nullable(),cents.nullable()])).min(1).max(500)
 });
-export type BankRecord=Omit<z.infer<typeof record>,"salt">;
+export type BankRecord=Omit<z.infer<typeof record>,"salt">&{unassigned?:number;overlap?:number};
+
+// Only the two owner-identified unmatched deposit rows from this dated
+// bank record qualify. A date or a similar amount alone is insufficient.
+const unmatched="fe0e6a656848d8840db89bcb4ed8d775d22e6933c4e22c6911d1e240fc85402a";
+export function pendingDeposits(bank:BankRecord,signature=unmatched){
+ const credits=bank.rows.filter(r=>r[2]!=null&&r[2]>=100&&r[3]===null)
+    .map(r=>[r[0],r[2]!] as const).sort((a,b)=>a[0].localeCompare(b[0]));
+ if(createHash("sha256").update(JSON.stringify(credits)).digest("hex")!==signature)return {};
+ // The temporary check hold covers part of the larger deposit. When it
+ // releases, the unassigned money remains protected pending attribution.
+ const unassigned=credits.reduce((n,r)=>n+r[1],0);
+ return {unassigned,overlap:Math.min(bank.hold,Math.max(0,...credits.map(r=>r[1])))};
+}
 
 // Read only inside the authenticated forecast. Never replace the QuickBooks
 // ledger, modify historical records or infer future clearance of bank holds.
@@ -45,7 +58,7 @@ export function applyRecord(d:Snapshot,bank:BankRecord|null):Snapshot{
  const deposits=rows.filter(row=>row[2]!==null&&row[2]>=bank.hold&&row[3]===null);
  if(bank.hold&&deposits.length!==1)return d;
  const holdRelease=bank.hold?day(deposits[0][0],7):undefined;
- return {...d,bankRecord:bank,bank:current+share,operating:available,savings:0,holdRelease,
+ return {...d,bankRecord:{...bank,...pendingDeposits(bank)},bank:current+share,operating:available,savings:0,holdRelease,
    accounts:[{name:"Checking",balance:current},{name:"Membership share",balance:share}],
    ownerDraw:{...draw,remaining:0,cleared:owner},moves:d.moves.filter(m=>m!==sent[0]),
    integrityChecks:[...(d.integrityChecks??[]),"Check bank matches, pending card activity and the disconnected card before spending."]};

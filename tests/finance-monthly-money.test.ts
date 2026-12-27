@@ -22,14 +22,15 @@ function read(snap:Snapshot,b=book){
 }
 test("every payment has one home, including pending checks, staff and loan payments",()=>{
  const expected:Record<string,string>={"Debt service":"loans",Subscription:"tools",Advertising:"ads",
-   Content:"ads","Owner pay":"owners",Payroll:"staff","Payroll tax":"paytax",Benefits:"paytax",
+   Content:"social","Owner pay":"owners",Payroll:"staff","Payroll tax":"paytax",Benefits:"paytax",
    Tax:"taxes",Accounting:"accounting",Insurance:"insurance",Vehicle:"vehicles",Contingency:"cushion",
    "Card payment":"cards",Licenses:"office",Facilities:"office",Unmapped:"other"};
  for(const [k,target] of Object.entries(expected)){
    assert.equal(bucket(move(k,-120)),target);
    assert.equal(bucket({...move(k,-120),job:8}),"jobs");
  }
- assert.equal(bucket({...move("Contractor",-5),job:8,issuedOn:start}),"sent");
+ assert.equal(bucket({...move("Contractor",-5),job:8,issuedOn:start}),"jobs");
+ assert.equal(bucket({...move("Contractor",-5),issuedOn:start}),"sent");
  assert.equal(bucket({...move("Distribution",-5),source:"Owner draw"}),"sent");
  assert.equal(bucket({...move("Distribution",-5),source:"Pay review"}),"review");
  assert.equal(bucket({...move("Job labor",-12500),source:"Scenario job"}),"jobs");

@@ -25,10 +25,10 @@ export function projectView(raw:Snapshot,book:Book,choices:ProjectChoices={},sce
    const parts=[...candidates.get(j.id)??[]].map(phase=>{
      const child=phaseKey(j.id,phase);
      const expected=defaults.has(child);
-     return {key:child,phase,expected,title:expected?"Expected change · forecast only":phaseTitle(phase),on:on&&(choices[child]??expected)};
+     return {key:child,phase,expected,title:phase==="change"&&expected?"Expected change · forecast only":phaseTitle(phase),on:on&&(choices[child]??expected)};
    });
-   const pending=j.pending>0&&!parts.some(p=>p.phase==="change");
-   const note=pending?"No separate payment schedule for the "+money(j.pending)+" pending change.":undefined;
+   const pending=j.pending-(j.constructionPlan?.linkedPending??0);
+   const note=pending>0&&!parts.some(p=>p.phase==="change")?"No separate payment schedule for the "+money(pending)+" pending change.":undefined;
    return {id:j.id,name:j.name,stage:j.stage,key,initial,on,parts,note};
  }).sort((a,b)=>Number(a.stage==="Potential")-Number(b.stage==="Potential")||a.name.localeCompare(b.name));
  const include=rows.filter(j=>j.on&&!j.initial).map(j=>j.id);

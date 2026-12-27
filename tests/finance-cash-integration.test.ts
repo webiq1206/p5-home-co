@@ -43,7 +43,14 @@ test("isolated QuickBooks mirror, job costs, pipeline, permissions and audited p
       VALUES(1,'Billed deposit',4000,current_date+1,'1'),(1,'Finish',6000,current_date+45,null);
     INSERT INTO subscription_registry(vendor_name,product,amount,next_renewal) VALUES ('Example','Tool',100,current_date+2);
    `);
+        await db.exec(`INSERT INTO qbo_customer(qbo_id,display_name,parent_qbo_id,raw) VALUES ('cost-only','Child job','parent','{}');
+          INSERT INTO qbo_txn_line(txn_type,qbo_id,line_no,amount,customer_qbo_id) VALUES ('Bill','1',2,0,'cost-only')`);
         const data = await readSources();
+        assert.ok(data.register?.issues.some(s=>s.includes("Child job")));
+        await db.exec(`DELETE FROM qbo_txn_line WHERE customer_qbo_id='cost-only';
+          DELETE FROM qbo_customer WHERE qbo_id='cost-only'`);
+        assert.equal(data.register?.documents.find(r=>r.kind==="Invoice"&&r.id==="1")?.job,1);
+        assert.equal(data.register?.documents.find(r=>r.kind==="Estimate"&&r.id==="5")?.problem,"No project reference");
         assert.equal(data.bank, 1000000);
         assert.equal(data.undeposited, 80000);
         assert.equal(data.fresh, true);

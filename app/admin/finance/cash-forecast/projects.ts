@@ -61,9 +61,20 @@ export function jobCoverage(j:Job,events:Move[]){
     const openBills=-rows.filter(m=>m.kind==="Bill"&&m.amount<0&&m.source==="QuickBooks").reduce((s,m)=>s+m.amount,0);
     const reservedToday=-costs.filter(m=>m.needsDate&&!m.retimed).reduce((s,m)=>s+m.amount,0);
     const coveredByPayroll=Math.min(j.remaining,Math.max(0,j.salaryRemaining??0));
-    return {price,discrepancy,unbilled,gross,toBank,direct,invoiceCash,invoiceBalance,openBills,costsDated,reservedToday,
+    // Use the same whole-job basis in job warnings and in the cost bridge.
+    // A line-level payroll balance of zero is decisive once the work was
+    // assigned. Never reinstate the original full allowance after posting.
+    const guide=j.guide?.labor.reduce((n,[k,v])=>k==="base"?n+v:n,0)??0;
+    const provisional=!j.salaryAssigned&&!j.salaryRemaining&&guide>0;
+    const plannedLabor=provisional?guide:Math.max(0,j.salaryRemaining??0);
+    const issued=j.unpostedCost??0;
+    const remaining=j.budget-j.actual-issued-plannedLabor;
+    const scheduledCosts=costsDated+direct;
+    const base=j.progressBasis==="fixed"&&j.budget>0&&!j.approved&&j.actual>=0?
+        {posted:j.actual,issued,plannedLabor,provisional,remaining,scheduled:scheduledCosts,difference:scheduledCosts-remaining}:undefined;
+    return {base,price,discrepancy,unbilled,gross,toBank,direct,invoiceCash,invoiceBalance,openBills,costsDated,reservedToday,
         missingInvoices:Math.max(0,j.open-invoiceBalance),missingDraws:Math.max(0,unbilled-gross),
-        uncoveredCosts:Math.max(0,j.remaining-coveredByPayroll-costsDated-direct)};
+        uncoveredCosts:Math.max(0,base?-base.difference:j.remaining-coveredByPayroll-costsDated-direct)};
 }
 
 export type Issue = { job:number; title:string; detail:string; amount:number; action?:string; link?:string; move?:Move };

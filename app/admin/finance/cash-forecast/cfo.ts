@@ -1,6 +1,6 @@
 import {cashDuplicates} from "./cash-duplicates.ts";
 import {plan,day,month,sum,assumptions,type Forecast,type Book,type Snapshot,type Move,type Mode,type Scenario} from "./model.ts";
-import {distribute,settings} from "./map-reserves.ts";
+import {distribute,group,settings} from "./map-reserves.ts";
 import {incomeFor} from "./income.ts";
 import {reserveCheck} from "./reserve-check.ts";
 import {reconciliations,renewals} from "./controls.ts";
@@ -8,9 +8,11 @@ import {lenderReceipt} from "./receipt-delay.ts";
 
 // Change the working copy only. Existing bills, invoices, checks and non-optional
 // costs stay on both sides of a comparison, including in unsigned phases.
-export function committedView(d:Snapshot,construction=false,changes?:boolean,selected?:(m:Move)=>boolean):Snapshot {
+// Omitted switches use the owner's expected plan. Explicit false switches
+// produce the committed-only comparison even for owner-selected proposals.
+export function committedView(d:Snapshot,construction?:boolean,changes?:boolean,selected?:(m:Move)=>boolean):Snapshot {
  const pending=d.moves.filter(m=>m.source==="Progress plan"&&m.optionalScope&&!m.issuedOn&&!m.committed);
- const hidden=pending.filter(m=>!(selected?selected(m):m.progress?.phase==="change"?(changes??m.ownerExpected):construction));
+ const hidden=pending.filter(m=>!(selected?selected(m):m.progress?.phase==="change"?(changes??m.ownerExpected):(construction??m.ownerExpected)));
  if(!hidden.length)return d;
  const phases=new Map<number,Set<string>>();
  for(const m of hidden){
@@ -84,6 +86,7 @@ function provisions(f:Forecast,d:Snapshot,b:Book,mode:Mode,s:Scenario|undefined,
 }
 export type PositionDay={
  releasedTax?:number;
+ jobMoneyBefore?:number;debtBefore?:number;
  date:string;inflow:number;outflow:number;pay:number;bank:number;bankLow:number;
  jobMoney:number;tax:number;debt:number;goal:number;left:number;low:number;room:number;ownRoom:number;
 };
@@ -103,7 +106,7 @@ function evaluate(f:Forecast,d:Snapshot,extra:Map<string,number>,visibleEnd:stri
   const close=pt.cash-jobMoney-tax;
   const pay=-sum(pt.items.filter(m=>m.kind==="Owner pay"&&m.amount<0&&!m.job))||0;
   return {date,...(pt.taxUsed?{releasedTax:pt.taxUsed}:{}),inflow:pt.incoming,outflow:pt.outgoing,pay,bank:pt.cash,bankLow:pt.low,
-   jobMoney,tax,debt,goal,left:close-debt,low:Math.min(low,close),
+   jobMoneyBefore:held,debtBefore:priorDebt,jobMoney,tax,debt,goal,left:close-debt,low:Math.min(low,close),
    room:Math.min(low,close)-goal,ownRoom:Math.min(low-priorDebt,close-debt)-goal};
  });
  const daily=coverage.filter(p=>p.date<=visibleEnd);
@@ -157,8 +160,10 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  if(-sum(f.events.filter(m=>m.kind==="Tax"&&m.amount<0))>(f.days.at(-1)?.taxUsed??0))
     issues.add("Some tax payments are separate from the opening tax hold. Review them in Check the numbers.");
  if(expected.check.caveat)issues.add("Verify the job money set aside and when it may be used.");
- if(s||mode!=="Expected"||d.jobs.some(j=>j.progressBasis==="advance"&&!j.constructionExcluded&&d.moves.some(m=>m.job===j.id&&m.optionalScope)))
-   issues.add("Switch back to the operating plan before making spending decisions.");
+ if(s||mode!=="Expected")issues.add("Switch back to the operating plan before making spending decisions.");
+ if(d.jobs.some(j=>f.selected.has(j.id)&&j.progressBasis==="advance"&&!j.constructionExcluded&&
+   d.moves.some(m=>m.job===j.id&&m.optionalScope&&!m.issuedOn&&!m.committed)))
+   issues.add("The forecast includes proposed construction. Check cash with those phases turned off before spending extra.");
  if(d.ownerDraw?.remaining)issues.add("Match the owner draws already issued. Do not pay them again.");
  if(review||d.warnings.length)issues.add("Review the open checks before spending extra.");
  const risk=expected.throughPlan;
@@ -167,6 +172,13 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  // goal as a cash transfer. Retain the separate full commitment test.
  const policy=settings(b,s);
  const points=distribute(d,extended.days,expected.coverage,policy);
+ // Show the same funded balances in the monthly review and Money Map.
+ // The CFO goal alone can also contain the minimum checking balance.
+ const savings=group(points.slice(0,f.days.length),"month").map(m=>{
+  const p=m.points.at(-1)!;
+  return {date:p.date,toTax:m.toTax,toOperating:m.toOperating,operating:p.operating,tax:p.tax,
+    restricted:p.restricted,goal:p.operatingTarget,minimum:policy.minimum};
+ });
  const safe=issues.size?0:Math.max(0,Math.min(f.free,f.safe,risk.ownRoom,...points.slice(0,f.days.length).map(p=>p.usable)));
  const gross=parameters.gross;
  const netRate=gross>0&&gross<=100&&known?gross/100*(1-d.taxBasis!.rate):0;
@@ -187,6 +199,6 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
   return [{date:r.date,pay:r.pay,tight,room,capacity:issues.size||window.length<91?null:capacity}];
  });
  const dated=f.events.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)).sort((a,z)=>a.date.localeCompare(z.date)||a.amount-z.amount);
- return {expected,drawChecks,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated};
+ return {expected,drawChecks,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated,savings};
 }
 export type DecisionReport=ReturnType<typeof decisions>;

@@ -6,6 +6,7 @@ import {attributedCosts,allocationTotals,effectiveAllocation,phaseBudget,type Al
 import {jobCoverage,projectUrl} from "./projects.ts";
 import {payerFor} from "./receipt-delay.ts";
 import {validDay} from "../margins/model.ts";
+import {CombinedBudget} from "./CombinedBudget.tsx";
 import "./job-planning.css";
 
 export {ExpensePlanner} from "./ExpensePlanner.tsx";
@@ -210,34 +211,36 @@ function JobDetail({ctx,j}:{ctx:PlannerProps;j:Job}){
  const final=j.incomePlan?.cost;
  const uncommitted=Math.max(0,j.remaining-j.committed);
  const active=f.selected.has(j.id);
+ const preconstruction=j.progressBasis==="advance"&&!j.approved;
  const seen=ctx.scenario??ctx.book.base;
  const prior=phase&&effectiveAllocation(j.id,phase,ctx.book.base,ctx.scenario);
  return <>
   <dl className="jp-grid">
-   <Summary name="Signed price">{j.signed&&price?money(price):"Check scope"}</Summary>
+   <Summary name={preconstruction?"Preconstruction cap":"Signed price"}>{j.signed&&price?money(price):"Check scope"}</Summary>
    <Summary name="Received">{money(j.collected)}</Summary>
-   <Summary name="To collect">{price?money(Math.max(0,price-j.collected)):"Unknown"}</Summary>
+   {preconstruction?<Summary name="Open invoices">{money(j.open)}</Summary>:<Summary name="To collect">{price?money(Math.max(0,price-j.collected)):"Unknown"}</Summary>}
    <Summary name="Actual costs">{money(j.actual)}</Summary>
    <Summary name="Work remaining">{money(j.remaining)}</Summary>
    <Summary name="Unscheduled draws">{money(coverage.missingDraws)}</Summary>
   </dl>
   {f.issues.filter(x=>x.job===j.id).slice(0,1).map(x=><p key={x.title} className="jp-warning">{x.title} · {x.detail}</p>)}
+  <CombinedBudget job={original} selected={active&&!j.constructionExcluded?["garage","house"].filter(key=>!j.previewHiddenPhases?.includes(key)):[]}/>
   {options.length>1&&<label>Scope<select value={phase} onChange={e=>select(e.target.value as Allocation["phase"])}>{options.map(p=><option value={p} key={p}>{phases[p]}</option>)}</select></label>}
-  {active&&phase?<AllocationForm key={JSON.stringify([j.id,phase,seen.id,prior,seen.dates?.find(v=>v.job===j.id)])} ctx={ctx} j={j} phase={phase}/>:<p>Check the signed scope and project status to edit remaining work.</p>}
+  {active&&phase?<AllocationForm key={JSON.stringify([j.id,phase,seen.id,prior,seen.dates?.find(v=>v.job===j.id),original.constructionPlan])} ctx={ctx} j={j} phase={phase}/>:<p>Check the signed scope and project status to edit remaining work.</p>}
   <details><summary>Draw dates and approvals · {draws.length}</summary>
    {draws.map(m=><DrawEdit key={m.id+m.date+seen.id} m={m} ctx={ctx}/>)}
    <a href={projectUrl(j.id,"payments")}>Review milestones and billing</a>
   </details>
   <details><summary>Receipts and costs by date · {rows.length}</summary>{items(rows)}</details>
-  <details><summary>Costs and margins</summary>
+  <details><summary>{preconstruction?"Preconstruction and recorded costs":"Costs and margins"}</summary>
    <dl className="jp-grid">
-    <Summary name="Contract">{money(j.contract)}</Summary><Summary name="Approved changes">{money(j.approved)}</Summary>
+    <Summary name={preconstruction?"Preconstruction cap":"Contract"}>{money(j.contract)}</Summary><Summary name="Approved changes">{money(j.approved)}</Summary>
     <Summary name="Source budget">{sourceBudget?money(sourceBudget):"Unknown"}</Summary>
     <Summary name="Paid costs">{money(j.paid)}</Summary><Summary name="Incurred, unpaid">{money(Math.max(0,j.actual-j.paid))}</Summary>
     <Summary name="Open commitments">{money(j.committed)}</Summary><Summary name="Uncommitted estimate">{money(uncommitted)}</Summary>
     <Summary name="Additional entries">{money(extra)}</Summary>
     {shares.size>0&&<Summary name="Shared overhead through forecast">{money(attributed)}</Summary>}
-    <Summary name="Price less actual cost">{price?money(price-j.actual)+" · "+pct(price-j.actual,price):"Unknown"}</Summary>
+    {!preconstruction&&<Summary name="Price less actual cost">{price?money(price-j.actual)+" · "+pct(price-j.actual,price):"Unknown"}</Summary>}
     <Summary name="Budget less actual cost">{sourceBudget?money(variance)+" · "+pct(variance,sourceBudget):"Unknown"}</Summary>
     <Summary name="Planned final cost">{final===undefined?"Unknown":money(final+extra)}</Summary>
     <Summary name="Planned profit after extras">{final===undefined||!price?"Unknown":money(price-final-extra)+" · "+pct(price-final-extra,price)}</Summary>

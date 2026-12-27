@@ -78,6 +78,35 @@ function sales(doc:SalesDoc){
  if(diff)rows.push({v:{...empty({key:name+":other",item:"",account:"",label:"Tax, discounts or other adjustments",price:diff,cost:null},name),docId:doc.qbo_id},l:{}});
  return rows;
 }
+// A pending estimate can carry one combined construction allowance. Keep
+// that total separate from accepted contracts and never add it to its lines.
+function pendingQuote(doc:SalesDoc,repeated:boolean){
+ const rows=sales(doc);
+ const lines=rows.map(r=>r.v);
+ const project=doc.raw.ProjectRef?.value??"";
+ const total=cash(doc.total);
+ const header=cents(decimal(doc.raw.TotalCostAmount));
+ const sum=lines.reduce((n,v)=>n+(v.cost??0),0);
+ const ids=lines.map(v=>v.lineId).filter(Boolean);
+ const invalid=(v:unknown)=>v!=null&&(decimal(v)??-1)<0;
+ const invalidAmount=(v:unknown)=>invalid(v)||v!=null&&decimal(v)!==cash(v)/100;
+ const malformed=rows.some(({l,v})=>{
+   const d=l.SalesItemLineDetail;
+   const unit=decimal(d?.UnitCostPrice);
+   const qty=decimal(d?.Qty);
+   return !!v.costCheck||[l.CostAmount,d?.CostAmount].some(invalidAmount)||invalid(d?.UnitCostPrice)||
+     unit!==null&&unit>0&&(qty===null||qty<=0||cents(unit*qty)!==v.cost);
+ });
+ // QuickBooks can omit all line costs while supplying a valid total. Once
+ // line amounts are present, don't use a partial set or disagreeing totals.
+ const complete=lines.every(v=>v.price!==null&&v.key.startsWith("Estimate:")&&(v.price<=0||v.cost!==null));
+ const budgetConflict=repeated||!doc.qbo_id||invalidAmount(doc.total)||total<=0||
+   !!doc.raw.CurrencyRef?.value&&doc.raw.CurrencyRef.value!=="USD"||
+   ids.length!==new Set(ids).size||invalidAmount(doc.raw.TotalCostAmount)||malformed||
+   !Number.isSafeInteger(sum)||sum>0&&(!complete||header!==null&&header!==sum);
+ const budget=budgetConflict?null:header||sum||null;
+ return {id:doc.qbo_id,doc:doc.doc_number||doc.qbo_id,total,lines,project,budget,budgetConflict};
+}
 const one=<T>(a:T[])=>a.length===1?a[0]:undefined;
 function match(list:Item[],item:string,description:string,account="",code=codeOf(description)){
  const byCode=code?list.filter(v=>v.code===code):[];
@@ -131,8 +160,14 @@ const fingerprint=(...fields:unknown[])=>createHash("sha256").update(JSON.string
 export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineView[],native:NativeBudget|null=null,finished=false,choices:Record<string,string>={},providerCosts=false){
  const notes=new Set<string>();
  const unique=new Map<string,SalesDoc>();
+ const repeatedEstimates=new Set<string>();
+ const estimatesSeen=new Set<string>();
  let duplicateConflict=false;
  for(const doc of docs){
+   if(doc.txn_type==="Estimate"){
+     if(estimatesSeen.has(doc.qbo_id))repeatedEstimates.add(doc.qbo_id);
+     estimatesSeen.add(doc.qbo_id);
+   }
    const key=doc.txn_type+":"+doc.qbo_id+(doc.txn_type==="Estimate"&&doc.raw.TxnStatus==="Pending"?":quote":"");
    const prior=unique.get(key);
    if(!prior){unique.set(key,doc);continue}
@@ -141,7 +176,7 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  }
  docs=[...unique.values()];
  const accepted=docs.filter(d=>d.txn_type==="Estimate"&&["Accepted","Closed"].includes(d.raw.TxnStatus??""));
- const quotes=docs.filter(d=>d.txn_type==="Estimate"&&d.raw.TxnStatus==="Pending").map(d=>({id:d.qbo_id,doc:d.doc_number??d.qbo_id,total:cash(d.total),lines:sales(d).map(l=>l.v)}));
+ const quotes=docs.filter(d=>d.txn_type==="Estimate"&&d.raw.TxnStatus==="Pending").map(d=>pendingQuote(d,repeatedEstimates.has(d.qbo_id)));
  const estimates=accepted.map(doc=>{
    const rows=sales(doc).map(({v})=>v);
    const header=cents(decimal(doc.raw.TotalCostAmount));

@@ -177,18 +177,18 @@ test("a phased goal uses each day's balance, with separate dates for the bank lo
     assert.equal(advice.targets.protectedNow,35000);
     assert.equal(advice.targets.reserve,1210000);
     assert.equal(initial.low,90000);
-    assert.equal(initial.headroom,40000);
+    assert.equal(initial.headroom,30000);
     assert.equal(initial.gap,0);
     assert.equal(initial.gapDate,"");
     assert.equal(spring.lowDate,today);
-    assert.equal(spring.gapDate,"2027-03-23");
+    assert.equal(spring.gapDate,"2027-03-15");
     assert.equal(spring.gapGoal,310000);
     assert.equal(spring.gap,160000);
-    assert.equal(year.gapDate,"2027-12-23");
+    assert.equal(year.gapDate,"2027-12-15");
     assert.equal(year.gap,1060000);
     assert.equal(year.firstShort,undefined);
-    assert.match(advice.recommendation,/Scheduled bills are covered.*2027-12-23/);
-    assert.match(advice.actions[0],/2027-02-23/);
+    assert.match(advice.recommendation,/Scheduled bills are covered.*2027-12-15/);
+    assert.match(advice.actions[0],/2027-02-01/);
     for(const mode of ["Expected","Conservative","Optimistic"] as const){
         const f=plan(phased,book,mode);
         const full=windowFor(advice,"36 months",mode);
@@ -204,7 +204,7 @@ test("a missed bill is identified separately even if the largest savings gap is 
     const full=windowFor(advice,"36 months");
     assert.equal(full.low,-10000);
     assert.equal(full.firstShort,"2027-01-02");
-    assert.equal(full.gapDate,"2027-12-23");
+    assert.equal(full.gapDate,"2027-12-15");
     assert.equal(full.gap,1160000);
     assert.match(advice.actions[0],/2027-01-02.*pause new savings/);
     assert.match(advice.recommendation,/short by \$100.00 on 2027-01-02/);
@@ -214,13 +214,15 @@ test("a future goal cannot release funded savings, taxes or client funds for spe
     const data={...phased,burn:10000,held:20000,overhead:[{kind:"Owner pay",amount:9000},{kind:"Payroll tax",amount:1000}],
         moves:[{...phased.moves[0],amount:3000000}]};
     const base=analyzeDecision(data,book,undefined,{kind:"spend"});
-    assert.equal(base.targets.safeSpend,35000);
+    // Jan 1 now includes the first savings step. The conservative payment
+    // is 2,020 cents before receipts, leaving 90,000 - 2,020 - 10,000 - 50,000.
+    assert.equal(base.targets.safeSpend,27980);
     const higher=analyzeDecision(data,book,undefined,{kind:"reserve",amount:1800000});
-    assert.equal(higher.targets.safeSpend,35000);
+    assert.equal(higher.targets.safeSpend,2980);
     const lower=analyzeDecision(data,book,undefined,{kind:"reserve",amount:1000});
     assert.equal(lower.targets.reserve,35000);
     assert.equal(lower.targets.safeSpend,null);
     const cost=analyzeDecision(data,book,undefined,{kind:"spend",amount:10000});
-    assert.equal(cost.targets.safeSpend,25000);
+    assert.equal(cost.targets.safeSpend,17980);
     assert.equal(windowFor(higher,"24 months").close,windowFor(base,"24 months").close);
 });

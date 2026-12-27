@@ -1,3 +1,4 @@
+import {planningCash} from "./bank-opening.ts";
 import {type ReactNode} from "react";
 import {money,type Snapshot,type Forecast,type Move} from "./model.ts";
 import {titles,bucket} from "./monthly-money.ts";
@@ -8,13 +9,16 @@ import {savedNow} from "./map-summary.ts";
 import type {BankActivity} from "./map-bank.ts";
 import "./map-details.css";
 import {MapYear} from "./MapYear.tsx";
+import {ReserveProgress} from "./ReservePlanner.tsx";
+import {StatementView} from "./StatementView.tsx";
 
-export type Focus="Opening cash"|"Money in"|"Money out"|"Lowest cash after savings"|"Net change"|"Closing cash"|"Safe to spend now"|"In the bank"|"Days and weeks";
+export type Focus="Opening cash"|"Money in"|"Money out"|"Lowest cash after savings"|"Net change"|"Closing cash"|"Safe to spend now"|"In the bank"|"Days and weeks"|"Monthly breakdown";
 export function Metric({label,value}:{label:string;value:string|number}){
  return <div className="mp-metric"><span>{label}</span><b>{typeof value==="number"?money(value):value}</b></div>;
 }
 
 export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activity,inspect,navigate,scope}:{scope?:ReactNode;preview:boolean;balanceSync:string;row:Period;focus:Focus;view:MapView;d:Snapshot;f:Forecast;items:(list:Move[])=>ReactNode;activity?:BankActivity|null;inspect:(job:number)=>void;navigate:(id:string)=>void}){
+ if(focus==="Monthly breakdown")return <StatementView {...{row,view,d,f,items,navigate,inspect,preview}}/>;
  const jobs=new Map(f.jobs.map(j=>[j.id,j.name]));
  const {low}=row;
  const limit=view.days.reduce((a,b)=>a.usable<=b.usable?a:b);
@@ -63,22 +67,26 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
  const accountNames=new Map(d.reconciliation?.map(a=>[a.id,a.name]));
  const reserves=<div className="md-reserves">
    <h3>Money set aside</h3>
-   <p>Moving cash to savings leaves less for bills. Total bank cash stays the same.</p>
+   <p>The forecast checks savings on the 1st and 15th. Transfers leave less for bills and keep the bank total unchanged.</p>
    {savings.tax===null||tax===null||operating===null?<p>Verify both savings balances in QuickBooks.</p>:<>
+   <ReserveProgress view={view} point={last}/>
    <div className="md-columns">
      <div><h4>Tax savings</h4>
        <Metric label="Starting balance" value={tax}/>
        <Metric label="Added this period" value={row.toTax}/>
        {tax+row.toTax>last.tax&&<Metric label="Used for taxes" value={last.tax-tax-row.toTax}/>}
        <Metric label="Ending balance" value={last.tax}/>
-       <Metric label="Left to save" value={last.taxGap}/></div>
+       <Metric label="Estimated tax goal" value={last.taxTarget}/>
+       <Metric label="Still needed for taxes" value={last.taxGap}/></div>
      <div><h4>Operating savings</h4>
        <Metric label="Starting balance" value={operating}/>
        <Metric label="Added this period" value={row.toOperating}/>
        <Metric label="Ending balance" value={last.operating}/>
-       <Metric label="Left to save" value={last.opGap}/></div>
+       <Metric label={"Goal by "+stamp(last.date,true)} value={last.operatingTarget}/>
+       <Metric label="Behind schedule" value={last.opGap}/></div>
    </div>
-   <div className="md-total"><Metric label="Closing cash after savings" value={row.closing-last.tax-last.operating-last.restricted}/></div></>}
+   {last.restricted>0&&<Metric label="Holds and unmatched deposits" value={-last.restricted}/>}
+   <div className={"md-total"+(row.closing-last.tax-last.operating-last.restricted<0?" md-out":"")}><Metric label="Closing cash after savings" value={row.closing-last.tax-last.operating-last.restricted}/></div></>}
    <button onClick={()=>navigate("reserves")}>Plan savings transfers</button>
  </div>;
  if(focus==="Safe to spend now"||focus==="In the bank")return <div className="md-sheet">
@@ -88,6 +96,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    {d.accounts.map((a,i)=><Metric key={i} label={a.name} value={a.balance}/>)}
    <div className="md-total"><Metric label={d.bankPreview?"Preview total":record?"Starting cash":"QuickBooks total"} value={d.bankPreview||d.accounts.length?d.bank:"Unavailable"}/></div>
    {record&&!d.bankPreview&&<Metric label="Unavailable at last check" value={-record.share+record.shareAvailable-record.hold}/>}
+   {!d.bankPreview&&!!record?.unassigned&&<Metric label="Unmatched deposits beyond the check hold" value={-record.unassigned+(record.overlap??0)}/>}
    <Metric label="Tax savings" value={savings.tax??"Check balance"}/>
    <Metric label="Operating savings" value={savings.operating??"Check balance"}/>
    <Metric label="Cash after savings" value={savings.remaining??"Unavailable"}/>
@@ -114,7 +123,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    </>}
    <h3>What the cash needs to cover</h3>
    <p>These amounts reduce what’s available to spend. Savings count once.</p>
-   {record&&!d.bankPreview&&<Metric label="Available before commitments" value={record.available}/>}
+   {record&&!d.bankPreview&&<Metric label="Available before commitments" value={planningCash(d)}/>}
    <Metric label="Customer funds protected" value={f.customerFunds.opening}/>
    <Metric label="Savings and tax protection" value={f.protectedToday}/>
    <Metric label="Unpaid bills" value={d.ap}/><Metric label="Credit cards" value={d.cards}/>
@@ -156,7 +165,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      <Metric label={"Opening on "+stamp(low.date)} value={low.opening}/>
      <Metric label="Payments due" value={-low.outgoing}/>
      <Metric label="Bank before deposits" value={low.low}/>
-     {low.restricted>0&&<Metric label="Unavailable at bank" value={-low.restricted}/>}
+     {low.restricted>0&&<Metric label="Holds and unmatched deposits" value={-low.restricted}/>}
      {known?<><Metric label="Less tax savings" value={-low.tax}/>
        <Metric label="Less operating savings" value={-low.operating}/></>:
        <Metric label="Estimated savings" value={low.outside-low.low+low.restricted}/>}
@@ -183,7 +192,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
              <Metric label="Bank at close" value={p.cash}/>
              {p.toTax>0&&<Metric label="Moved to tax savings" value={p.toTax}/>}
              {p.toOperating>0&&<Metric label="Moved to operating savings" value={p.toOperating}/>}
-             {p.restricted>0&&<Metric label="Unavailable at bank" value={-p.restricted}/>}
+             {p.restricted>0&&<Metric label="Holds and unmatched deposits" value={-p.restricted}/>}
              <Metric label={known?"Low after savings":"Estimated low after savings"} value={p.outside}/>
            </div>
          </details>)}

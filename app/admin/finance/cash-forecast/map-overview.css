@@ -1,0 +1,89 @@
+/* Private planner only. Keep the phone header compact and all touch targets at least 44px. */
+.cp .mp .mm-modes {
+ display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+ background:#e7ede8; border-radius:12px; padding:4px; gap:4px; margin:0 0 12px;
+}
+.cp .mp .mm-modes button {font-weight:650; color:#394f46; font-size:.93rem; padding:7px; border:0; border-radius:9px}
+.cp .mp .mm-modes button[aria-pressed=true] {background:#21574e; color:white}
+.cp .mp .mm-balance,.cp .mp .mm-review {
+ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); overflow:hidden;
+ background:white; border:1px solid #cfd9d2; border-radius:12px; margin:8px 0;
+}
+.cp .mp :is(.mm-balance,.mm-review) button {
+ display:grid; align-content:center; text-align:left; gap:4px; padding:16px 20px; min-width:0; border:0; border-radius:0;
+ font-size:.96rem; font-weight:550; line-height:1.35; color:#223e36; overflow-wrap:anywhere;
+}
+.cp .mp :is(.mm-balance,.mm-review) button:nth-child(2) {border-left:1px solid #d6dfda}
+.cp .mp :is(.mm-balance,.mm-review) small {color:var(--mp-muted);font-weight:500}
+.cp .mp .mm-balance b {font-size:clamp(1.28rem,2.2vw,1.8rem); letter-spacing:-.035em}
+.cp .mp .mm-balance .mm-low {
+ grid-column:1/-1; background-color:#eaf3ef; padding-block:13px; border-top:1px solid #d6dfda;
+ grid-template-columns:1fr auto; align-items:center; gap:4px 10px;
+}
+.cp .mp .mm-balance .mm-low span {font-weight:700}
+.cp .mp .mm-balance .mm-low b {grid-row:1/3; grid-column:2; margin-left:auto}
+.cp .mp .mm-balance .mm-low.mm-watch {color:#754409; background-color:#fff4e0}
+.cp .mp .mm-balance .mm-low.mm-negative {color:#933321; background-color:#fbece6}
+.cp .mp .mm-balance .mm-low small {color:inherit}
+.cp .mp .mm-balance .mm-low:hover {box-shadow:inset 0 0 0 2px currentColor}
+.cp .mp .mm-range,.cp .mm-line {display:flex; align-items:baseline; justify-content:space-between; gap:8px 14px; flex-wrap:wrap; padding:9px 0}
+.cp .mm-line {border-bottom:1px solid #e4e6e0}
+.cp .mm-line b {margin-left:auto}
+.cp .mp .mm-range strong {font-size:1.2rem}
+.cp .mp .mm-range select {padding:8px 12px}
+.cp .mp .mm-bank {display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr)); margin-top:12px}
+.cp .mp .mm-bank section {border:1px solid var(--mp-line); padding:18px; border-radius:12px; background:#fff; min-width:0}
+.cp .mp .mm-bank h2 {margin:0 0 10px; font-size:1.32rem; font-family:inherit; font-weight:700; letter-spacing:-.02em}
+.cp .mp .mm-bank p,.cp .mp .mm-bank small {display:block; color:var(--mp-muted); margin:8px 0; line-height:1.5}
+.cp .mp .mm-bank button {text-align:left; width:100%; padding:10px 12px; margin:6px 0 0; color:#21574e}
+@container mp-plan (min-width:820px){
+ .cp .mp .mm-balance {grid-template-columns:1fr 1fr 2fr}
+ .cp .mp .mm-balance .mm-low {grid-column:auto; border-top:0; border-left:1px solid #d6dfda}
+}
+@container mp-plan (max-width:570px){
+ .cp .mp .mp-head>.mp-switch {display:grid; grid-template-columns:auto 1fr 1fr 44px; gap:5px}
+ .cp .mp .mp-head>.mp-switch button {min-width:0; padding:6px; font-size:.84rem; line-height:1.22}
+ .cp .mp .mp-head>.mp-switch button small {display:none}
+ .cp .mp .mm-modes button {font-size:.86rem; padding:5px}
+ .cp .mp :is(.mm-balance,.mm-review) button {padding:12px 13px; font-size:.89rem; gap:3px}
+ .cp .mp .mm-balance .mm-low {display:flex; flex-wrap:wrap; gap:3px 8px; align-items:center}
+ .cp .mp .mm-balance .mm-low b {margin-left:0; font-size:1.12rem}
+ .cp .mp .mm-balance .mm-low small {width:100%}
+ .cp .mp :is(.mm-balance,.mm-review) small {font-size:.825rem}
+ .cp .mp .mm-balance b {font-size:clamp(1.02rem,4.8vw,1.25rem)}
+ .cp .mp .mm-bank section {padding:15px}
+}
+@container mp-plan (max-width:350px){
+ .cp .mp .mp-head>.mp-switch button {padding:5px; font-size:.8rem}
+ .cp .mp :is(.mm-balance,.mm-review) button {padding-inline:11px; font-size:.85rem}
+}
+.cp .mp .mp-head>.mp-switch button:last-child {line-height:1; padding:6px 8px; white-space:nowrap; min-width:44px}
+.cp .mp .mp-head>.mp-switch button:last-child[aria-expanded=false] {font-size:1.36rem; padding-top:0}
+.cp .mp .mm-range label {display:flex; gap:8px; align-items:center; margin:0; white-space:nowrap}
+.cp .mp .mm-range select {margin:0; width:auto; flex:none}
+.cp .mp .mp-snapshot.mm-check-limit {grid-template-columns:1fr 2fr}
+.cp .mp .mm-check-limit .ps-savings {grid-column:auto}
+.cp .mp .mm-check-limit .cr {grid-column:1/-1}
+.cp .mp .mm-balance,.cp .mp .mm-review {text-align:left}
+.cp .mp :is(.mm-balance,.mm-review,.jl-summary) button {justify-content:stretch; justify-items:start}
+@container mp-plan (max-width:700px) {
+ .cp .mp .mp-snapshot.mm-check-limit {grid-template-columns:minmax(0,1fr)}
+ .cp .mp .mm-check-limit .ps-savings {grid-column:1/-1}
+ .cp .mp .mp-head>.mp-switch {display:grid; grid-template-columns:auto 1fr 1.1fr auto; gap:5px}
+ .cp .mp .mp-head>.mp-switch button {min-width:0; padding:7px; font-size:clamp(.82rem,3.7vw,.94rem); line-height:1.2; overflow-wrap:normal}
+ .cp .mp .mp-source {display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:6px}
+ .cp .mp .mp-source .mv-check {padding-inline:4px}
+ .cp .mp .mp-head>.mp-switch button:last-child {padding-inline:4px}
+ .cp .mp .mp-head>.mp-switch button small {display:none}
+}
+@container mp-plan (max-width:350px) {
+ .cp .mp .mp-head>.mp-switch button {padding-inline:4px;font-size:.8rem}
+ .cp .mp .mm-balance .mm-end small {font-size:.76rem}
+}
+@container mp-plan (max-width:17.8rem) {
+ .cp .mp .mp-head>.mp-switch,.cp .mp .mm-balance,.cp .mp .mm-review,.cp .mp .mp-source,
+ .cp .mp .jl-summary,.cp .mp .mm-modes {grid-template-columns:minmax(0,1fr)}
+ .cp .mp .mp-head>.mp-switch button {overflow-wrap:anywhere}
+ .cp .mp .mm-range {align-items:flex-start; flex-wrap:wrap}
+ .cp .mp :is(.mm-balance,.mm-review,.jl-summary) button+button {border-left:0; border-top:1px solid #d6dfda}
+}

@@ -17,7 +17,6 @@ type Props={
  select:(key:string)=>void;show:(r:Period,focus:Focus)=>void;
 };
 export function MapTable({view,select,show,selected,year,filter}:Props){
- const [expanded,expand]=useState<string[]>([]);
  const [both,halves]=useState(false),[chart,plot]=useState(true);
  const years=view.years.filter(r=>r.start.startsWith(year));
  const rows=view.months.filter(r=>r.start.startsWith(year));
@@ -28,18 +27,19 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
    const text=month?label(date):annual?yr+" total":stamp(date)+" to "+row.end.slice(-2);
    const begin=Number(date.slice(-2)),end=Number(row.end.slice(-2));
    const part=annual&&(date.slice(5)!=="01-01"||row.end.slice(5)!=="12-31");
-   const open=month&&both!==expanded.includes(date);
+   const periodName=month?text:stamp(date)+" to "+stamp(row.end,true);
    const amounts=[row.opening,row.incoming,row.low.outside,row.outgoing,row.net,row.closing];
    const warn=!!row.low.short;
    function click(){
-     if(!month){show(row,annual?"Net change":"Days and weeks");return}
-     select(date);expand(e=>e.includes(date)?e.filter(x=>x!==date):[...e,date]);
+     if(annual){show(row,"Net change");return}
+     select(rows.find(m=>date>=m.start&&date<=m.end)?.start??date);
+     show(row,"Monthly breakdown");
    }
    return <Fragment key={date+level}>
     <tr className={"mp-"+level+(Number(date.slice(5,7))%2?" mp-stripe":"")+(month&&date===selected?" mp-active":"")}>
-     <th scope="row"><button onClick={click} aria-expanded={month?open:undefined} aria-label={text+(part?" partial year":"")}>
-       <span className="mp-wide">{month&&(open?"⌄ ":"› ")}{text}</span>
-       <span className="mp-small">{month?(open?"⌄ ":"› ")+text.slice(0,3):annual?yr:begin+"–"+end}</span>
+     <th scope="row"><button type="button" onClick={click} aria-haspopup="dialog" aria-label={annual?text+(part?" partial year":""):"Open "+periodName+" breakdown"}>
+       <span className="mp-wide">{!annual&&"› "}{text}</span>
+       <span className="mp-small">{month?"› "+text.slice(0,3):annual?yr:begin+"–"+end}</span>
        {annual&&<small className={part?"":"mp-small"}>{part?"Partial":"Total"}</small>}
        {month&&begin!==1&&<small>{begin}–{end}</small>}
      </button></th>
@@ -56,7 +56,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
        </td>;
      })}
     </tr>
-    {!annual&&(open||warn)&&<tr className={"mp-low"+(warn?" mp-breach":"")}><td colSpan={4}>
+    {!annual&&warn&&<tr className="mp-low mp-breach"><td colSpan={4}>
       <button onClick={()=>show(row,"Lowest cash after savings")}>
         <span>Lowest cash after savings <span>· {stamp(row.low.date)}</span></span><b>{money(row.low.outside)} ›</b>
       </button>
@@ -70,20 +70,20 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
      {view.years.map(y=><option key={y.start}>{y.start.slice(0,4)}</option>)}
     </select></label>
     <div className="mp-switch" role="group" aria-label="Period length">
-      <button aria-pressed={!both} onClick={()=>{expand([]);halves(false)}}>Monthly</button>
-      <button aria-pressed={both} onClick={()=>{expand([]);halves(true)}}>1st &amp; 15th</button>
+      <button aria-pressed={!both} onClick={()=>halves(false)}>Monthly</button>
+      <button aria-pressed={both} onClick={()=>halves(true)}>1st &amp; 15th</button>
     </div>
     <button aria-label={chart?"Hide chart":"Show chart"} aria-expanded={chart} onClick={()=>plot(!chart)}><span>{chart?"Hide chart":"Show chart"}</span><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3v18h18M6 15l5-6 4 3 6-8"/></svg></button>
    </div>
-   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={(r,h)=>show(r,h??"Closing cash")}/>}
-   <div className="mp-hint"><span className="mp-small">Rounded USD · Tap any amount for details.</span><span className="mp-wide">Select a month for both halves or an amount for details.</span></div>
+   {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={(r,h)=>show(r,h??"Monthly breakdown")}/>}
+   <div className="mp-hint">Select a {both?"date range or month":"month"} for the full breakdown, or an amount for details. Closing includes savings.<span className="mp-small"> Rounded USD.</span></div>
    {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
     <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
     <tbody>
      {!y.incoming&&y.start.slice(0,7)!==y.end.slice(0,7)&&<tr className="mp-divider"><th colSpan={4} scope="rowgroup">No scheduled receipts in {y.start.slice(0,4)}</th></tr>}
      {rows.filter(m=>m.start.slice(0,4)===y.start.slice(0,4)).map(m=><Fragment key={m.start}>
        {cells(m,"month")}
-       {both!==expanded.includes(m.start)&&view.halves.filter(r=>r.start.slice(0,7)===m.start.slice(0,7)).map(r=>cells(r,"half"))}
+       {both&&view.halves.filter(r=>r.start.slice(0,7)===m.start.slice(0,7)).map(r=>cells(r,"half"))}
      </Fragment>)}
      {y.start.slice(0,7)!==y.end.slice(0,7)&&cells(y,"year")}
     </tbody>
