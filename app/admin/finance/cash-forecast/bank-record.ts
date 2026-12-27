@@ -13,7 +13,7 @@ export type BankRecord=Omit<z.infer<typeof record>,"salt">&{unassigned?:number;o
 
 // Only the two owner-identified unmatched deposit rows from this dated
 // bank record qualify. A date or a similar amount alone is insufficient.
-const unmatched="fe0e6a656848d8840db89bcb4ed8d775d22e6933c4e22c6911d1e240fc85402a";
+const unmatched="0365f10a2990b5bec1b4f54760106ed65271fece5f0bf1da0889697c6fb9302f";
 export function pendingDeposits(bank:BankRecord,signature=unmatched){
  const credits=bank.rows.filter(r=>r[2]!=null&&r[2]>=100&&r[3]===null)
     .map(r=>[r[0],r[2]!] as const).sort((a,b)=>a[0].localeCompare(b[0]));
