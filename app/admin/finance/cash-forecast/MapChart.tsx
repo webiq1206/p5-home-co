@@ -40,7 +40,7 @@ export function MapChart({months,all,focus,onSelect,minimum}:{months:Period[];al
  const dates=Array.from({length:intervals+1},(_,i)=>Math.round(last*i/(intervals||1)));
  const showDay=last>0&&last<8&&rows.some((r,i)=>i&&r.start.slice(0,7)===rows[i-1].start.slice(0,7));
  return <section className="mp-chart" aria-label="Cash flow chart">
-  <div className="mc-head">
+  <div className="mc-head" onPointerEnter={()=>preview("")} onFocus={()=>preview("")}>
    <button className="mp-link" aria-label={"Open "+periodName(selected)} onClick={()=>onSelect(selected)}>
      {periodName(current)} <span aria-hidden="true">›</span>
    </button>
@@ -50,7 +50,7 @@ export function MapChart({months,all,focus,onSelect,minimum}:{months:Period[];al
    </div>
    <div className="mc-legend">{series.map((line,i)=>{
     const first=current.points.find(p=>i?p.outgoing:p.incoming);
-    return <button type="button" key={i} onClick={()=>onSelect(current,balance?"Lowest cash after savings":i?"Money out":"Money in")}>
+    return <button type="button" key={i} onClick={()=>onSelect(selected,balance?"Lowest cash after savings":i?"Money out":"Money in")}>
      <span>{names[i]}</span><b>{money(line[index])} ›</b>
      {!balance&&first&&<small>First on {stamp(first.date)}</small>}
     </button>;

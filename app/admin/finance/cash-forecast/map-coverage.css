@@ -92,3 +92,7 @@
 @container mp-plan (max-width:22rem) {
  .admin-body .cp .mp .mp-head .mp-switch button small {display:none}
 }
+.cp #project-list {container:project-picker / inline-size}
+@container project-picker (max-width:16rem) {
+ .cp #project-list .ps-result:not(:has(details[open])) {position:static}
+}

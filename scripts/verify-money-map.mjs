@@ -233,7 +233,11 @@ try{
   await chart.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await capture("chart");
   if(width===430){
+    const monthCursor=chart.getByLabel("Explore chart by month");
+    await monthCursor.press("Home");
+    assert.match(await monthCursor.getAttribute("aria-valuetext"),/Jan 1–14, 2031/);
     await chart.locator(".mc-legend button").first().click();
+    assert.match(await detail.innerText(),/Jan 1–14, 2031/);
     assert.match(await detail.innerText(),/Rough inspection/);
     assert.doesNotMatch(await detail.innerText(),/Fixtures/);
     await back();

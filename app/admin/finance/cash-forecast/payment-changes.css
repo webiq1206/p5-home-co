@@ -80,3 +80,8 @@
  .admin-body .cp .pm-change .pm-settings {padding-inline:6px}
  .admin-body .cp .pm-change:has(.pm-open) .pm-preview {position:static}
 }
+/* Large type can make a pinned preview taller than the editor itself. */
+@container payments (max-width:16rem) {
+ .admin-body .cp .pm-change .pm-preview {position:static}
+ .admin-body .cp .pm-change :is(input,select,button) {scroll-margin-bottom:8px}
+}
