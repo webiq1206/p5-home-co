@@ -276,6 +276,8 @@ export type ProjectInput = {
   /** Budget of record when the project has no budget lines. */
   fallbackOriginalBudget: number;
   fallbackCurrentBudget: number;
+  /** Verified current job total. Historical P5 lines still own cost assignments and the original baseline. */
+  quickBooksCost?: {budget:number; projected:number|null} | null;
   lines: LineResult[];
   /** Costs on the project in QuickBooks that no budget line claims. */
   unassigned: { paid: number; unpaid: number; committed: number };
@@ -351,13 +353,18 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
   const originalBudget = hasLines
     ? sum(input.lines.map((l) => l.originalCost ?? 0))
     : roundMoney(input.fallbackOriginalBudget);
-  const revisedBudget = hasLines
+  const revisedBudget = input.quickBooksCost?.budget ?? (hasLines
     ? sum(input.lines.map((l) => l.budget ?? 0))
-    : roundMoney(input.fallbackCurrentBudget || input.fallbackOriginalBudget);
+    : roundMoney(input.fallbackCurrentBudget || input.fallbackOriginalBudget));
 
   const unassignedTotal = roundMoney(input.unassigned.paid + input.unassigned.unpaid + input.unassigned.committed);
   let estimateAtCompletion: number;
-  if (hasLines) {
+  if (input.quickBooksCost?.projected!=null) {
+    const incurred = roundMoney(actualCost + committed);
+    const projection = !hasLines && input.estimateToComplete !== null
+      ? roundMoney(incurred + input.estimateToComplete) : input.quickBooksCost.projected;
+    estimateAtCompletion = Math.max(incurred, projection);
+  } else if (hasLines) {
     estimateAtCompletion = roundMoney(sum(input.lines.map((l) => l.projected)) + unassignedTotal);
   } else {
     const toCome = input.estimateToComplete ?? Math.max(0, revisedBudget - actualCost - committed);

@@ -111,7 +111,7 @@ export type Move = {
     issuedOn?:string;
     paymentCostKey?:string;
     progress?:{gross:number;direct:number;credit:number;phase:string;condition:string;ref:string};
-    projection?:string; optionalScope?:boolean; planPhase?:string;
+    projection?:string; ownerExpected?:boolean; optionalScope?:boolean; planPhase?:string;
     salaryRemaining?:number; laborRemaining?:number;
     id: string;
     label: string;

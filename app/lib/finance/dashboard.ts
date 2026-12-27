@@ -13,6 +13,7 @@ import { budgetMargin } from "./overhead.ts";
 import { costTarget,internalTarget,type CostTarget } from "./cost-target.ts";
 import { readTradePlan, type TradePlan } from "./trade-plan.ts";
 import { officePlan, officeAllocation, type OfficePlan } from "./office-budget.ts";
+import {refreshedJob} from "./project-refresh.ts";
 import {projectBooks,type SalesDoc} from "./project-books.ts";
 import {projectLink,storedBudget} from "./qbo/project-budget.ts";
 import { query, queryOne } from "../db.ts";
@@ -313,12 +314,11 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
     };
   });
 
-  const changeOrders: ChangeOrderView[] = cos.map((c) => ({
+  let changeOrders: ChangeOrderView[] = cos.map((c) => ({
     id: n(c.id), number: c.number ?? "", title: c.title ?? "", price: n(c.price), cost: n(c.cost),
     status: (c.status as ChangeOrderView["status"]) ?? "pending", decidedOn: c.decided_on, note: c.note, qboEstimateId: c.qbo_estimate_id,
   }));
-  const approved = changeOrders.filter((c) => c.status === "approved");
-  const pending = changeOrders.filter((c) => c.status === "pending");
+  let refreshed:ReturnType<typeof refreshedJob>|undefined;
 
   // Read the same transaction snapshot used for the project. Parent-only estimates
   // are candidates for review, never contracts for every sibling project.
@@ -345,30 +345,35 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
         raw:{...x.raw,UnappliedAmt:0},total:String(Number(x.total)-Number(x.raw.UnappliedAmt??0))}));
     const last=stamp?.last?new Date(stamp.last).toISOString():"";
     const stale=!link.connected||!last||Date.now()-Date.parse(last)>36*3600000;
-    books={...projectBooks([...own,...parentPayments],costs,lines,native,h.status==="Closed",mapping?.next??{}),mapVersion:mapping?.id??"0",
+    const docs=[...own,...parentPayments];
+    const load=(providerCosts:boolean)=>projectBooks(docs,costs,lines,native,h.status==="Closed",mapping?.next??{},providerCosts);
+    const source=load(true);
+    refreshed=refreshedJob(h,changeOrders,link,stale,own,source);
+    changeOrders=refreshed.changes;
+    books={...(refreshed.cost||!lines.length?source:load(false)),mapVersion:mapping?.id??"0",
       connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last,stale,
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;
   }
+  const approved = changeOrders.filter((c) => c.status === "approved");
+  const pending = changeOrders.filter((c) => c.status === "pending");
   const approvedPrice = roundMoney(approved.reduce((a, c) => a + c.price, 0));
   const labor = laborTotals(lines.map(l=>l.p5Labor!),h.ownerLaborBudget);
   const allocation = officeAllocation(h.office,labor.salary);
-  const useImported=!!books?.complete&&!lines.length&&!h.currentBudget&&!h.originalBudget;
-  const imported=useImported?books!.budget/100:0;
-  const importedRemaining=useImported&&books!.projected!==null?
-    Math.max(0,roundMoney(books!.projected/100-total(costs,c=>c.paid+c.unpaid+c.committed))):null;
+  const imported=refreshed?.cost;
   const result = projectFinancials({
-    contract: h.contract,
+    contract: refreshed?.contract??h.contract,
+    quickBooksCost: imported,
     approvedChangePrice: approvedPrice,
     pendingChangePrice: roundMoney(pending.reduce((a, c) => a + c.price, 0)),
-    fallbackOriginalBudget: h.originalBudget||imported,
+    fallbackOriginalBudget: h.originalBudget||h.currentBudget||imported?.budget||0,
     // Without budget lines an approved change order's cost still belongs in the budget.
-    fallbackCurrentBudget: useImported?imported:lines.length ? h.currentBudget : roundMoney((h.currentBudget || h.originalBudget) + approved.reduce((a, c) => a + c.cost, 0)),
+    fallbackCurrentBudget: lines.length ? h.currentBudget : roundMoney((h.currentBudget || h.originalBudget) + approved.reduce((a, c) => a + c.cost, 0)),
     lines,
     unassigned: {
       paid: total(unassigned, (c) => c.paid), unpaid: total(unassigned, (c) => c.unpaid), committed: total(unassigned, (c) => c.committed),
     },
-    estimateToComplete: h.etc??importedRemaining,
+    estimateToComplete: h.etc,
     invoiced: rev.invoiced, collected: rev.collected,
     otherCostRate: 0, officeAdjustment: allocation?.adjustment ?? null, otherCostAmount: h.otherCostAmount ?? 0,
     targetGrossPct: null, targetNetPct: internalTarget(h.targetNetPct),
@@ -411,7 +416,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   const target=costTarget({
     contract:result.revisedContract,contractType:h.contractType,target:h.targetNetPct,office:h.office,
     draft:h.tradeDraft,fixed:h.otherCostAmount??0,posted:result.actualCost,committed:result.committed,
-    forecast:invalidLabor||result.projectedNetPct===null||lines.some(l=>l.budget===null)?null:
+    forecast:imported?.projected===null||invalidLabor||result.projectedNetPct===null||lines.some(l=>l.budget===null)?null:
       roundMoney(result.estimateAtCompletion+result.companyCost),
     baseline:roundMoney(result.revisedBudget+result.companyCost)
   });
@@ -425,7 +430,13 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   if (costs.some(c => c.match.how === "QuickBooks division (review)"))
     warnings.push({level:"watch", text:"Check provisional QuickBooks division matches on Costs. Split bills still need a trade breakdown."});
   if (lines.length && unassigned.length) warnings.push({level:"watch", text:"The forecast adds unmatched costs to line estimates. Check for overlap on Costs."});
-  if(books?.complete&&!useImported&&result.revisedBudget!==books.budget/100)
+  for(const text of refreshed?.review??[])warnings.unshift({level:"watch",text});
+  if(imported){
+    const saved=lines.length?roundMoney(lines.reduce((n,l)=>n+(l.budget??0),0)):h.currentBudget||h.originalBudget;
+    if(saved&&saved!==imported.budget)warnings.unshift({level:"watch",text:"Using the current QuickBooks budget. Check scheduled costs against the saved P5 plan."});
+    if(!lines.length&&h.etc!==null)warnings.unshift({level:"watch",text:"The budget follows QuickBooks. A manual estimate controls remaining costs."});
+  }
+  if(books?.complete&&!imported&&result.revisedBudget!==books.budget/100)
     warnings.unshift({level:"watch",text:"P5 budget differs from QuickBooks. Review the job budget before using margins."});
   if(books&&(!result.revisedBudget||lines.some(l=>l.budget===null))){
     warnings.unshift({level:"watch",text:"Cost budget incomplete. Review QuickBooks line items before using margins."});

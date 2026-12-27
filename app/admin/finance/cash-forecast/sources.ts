@@ -238,6 +238,7 @@ async function loadSnapshot(){
         const basis=[h.id,h.qboCustomerId,h.status,cents(r.originalContract),source?.origin].join(":");
         const known = r.revisedBudget > 0 && !linesWithoutBudget;
         const notes = flags.map(f => f.text);
+        if(project.books?.reviewOverrides)check(h.name+" · Match saved cost adjustments to the new QuickBooks budget.");
         if (!known)
             notes.push("Incomplete budget. Margin withheld.");
         if (r.remainingCost > r.committed && !h.plannedCompletion)
@@ -258,7 +259,7 @@ async function loadSnapshot(){
             division:l.division,price:cents(l.price),budget:l.budget===null?null:cents(l.budget),
             actual:cents(l.actual),committed:cents(l.committed),complete:l.progress==="complete"
         }));
-        const costLines=project.books?.lines.filter(l=>l.docId&&l.lineId).map(l=>({
+        const costLines=project.books?.lines.filter(l=>l.key.startsWith("Estimate:")&&l.docId&&l.lineId).map(l=>({
             docId:l.docId,lineId:l.lineId,
             division:l.division,price:l.price,budget:l.cost,actual:l.actual,committed:l.committed,complete:l.complete
         }));

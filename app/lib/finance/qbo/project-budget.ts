@@ -26,13 +26,23 @@ export function budgetItem(r:Detail,account?:string):BudgetItem|null{
  return {key:"budget:"+r.sequenceId,label:r.description||"Budget line "+r.sequenceId,item:String(r.itemId??""),account:String(r.accountId??""),
  budgetQty:qty,budgetUnit:unit,cost:cost===0?null:cost,price:income&&amount!==null?Math.round(amount*100):null};
 }
-export type ProjectLink={customer:string;project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean};
+type LinkChecks={uniqueLeaf?:boolean; currentSync?:boolean; budgetFailures?:number};
+export type ProjectLink=LinkChecks & {customer:string;project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean};
 export async function projectLink(customer:string):Promise<ProjectLink>{
- const row=await queryOne<{project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean}>(`
-  SELECT a.raw->>'authorized'='true' AS "projectsEnabled",c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
+ const row=await queryOne<LinkChecks & {project:string;budget:string;realm:string;parent:string;projectsEnabled?:boolean;connected:boolean}>(`
+  SELECT (c.active AND (c.is_project OR c.parent_qbo_id IS NOT NULL)
+    AND NOT EXISTS(SELECT 1 FROM qbo_customer child WHERE child.parent_qbo_id=c.qbo_id)
+    AND (SELECT count(*) FROM p5_project p WHERE p.qbo_customer_id=c.qbo_id)=1) AS "uniqueLeaf",
+  ((s.sync_state='succeeded' AND s.started_at>=cn.connected_at AND s.finished_at>=now()-interval '4 hours')
+    OR EXISTS(SELECT 1 FROM qbo_report r WHERE r.report_key='project-check:'||cn.realm_id||':'||c.qbo_id
+      AND r.synced_at>=cn.connected_at AND r.synced_at>now()-interval '4 hours' AND (s.started_at IS NULL OR r.synced_at>s.started_at))) AS "currentSync",
+  coalesce((s.entities->>'BudgetChecksFailed')::int,0) AS "budgetFailures",
+  a.raw->>'authorized'='true' AS "projectsEnabled",c.parent_qbo_id AS parent,cn.realm_id AS realm,cn.refresh_expires_at>now() AS connected,
   coalesce(nullif(c.raw->>'ProjectId',''),c.raw#>>'{ProjectRef,value}',source.project,CASE WHEN source.distinct_projects=0 AND directory.synced_at>=cn.connected_at AND directory.synced_at>now()-interval '36 hours' THEN directory.raw->'pairs'->>c.qbo_id END) AS project,
   coalesce(c.raw#>>'{ProjectBudgetRef,value}',c.raw#>>'{BudgetRef,value}',source.budget) AS budget
   FROM qbo_customer c LEFT JOIN qbo_connection cn ON cn.id=1
+  LEFT JOIN LATERAL (SELECT status AS sync_state,started_at,finished_at,entities FROM qbo_sync_run
+    ORDER BY started_at DESC,id DESC LIMIT 1) s ON true
   LEFT JOIN qbo_report a ON a.report_key='project-access:'||cn.realm_id
   LEFT JOIN qbo_report directory ON directory.report_key='project-directory:'||cn.realm_id
   LEFT JOIN LATERAL (SELECT
@@ -41,7 +51,7 @@ export async function projectLink(customer:string):Promise<ProjectLink>{
     CASE WHEN count(DISTINCT raw#>>'{ProjectBudgetRef,value}')=1 THEN min(raw#>>'{ProjectBudgetRef,value}') END AS budget
     FROM qbo_txn WHERE customer_qbo_id=c.qbo_id AND txn_type IN ('Invoice','Estimate')) source ON true
   WHERE c.qbo_id=$1`,[customer]);
- return {customer,projectsEnabled:!!row?.projectsEnabled,project:row?.project??"",budget:row?.budget??"",realm:row?.realm??"",parent:row?.parent??"",connected:!!row?.connected};
+ return {customer,uniqueLeaf:row?.uniqueLeaf,currentSync:row?.currentSync,budgetFailures:row?.budgetFailures,projectsEnabled:!!row?.projectsEnabled,project:row?.project??"",budget:row?.budget??"",realm:row?.realm??"",parent:row?.parent??"",connected:!!row?.connected};
 }
 const key=(link:ProjectLink)=>"project-budget:"+link.realm+":"+link.customer;
 export async function storedBudget(link:ProjectLink){

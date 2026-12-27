@@ -10,9 +10,11 @@ const phaseOf=(m:Move)=>m.progress?.phase??m.planPhase??"construction";
 const phaseTitle=(phase:string)=>({house:"House",garage:"Garage",change:"Change order",planning:"Preconstruction"}[phase]??"Construction");
 
 export function projectView(raw:Snapshot,book:Book,choices:ProjectChoices={},scenario?:Scenario){
+ const defaults=new Set<string>();
  const candidates=new Map<number,Set<string>>();
  for(const m of raw.moves){
    if(m.source!=="Progress plan"||!m.optionalScope||m.issuedOn||m.committed)continue;
+   if(m.ownerExpected)defaults.add(phaseKey(m.job,phaseOf(m)));
    const list=candidates.get(m.job)??new Set<string>();
    candidates.set(m.job,list.add(phaseOf(m)));
  }
@@ -22,7 +24,8 @@ export function projectView(raw:Snapshot,book:Book,choices:ProjectChoices={},sce
    const key=projectKey(j.id),initial=enabled(j,scenario),on=typeof choices[key]==="boolean"?choices[key]:initial;
    const parts=[...candidates.get(j.id)??[]].map(phase=>{
      const child=phaseKey(j.id,phase);
-     return {key:child,phase,title:phaseTitle(phase),on:on&&choices[child]===true};
+     const expected=defaults.has(child);
+     return {key:child,phase,expected,title:expected?"Expected change · forecast only":phaseTitle(phase),on:on&&(choices[child]??expected)};
    });
    const pending=j.pending>0&&!parts.some(p=>p.phase==="change");
    const note=pending?"No separate payment schedule for the "+money(j.pending)+" pending change.":undefined;
@@ -31,7 +34,8 @@ export function projectView(raw:Snapshot,book:Book,choices:ProjectChoices={},sce
  const include=rows.filter(j=>j.on&&!j.initial).map(j=>j.id);
  const exclude=rows.filter(j=>!j.on&&j.initial).map(j=>j.id);
  const phases=new Set(rows.flatMap(j=>j.parts.filter(p=>p.on).map(p=>p.key)));
- const active=!!(include.length||exclude.length||phases.size);
+ const changedPhase=rows.some(j=>j.on&&j.parts.some(p=>p.on!==p.expected));
+ const active=!!(include.length||exclude.length||changedPhase);
  const filtered=committedView(raw,false,false,m=>phases.has(phaseKey(m.job,phaseOf(m))));
  const d=active?{...filtered,previewJobs:{include,exclude}}:filtered;
  const count=rows.filter(j=>j.on).length,total=rows.length;
@@ -59,8 +63,8 @@ export function switchProject(selection:ProjectView,key:string):ProjectChoices {
    }
    const part=row.parts.find(p=>p.key===key);
    if(row.on&&part){
-     if(part.on)delete next[key];
-     else next[key]=true;
+     if(part.on!==part.expected)delete next[key];
+     else next[key]=!part.on;
      return next;
    }
  }

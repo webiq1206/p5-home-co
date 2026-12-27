@@ -41,13 +41,13 @@ export function compareScope(raw:Snapshot,current:Version,book:Book,mode:Mode,sc
  const candidates=raw.moves.filter(m=>m.optionalScope&&!m.issuedOn&&!m.committed&&m.source==="Progress plan");
  const can={construction:candidates.some(m=>phaseOf(m)!=="change"),changes:candidates.some(m=>phaseOf(m)==="change")};
  if(!can.construction&&!can.changes)return null;
- const baseActive=!(can.construction&&on.construction||can.changes&&on.changes);
+ const baseActive=!candidates.some(m=>m.ownerExpected)&&!(can.construction&&on.construction||can.changes&&on.changes);
  const fullActive=(!can.construction||on.construction)&&(!can.changes||on.changes);
  function recalc(d:Snapshot){
    const f=plan(d,book,mode,scenario);
    return {f,map:mapFor(d,f,book,scenario,decisions(d,f,book,mode,scenario,true))};
  }
- const base=baseActive?current:recalc(committedView(raw));
+ const base=baseActive?current:recalc(committedView(raw,false,false));
  const full=fullActive?current:recalc(committedView(raw,true,true));
  const phases=new Map<string,{job:number;title:string;change:boolean}>();
  const keys=new Map<string,string>();

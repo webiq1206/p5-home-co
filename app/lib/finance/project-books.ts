@@ -13,7 +13,7 @@ type RawLine = {
 };
 export type SalesDoc = {
   txn_type:string; qbo_id:string; doc_number:string|null; total:string|null; balance:string|null;
-  raw:{Line?:RawLine[]; ProjectRef?:Ref; TxnStatus?:string; TotalCostAmount?:Numeric;
+  raw:{PrivateNote?:string; CustomerMemo?:{value?:string}; Line?:RawLine[]; ProjectRef?:Ref; TxnStatus?:string; TotalCostAmount?:Numeric;
     Deposit?:number; UnappliedAmt?:number; CurrencyRef?:Ref; BudgetRef?:Ref; ProjectBudgetRef?:Ref;
     LinkedTxn?:{TxnId?:string;TxnType?:string}[]};
 };
@@ -128,7 +128,7 @@ export function allocate(lines:number[],total:number,received:number){
 }
 // Invalidate manual matches when the corresponding source changes.
 const fingerprint=(...fields:unknown[])=>createHash("sha256").update(JSON.stringify(fields)).digest("hex");
-export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineView[],native:NativeBudget|null=null,finished=false,choices:Record<string,string>={}){
+export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineView[],native:NativeBudget|null=null,finished=false,choices:Record<string,string>={},providerCosts=false){
  const notes=new Set<string>();
  const unique=new Map<string,SalesDoc>();
  let duplicateConflict=false;
@@ -161,9 +161,10 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  for(const l of local){
    const label=l.scope||l.title;
    const hit=match(lines,"",label,"",l.costCode??"");
+   if(providerCosts&&!hit)continue;
    const row=hit??empty({key:"local:"+l.id,label:l.title,item:"",account:"",price:cash(l.price),cost:null},"P5 budget");
    if(!hit){row.detail=label;row.code=l.costCode??"";if(accepted.length)row.price=null;lines.push(row)}
-   if(l.budget!=null){row.cost=cash(l.budget);row.source+=" · P5 cost"}
+   if(!providerCosts&&l.budget!=null){row.cost=cash(l.budget);row.source+=" · P5 cost"}
    row.target=cents(l.projectedEntry);row.complete=l.progress==="complete";
    localRows.set(l.id,row);
  }
@@ -187,7 +188,7 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
      hit.division ||= divOf(b.budgetItemName??"");hit.budgetUnit=b.budgetUnit;hit.budgetQty=b.budgetQty;
      if(b.price!=null&&hit.price==null)hit.price=b.price;
      if(b.cost!=null){
-       if(localRows.size&&[...localRows.values()].includes(hit)&&hit.cost!=null&&hit.cost!==b.cost){
+       if(!providerCosts&&localRows.size&&[...localRows.values()].includes(hit)&&hit.cost!=null&&hit.cost!==b.cost){
          notes.add("A P5 cost differs from the QuickBooks budget. P5 overrides are preserved.");continue;
        }
        nativeCost.add(hit);hit.cost=b.cost;hit.nativeKey=b.key;hit.source+=" · QuickBooks budget";
@@ -275,8 +276,18 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  }
  // A locked project budget can contain expense accounts and revenue lines
  // with no one-to-one relationship. Use its complete cost total at job level.
- const independent=!!(locked&&!local.length&&nativeCost.size&&native!.items.every(b=>b.cost!==null||b.price!==null));
+ const independent=!!(locked&&(providerCosts||!local.length)&&nativeCost.size&&native!.items.every(b=>b.cost!==null||b.price!==null));
  const known=independent?[...nativeCost]:priced.filter(r=>r.cost!=null);
+ // A local projection or completion flag may only follow a unique cost row.
+ // Leave the worksheet projection intact if a rename, split or changed budget
+ // broke that relationship. Never attach two overrides to one allowance.
+ const assigned=[...localRows.values()];
+ const reviewOverrides=providerCosts&&local.some(l=>{
+   if(l.projectedEntry==null&&l.progress!=="complete"&&!l.costs?.length)return false;
+   const row=localRows.get(l.id);
+   return !row||!known.includes(row)||assigned.filter(r=>r===row).length!==1;
+ });
+ if(reviewOverrides)notes.add("Match the saved cost adjustments and completed work to the updated QuickBooks lines.");
  const budget=known.reduce((n,r)=>n+r.cost!,0);
  const balanced=estimates.every(d=>!d.conflict);
  const complete=!duplicateConflict&&(!locked||usable)&&known.length>0&&(independent||(balanced&&priced.every(x=>x.cost!==null||
@@ -292,7 +303,11 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
  if(docs.some(d=>d.raw.CurrencyRef?.value&&d.raw.CurrencyRef.value!=="USD"))notes.add("Check currency before relying on this job.");
  const totalPrice=accepted.reduce((n,d)=>n+cash(d.total),0);
  const minimum=costs.reduce((n,c)=>n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0);
- const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),0)):null;
+ // On jobs with a P5 worksheet, unmatched charges have always been in
+ // addition to the outstanding line forecasts. Count each such charge once.
+ const coveredCosts=new Set(known.flatMap(r=>r.costs));
+ const extra=providerCosts&&local.length?costs.reduce((n,c)=>coveredCosts.has(c)?n:n+cash(c.paid)+cash(c.unpaid)+cash(c.committed),0):0;
+ const projected=complete?Math.max(minimum,known.reduce((n,r)=>n+(r.projection??0),extra)):null;
  const divisions=[...new Set(priced.map(v=>v.division).filter(Boolean))].sort().map(division=>{
    const list=priced.filter(v=>v.division===division);
    const source=independent?list.filter(v=>nativeCost.has(v)):list;
@@ -301,6 +316,6 @@ export function projectBooks(docs:SalesDoc[],costs:CostRow[],local:BudgetLineVie
      (balanced||independent)?source.reduce((n,v)=>n+v.cost!,0):null;
    return {division,price,cost,actual:list.reduce((n,v)=>n+v.actual,0),committed:list.reduce((n,v)=>n+v.committed,0)};
  });
- return {divisions,independent,estimates:estimates.map(({rows,...facts})=>facts),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
+ return {divisions,independent,reviewOverrides,estimates:estimates.map(({id,doc,project,header,sum,conflict,covered,count,prices})=>({id,doc,project,header,sum,conflict,covered,count,prices})),lines,quotes,targets,review,notes:[...notes],budget,complete,known:known.length,unmatched,loose,unapplied,deposits,price:totalPrice,billed,credits,received,outstanding,summary,projected,native};
 }
 
