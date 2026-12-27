@@ -35,19 +35,37 @@ export function OpeningReview({session,source,value,apply,release,changeRelease}
    if(step<0)return;
    try{sessionStorage.setItem(keyName,JSON.stringify({inputs,step,at:Date.now()}))}catch{}
  },[keyName,step,inputs]);
- useEffect(()=>{
-   const back=()=>{setError("");move(i=>Math.max(0,i-1))};
-   window.addEventListener("popstate",back);
-   return ()=>window.removeEventListener("popstate",back);
- },[]);
- const next=(to:number)=>{
-   if((to>step&&step>=0)||to<0)history.pushState({...history.state,cashOpening:true},"",location.href);
+ const showStep=(to:number)=>{
    setError("");move(to);
    requestAnimationFrame(()=>{
     const el=to===fields.length?preview.current:target.current;
     el?.closest("[data-map-scroll]")?.scrollTo({top:0,behavior:"instant"});
     el?.focus({preventScroll:true});
    });
+ };
+ useEffect(()=>{
+   const restore=(event:PopStateEvent)=>{
+     const selected=event.state?.cashOpeningStep;
+     let to=Number.isInteger(selected)&&selected>=0&&selected<=fields.length?selected:0;
+     if(selected===-1&&source.bankRecord&&release)to=-1;
+     // A user can change a previous answer before navigating forward again.
+     const values=inputs.map(readMoney);
+     for(let i=0;i<to;i++){
+       const amount=values[i];
+       if(amount===null||Math.abs(amount)>1e11||
+          (i>=2&&(amount<0||amount+(i===3?values[2]??0:0)>Math.max(0,values[1]??0))))to=i;
+     }
+     showStep(to);
+   };
+   window.addEventListener("popstate",restore);
+   return ()=>window.removeEventListener("popstate",restore);
+ },[inputs,source.bankRecord,release]);
+ const next=(to:number)=>{
+   if((to>step&&step>=0)||to<0){
+     history.replaceState({...history.state,cashOpeningStep:step},"",location.href);
+     history.pushState({...history.state,cashOpeningStep:to},"",location.href);
+   }else history.replaceState({...history.state,cashOpeningStep:to},"",location.href);
+   showStep(to);
  };
  const bank=source.bankRecord;
  if(step<0&&bank&&release)return <form className="cr-form" onSubmit={e=>{
