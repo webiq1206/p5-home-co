@@ -49,6 +49,17 @@ try{
  for(const field of ['title','description']){const used=new Map();for(const p of results.pages.filter(p=>!p.redirectTo&&!p.robots.includes('noindex'))){assert.ok(!used.has(p[field]),`Duplicate ${field}: ${p.route} and ${used.get(p[field])}`);used.set(p[field],p.route);}}
  for(const asset of ['/brand/page-preview.png','/brand/search-icon-96.png','/brand/search-icon-180.png'])assert.equal((await page.request.get(base+asset)).status(),200,`Missing image: ${asset}`);
  assert.deepEqual(results.errors,[],'All inventoried public routes must respond successfully');
+ // Check the generated HTML, including the link between the site and page graphs.
+ const aduHtml = await (await page.request.get(base+"/adu")).text();
+ const aduGraph = [...aduHtml.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)]
+   .flatMap(([,body]) => JSON.parse(body)["@graph"] || []);
+ const parent = aduGraph.find(n => n["@id"] === "https://p5homeco.com/#organization");
+ const adu = parent?.subOrganization?.find(n => n.name === "Boise ADU Co");
+ const planner = aduGraph.find(n => n["@id"] === "https://p5homeco.com/adu#webpage");
+ assert.equal(adu?.url, "https://p5homeco.com/adu");
+ assert.equal(adu["@id"], adu.url+"#organization");
+ assert.equal(planner?.about?.["@id"], adu["@id"]);
+ results.adu = {planner:planner.url, organization:adu["@id"], companyPage:adu.url};
  await checkPlanningLinks();
  results.completed=true;
  console.log(JSON.stringify({pages:results.pages.length,mobile:results.mobile,errors:results.errors}));

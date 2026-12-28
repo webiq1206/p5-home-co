@@ -3,10 +3,10 @@ import planningPage from "@/components/studio/adu.json";
 import SiteChrome from "@/components/SiteChrome";
 import ProjectCover from "@/components/ProjectCover";
 import { withBrandPageMetadata } from "@/lib/brand-page-metadata";
-import { serializeJsonLd } from "../structuredData";
+import { aduOrganizationId, aduPlanningUrl, serializeJsonLd } from "../structuredData";
 import Footprint from "./Footprint";
 
-const url = "https://p5homeco.com/adu";
+const url = aduPlanningUrl;
 const title = "Boise ADU Co | Backyard cottages and garage conversions";
 const description = "Compare a detached ADU, an attached suite and a garage conversion in Boise and the Treasure Valley. Measure a footprint and request a site review from P5 Home Co.";
 export const metadata = withBrandPageMetadata({
@@ -18,7 +18,7 @@ const schema = {
   "@graph":[
     {"@type":"WebPage","@id":url+"#webpage",url,name:title,description,
       isPartOf:{"@id":"https://p5homeco.com/#website"},mainEntity:{"@id":url+"#service"},
-      inLanguage:"en-US",about:{"@id":"https://p5homeco.com/quote/adu/#organization"},
+      inLanguage:"en-US",about:{"@id":aduOrganizationId},
       publisher:{"@id":"https://p5homeco.com/#organization"},
       breadcrumb:{"@id":url+"#breadcrumbs"}},
     {"@type":"BreadcrumbList","@id":url+"#breadcrumbs",itemListElement:[

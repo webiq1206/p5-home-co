@@ -141,8 +141,7 @@ test("JSON-LD serialization escapes HTML opening brackets", () => {
 });
 
 test("each subOrganization has its own @id and url", () => {
-  // Boise ADU Co has no site yet. Its node uses the P5 ADU request, which is
-  // a different url and @id from Boise Construction Co.
+  // The public ADU planning page represents the company. The quote entry remains a form.
   const organization = siteSchema["@graph"][0] as unknown as { subOrganization: Array<Record<string, string>> };
   const ids = organization.subOrganization.map((node) => node["@id"]);
   const urls = organization.subOrganization.map((node) => node.url);
@@ -156,7 +155,9 @@ test("each subOrganization has its own @id and url", () => {
     "Boise ADU Co",
   ]);
   const adu = organization.subOrganization.find((node) => node.name === "Boise ADU Co");
-  assert.equal(adu?.url, "https://p5homeco.com/quote/adu");
+  assert.equal(adu?.url, "https://p5homeco.com/adu");
+  assert.equal(adu?.["@id"], "https://p5homeco.com/adu#organization");
+  assert.equal(urls.some((url) => url.includes("/quote/")), false);
   assert.equal(JSON.stringify(organization).includes("boiseadu.co"), false);
 });
 

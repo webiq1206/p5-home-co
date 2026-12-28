@@ -23,6 +23,10 @@ export const siteTitle = "P5 Home Co | Five Treasure Valley home companies";
 export const siteDescription =
   "Plan a new home, remodel, ADU, cabinet installation or repair in Boise and the Treasure Valley. Get an instant estimate from P5 Home Co or request a quote.";
 
+// The planning page is public. The separate quote entry stays noindex.
+export const aduPlanningUrl = `${siteUrl}/adu`;
+export const aduOrganizationId = `${aduPlanningUrl}#organization`;
+
 /** Entities that describe the publisher and website on every public page. */
 export const siteSchema = {
   "@context": "https://schema.org",
@@ -86,16 +90,19 @@ export const siteSchema = {
           name,
         })),
       ],
-      // One node per company. Boise ADU Co has no site yet, so its url is the
-      // P5 ADU request. That url is its own @id.
+      // Preserve company card destinations separately from public entity URLs.
       subOrganization: companies.map((company) => {
-        const url = company.url.startsWith("http") ? company.url : `${siteUrl}${company.url}`;
+        const isAdu = company.name === "Boise ADU Co";
+        const url = isAdu ? aduPlanningUrl
+          : company.url.startsWith("http") ? company.url : `${siteUrl}${company.url}`;
         return {
           "@type": "Organization",
-          "@id": `${url}/#organization`,
+          "@id": isAdu ? aduOrganizationId : `${url}/#organization`,
           name: company.name,
           url,
-          description: company.description,
+          description: isAdu
+            ? "Plan a detached ADU with Boise Construction Co or an attached suite or conversion with Boise Remodeling Co."
+            : company.description,
           image: `${siteUrl}${company.image}`,
           parentOrganization: { "@id": `${siteUrl}/#organization` },
         };

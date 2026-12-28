@@ -64,6 +64,11 @@ test("llms-full.txt is the fact sheet plus the homepage FAQ and nothing invented
   assert.ok(flat(llms).includes(LLMS_CONTACT), "llms.txt contact block");
   assert.ok(flat(full).includes(LLMS_CONTACT), "llms-full.txt contact block");
   assert.match(llms, /https:\/\/p5homeco\.com\/llms-full\.txt/);
+  for (const sheet of [llms, full]) {
+    assert.ok(sheet.includes("](https://p5homeco.com/adu)"), "link to the public ADU planner");
+    assert.ok(sheet.includes("](https://p5homeco.com/quote/adu)"), "retain the ADU quote entry");
+    assert.ok(flat(sheet).includes("Boise Remodeling Co handles attached suites and garage or basement conversions."));
+  }
   assert.match(full, /Insured\. Serving Ada and Canyon counties\./);
   assert.equal(full.includes("Established 2020"), false);
   assert.equal(full.includes("since 2020"), false);
@@ -100,6 +105,7 @@ test("/quote/adu stays noindex with the other paid quote variants, and is not in
   const urls = sitemap().map((entry) => entry.url);
   assert.equal(urls.some((url) => url.includes("/quote/adu")), false);
   assert.ok(urls.includes("https://p5homeco.com/quote"));
+  assert.ok(urls.includes("https://p5homeco.com/adu"));
 });
 
 test("every live city page is in the sitemap", () => {
