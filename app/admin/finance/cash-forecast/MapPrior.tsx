@@ -24,6 +24,7 @@ export function MapPrior({raw,f,documents,range}:Props){
   {show&&<MapLightbox id="map-prior-year" trigger={trigger} title={h.year+" invoices"} date={"Compared with "+period}
     backLabel="Back to Money Map" onBack={close} onClose={close}>
    <section className="mh-sheet">
+    <section>
     <h3>What carried over?</h3>
     <p>Customers can pay before work starts. The {year} forecast counts only the money still expected during that period.</p>
     {review?<p className="mh-warning" role="status">QuickBooks history is incomplete or needs a fresh check. Credit totals are hidden until the records agree.</p>:
@@ -37,6 +38,8 @@ export function MapPrior({raw,f,documents,range}:Props){
     </article>)}
     {!h.planned.length&&<p>No job payments are scheduled in this period.</p>}
     <p>Company costs appear separately in the Money Map. Selecting different projects leaves the invoices below unchanged.</p>
+    </section>
+    <section>
     <h3>{review?"Available":"All"} {h.year} invoices</h3>
     <p>Dates are invoice dates. Voided and zero total invoices are excluded. A credit already in the bank balance isn’t added again.</p>
     {h.invoices.map(i=><article key={i.id}>
@@ -47,6 +50,7 @@ export function MapPrior({raw,f,documents,range}:Props){
     {!review&&<><div><span>On scheduled jobs</span><b>{money(h.byJob)}</b></div>
      <div><span>Other jobs</span><b>{money(h.other)}</b></div>
      <div className="mh-band"><span>Total credited</span><b>{money(h.total)}</b></div></>}
+    </section>
    </section>
   </MapLightbox>}
  </>;

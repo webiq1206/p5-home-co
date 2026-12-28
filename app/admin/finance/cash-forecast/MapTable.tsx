@@ -1,4 +1,4 @@
-import {Fragment,useState} from "react";
+import {Fragment,useLayoutEffect,useRef,useState} from "react";
 import {money} from "./model.ts";
 import {MapChart,stamp,label} from "./MapChart.tsx";
 import type {Focus} from "./MapDetails.tsx";
@@ -18,6 +18,19 @@ type Props={
 };
 export function MapTable({view,select,show,selected,year,filter}:Props){
  const [both,halves]=useState(false),[chart,plot]=useState(true);
+ const sheet=useRef<HTMLElement>(null);
+ useLayoutEffect(()=>{
+   const table=sheet.current;
+   const bar=table?.closest(".admin-body")?.querySelector<HTMLElement>(".admin-bar");
+   if(!table||!bar)return;
+   // Account for safe areas, larger text and changes to the admin toolbar.
+   const size=()=>table.style.setProperty("--mp-staff-height",bar.getBoundingClientRect().height+"px");
+   size();
+   if(typeof ResizeObserver==="undefined")return;
+   const observer=new ResizeObserver(size);
+   observer.observe(bar,{box:"border-box"});
+   return ()=>observer.disconnect();
+ },[]);
  const years=view.years.filter(r=>r.start.startsWith(year));
  const rows=view.months.filter(r=>r.start.startsWith(year));
  const points=both?view.halves.filter(r=>r.start.startsWith(year)):rows;
@@ -63,7 +76,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
     </td></tr>}
    </Fragment>;
  }
- return <section className="mp-table" id="money-table">
+ return <section ref={sheet} className="mp-table" id="money-table">
    <div className="mp-bar">
     <label className="mp-year-label"><span>Year</span><select aria-label="Year" value={year} onChange={e=>filter(e.target.value)}>
      <option value="">All</option>
@@ -78,7 +91,7 @@ export function MapTable({view,select,show,selected,year,filter}:Props){
    {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={(r,h)=>show(r,h??"Monthly breakdown")}/>}
    <div className="mp-hint">Select a {both?"date range or month":"month"} for the full breakdown, or an amount for details. Closing includes savings.<span className="mp-small"> Rounded USD.</span></div>
    {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
-    <thead><tr><th scope="col"><span className="mp-wide">Period</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
+    <thead><tr><th scope="col"><span className="mp-wide">Period · {y.start.slice(0,4)}</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
     <tbody>
      {!y.incoming&&y.start.slice(0,7)!==y.end.slice(0,7)&&<tr className="mp-divider"><th colSpan={4} scope="rowgroup">No scheduled receipts in {y.start.slice(0,4)}</th></tr>}
      {rows.filter(m=>m.start.slice(0,4)===y.start.slice(0,4)).map(m=><Fragment key={m.start}>
