@@ -28,7 +28,13 @@ const code=await build({
  if(location.hash==="#risk")d.moves.push({id:"late",date:"2032-05-17",amount:-8000000,kind:"Materials",source:"Registry",estimated:true,job:0,label:"Late payment"});
  if(location.hash==="#mismatch")d.accounts[0].balance+=1;
  if(location.hash==="#proposals"){
+   d.register={active:1,linked:1,issues:[],documents:[{kind:"Estimate",job:1,id:"doc",number:"TEST",name:"Sample",status:"Accepted",amount:0,problem:""}]};
+   d.budgetCoverage={current:true,total:1,matched:1,caps:0,review:0,activeReview:0,other:0,rows:[]};
    d.jobs.push({id:1,name:"Sample",brand:"Test",status:"Active",signed:true,contract:0,approved:0,pending:0,
+     uniqueCustomer:true,costLines:[
+       {docId:"doc",lineId:"1",division:"01",price:200000,budget:140000,actual:20000,committed:5000,complete:false},
+       {docId:"doc",lineId:"2",division:"09",price:100000,budget:125000,actual:0,committed:0,complete:false}
+     ],
      collected:0,open:0,unbilled:0,budget:0,actual:0,paid:0,committed:0,remaining:0,net:null,gross:0,
      earned:0,held:0,finish:"2031-08-31",start:d.today,notes:[]});
    d.moves.push({id:"p1",date:"2031-03-15",job:1,kind:"Client payment",amount:250001,source:"Progress plan",estimated:true,
@@ -56,19 +62,32 @@ const code=await build({
      export const usePathname=()=>"/admin/finance",useRouter=()=>({refresh(){}}),StaffHelp=()=>null,Walkthrough=()=>null,LiveBooks=()=>null,useLiveBooks=()=>"";
      export default function Link({href,children,prefetch,...props}){return <a href={href} {...props}>{children}</a>}
      const no=async()=>null;
+     export const readProjectSheet=async()=>window.missingBudget?null:({
+       url:"https://docs.google.com/spreadsheets/d/example/edit",readAt:new Date().toISOString(),
+       jobs:[{number:"TEST",tabId:7,totals:{budget:270000,price:300000,profit:24000,labor:16000,toP5:40000},
+         lines:[
+           {division:"Div 01 Administration",lineId:"1",row:7,price:200000,budget:140000,profit:54000,labor:16000,paid:20000,committed:5000,quote:null,basis:"Estimated",flag:"Review",review:"Check hours",source:"Example budget"},
+           {division:"Div 09 Electrical and lighting",lineId:"2",row:8,price:100000,budget:130000,profit:-30000,labor:0,paid:null,committed:null,quote:180000,basis:"Estimated",flag:"Loss",scope:"Fixture supply and installation",review:"Check trade scope and exclusions",source:"Sample quote"}
+         ]}]
+     });
      export {no as catchUpBooks,no as savePlan,no as checkBalanceSheet,no as restoreRevision,no as refreshBooks,no as interpretQuestion,no as logFinanceExport,no as reviewMonth,no as managePrivatePlans,no as reviewChange,no as checkDraw,no as saveCostAnswers,no as currentBookRevision,no as readPosted,no as recordBankCheck,no as compareTracker,no as compareMoneyMap};
     `,loader:"tsx",resolveDir:process.cwd()}));
  }}],outfile:"test.js",write:false,bundle:true,jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}
 });
 const styles=await Promise.all(["app/admin/staff.css","app/admin/admin.css","app/admin/finance/finance.css",root+"/planner.css",root+"/lens.css"].map(f=>readFile(f,"utf8")));
+const font=await readFile("public/fonts/p5-sans.woff2","base64");
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
 try{
- for(const [width,height,december,extra] of [[390,844],[1280,720],[320,568],[360,640],[430,920],[768,1024],[1024,768],[1440,900],[1920,1080],[390,844,true],[320,568,false,"proposals"],[430,932,false,"mismatch"],[390,844,false,"risk"]]){
+for(const [width,height,december,extra] of [[320,568,false,"proposals"],[390,844,false,"proposals"],[1280,720,false,"proposals"],[390,844],[1280,720],[320,568],[360,640],[430,920],[768,1024],[1024,768],[1440,900],[1920,1080],[390,844,true],[430,932,false,"mismatch"],[390,844,false,"risk"]]){
   const p=await browser.newPage({viewport:{width,height}});
   const errors=[];p.setDefaultTimeout(4500);
   p.on("pageerror",e=>{errors.push(e.message);console.error(e.stack)});
   await p.route("**/*",r=>r.request().url()==="http://localhost/"?r.fulfill({body:'<meta name="viewport" content="width=device-width"><div id="root"></div>',contentType:"text/html"}):r.abort());
   await p.goto("http://localhost/"+(december?"#december":extra?"#"+extra:""));
+  if(extra==="proposals"){
+    await p.addStyleTag({content:'@font-face{font-family:Manrope;font-weight:200 800;src:url(data:font/woff2;base64,'+font+')}'});
+    assert.ok(await p.evaluate(async()=>!!(await document.fonts.load("600 16px Manrope")).length));
+  }
   await p.addStyleTag({content:'* {box-sizing:border-box}body{margin:0;font-family:Manrope,sans-serif}:root{--font-display:"Cormorant Garamond",serif;--font-sans:Manrope,sans-serif;--ink:#20231f;--paper:#fbfaf6;--bone:#f1ede4}'+styles.join("\n")+code.outputFiles.find(f=>f.path.endsWith(".css")).text});
   await p.addScriptTag({content:code.outputFiles.find(f=>f.path.endsWith(".js")).text});
   const map=p.locator("#map-top");
@@ -144,10 +163,32 @@ try{
       assert.match(await map.locator(".mp-stat").last().innerText(),/Needs review/);
       assert.match(await map.locator(".ps-close").innerText(),/75,390.01/);
       await map.locator(".jl-summary button").first().click();
+      await detail.locator(".pcr-status").getByText(/1 of 1 tabs matched/).waitFor();
       await detail.locator(".jl-card > summary").first().click();
       assert.match(await detail.innerText(),/2,500.01/);
       assert.match(await detail.innerText(),/2,000.00/);
       await capture("job-totals");
+      const review=detail.locator(".pcr");
+      await review.locator("h3").evaluate(el=>el.scrollIntoView({block:"start"}));
+      await capture("budget");
+      assert.match(await review.innerText(),/400.00/);
+      assert.match(await review.innerText(),/1,250.00/);
+      assert.match(await review.innerText(),/1,300.00/);
+      await review.locator(".pcr-lines > summary").click();
+      const first=review.locator(".pcr-division").first();
+      await first.evaluate(el=>el.scrollIntoView({block:"center"}));
+      assert.match(await first.innerText(),/Check trade scope/);
+      assert.match(await first.innerText(),/1,800.00/);
+      assert.match(await first.locator("a").first().getAttribute("href"),/gid=7&range=C8:Z8/);
+      assert.ok(await review.evaluate(el=>[el,...el.querySelectorAll("*")].every(n=>!n.clientWidth||n.scrollWidth<=n.clientWidth+1)));
+      await capture("division");
+      await p.evaluate(()=>{window.missingBudget=true});
+      await detail.locator(".pcr-status button").click();
+      await detail.locator(".pcr-status").getByRole("button",{name:"Retry",exact:true}).waitFor();
+      assert.equal(await detail.locator(".pcr").count(),0);
+      await p.evaluate(()=>{window.missingBudget=false});
+      await detail.locator(".pcr-status button").click();
+      await review.waitFor();
       await back();
       await projects.click();
       await p.getByRole("button",{name:"Reset selections"}).click();

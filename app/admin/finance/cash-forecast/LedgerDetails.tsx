@@ -4,6 +4,8 @@ import {cashOf,type reviewLedger} from "./job-register.ts";
 import {stamp,label} from "./MapChart.tsx";
 import {Metric} from "./MapDetails.tsx";
 import {titles,bucket,type Bucket} from "./monthly-money.ts";
+import {ProjectCostReview,SheetReadStatus,useProjectBudgets} from "./ProjectCostReview.tsx";
+import {compareBudget} from "./project-sheet.ts";
 import "./ledger-details.css";
 
 type Audit=ReturnType<typeof reviewLedger>;
@@ -37,17 +39,19 @@ function Schedule({rows,items}:{rows:Move[];items:Items}){
  </details>)}</>;
 }
 
-export function JobLedger({audit,register,items,inspect,choose}:{audit:Audit;register:Snapshot["register"];items:Items;inspect:(id:number)=>void;choose:()=>void}){
+export function JobLedger({audit,register,current,items,inspect,choose}:{audit:Audit;register:Snapshot["register"];current:boolean;items:Items;inspect:(id:number)=>void;choose:()=>void}){
  const {jobs,trial,other,unlinked}=audit;
  const rows=[...jobs.flatMap(v=>v.moves),...trial,...other];
  const counted=jobs.filter(r=>r.moves.length>0).length;
  const docs=register?.documents??[];
  const proposals=docs.filter(d=>d.kind==="Estimate");
+ const budgets=useProjectBudgets(register,jobs.map(({j})=>j.id));
  return <section className="md-sheet jl">
    <Flow rows={rows}/>
    <p>{counted} of {jobs.length} jobs have payments in these dates. Expand a job for its full budget and QuickBooks records.</p>
    <button onClick={choose}>Choose projects and proposals</button>
    {register?<p>{register.linked} of {register.active} active QuickBooks projects linked · {proposals.length} estimates · {docs.length-proposals.length} invoices</p>:<p className="mp-warning">The QuickBooks job list is unavailable. Totals are unverified.</p>}
+   {register&&<SheetReadStatus state={budgets}/>}
    {unlinked.length>0&&<details className="jl-card jl-check">
      <summary>Check project links ({unlinked.length})</summary>
      <p>These documents have no unique match. Quotes alone add no cash. Verify the job before assigning payments.</p>
@@ -58,13 +62,14 @@ export function JobLedger({audit,register,items,inspect,choose}:{audit:Audit;reg
    {[...jobs].sort((a,b)=>Number(!!b.moves.length)-Number(!!a.moves.length)||a.j.name.localeCompare(b.j.name)).map(({j,active,cap,flags,source,moves,totals,base,audit:budget})=>
     <details className="jl-card" key={j.id}>
      <summary><span>{j.name}<small>{j.stage||j.status} · {active?"Included":moves.length?"Existing obligations only":"Excluded"}{flags.length?" · Check figures":""}</small></span><Flow rows={moves}/></summary>
+     {budgets.jobs.get(j.id)?.map(tab=><ProjectCostReview key={tab.tabId} job={tab} url={budgets.sheet!.url} comparison={compareBudget(tab,j,register,current)}/>)}
      {flags.length>0&&<ul className="jl-check">{flags.map(flag=><li key={flag}>{flag}</li>)}</ul>}
      {!!budget?.items.length&&<details className="jl-part"><summary>Budget lines to check ({budget.items.length})</summary>
        {budget.items.map((v,i)=><p key={i}>{v.estimate} · {v.label} · {v.reason}</p>)}</details>}
      {!!j.notes.length&&<details className="jl-part"><summary>How we counted this job</summary>
       {j.notes.map((v,i)=><p key={i}>{v}</p>)}</details>}
      <Schedule rows={moves} items={items}/>
-     <h3>Whole job</h3>
+     <h3>Whole job · QuickBooks and forecast</h3>
      <Metric label={cap?"Price limit":"Contract with approved changes"} value={totals.price||"Check price"}/>
      <Metric label="Recorded as collected" value={j.collected}/>
      <Metric label="Open invoices" value={j.open}/>

@@ -9,7 +9,7 @@ export type DocumentRow={
  project:string|null;amount:string|null;balance:string|null;currency:string|null;
 };
 type Link={id:number;customer?:string|null;project?:string};
-type Document={kind:"Invoice"|"Estimate";id:string;number:string;name:string;status:string;job:number|null;
+type Document={kind:"Invoice"|"Estimate";id:string;number:string;unreliableNumber?:boolean;name:string;status:string;job:number|null;
  amount:number|null;balance:number|null;problem:string};
 export type Register={documents:Document[];issues:string[];active:number;linked:number};
 const cents=(v:string|null)=>{
@@ -21,7 +21,7 @@ const cents=(v:string|null)=>{
 // Source IDs decide attribution. Names, prices and sibling customers
 // are never sufficient proof. Every record has exactly one disposition.
 export function registerOf(rows:DocumentRow[],links:Link[]):Register{
- const issues=new Set<string>(),seen=new Set<string>(),active=new Set<string>(),linked=new Set<string>();
+ const issues=new Set<string>(),seen=new Map<string,Document>(),active=new Set<string>(),linked=new Set<string>();
  const documents:Document[]=[];
  const conflicting=new Set<string>();
  for(const row of rows){
@@ -41,8 +41,8 @@ export function registerOf(rows:DocumentRow[],links:Link[]):Register{
    }
    if(!row.kind||!row.id)continue;
    const key=row.kind+":"+row.id;
-   if(seen.has(key)){issues.add("Repeated QuickBooks "+row.kind+" #"+(row.doc||row.id)+".");continue}
-   seen.add(key);
+   const repeated=seen.get(key);
+   if(repeated){repeated.unreliableNumber=true;issues.add("Repeated QuickBooks "+row.kind+" #"+(row.doc||row.id)+".");continue}
    const number=row.doc||row.id;
    const amount=cents(row.amount),balance=cents(row.balance);
    const mismatch=row.customer&&conflicting.has(row.customer);
@@ -57,7 +57,10 @@ export function registerOf(rows:DocumentRow[],links:Link[]):Register{
    // Do not make it a receivable or disqualify an otherwise complete cash ledger.
    if(problem&&!(row.kind==="Estimate"&&["Pending","Rejected","Declined","Voided","Deleted"].includes(row.status??"")))
      issues.add(row.kind+" #"+number+" · "+problem+".");
-   documents.push({kind:row.kind,id:row.id,number,name,status:row.status??"",job,amount,balance,problem});
+   const document={kind:row.kind,id:row.id,number,name,status:row.status??"",job,amount,balance,problem,
+     ...(!row.doc?{unreliableNumber:true}:{})};
+   seen.set(key,document);
+   documents.push(document);
  }
  return {documents,issues:[...issues],active:active.size,linked:linked.size};
 }
