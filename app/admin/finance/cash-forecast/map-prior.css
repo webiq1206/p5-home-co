@@ -1,0 +1,21 @@
+.cp .mp button.mh-open,.cp .mh-sheet div {
+ display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+ gap:6px 14px; font-variant-numeric:tabular-nums; line-height:1.45;
+}
+.cp .mp button.mh-open,.cp .mh-sheet div.mh-band {
+ width:100%; background:#eaf2ee; color:#193f36; border:1px solid #cadbd2;
+ border-radius:12px; padding:14px 16px; margin:12px 0; text-align:left;
+}
+.cp .mp button.mh-open:hover {background:#deebe4}
+.cp .mp .mh-open small,.cp .mh-sheet small {
+ display:block; color:#415e55; font-size:.89rem; line-height:1.45; font-weight:500;
+}
+.cp .mh-sheet {max-width:660px; margin:auto; color:#1e332c}
+.cp .mh-sheet article {border-top:1px solid #dae1dc; padding:14px 0}
+.cp .mh-sheet h3 {margin:22px 0 10px; font-size:1.22rem}
+.cp .mh-sheet h3:first-child {margin-top:0}
+.cp .mh-sheet h4 {margin:0 0 4px; font-size:1.05rem; line-height:1.45}
+.cp .mh-sheet div {padding:4px 0}
+.cp .mh-sheet b {margin-left:auto}
+.cp .mh-sheet p {line-height:1.5; margin:8px 0 16px; color:#47594e}
+.cp .mh-sheet .mh-warning {padding:14px; background:#fff5dc; color:#703d18; border-radius:10px}

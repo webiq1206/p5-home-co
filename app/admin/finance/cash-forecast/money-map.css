@@ -240,3 +240,20 @@
  .cp .mp-tools .jp-alloc>.jp-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .cp .mp-tools .jp-alloc>.jp-grid dd {font-size:.94rem}
 }
+
+/* Leave the column names below the staff bar and let each year push out
+   the preceding year. Large-text layouts use the period as a row heading. */
+@media screen {
+ .cp .mp-table .mp-sheet thead th {
+   top:var(--mp-staff-height,var(--app-bar-h,56px));
+   box-shadow:0 1px 0 #263e35;
+ }
+ .cp .mp-table .mp-sheet button {scroll-margin-top:calc(var(--mp-staff-height,var(--app-bar-h,56px)) + 5rem)}
+ @container mp-plan (max-width:17.9rem) {
+   .cp .mp-table .mp-sheet tbody tr:not(.mp-divider) th:first-child {
+     position:sticky;
+     top:var(--mp-staff-height,var(--app-bar-h,56px));
+     z-index:2;
+   }
+ }
+}

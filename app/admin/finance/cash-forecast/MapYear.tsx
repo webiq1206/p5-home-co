@@ -31,6 +31,7 @@ export function MapYear({row,f,scope}:{row:Period;f:Forecast;scope?:ReactNode}){
  const bills=Array.from(expenses).sort((a,b)=>b[1]-a[1]);
  const amount=(label:string,value:number)=> <div className="mp-metric" key={label}><span>{label}</span><b>{money(value)}</b></div>;
  return <section className="my-year">
+   <section>
    <h3>{row.net<0?"Why cash falls":row.net>0?"Why cash rises":"Why cash stays level"}</h3>
    <p aria-live="polite">{after<0?
      "Project payments alone exceed receipts by "+money(-after)+". Company payments add "+money(company)+".":
@@ -42,18 +43,19 @@ export function MapYear({row,f,scope}:{row:Period;f:Forecast;scope?:ReactNode}){
    {amount("Opening cash",row.opening)}
    {amount("Closing cash",row.closing)}
    {jobs.some(j=>j.net<0)&&<p>Earlier deposits don’t come in again. A profitable job can use cash this year if the customer paid before the work was finished.</p>}
+   </section>
    {scope}
-   {jobs.length>0&&<><h3>Cash by job</h3>
+   {jobs.length>0&&<section><h3>Cash by job</h3>
     {jobs.map(j=><details key={j.id} className="md-group">
       <summary><span>{names.get(j.id)??(j.id?"Project "+j.id:"Scenario jobs")}</span><b className={j.net<0?"mp-red":""}>{money(j.net)}</b></summary>
       <div className="md-body">{amount("Scheduled receipts",j.received)}{amount("Scheduled payments",-j.paid)}</div>
     </details>)}
-   </>}
+   </section>}
    {!!otherIn&&amount("Other receipts",otherIn)}
-   {bills.length>0&&<><h3>Company payments</h3>
+   {bills.length>0&&<section><h3>Company payments</h3>
      {bills.map(([key,total])=>amount(titles[key],total))}
      {bills.length>1&&<div className="md-total">{amount("Total company payments",company)}</div>}
-   </>}
+   </section>}
    <p>Moving money between P5 accounts leaves total cash unchanged. Moving money into savings leaves less available for bills.</p>
  </section>;
 }

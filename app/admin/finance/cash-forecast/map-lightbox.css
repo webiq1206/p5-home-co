@@ -97,3 +97,49 @@ html:has(dialog.mp-lightbox[open]),body:has(dialog.mp-lightbox[open]) {
  .cp dialog.mp-lightbox .mp-tool-head {padding-block:8px}
  .cp .mp-lightbox .mp-content {padding-block:12px}
 }
+
+/* Every heading stops at the end of its own section. Keep the dialog's
+   back and close controls in the separate, non-scrolling toolbar. */
+@media screen {
+ .cp .mp-lightbox .mp-content:has(.md-sheet,.mh-sheet) {
+   --mp-heading-top:calc(-1 * var(--mp-pad));
+   scroll-padding-block-start:5.5rem;
+ }
+ .cp .mp-lightbox .mp-content :is(.mh-sheet,.st-columns,.my-year)>section,
+ .cp .mp-lightbox .mp-content :is(.md-block,.md-flow,.md-history,.md-reserves) {
+   display:flow-root;
+ }
+ .cp .mp-lightbox .mp-content :is(.mh-sheet,.st-columns,.my-year)>section>h3,
+ .cp .mp-lightbox .mp-content :is(.md-block,.md-flow,.md-history,.md-reserves)>h3,
+ .cp .mp-lightbox .mp-content .st-day>h4 {
+   position:sticky;
+   top:var(--mp-heading-top,0px);
+   z-index:2;
+   padding:10px 12px;
+   margin:0 0 6px;
+   background:#eff5f1;
+   color:#1b4338;
+   border-radius:0;
+   box-shadow:0 1px 0 #c8d8d0;
+   font-weight:720;
+   font-size:1rem;
+   line-height:1.35;
+   overflow-wrap:anywhere;
+ }
+ .cp .mp-lightbox .mp-content :is(.mh-sheet,.st-columns,.my-year)>section+section,
+ .cp .mp-lightbox .mp-content :is(.md-block,.md-history,.md-reserves,.my-year>section):not(:first-child) {
+   margin-top:16px;
+ }
+ .cp .mp-lightbox .mp-content .st-day>h4 {font-size:.9375rem}
+ .cp .mp-lightbox .mp-content .jl-card[open]:not(:has(.jl-pair))>summary,
+ .cp .mp-lightbox .mp-content .jl-card:has(.jl-pair)>.jl-part[open]>summary {
+   position:sticky;
+   top:var(--mp-heading-top,0px);
+   z-index:2;
+   background:#fffefa;
+   box-shadow:0 1px 0 #c8d8d0;
+ }
+}
+@media screen and (max-height:620px) {
+ .cp .mp-lightbox .mp-content:has(.md-sheet,.mh-sheet) {--mp-heading-top:-12px}
+}

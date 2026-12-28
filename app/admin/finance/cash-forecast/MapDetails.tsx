@@ -90,6 +90,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    <button onClick={()=>navigate("reserves")}>Plan savings transfers</button>
  </div>;
  if(focus==="Safe to spend now"||focus==="In the bank")return <div className="md-sheet">
+   <section className="md-block">
    <h3>{d.bankPreview?"Starting cash preview":record?"Bank review · "+stamp(record.date,true):"QuickBooks balances"}</h3>
    {!d.bankPreview&&!record&&<p>{d.balanceSync?"Last balance sync · "+balanceSync:"Balance sync date unavailable."}</p>}
    <p>{d.bankPreview||record?startingCash:"Compare each balance with your bank. Pending payments and deposits can make the amounts differ."}</p>
@@ -100,7 +101,8 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    <Metric label="Tax savings" value={savings.tax??"Check balance"}/>
    <Metric label="Operating savings" value={savings.operating??"Check balance"}/>
    <Metric label="Cash after savings" value={savings.remaining??"Unavailable"}/>
-   {record&&<>
+   </section>
+   {record&&<section className="md-block">
      <h3>Bank and QuickBooks · {stamp(record.date,true)}</h3>
      <Metric label="Checking at bank" value={record.current}/>
      <Metric label="Membership share" value={record.share}/>
@@ -120,7 +122,8 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
       <p>These entries explain the difference. Confirm the deposits, payees and transfers before posting. Credit card amounts still need review.</p>
       <Metric label="Separate wallet in books" value={record.other}/>
      </details>
-   </>}
+   </section>}
+   <section className="md-block">
    <h3>What the cash needs to cover</h3>
    <p>These amounts reduce what’s available to spend. Savings count once.</p>
    {record&&!d.bankPreview&&<Metric label="Available before commitments" value={planningCash(d)}/>}
@@ -135,6 +138,8 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    {view.available===null&&<p role="status">{preview||d.bankPreview?"This is a preview. Return to the saved plan to check spending.":"Review the forecast and verify bank activity before spending."}</p>}
    {view.problems.length>0&&<ul>{view.problems.map((p,i)=><li key={i}>{p}</li>)}</ul>}
    <div className="cp-actions"><button onClick={()=>navigate("cash-checks")}>Verify balances</button><button onClick={()=>navigate("reserves")}>Reserve plan</button><button onClick={()=>navigate("cfo-method")}>CFO calculations</button></div>
+   </section>
+   <section className="md-block">
    <h3>Bank activity this month</h3>
    {activity?.partial||!activity?<p>Full activity unavailable. Check QuickBooks before relying on the opening cash.</p>:<><p>QuickBooks already includes these posted payments and deposits.</p>{activity.items.map(m=><Metric key={m.id} label={stamp(m.date)+" · "+m.label} value={m.amount}/>)}
      {!activity.items.length&&<p>No posted income or payments this month.</p>}
@@ -142,6 +147,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      <p>Internal transfers change where P5 keeps cash. They don’t count as money in or money out.</p>
      {activity.transfers?.map(t=><Metric key={t.id} label={stamp(t.date)+" · "+(accountNames.get(t.from)??"P5 account")+" → "+(accountNames.get(t.to)??"P5 account")} value={t.amount}/>)}
      {activity.transfers&&!activity.transfers.length&&<p>No internal transfers recorded this month.</p>}</>}
+   </section>
  </div>;
  if(focus==="Lowest cash after savings"){
    const trail=traceCashLow(view,low);
@@ -161,6 +167,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      {!known&&<p className="md-check" role="alert">The savings balances need verification. Treat this low as an estimate.</p>}
      <p className={!d.connected||!d.fresh||!!d.integrityChecks?.length?"md-check":undefined}>{startingCash}</p>
      <p>Payments may clear before deposits on the same day. Savings stay in the bank but aren’t available for bills.</p>
+   <section className="md-block">
      <h3>Before deposits on {stamp(low.date)}</h3>
      <Metric label={"Opening on "+stamp(low.date)} value={low.opening}/>
      <Metric label="Payments due" value={-low.outgoing}/>
@@ -173,6 +180,8 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      {minimum>0&&<Metric label="Minimum to keep" value={minimum}/>}
      {low.short>0&&<Metric label={minimum?"Needed to keep minimum":"Gap to $0"} value={low.short}/>}
      {!view.minimumSet&&<p>No minimum balance is set. This forecast checks for cash below $0.</p>}
+   </section>
+   <section className="md-block">
      <h3>Payments on {stamp(low.date)}</h3>
      {trail.payments.length?entries(trail.payments):<p>No payments due. The low reflects the opening balance and savings.</p>}
      {trail.end&&<details className="md-group md-earlier">
@@ -198,6 +207,8 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
          </details>)}
        </div>
      </details>}
+   </section>
+   <section className="md-block">
      <h3>After deposits on {stamp(low.date)}</h3>
      {trail.deposits.length?entries(trail.deposits):<p>No deposits expected on this date.</p>}
      <Metric label="Money in" value={low.incoming}/>
@@ -206,6 +217,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      {!!low.short&&<p>{trail.recovered?
        "The next full day at or above "+money(minimum)+" after savings is "+stamp(trail.recovered,true)+".":
        "No later full day stays at or above "+money(minimum)+" after savings in this forecast."}</p>}
+   </section>
      <button onClick={()=>navigate("reserves")}>Review transfers</button>
    </div>;
  }
@@ -231,13 +243,14 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
  return <div className="md-sheet">
    <p>{startingCash}</p>
    {annual?<MapYear row={row} f={f} scope={scope}/>:<>
+   <section className="md-block">
    <h3>How the forecast changes</h3>
    <Metric label={"Opening on "+stamp(row.start,true)} value={row.opening}/>
    <Metric label="+ Money in" value={row.incoming}/>
    <Metric label="− Money out" value={row.outgoing}/>
    <div className="md-total"><Metric label={"Closing on "+stamp(row.end,true)} value={row.closing}/></div>
    <Metric label="Net change (in − out)" value={row.net}/>
-   <p>The closing balance becomes the next period’s opening balance.</p></>}
+   <p>The closing balance becomes the next period’s opening balance.</p></section></>}
    {focus==="Days and weeks"&&history}
    {reserves}
    <div className="md-columns">{breakdown(true)}{breakdown(false)}</div>
