@@ -246,7 +246,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
    backLabel={selected.low?"Back to "+selected.focus:"Back to map"}
    secondary={selected.low?<MapDetails {...detailProps} row={detail} focus="Lowest cash after savings"/>:null}>
    <div className="mp-details">
-    {selected.focus==="Job totals"?<JobLedger audit={audit} register={d.register} items={items} inspect={inspect} choose={()=>visit("project-list")}/>:
+    {selected.focus==="Job totals"?<JobLedger audit={audit} register={d.register} current={!!d.budgetCoverage?.current} items={items} inspect={inspect} choose={()=>visit("project-list")}/>:
      selected.focus==="Company expenses"?<ExpensesLedger audit={audit} items={items} edit={()=>visit("expenses")}/>:
      selected.focus==="Forecast checks"?
      <CoverageDetails notes={projects.notes} checks={checks} scope={scope} f={f} navigate={visit}/>:<>
