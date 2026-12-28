@@ -132,6 +132,8 @@ const renderQuestion = (item: (typeof faqs)[number]) => (
   <details className="faq-item" key={item.q}>
     <summary>{item.q}</summary>
     <p>{item.a}</p>
+    {item.q === "What happens before the work begins?" && <p>Before signing, review <Link href="/warranty" style={{textDecoration:"underline"}}>workmanship coverage and project support</Link> alongside the written scope.</p>}
+    {item.q === "Who handles RE-10 inspection repairs?" && <p>See <a href="https://boisehandyman.co/re-10-repairs-boise" style={{textDecoration:"underline"}}>how to prepare an RE-10 repair list</a> before requesting an estimate.</p>}
     {item.q === "How do I start an ADU project?" && <p><Link href="/adu" style={{textDecoration:"underline"}}>Compare ADU layouts and calculate a footprint</Link></p>}
     {item.q === "Should I use the instant estimator or request a quote?" && <p><Link href="/estimator" style={{textDecoration:"underline"}}>Estimate a project</Link> or <Link href="/quote" style={{textDecoration:"underline"}}>request a written quote</Link>.</p>}
   </details>
