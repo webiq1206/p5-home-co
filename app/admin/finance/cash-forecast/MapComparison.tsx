@@ -40,18 +40,18 @@ export function Comparison({original,view,before,after,focus,expanded=true}:{exp
  const values=(v:MapView)=>{
    const r=v.months.find(m=>m.start===focus)??v.months[0];
    const firstPay=v.days.find(p=>p.items.some(m=>m.kind==="Owner pay"||m.kind==="Payroll"));
-   const funded=v.days.find(p=>p.due&&!p.opGap&&!p.taxGap);
+   const end=r.points.at(-1)!;
    return [money(r.closing),money(r.low.outside)+" · "+stamp(r.low.date),money(r.low.short),
    v.all.first?stamp(v.all.first,true):"None",String(v.all.below.length),
    money(v.all.low.short)+" · "+stamp(v.all.low.date,true),money(v.all.closing),
-   firstPay?money(firstPay.outside)+" · "+stamp(firstPay.date):"Check dates",funded?stamp(funded.date,true):"Not reached",
+   firstPay?money(firstPay.outside)+" · "+stamp(firstPay.date):"Check dates",money(end.plannedOperating),money(end.plannedTax),money(end.cash-end.restricted-end.plannedOperating-end.plannedTax),
    v.available===null?"Needs review":money(v.available)];
  };
  const a=values(original),b=values(view);
  return <details id="mp-impact" className="mp-compare" open={expanded}>
   <summary>See all changes · {changed.length} {changed.length===1?'payment':'payments'}</summary>
   <div className="mp-compare-line"><b>Measure</b><b>Saved plan</b><b>Preview</b></div>
-  {["Month close","Month low","Month gap","First gap","Days short","Worst gap","Final close","Next payroll low","Reserves funded","Safe to spend"].map((label,i)=><div key={label} className="mp-compare-line"><span>{label}</span><span>{a[i]}</span><b>{b[i]}</b></div>)}
+  {["Month close","Month low","Month gap","First gap","Days short","Worst gap","Final close","Next payroll low","Operating plan","Tax plan","Month after reserves and holds","Safe to spend"].map((label,i)=><div key={label} className="mp-compare-line"><span>{label}</span><span>{a[i]}</span><b>{b[i]}</b></div>)}
   <MetricDiff amount={view.all.closing-original.all.closing}/>
   <details><summary>Review affected dates</summary>
     {changed.length===0&&<p>No bank movements changed. Review settings, transfers and scenario assumptions separately.</p>}

@@ -58,10 +58,9 @@ function Activity({row,view,d,items}:Pick<Props,"row"|"view"|"d"|"items">){
   return row.points.map((p,i)=>{
     const before=i?row.points[i-1]:prior;
     const released=(before?.restricted??p.restricted)-p.restricted;
-    const taxBefore=before?.tax??d.taxBasis?.book;
-    const used=taxBefore===undefined?0:taxBefore+p.toTax-p.tax;
+    const used=p.usedPlanTax;
     const isLow=known&&p.date===row.low.date;
-    if(!p.incoming&&!p.outgoing&&!(known&&(p.toTax||p.toOperating||used))&&!released&&!isLow)return null;
+    if(!p.incoming&&!p.outgoing&&!(known&&(p.budgetTax||p.budgetOperating||used))&&!released&&!isLow)return null;
     // Same ordering as the daily cash check. Show funded tax use separately
     // from its bank payment so the payment only changes the running total once.
     let bank=p.opening;
@@ -76,17 +75,17 @@ function Activity({row,view,d,items}:Pick<Props,"row"|"view"|"d"|"items">){
       <h4><time dateTime={p.date}>{stamp(p.date)}</time><span>Opening bank {money(p.opening)}</span></h4>
       {released!==0&&<Line name={released>0?"Estimated hold release · no deposit":"New bank restriction"} value={signed(released)}/>}
       {p.items.filter(m=>m.amount<0).map(transaction)}
-      {known&&used>0&&<Line name="Tax savings used toward payments above" value={used}/>}
-      {known&&p.toOperating>0&&<Line name="Transfer to operating savings" value={p.toOperating}/>}
-      {known&&p.toTax>0&&<Line name="Transfer to tax savings" value={p.toTax}/>}
+      {known&&used>0&&<Line name="Tax reserve applied to payments above" value={used}/>}
+      {known&&p.budgetOperating>0&&<Line name="Operating reserve required" value={p.budgetOperating}/>}
+      {known&&p.budgetTax>0&&<Line name="Tax reserve required" value={p.budgetTax}/>}
       {isLow&&<div className={"st-marker"+(p.short?" st-short":"")}>
         <Line name="Lowest cash after savings" value={p.outside}/>
-        <small>{money(p.low)} in the bank{p.incoming>0?" before deposits":""}, less {money(p.tax+p.operating)} in savings{p.restricted>0?" and "+money(p.restricted)+" on hold or awaiting a match":""}.</small>
+        <small>{money(p.low)} in the bank{p.incoming>0?" before deposits":""}, less {money(p.plannedTax+p.plannedOperating)} in required reserves{p.restricted>0?" and "+money(p.restricted)+" on hold or awaiting a match":""}.</small>
       </div>}
       {p.items.filter(m=>m.amount>0).map(transaction)}
       <div className="st-end">
         <Line name="Closing bank" value={p.cash}/>
-        {known&&<Line name="After savings and holds" value={p.cash-p.tax-p.operating-p.restricted}/>}
+        {known&&<Line name="After savings and holds" value={p.cash-p.plannedTax-p.plannedOperating-p.restricted}/>}
       </div>
     </section>;
   });
@@ -117,13 +116,14 @@ export function StatementView({row,view,d,f,items,navigate,inspect,preview}:Prop
       <div><small>Money out</small><b>{money(row.outgoing)}</b></div>
       <div><small>Closing bank</small><b>{money(row.closing)}</b></div>
     </div>
+    {view.taxReview&&<p className="md-check">{view.taxReview}</p>}
     <Line name="Change in bank total" value={signed(row.net)}/>
     {balance&&<>
-      <Line name="Operating reserve" value={-last.operating||0}/>
-      <Line name="Tax savings" value={-last.tax||0}/>
+      <Line name="Operating reserve" value={-last.plannedOperating||0}/>
+      <Line name="Tax savings" value={-last.plannedTax||0}/>
       <Line name="Holds and unmatched deposits" value={-last.restricted||0}/>
     </>}
-    <div className="st-total"><Line name="Available operating cash" value={balance?.after??"Check balances"}/></div>
+    <div className="st-total"><Line name={balance&&balance.after<0?"Gap after required reserves":"Available operating cash"} value={balance?.after??"Check balances"}/></div>
     {balance&&<div className={"st-marker"+(low.short?" st-short":"")}>
       <Line name={<>Lowest cash after savings <time dateTime={low.date}>· {stamp(low.date)}</time></>} value={low.outside}/>
       <small>{low.incoming>0?"Before same-day deposits. ":""}{low.short?money(low.short)+" below "+
@@ -162,23 +162,22 @@ export function StatementView({row,view,d,f,items,navigate,inspect,preview}:Prop
       </section>
       <section>
         <h3>Savings</h3>
-        <small>Transfers change what’s available for bills. They leave the bank total unchanged.</small>
+        <small>Each reserve reduces cash for bills, even when a transfer has to wait. Total bank cash stays the same.</small>
         {balance?<>{(["operating","tax"] as const).map(kind=>{
           const operating=kind==="operating";
-          const start=operating?prior?.operating??balance.openingOperating:prior?.tax??balance.openingTax;
-          const added=operating?row.toOperating:row.toTax;
-          const end=last[kind],used=start+added-end;
+          const start=operating?prior?.plannedOperating??balance.openingOperating:prior?.plannedTax??balance.openingTax;
+          const added=operating?row.budgetOperating:row.budgetTax;
+          const end=operating?last.plannedOperating:last.plannedTax,used=start+added-end;
           const goal=operating?view.operatingGoal:last.taxTarget;
           return <div key={kind} className="st-category">
             <h4>{operating?"Operating reserve":"Tax savings"}</h4>
             <Line name="Opening" value={start}/>
-            <Line name="Added" value={added}/>
+            <Line name="New this period" value={added}/>
             {used>0&&<Line name="Used for payments" value={-used}/>}
-            <div className="st-total"><Line name="Closing" value={end}/></div>
+            <div className="st-total"><Line name="Required balance" value={end}/></div>
             <Line name={operating?"Full goal":"Estimated tax goal"} value={goal}/>
-            <Line name="Left to save" value={Math.max(0,goal-end)}/>
-            {operating&&last.operatingTarget<goal&&<Line name="Goal by this date" value={last.operatingTarget}/>}
-            {operating&&last.opGap>0&&<Line name="To catch up" value={last.opGap}/>}
+            <Line name="Covered by projected savings" value={last[kind]}/>
+            <Line name="Still to fund by this date" value={end-last[kind]}/>
             {row.points.map(p=>{
               const why=operating?p.transfer?.operatingReason:p.transfer?.taxReason;
               const sent=operating?p.toOperating:p.toTax;

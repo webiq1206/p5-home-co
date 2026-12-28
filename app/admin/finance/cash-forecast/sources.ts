@@ -247,7 +247,7 @@ async function loadSnapshot(lastComplete:string|null){
         const stage=classify(h.status,source?.origin==="quickbooks",r.revisedContract,h.plannedStart??"",today);
         const signed=confirmed(stage) && r.revisedContract>0;
         const basis=[h.id,h.qboCustomerId,h.status,cents(r.originalContract),source?.origin].join(":");
-        const known = r.revisedBudget > 0 && !linesWithoutBudget;
+        const known = r.revisedBudget > 0 && (!!project.liveCost || !linesWithoutBudget);
         const notes = flags.map(f => f.text);
         if(project.books?.reviewOverrides)check(h.name+" · Match saved cost adjustments to the new QuickBooks budget.");
         if (!known)
@@ -278,9 +278,10 @@ async function loadSnapshot(lastComplete:string|null){
         }));
         const costLines=project.books?.lines.filter(l=>l.key.startsWith("Estimate:")&&l.docId&&l.lineId).map(l=>({
             docId:l.docId,lineId:l.lineId,
-            division:l.division,price:l.price,budget:l.cost,actual:l.actual,committed:l.committed,complete:l.complete
+            division:l.division,price:l.price,budget:l.cost,projection:project.books?.independent&&!l.nativeKey?null:l.projection,
+            actual:l.actual,committed:l.committed,complete:l.complete
         }));
-        return { officePlan, costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryAssigned:cents(labor.covered), salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
+        return { liveCost:project.liveCost, officePlan, costLines:[...localCosts,...(costLines??[])],estimates,registryKey:h.p5Id,advanceBalance:source?.advance==null?undefined:cents(source.advance),uniqueCustomer:links.get(h.id)?.unique_job, incomePlan, incomeIssue, salaryAssigned:cents(labor.covered), salaryRemaining:cents(labor.salaryOpen), laborRemaining:cents(labor.open), stage, basis, accepted:!!source?.accepted, offer:cents(source?.offer??0), id: h.id, name: h.name, brand: h.division, status: h.status, signed, contract: cents(r.originalContract), approved: cents(r.approvedChanges), pending: cents(r.pendingChanges), collected: cents(r.collected), open: cents(r.outstanding), unbilled: cents(r.remainingToBill), budget: cents(r.revisedBudget), actual: cents(r.actualCost), paid: cents(r.paidCost), committed: cents(r.committed), remaining: cents(r.remainingCost), net: known && r.revisedContract>0 && r.projectedNetPct!==null ? cents(r.projectedNetProfit) : null, gross: known ? cents(r.projectedGrossProfit) : null, earned: cents(r.earned), held: cents(r.customerMoneyHeld), start: h.plannedStart ?? "", finish: h.plannedCompletion ?? "", notes };
     });
     const pipeline:Snapshot["pipeline"] = deals.map(d => ({ label: d.brand + " · " + d.name, stage: d.stage, amount: cents(d.amount) }));
     const source = "QuickBooks";
@@ -527,7 +528,8 @@ async function loadSnapshot(lastComplete:string|null){
     const {reserves:reserved,taxReserve}=await forecastSettings();
     const taxBasis={rate:taxReserve.rate,confirmed:taxReserve.rateConfirmedByCpa,book:cents(c.cash.taxReserve),
         calculated:cents(p.taxSetAside),source:c.taxBasis};
-    const reserveBuild={start:"2026-12-23",finish:"2027-12-23",
+    // P5's minimum is a required year-end plan balance, never opening savings.
+    const reserveBuild={start:"2026-12-23",finish:"2027-12-23",required:cents(100_000),
         protected:Math.max(0,cents(c.cash.operatingReserve),cents(reserved.otherProtectedReserves))};
     const openReceipts=moves.filter(m=>m.source==="QuickBooks"&&m.kind==="Invoice").reduce((s,m)=>s+m.amount,0);
     const openBills=moves.filter(m=>m.source==="QuickBooks"&&m.kind==="Bill").reduce((s,m)=>s-m.amount,0);

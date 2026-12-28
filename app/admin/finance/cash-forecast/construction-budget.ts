@@ -80,7 +80,7 @@ const build=(phase:string)=>phase==="garage"||phase==="house";
 
 // Reuse the relative timing and weights of the private allowances. Never
 // spread an increase in the client price into the receipt calendar.
-export function constructionSchedule(p:Schedule,basis:ConstructionInput){
+export function constructionSchedule(p:Schedule,basis:ConstructionInput,includeAdvance=basis.source==="guide"){
  if(p.mode!=="advance"||!p.guide)return;
  // Keep the original line identifiers, budget and installment indices intact.
  // They match posted costs and commitments to the reweighted payments below.
@@ -93,17 +93,19 @@ export function constructionSchedule(p:Schedule,basis:ConstructionInput){
  const direct=phases.map(k=>p.costs.reduce((n,d)=>d[3]===k?n+d[2]:n,0));
  const scheduled=gross[0]+gross[1];
  const credit=p.draws.reduce((n,d)=>build(d[4])?n+d[3]-d[2]:n,0);
- if(!gross.every(v=>v>0)||!direct.every(v=>v>0)||basis.price<scheduled)return;
- // Only the original matched, price-only proposal gets the all-in cap.
+ if(!gross.every(v=>v>0)||!direct.every(v=>v>0)||basis.price<scheduled&&!includeAdvance)return;
+ const planned=structuredClone(p);
+ let capped:{price:number;garage:number;house:number}|undefined;
+ // A newly priced cost column does not change the client's payment terms.
  // The advance is already in cash. Its unused credit is also included
  // in the gross build draws, so add it back before allocating gross.
- if(basis.source==="guide"){
+ if(includeAdvance){
+   if(basis.source==="guide"&&basis.price<scheduled)return;
    const labor=p.guide.labor.reduce((n,[k,v])=>build(k)?n+v:n,0);
    const cost=direct[0]+direct[1]+labor;
    if(!labor||cost>p.budget||credit<0||credit>p.held||p.held>p.received)return;
    const price=Math.min(scheduled,basis.price-p.received+credit);
    if(!Number.isSafeInteger(price)||price<=credit)return;
-   const planned=structuredClone(p);
    const draws=planned.draws.filter(d=>build(d[4]));
    const amounts=allocate(draws.map(d=>d[3]),scheduled,price);
    const prices={garage:0,house:0};
@@ -118,13 +120,13 @@ export function constructionSchedule(p:Schedule,basis:ConstructionInput){
      if(draw[4]==="garage")prices.garage+=amount;
      else prices.house+=amount;
    }
-   return {planned,prices,summary:{...basis,quotePrice:basis.price,received:p.received,
+   if(basis.source==="guide")return {planned,prices,summary:{...basis,quotePrice:basis.price,received:p.received,
      price,cost,labor,scheduled:price,credit}};
+   capped={...prices,price};
  }
- const prices=allocate(gross,scheduled,basis.price);
+ const prices=capped?[capped.garage,capped.house]:allocate(gross,scheduled,basis.price);
  const costs=allocate(direct,direct[0]+direct[1],basis.cost-basis.labor);
  const labor=allocate([1,3],4,basis.labor);
- const planned=structuredClone(p);
  const guide=planned.guide!;
  guide.labor=guide.labor.filter(([k])=>!build(k));
  for(const [i,k] of phases.entries()){
@@ -138,5 +140,7 @@ export function constructionSchedule(p:Schedule,basis:ConstructionInput){
  const preconstruction=p.budget-direct[0]-direct[1]-priorLabor;
  if(preconstruction<0)return;
  planned.budget=preconstruction+basis.cost;
- return {planned,prices:{garage:prices[0],house:prices[1]},summary:{...basis,scheduled,credit}};
+ const summary=capped?{...basis,quotePrice:basis.price,received:p.received,price:capped.price,scheduled:capped.price,credit}:
+   {...basis,scheduled,credit};
+ return {planned,prices:{garage:prices[0],house:prices[1]},summary};
 }

@@ -7,7 +7,7 @@ export function MarginPair({project,issue}:{project:ProjectView;issue:string}){
   return <>
     <div style={{display:"flex",flexWrap:"wrap",gap:"12px 30px",fontVariantNumeric:"tabular-nums",marginBlock:"12px"}}>
       {(["profit","before"] as const).map(key=><div key={key}>
-        <small>{key==="profit"?"Estimated job profit":"Before office costs"}</small><br/>
+        <small>{key==="profit"?"Profit at budget":"Before office costs"}</small><br/>
         <strong>{row[key]===null?"Needs review":dollars(row[key])+" · "+percent(row[key],row.revenue)}</strong>
       </div>)}
       <div><small>Office labor</small><br/><strong>{dollars(row.office)}</strong></div>

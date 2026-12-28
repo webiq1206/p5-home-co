@@ -152,7 +152,7 @@ async function fetchEntity(name:string,id:string,realm:string){
   const rows=p[name]??[];
   if(!Array.isArray(rows)||rows.length>1||rows.some(r=>r?.Id!==id))throw Error("Record did not match.");
   const item=rows[0] as QboRow|undefined;
-  return item&&name==="Estimate"?await estimateDetail(item):item;
+  return item&&name==="Estimate"?await estimateDetail(item,realm):item;
 }
 
 async function applyEvent(e:Change){

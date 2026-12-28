@@ -71,10 +71,11 @@ function fundingLimit(d:Snapshot,coverage:PositionDay[],i:number,{lookAhead,mini
   return limit;
 }
 
-// Only actually funded balances, not outstanding targets, come off bank cash.
-// The full CFO test remains separate and protects all tax and customer obligations.
+// Keep the mandatory plan independent of the transfer capacity test. A
+// missed transfer cannot return the same dollars to the spending budget.
 export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:Policy){
   let tax=Math.max(0,d.taxBasis?.book??0),operating=Math.max(0,d.savings-tax),released=0;
+  let priorTax=tax,priorOperating=operating;
   const {minimum,lookAhead}=policy;
   const points=days.map((bank,i)=>{
     const pos=coverage[i];
@@ -83,7 +84,7 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
     tax=Math.max(0,tax-release);
     // The payment is already a bank outflow. Release only the matched
     // part of its funded reserve before measuring outside cash.
-    const before=bank.low-tax-operating;
+    const usedPlanTax=Math.min(release,priorTax);
     let toTax=0,toOperating=0;
     const taxTarget=pos.tax,operatingTarget=bank.operatingGoal??pos.goal;
     const date=bank.date;
@@ -113,14 +114,22 @@ export function distribute(d:Snapshot,days:Day[],coverage:PositionDay[],policy:P
       }
     }
     const restricted=restrictedCash(d,date);
-    const outside=Math.min(before-toTax-toOperating,bank.cash-tax-operating)-restricted;
-    return {...bank,restricted,outside,short:Math.max(0,minimum-outside),tax,operating,toOperating,toTax,
+    const plannedOperating=Math.max(operating,operatingTarget);
+    const plannedTax=Math.max(tax,taxTarget);
+    // Opening balances already count. A later catch-up transfer covers an
+    // existing commitment, so only the change in the requirement is new.
+    const budgetOperating=plannedOperating-priorOperating;
+    const budgetTax=plannedTax-priorTax+usedPlanTax;
+    priorOperating=plannedOperating;
+    priorTax=plannedTax;
+    const outside=bank.low-plannedTax-plannedOperating-restricted;
+    return {...bank,plannedTax,plannedOperating,budgetTax,budgetOperating,usedPlanTax,restricted,outside,short:Math.max(0,minimum-outside),tax,operating,toOperating,toTax,
       operatingTarget,taxTarget,due,covered,cap,transfer,jobMoney:pos.jobMoney,
       taxGap:Math.max(0,taxTarget-tax),opGap:Math.max(0,operatingTarget-operating),
       // ownRoom already protects all tax, client holds and loan proceeds.
       // Replace only the goal deduction for the outside-minimum test.
       usable:Math.min(pos.ownRoom-restricted,outside-minimum,
-        pos.ownRoom+pos.goal-restricted-minimum-operating-Math.max(0,tax-taxTarget))};
+        pos.ownRoom+pos.goal-restricted-minimum-plannedOperating-(plannedTax-taxTarget))};
   });
   return points;
 }
@@ -130,6 +139,7 @@ export function period(points:CashPoint[]){
   const first=points[0],last=points.at(-1)!;
   const low=points.reduce((a,p)=>p.outside<a.outside?p:a);
   const below=points.filter(p=>p.short>0);
+  let budgetOperating=0,budgetTax=0,usedPlanTax=0;
   let incoming=0,outgoing=0,toOperating=0,toTax=0,balance=first.opening;
   let balanced=true;
   for(const p of points){
@@ -137,11 +147,12 @@ export function period(points:CashPoint[]){
     for(const m of p.items)if(m.amount>0)received+=m.amount;else paid-=m.amount;
     balanced=balanced&&balance===p.opening&&p.cash===p.opening+p.incoming-p.outgoing&&
       p.incoming===received&&p.outgoing===paid;
+    budgetOperating+=p.budgetOperating;budgetTax+=p.budgetTax;usedPlanTax+=p.usedPlanTax;
     balance=p.cash;
     incoming+=p.incoming;outgoing+=p.outgoing;toOperating+=p.toOperating;toTax+=p.toTax;
   }
   return {start:first.date,end:last.date,points,opening:first.opening,closing:last.cash,incoming,outgoing,
-    net:incoming-outgoing,low,below,toOperating,toTax,balanced,first:below[0]?.date,
+    net:incoming-outgoing,budgetOperating,budgetTax,usedPlanTax,low,below,toOperating,toTax,balanced,first:below[0]?.date,
     recovered:points.find(p=>p.date>low.date&&!p.short)?.date};
 }
 export type Period=ReturnType<typeof period>;
@@ -173,10 +184,10 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
   if(days.some(p=>p.due&&!p.covered))problems.push("Extend coverage before setting money aside.");
   const available=problems.length?null:Math.max(0,Math.min(report.safe,...days.map(p=>p.usable)));
   const schedule=reserveSchedule(d,b.rules),build=schedule.reserveBuild;
-  const operatingGoal=Math.max(b.rules.reserve??d.reserve,build?.protected??0);
+  const operatingGoal=Math.max(b.rules.reserve??d.reserve,build?.protected??0,build?.required??0);
   const operatingDeadline=build?.finish;
   const openingOperatingTarget=goalOn(schedule,operatingGoal,day(days[0].date,-1))-d.tax;
-  return {...ledger,failures,problems,available,minimumSet,operatingGoal,operatingDeadline,
+  return {...ledger,taxReview:report.taxReview,failures,problems,available,minimumSet,operatingGoal,operatingDeadline,
     operatingStart:build?.start,openingOperatingTarget};
 }
 export type MapView=ReturnType<typeof mapFor>;

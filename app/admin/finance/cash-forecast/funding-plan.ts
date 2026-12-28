@@ -2,14 +2,15 @@ import {day} from "./model.ts";
 import type {CashPoint,MapView,Period} from "./map-reserves.ts";
 import {endAvailable} from "./map-review.ts";
 
-// Goals describe a desired balance. Only money actually set aside in the
-// selected forecast reduces the cash left for bills.
+// Keep transfer capacity separate from the required forecast. The remaining
+// full-goal comparison may extend beyond the selected closing date.
 export function closingFunds(row:Period,goal:number){
  const last=row.points.at(-1)!;
- const available=endAvailable(row);
+ const available=row.closing-last.restricted-last.operating-last.tax;
  const operatingLeft=Math.max(0,goal-last.operating);
  const taxLeft=Math.max(0,last.taxTarget-last.tax);
- return {bank:row.closing,operating:last.operating,tax:last.tax,held:last.restricted,
+ return {bank:row.closing,afterPlan:endAvailable(row),plannedOperating:last.plannedOperating,plannedTax:last.plannedTax,
+   operating:last.operating,tax:last.tax,held:last.restricted,
    available,operatingLeft,taxLeft,afterBoth:available-operatingLeft-taxLeft};
 }
 

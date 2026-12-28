@@ -24,6 +24,9 @@ function sameItems(left:Move[],right:Move[]){
 function samePoint(p:CashPoint,q:CashPoint){
   return p===q||!!q&&p.date===q.date&&p.opening===q.opening&&p.cash===q.cash&&
     p.incoming===q.incoming&&p.outgoing===q.outgoing&&p.low===q.low&&p.outside===q.outside&&
+    p.plannedOperating===q.plannedOperating&&p.plannedTax===q.plannedTax&&p.usedPlanTax===q.usedPlanTax&&
+    p.budgetOperating===q.budgetOperating&&p.budgetTax===q.budgetTax&&
+    p.taxTarget===q.taxTarget&&p.operatingTarget===q.operatingTarget&&p.taxGap===q.taxGap&&p.opGap===q.opGap&&
     p.restricted===q.restricted&&p.short===q.short&&p.tax===q.tax&&p.operating===q.operating&&p.toTax===q.toTax&&
     p.toOperating===q.toOperating&&sameItems(p.items,q.items);
 }
@@ -35,11 +38,13 @@ function checkRows(days:CashPoint[],rows:Period[],label:string,starts:(date:stri
   for(const row of rows){
     const first=days[index];
     if(!first||row.start!==first.date)return "Check the "+label+" dates near "+(first?.date??row.start)+".";
+    let addedOp=0,addedTax=0,usedTax=0;
     let incoming=0,outgoing=0,tax=0,operating=0,low=first,count=0,below=0;
     do{
       const p=days[index++];
       if(!samePoint(p,row.points[count++]))return "Check the "+label+" entries for "+p.date+".";
       incoming+=p.incoming;outgoing+=p.outgoing;
+      addedOp+=p.budgetOperating;addedTax+=p.budgetTax;usedTax+=p.usedPlanTax;
       tax+=p.toTax;operating+=p.toOperating;
       if(p.outside<low.outside)low=p;
       if(p.short>0){
@@ -56,6 +61,8 @@ function checkRows(days:CashPoint[],rows:Period[],label:string,starts:(date:stri
        row.opening!==first.opening||row.closing!==last.cash||row.incoming!==incoming||
        row.outgoing!==outgoing||row.net!==incoming-outgoing||row.opening+row.net!==row.closing)
       return "Check the "+label+" totals for "+first.date+" to "+last.date+". They differ from daily cash.";
+    if(row.budgetOperating!==addedOp||row.budgetTax!==addedTax||row.usedPlanTax!==usedTax)
+      return "Check required reserves for "+first.date+" to "+last.date+".";
     if(row.toTax!==tax||row.toOperating!==operating||!samePoint(low,row.low))
       return "Check the "+label+" transfers and lowest cash after savings for "+first.date+" to "+last.date+".";
   }
@@ -81,6 +88,7 @@ export function reconcileMap(d:Snapshot,f:Forecast,view:LedgerView):string[]{
   }
   let cash=d.bank,lowest=cash,lowDate=f.start;
   let tax=Math.max(0,d.taxBasis?.book??0),operating=Math.max(0,d.savings-tax),released=0;
+  let planTax=tax,planOp=operating;
   for(let i=0;i<days.length;i++){
     const date=day(f.start,i),bank=f.days[i],p=days[i];
     if(bank?.date!==date||p?.date!==date)return ["Check for a missing or repeated day at "+date+"."];
@@ -117,7 +125,17 @@ export function reconcileMap(d:Snapshot,f:Forecast,view:LedgerView):string[]{
     released=used;
     tax=Math.max(0,tax-release)+p.toTax;
     operating+=p.toOperating;
-    const restricted=restrictedCash(d,date),outside=low-tax-operating-restricted;
+    const usedPlanTax=Math.min(planTax,release);
+    planTax+=p.budgetTax-usedPlanTax;
+    planOp+=p.budgetOperating;
+    if(![planOp,planTax,p.budgetOperating,p.budgetTax,p.operatingTarget,p.taxTarget].every(Number.isSafeInteger)||
+      p.operatingTarget<0||p.taxTarget<0||p.usedPlanTax!==usedPlanTax||
+      (bank.operatingGoal!==undefined&&p.operatingTarget!==bank.operatingGoal)||
+      planOp!==p.plannedOperating||planTax!==p.plannedTax||
+      planOp!==Math.max(operating,p.operatingTarget)||planTax!==Math.max(tax,p.taxTarget)||
+      planOp-operating!==p.opGap||planTax-tax!==p.taxGap)
+        return ["Check required reserve balances and tax releases on "+date+"."];
+    const restricted=restrictedCash(d,date),outside=low-planTax-planOp-restricted;
     if(p.restricted!==restricted)return ["Check unavailable funds on "+date+"."];
     if(![release,p.toTax,p.toOperating,tax,operating,outside].every(Number.isSafeInteger)||
        used!==(p.taxUsed??0)||release<0||release>taxPaid||used>d.tax||

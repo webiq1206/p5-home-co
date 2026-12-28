@@ -2,7 +2,7 @@
 import Link from "next/link";
 import {useRef,useState,type ReactNode} from "react";
 import {money,cents,plan,type Book,type Scenario,type Forecast,type Job,type Snapshot,type Move,type Payer} from "./model.ts";
-import {attributedCosts,allocationTotals,effectiveAllocation,phaseBudget,type Allocation} from "./job-planning.ts";
+import {allocationMatches,allocationSource,attributedCosts,allocationTotals,effectiveAllocation,phaseBudget,type Allocation} from "./job-planning.ts";
 import {jobCoverage,projectUrl} from "./projects.ts";
 import {payerFor} from "./receipt-delay.ts";
 import {validDay} from "../margins/model.ts";
@@ -30,9 +30,10 @@ function Summary({name,children}:{name:string;children:ReactNode}){
 function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["phase"]}){
  const {book,f,scenario,update,d}=ctx, active=scenario??book.base;
  const original=d.jobs.find(row=>row.id===j.id)??j;
- const prior=effectiveAllocation(j.id,phase,book.base,scenario);
+ const saved=effectiveAllocation(j.id,phase,book.base,scenario);
  const defaults=phaseBudget(original,phase)!;
  const price=defaults.price;
+ const prior=saved?.price===price&&allocationMatches(original,saved)?saved:undefined;
  const [margin,changeMargin]=useState(prior?String(prior.margin):defaults.outside===null||!price?"":String(Number(((price-defaults.outside-defaults.labor)*100/price).toFixed(8))));
  const [labor,changeLabor]=useState(dollars(prior?.labor??defaults.labor));
  const [fixed,changeFixed]=useState(asText(prior?.fixed));
@@ -56,7 +57,7 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
  const lockStart=!!existingWindow?.start&&existingWindow.start<f.start.slice(0,7)+"-01";
  const dateOK=!dates||(validDay(start)&&validDay(finish)&&finish>=start&&finish<=f.end&&finish>=f.start&&(lockStart||start>=f.start));
  const amountOK=price>0&&marginOK&&laborOK&&(!fixed||cash(fixed));
- const allocation:Allocation={job:j.id,phase,price,margin:+margin,labor:earned,
+ const allocation:Allocation={job:j.id,phase,price,margin:+margin,labor:earned,sourceBudget:allocationSource(original,phase),
    ...(fixed?{fixed:cents(fixed)}:{}),...(byRate?{hours:Number(hours),rate:cents(rate)}:{}),
    ...(phase==="base"||phase==="planning"?{}:dates?{start,finish}:{start:prior?.start,finish:prior?.finish})};
  const totals=allocationTotals(allocation);
@@ -75,7 +76,7 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
  const after=preview?.f.events.filter(m=>m.job===j.id)??[];
  const changed=after.filter(m=>before.get(m.id)?.date!==m.date||before.get(m.id)?.amount!==m.amount);
  const removed=[...before.values()].filter(m=>!after.some(row=>row.id===m.id));
- const mandatory=phase==="base"?Math.max(original.actual,original.paid)+original.committed:0;
+ const mandatory=phase==="base"?Math.max(original.actual,original.paid)+original.committed+(original.unpostedCost??0):0;
  if(!price)return <p>Confirm the contract amount for this job to estimate profit and labor.</p>;
  if(preview)return <div ref={panel} className="jp-edit jp-alloc" tabIndex={-1}>
   <h4>Review changes · Expected plan</h4>
@@ -94,7 +95,8 @@ function AllocationForm({ctx,j,phase}:{ctx:PlannerProps;j:Job;phase:Allocation["
  </div>;
  return <div className="jp-edit jp-alloc" ref={panel} tabIndex={-1}>
   <div className="jp-line"><h4>{phases[phase]}</h4><strong>{money(price)}</strong></div>
-  {prior&&prior.price!==price&&<p role="alert">The price changed. Review the allocation before applying it.</p>}
+  {saved&&!prior&&<p role="alert">The job figures changed. Current costs are shown. Review the previous margin and labor before saving a new plan.</p>}
+  {prior&&<small>Using a manual forecast. Restore linked values to follow the source budget.</small>}
   <select aria-label="Job inputs" value={section} onChange={e=>{chooseSection(e.target.value);reveal()}}>
    <option>Margin and P5 labor</option>
    <option>Hours and hourly rate</option>
@@ -226,7 +228,7 @@ function JobDetail({ctx,j}:{ctx:PlannerProps;j:Job}){
   {f.issues.filter(x=>x.job===j.id).slice(0,1).map(x=><p key={x.title} className="jp-warning">{x.title} · {x.detail}</p>)}
   <CombinedBudget job={original} selected={active&&!j.constructionExcluded?["garage","house"].filter(key=>!j.previewHiddenPhases?.includes(key)):[]}/>
   {options.length>1&&<label>Scope<select value={phase} onChange={e=>select(e.target.value as Allocation["phase"])}>{options.map(p=><option value={p} key={p}>{phases[p]}</option>)}</select></label>}
-  {active&&phase?<AllocationForm key={JSON.stringify([j.id,phase,seen.id,prior,seen.dates?.find(v=>v.job===j.id),original.constructionPlan])} ctx={ctx} j={j} phase={phase}/>:<p>Check the signed scope and project status to edit remaining work.</p>}
+  {active&&phase?<AllocationForm key={JSON.stringify([j.id,phase,seen.id,prior,seen.dates?.find(v=>v.job===j.id),phaseBudget(original,phase),allocationSource(original,phase)])} ctx={ctx} j={j} phase={phase}/>:<p>Check the signed scope and project status to edit remaining work.</p>}
   <details><summary>Draw dates and approvals · {draws.length}</summary>
    {draws.map(m=><DrawEdit key={m.id+m.date+seen.id} m={m} ctx={ctx}/>)}
    <a href={projectUrl(j.id,"payments")}>Review milestones and billing</a>

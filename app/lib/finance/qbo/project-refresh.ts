@@ -34,17 +34,17 @@ export async function refreshProject(id:number,budgetId="",budgetOnly=false){
   const removed:TxnKey[]=[];
   const changed:{type:Entity;r:Row}[]=[];
   for(const type of entities){
-   const rows=await qboQueryAll<Row>(type);
+   const rows=await qboQueryAll<Row>(type,"",ctx.realm);
    const ids=new Set(rows.map(r=>r.Id));
    if(ids.size!==rows.length)throw Error("provider");
-   removed.push(...await confirmedMissing(type,ids,previous));
+   removed.push(...await confirmedMissing(type,ids,previous,ctx.realm));
    for(const r of rows){
     if(!r.Id)throw Error("provider");
     const direct=r.CustomerRef?.value===link.customer;
     const lines=explodeLines(type,r);
     if(previous.some(p=>p.txn_type===type&&p.qbo_id===r.Id)||direct||(link.project&&r.Line?.some(l=>l.ProjectRef?.value===link.project))||lines.some(l=>l.customerId===link.customer)||
       ((type==="Payment"||type==="Estimate")&&link.parent&&r.CustomerRef?.value===link.parent&&!r.ProjectRef?.value)){
-       changed.push({type,r:type==='Estimate'&&direct?await estimateDetail(r):r});
+       changed.push({type,r:type==='Estimate'&&direct?await estimateDetail(r,ctx.realm):r});
     }
    }
   }

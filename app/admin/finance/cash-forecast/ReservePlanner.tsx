@@ -56,15 +56,15 @@ export function ReserveProgress({view,point}:{view:MapView;point:CashPoint}){
  return <>
    {view.operatingGoal>0&&<div className="rv-total">
      <Amount name={"Operating goal"+(deadline?" by "+asDate(deadline):"")} value={view.operatingGoal}/>
-     <Amount name={"Projected by "+asDate(point.date)} value={point.operating}/>
-     <Amount name="Left to reach full goal" value={progress.remaining}/>
+     <Amount name={"Required by "+asDate(point.date)} value={point.plannedOperating}/>
+     <Amount name="Covered by projected savings" value={point.operating}/>
    </div>}
    {pace.remaining>0&&<div className="rv-path">
      <h4>Operating reserve schedule</h4>
      {pace.average!==null&&<p>To reach the goal, average <b>{money(pace.average)}</b> over {pace.count} remaining {pace.count===1?"date":"dates"} on the 1st and 15th.</p>}
      {pace.next&&<Amount name="Next check" value={asDate(pace.next.date)}/>}
      {pace.first?<Amount name={"Next projected addition · "+asDate(pace.first.date)} value={pace.first.toOperating}/>:
-       <p>No operating transfers are projected through {asDate(view.all.end)}.</p>}
+       <p>The cash check finds no room for an operating transfer through {asDate(view.all.end)}. The full requirement stays in the plan.</p>}
      <small>Each check includes missed amounts. Only cash left after protected funds, the cash minimum and {view.policy.lookAhead} days of bills can move to savings.</small>
    </div>}
    {!!progress.deadlineGap&&deadline&&progress.deadlineGap!==progress.remaining&&<p>Projected savings gap on {asDate(deadline)} is {money(progress.deadlineGap)}.</p>}
@@ -82,11 +82,11 @@ function Balances({d,view,preview,through,select}:{d:Snapshot;view:MapView;previ
  const point=totals?.point;
  const rows=totals&&point?[
    ["Saved now",totals.openingTax,totals.openingOperating],
-   ["+ Add",totals.addedTax,totals.addedOperating],
-   ["− Use",-totals.paid,0],
-   ["Balance",point.tax,point.operating],
-   ["Due by then",point.taxTarget,point.operatingTarget],
-   ["Behind",point.taxGap,point.opGap]
+   ["Required",point.plannedTax,point.plannedOperating],
+   ["Transfers that fit",totals.addedTax,totals.addedOperating],
+   ["Savings used",-totals.paid,0],
+   ["Covered",point.tax,point.operating],
+   ["Still to fund",point.taxGap,point.opGap]
  ] as const:null;
  return <>
    <div className="rv-now">
@@ -101,22 +101,23 @@ function Balances({d,view,preview,through,select}:{d:Snapshot;view:MapView;previ
      </select>
    </label>
    {rows&&totals&&point?<>
-     <ReserveProgress view={view} point={point}/>
-     <p>These are forecast transfers. No money moves at the bank.</p>
+     {view.taxReview&&<p role="alert">{view.taxReview}</p>}
+     <p>Both reserves count in full. Covered amounts include only savings already in the bank and projected transfers that fit after bills.</p>
      <div role="table" aria-label={"Savings from "+asDate(d.today)+" through "+asDate(through)}
        className={"rv-ledger"+(rows.some(([,a,b])=>Math.max(Math.abs(a),Math.abs(b))>=10000000)?" rv-wide":"")}>
        <div role="row"><span role="columnheader">Reserve</span><b role="columnheader">Tax</b><b role="columnheader">Operating</b></div>
-       {rows.map(([name,tax,operating])=><div role="row" className={name==="Balance"?"rv-balance":undefined} key={name}>
+       {rows.map(([name,tax,operating])=><div role="row" className={name==="Required"?"rv-balance":undefined} key={name}>
          <span role="rowheader">{name}</span><span role="cell">{money(tax)}</span><span role="cell">{money(operating)}</span>
        </div>)}
      </div>
      <div className="rv-total">
        <Amount name="Projected bank balance" value={point.cash}/>
-       <Amount name="Total set aside" value={totals.total}/>
-       {point.restricted>0&&<Amount name="Holds and unmatched deposits" value={point.restricted}/>}
-       <Amount name="Available operating cash" value={totals.after}/>
+       <Amount name="Required reserves" value={-point.plannedTax-point.plannedOperating}/>
+       {point.restricted>0&&<Amount name="Holds and unmatched deposits" value={-point.restricted}/>}
+       <Amount name={totals.after<0?"Funding gap":"Available operating cash"} value={totals.after}/>
      </div>
-     <p>Moving money to savings keeps the bank total unchanged. Upcoming bills and customer deposits can limit what’s safe to spend.</p>
+     <p>A gap means the plan needs more cash. This forecast moves no money at the bank.</p>
+     <ReserveProgress view={view} point={point}/>
      {totals.paid>0&&<p>Tax payments use {money(totals.paid)} of savings. The bank balance already includes those payments.</p>}
      {!d.taxBasis?.confirmed&&<small>Verify the estimated tax goal with your accountant.</small>}
    </>:<p role="alert">Check the tax and operating balances in QuickBooks before using the breakdown.</p>}
@@ -128,7 +129,7 @@ function Rules({policy,book,scenario,onChange}:{policy:Policy;book:Book;scenario
  const minimum=scenario?.reservePlan?.minimum??book.rules.minimum??book.base.reservePlan?.minimum;
  return <details className="rv-rules">
    <summary>Automatic savings rules</summary>
-   <p>On the 1st and 15th, the forecast sets aside what fits after upcoming bills, protected funds and your minimum balance.</p>
+   <p>Both reserves are required. On the 1st and 15th, the cash check shows how much could move after bills, protected funds and your minimum balance.</p>
    <p>{policy.priority==="Tax"?"Tax comes first. Even if you pause tax transfers, the forecast protects expected taxes before adding to operating savings."
      :"Operating savings come first. This can leave tax savings short. The spending check still accounts for unpaid taxes."}</p>
    <form key={JSON.stringify(policy)} onSubmit={e=>{
@@ -217,10 +218,10 @@ export default function ReservePlanner({initialFrom,initialThrough,minimumOnly,d
        </select>
      </label>
      <p>{!known?"Check the bank balances to see planned transfers.":added?
-       "The forecast sets aside "+money(added)+" across these dates.":"No transfers are planned for these dates."} Pick a date to adjust it.</p>
-     {known&&dates.some(v=>v.short>0)&&<small>Cash drops below your minimum on some dates. Savings wait until there’s room.</small>}
-     {known&&<p>Tax and operating show the amounts projected to move. Missed amounts carry forward. No bank transfer is made.</p>}
-     <div className={"rv-dates"+(dates.some(v=>Math.max(v.toTax,v.toOperating)>=10000000)?" rv-wide":"")}>
+       "Projected transfers cover "+money(added)+" across these dates.":"No transfers pass the cash check on these dates."} Pick a date to adjust it.</p>
+     {known&&dates.some(v=>v.short>0)&&<small>The plan needs additional cash on some dates.</small>}
+     {known&&<p>The amounts below are new reserve requirements. A transfer limit never cancels them. Uncovered amounts carry forward.</p>}
+     <div className={"rv-dates"+(dates.some(v=>Math.max(v.budgetTax,v.budgetOperating)>=10000000)?" rv-wide":"")}>
        <div className="rv-labels"><span>Date</span><span>To tax</span><span>To operating</span></div>
        {dates.map(v=>{
          const step=steps.get(v.date)!;
@@ -230,15 +231,15 @@ export default function ReservePlanner({initialFrom,initialThrough,minimumOnly,d
            !v.covered?"Check upcoming bills":v.cap.tax===0&&v.cap.operating===0?"Paused":
            v.cap.tax!==undefined||v.cap.operating!==undefined?"Limits set":"";
          return <button key={v.date} type="button" className="mp-limit"
-           aria-label={"Edit "+asDate(v.date)+(known?", tax "+money(v.toTax)+", operating "+money(v.toOperating):", check balances")+(status?", "+status:"")}
+           aria-label={"Edit "+asDate(v.date)+(known?", tax "+money(v.budgetTax)+", operating "+money(v.budgetOperating):", check balances")+(status?", "+status:"")}
            onClick={()=>{at(v.date);show("Adjust");returnToForm()}}>
-           <b>{stamp(v.date)}</b><span>{known?money(v.toTax):"Check"}</span><span>{known?money(v.toOperating):"Check"}</span>
+           <b>{stamp(v.date)}</b><span>{known?money(v.budgetTax):"Check"}</span><span>{known?money(v.budgetOperating):"Check"}</span>
            {known&&v.operatingTarget>0&&<>
              {step.requested>0&&<small>To save · {step.newDue>0?money(step.newDue)+" new":""}{step.carried>0?(step.newDue?" + ":"")+money(step.carried)+" carried forward":""}</small>}
-             <small>Operating · {money(step.balance)} of {money(v.operatingTarget)} planned</small>
+             <small>Operating · {money(step.balance)} of {money(v.plannedOperating)} covered</small>
              {step.behind>0&&<small>Behind by {money(step.behind)}{pace.average!==null?" · Need "+money(pace.average)+" on average over "+pace.count+" remaining "+(pace.count===1?"date":"dates"):""}</small>}
            </>}
-           {known&&v.taxTarget+v.tax>0&&<small>Tax · {money(v.tax)} of {money(v.taxTarget)} estimated</small>}
+           {known&&v.taxTarget+v.tax>0&&<small>Tax · {money(v.tax)} of {money(v.plannedTax)} covered</small>}
            {status&&<small className="rv-reason">{status}</small>}
          </button>;
        })}
@@ -275,9 +276,9 @@ export default function ReservePlanner({initialFrom,initialThrough,minimumOnly,d
      {"plan" in draft&&(!known||!coverage?<p>Check the bank balances and upcoming bills before relying on this plan.</p>:<div aria-live="polite">
        <h3>{selected.length===1?asDate(start):selected.length+" scheduled dates"}</h3>
        <div className="rv-total">
-         <Amount name="Move to tax savings" value={selected.reduce((n,p)=>n+p.toTax,0)}/>
-         <Amount name="Move to operating" value={selected.reduce((n,p)=>n+p.toOperating,0)}/>
-         <Amount name={"Total saved by "+asDate(end)} value={lastPoint.tax+lastPoint.operating}/>
+         <Amount name="Tax transfers that fit" value={selected.reduce((n,p)=>n+p.toTax,0)}/>
+         <Amount name="Operating transfers that fit" value={selected.reduce((n,p)=>n+p.toOperating,0)}/>
+         <Amount name={"Projected coverage by "+asDate(end)} value={lastPoint.tax+lastPoint.operating}/>
        </div>
        {operatingMiss&&<TransferNote point={operatingMiss} kind="operating" days={policy.lookAhead}/>}
        {taxMiss&&<TransferNote point={taxMiss} kind="tax" days={policy.lookAhead}/>}

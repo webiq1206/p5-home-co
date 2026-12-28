@@ -80,7 +80,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
  const broken=view.failures.length>0||!audit.matched;
  const companyOut=cashOf(audit.company).outgoing;
  const jobOut=annual.outgoing-companyOut;
- const endSavings=annual.points[annual.points.length-1].operating;
+ const endPlan=annual.points.at(-1)!;
  const yearLabel=annual.start.slice(0,4);
  const full=annual.start.endsWith("-01-01")&&annual.end.endsWith("-12-31");
  const range=full?yearLabel:stamp(annual.start)+" to "+stamp(annual.end,true);
@@ -149,13 +149,13 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
        <b>{missing?"Unavailable":money(!d.bankPreview&&record?record.available:d.bank)}</b>
      </button>
      <button className="mm-end" onClick={()=>show(annual,"Savings and available cash")}>
-       <span>{stamp(annual.end,true)}</span><small>Available after savings &amp; holds</small>
+       <span>{stamp(annual.end,true)}</span><small>{closing<0&&fundsKnown?"Gap after reserves & holds":"After reserves & holds"}</small>
        <b className={closing<0?"mp-red":""}>{!fundsKnown?"Check balances":money(closing)}</b>
      </button>
      {fundsKnown?<button className={"mm-low"+(annual.low.outside<0?" mm-negative":annual.low.short||estimated?" mm-watch":"")} onClick={()=>show(annual,"Lowest cash after savings")}>
        <span>{range} low after savings · {stamp(annual.low.date)}</span>
        <b>{money(annual.low.outside)} ›</b>
-       <small>{!view.minimumSet?"Set a cash minimum.":annual.low.short?money(annual.low.short)+" below minimum. First gap "+stamp(annual.first!,true)+".":"Minimum "+money(view.policy.minimum)+"."} {blocked?"Provisional forecast.":""}</small>
+       <small>{annual.low.outside<0?"First funding gap "+stamp(annual.points.find(p=>p.outside<0)!.date,true)+".":!view.minimumSet?"Set a cash minimum.":annual.low.short?money(annual.low.short)+" below minimum. First gap "+stamp(annual.first!,true)+".":"Minimum "+money(view.policy.minimum)+"."} {blocked?"Provisional forecast.":""}</small>
      </button>:<button className="mm-low mm-watch" onClick={()=>visit("cash-checks")}>
        <span>Verify balances to see the lowest available cash ›</span>
      </button>}
@@ -198,9 +198,9 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
     <button onClick={()=>visit("reserves")}>
      <strong>Savings plan ›</strong>
      {saving.operating===null||broken?<small>Check savings balances</small>:<>
-       <small>{yearLabel} operating reserve · {money(endSavings)} of {money(view.operatingGoal)}</small>
-       <small>{annual.toOperating?money(annual.toOperating)+" added":endSavings>=view.operatingGoal?"Goal met":"No additions projected"}</small>
-       <small>Tax savings · {money(annual.points.at(-1)!.tax)}</small>
+       <small>{yearLabel} operating reserve · {money(endPlan.plannedOperating)}</small>
+       <small>{view.taxReview?"Tax plan incomplete":"Estimated tax"} · {money(endPlan.plannedTax)}</small>
+       <small>{endPlan.opGap||endPlan.taxGap?"Check transfer coverage":"Transfers covered in plan"}</small>
      </>}
     </button>
    </section>}
@@ -223,7 +223,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
     </button>)}
     {inBank&&view.operatingGoal>0&&<button className="jl-reserve" onClick={()=>visit("reserves")}>
       <strong>Operating reserve goal · {money(view.operatingGoal)} ›</strong>
-      <small>{saving.operating===null||missing?"Check savings balance":range+" · "+money(annual.toOperating)+" added · "+money(Math.max(0,view.operatingGoal-endSavings))+" left to save"}</small>
+      <small>{saving.operating===null||missing?"Check savings balance":range+" · "+money(annual.toOperating)+" added · "+money(Math.max(0,view.operatingGoal-endPlan.operating))+" left to save"}</small>
     </button>}
    </section>
    {(inBank||changeInCash!==null)&&<div className="ps-close">
@@ -272,7 +272,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
   <div className="mp-row mp-foot">
     <button className="mp-link" onClick={()=>visit("advisor")}>Ask CFO</button>
     <a href="/admin/finance/alerts">See all alerts{alerts?" ("+alerts.count+")":""}</a>
-    {fundsKnown&&view.all.first&&<button className="mp-link" onClick={()=>show(view.all,"Lowest cash after savings")}>Largest gap · {money(view.all.low.short)} on {stamp(view.all.low.date,true)}</button>}
+    {fundsKnown&&view.all.first&&<button className="mp-link" onClick={()=>show(view.all,"Lowest cash after savings")}>{view.policy.minimum?"Largest gap to minimum":"Largest gap to zero"} · {money(view.all.low.short)} on {stamp(view.all.low.date,true)}</button>}
     <button className="mp-link" onClick={()=>visit("reserves")}>Reserve plan</button>
     <button className="mp-link" onClick={()=>visit("jobs")}>Jobs</button>
     <button className="mp-link" onClick={()=>visit("expenses")}>Expenses</button>

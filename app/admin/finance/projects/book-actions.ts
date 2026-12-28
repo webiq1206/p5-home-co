@@ -40,9 +40,13 @@ export async function verifyProjectAccess(){
 
 export async function checkLinkedBudgets(){
  const user=await getSessionUser();
- if(!user?.isActive||!["manager","administrator"].includes(user.role))return;
- const {projectTick}=await import("../../../lib/finance/qbo/project-directory.ts");
- await projectTick().catch(()=>console.warn("[finance] project check unavailable"));
+ if(!user?.isActive||!["manager","administrator"].includes(user.role))return false;
+ const {projectTick,projectStatus}=await import("../../../lib/finance/qbo/project-directory.ts");
+ try{
+   await projectTick();
+   const state=await projectStatus();
+   return !!state&&!state.error;
+ }catch{return false}
 }
 
 /** Save a P5-only classification for one ambiguous line. No QBO writes. */

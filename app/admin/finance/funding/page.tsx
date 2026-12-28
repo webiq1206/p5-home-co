@@ -6,6 +6,8 @@ import { requireFinanceViewer } from "../../page-access.ts";
  * unrestricted company cash. Red means it currently is.
  */
 
+import Link from "next/link";
+import { LiveBooks } from "../projects/LiveBooks.tsx";
 import { checkDatabase } from "../../../lib/db.ts";
 import { fundingBoard } from "../modules.ts";
 import { money } from "../queries.ts";
@@ -29,14 +31,16 @@ export default async function FundingPage() {
 
   const projects = await fundingBoard();
   const red = projects.filter((p) => p.status === "red");
-  const totalDraw = projects.reduce((sum, p) => sum + p.recommendedDraw, 0);
+  const totalDraw = projects.reduce((sum, p) => sum + Math.round((p.recommendedDraw ?? 0) * 100), 0) / 100;
+  const review = projects.filter(p => p.issue);
 
   return (
     <main className="admin-main">
+      <LiveBooks budgets />
       <h1 className="admin-h1">Client Funding</h1>
       <p className="admin-sub">
-        Whether each project is funded by its own client. P5 should not be financing a
-        project with company cash.
+        Open contracts only. Job cash equals customer payments received less job costs paid.
+        Draw estimates cover unpaid bills, open orders and any cash buffer. Future work may need more funding.
       </p>
 
       <div className="fin-hero">
@@ -45,8 +49,9 @@ export default async function FundingPage() {
           <b>{red.length}</b>
         </div>
         <div className="admin-stat">
-          <span>Recommended draws</span>
-          <b>{money(totalDraw)}</b>
+          <span>Estimated draws</span>
+          <b>{review.length && review.length === projects.length ? "Needs review" : money(totalDraw)}</b>
+          {review.length > 0 && <small>Excludes {review.length} awaiting review</small>}
         </div>
         <div className="admin-stat">
           <span>Active projects</span>
@@ -74,29 +79,29 @@ export default async function FundingPage() {
               className={
                 p.status === "red"
                   ? "lead-card lead-card-critical"
-                  : p.status === "yellow"
+                  : p.status === "yellow" || p.status === "review"
                     ? "lead-card lead-card-warn"
                     : "lead-card"
               }
             >
               <div className="lead-top">
                 <h3 className="lead-name">
-                  {p.p5Id} · {p.name}
+                  <Link href={"/admin/finance/projects/" + p.id}>{p.p5Id} · {p.name}</Link>
                 </h3>
                 <span
                   className={`fin-chip ${
                     p.status === "red"
                       ? "fin-chip-critical"
-                      : p.status === "yellow"
+                      : p.status === "yellow" || p.status === "review"
                         ? "fin-chip-warning"
                         : "fin-chip-green"
                   }`}
                 >
-                  {p.status === "red"
+                  {p.status === "review" ? "CHECK JOB" : p.status === "red"
                     ? "FUNDING REQUIRED"
                     : p.status === "yellow"
                       ? "SHORTAGE APPROACHING"
-                      : "FUNDED"}
+                      : "RECORDED NEEDS COVERED"}
                 </span>
               </div>
 
@@ -114,34 +119,28 @@ export default async function FundingPage() {
                   <b>{money(p.available)}</b>
                 </div>
                 <div className="admin-stat">
-                  <span>Near-term need</span>
+                  <span>Bills, orders and buffer</span>
                   <b>{money(p.nearTermRequirement)}</b>
                 </div>
                 <div className="admin-stat">
-                  <span>Recommended draw</span>
-                  <b>{money(p.recommendedDraw)}</b>
+                  <span>Estimated draw</span>
+                  <b>{p.recommendedDraw === null ? "Needs review" : money(p.recommendedDraw)}</b>
+                </div>
+                <div className="admin-stat">
+                  <span>All job costs still to pay</span>
+                  <b>{p.remainingCost === null ? "Needs review" : money(p.remainingCost)}</b>
                 </div>
               </div>
 
-              {/* Everything P5 has not recorded was passed to the calculation
-                  as zero, and a zero only ever makes this number smaller. So
-                  the gap has to be stated on the same screen as the figure -
-                  a recommendation that looks precise gets treated as precise. */}
-              {p.unrecorded.length > 0 && (
-                <p className="lead-why">
-                  <strong>This is a minimum, not the full requirement.</strong>{" "}
-                  The calculation counts open purchase orders only. Not counted,
-                  because P5 has not recorded them: {p.unrecorded.join("; ")}.
-                  The real amount needed is higher than {money(p.recommendedDraw)},
-                  and the difference is money P5 fronts.
-                </p>
-              )}
+              <p className="lead-why">
+                Remaining costs include unpaid bills, orders and future work in the job budget. They may include internal labor covered by payroll.
+              </p>
+              {p.issue && <p className="lead-why">{p.issue}</p>}
+              {p.unrecorded.length > 0 && <p className="lead-why">{p.unrecorded.join(" ")}</p>}
 
               {p.contractStructureReview && (
                 <p className="lead-why lead-why-critical">
-                  The funding this project needs exceeds what the contract still permits
-                  billing. That is a contract structure problem, not a collections one:
-                  raising a draw will not fix it.
+                  Recorded needs exceed the amount left to bill. Check unpaid invoices and approved changes before requesting another payment.
                 </p>
               )}
             </article>

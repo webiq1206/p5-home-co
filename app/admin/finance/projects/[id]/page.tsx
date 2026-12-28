@@ -1,3 +1,4 @@
+import { budgetIssue, projectSourceIssue } from "../../project-review.ts";
 import { requireFinanceViewer } from "../../../page-access.ts";
 /**
  * One project, from the contract down to the single QuickBooks line.
@@ -123,8 +124,8 @@ export default async function ProjectPage({ params, searchParams }: {
     { id: "costs", label: "Costs", href: `${here}?tab=costs` },
     { id: "setup", label: "Setup", href: `${here}?tab=setup` },
   ];
-  const hasBudget = r.revisedBudget > 0 && !v.linesWithoutBudget;
-  const marginReady = hasBudget && r.revisedContract>0 && r.projectedNetPct!==null && !!v.allocation;
+  const hasBudget = !budgetIssue(v);
+  const marginReady = hasBudget && !projectSourceIssue(v) && r.projectedNetPct!==null && !!v.allocation;
   const overBudget = hasBudget && r.budgetVariance < 0;
   const paidCount = v.milestones.filter((m) => m.invoiceStatus === "paid").length;
   const provisional = v.costs.filter(c => c.match.how === "QuickBooks division (review)");
@@ -141,13 +142,23 @@ export default async function ProjectPage({ params, searchParams }: {
         <p className="app-lede">{h.division}, {h.status}</p>
       </div>
 
-      {(tab==="lines"||tab==="summary"||tab==="costs")&&<LiveBooks budgets={tab!=="costs"&&!!v.books?.budgetId}/>}
+      <LiveBooks budgets/>
       <nav className="fd-tabs jb-tabs" aria-label="Sections of this job">
         {tabs.map((t) => (
           <Link key={t.id} href={t.href} className={t.id === tab ? "fd-tab fd-tab-on" : "fd-tab"} aria-current={t.id === tab ? "page" : undefined}>{t.label}</Link>
         ))}
       </nav>
 
+      {(tab==="setup"||tab==="costs"||tab==="payments")&&<section className="app-card" data-keep>
+        <h2>Current forecast</h2>
+        <div className="fd-grid fd-grid-3">
+          <Stat label="Client price" value={usd(r.revisedContract || null, true)} note="Includes approved changes"/>
+          <Stat label="Cost budget" value={usd(r.revisedBudget || null, true)} note={v.liveCost?"QuickBooks":"Before remaining cost adjustments"}/>
+          <Stat label="Expected final cost" value={hasBudget ? usd(r.estimateAtCompletion, true) : "Needs review"}
+            note={v.liveCost?"QuickBooks with recorded costs":r.hasBudgetLines?"P5 cost lines":h.etc!==null?"Manual estimate of remaining work":"Based on the job budget"}/>
+        </div>
+        {(projectSourceIssue(v)||budgetIssue(v))&&<p role="status">{projectSourceIssue(v)||budgetIssue(v)}</p>}
+      </section>}
       {(tab==="summary"||tab==="costs")&&<section className="app-card" data-keep><MarginPair project={v} issue={priceCheck(linkInfo)}/></section>}
       {t && (tab==="lines"||tab==="summary"||tab==="costs") && <section className="app-card" id="target" data-keep>
         <h2>Internal target · {t.pct}% after office costs</h2>
@@ -162,7 +173,7 @@ export default async function ProjectPage({ params, searchParams }: {
             <Stat label={t.variance===null?"Room after known costs":"Room after forecast"} value={usd(t.variance??t.remaining,true)} tone={t.excess?"bad":undefined}/>
           </div>
           {t.conflict&&<p>Check the difference between the signed contract and the worksheet before using this target.</p>}
-          {t.forecast!==null?<p>All-in forecast {usd(t.forecast,true)}. {t.excess?usd(t.excess,true)+" in cost savings needed.":"Forecast meets target."} Room against the current budget including office costs {usd(t.baseRoom,true)}.</p>:
+          {t.forecast!==null && marginReady?<p>All-in forecast {usd(t.forecast,true)}. {t.excess?usd(t.excess,true)+" in cost savings needed.":"Forecast meets target."} Room against the current budget including office costs {usd(t.baseRoom,true)}.</p>:
             <p>Planning only. {t.missing!=null?t.missing+" unpriced trade lines. ":""}The larger of worksheet costs and booked costs ({usd(t.used,true)}) is counted once. Check for separate charges before committing funds. Remaining room is an upper bound.</p>}
         </>}
         {h.office?.locked&&<p><strong>Office labor is already included.</strong> {usd(h.office.locked.total,true)} total at {usd(officeRate,true)} per hour. No additional overhead.</p>}
@@ -250,7 +261,7 @@ export default async function ProjectPage({ params, searchParams }: {
                 <li><span>Current budget</span><b>{usd(hasBudget?r.revisedBudget:null, true)}</b></li>
                 <li><span>Spent so far<small>{usd(r.paidCost, true)} paid, {usd(r.unpaidCost, true)} billed and unpaid</small></span><b>{usd(r.actualCost, true)}</b></li>
                 <li><span>Ordered, not billed yet</span><b>{usd(r.committed, true)}</b></li>
-                <li><span>Still to spend</span><b>{usd(hasBudget?r.remainingCost:null, true)}</b></li>
+                <li><span>Remaining costs, including open orders</span><b>{usd(hasBudget?r.remainingCost:null, true)}</b></li>
                 <li><span>Profit before office adjustment<small>{pct(hasBudget?r.projectedGrossPct:null)}{r.targetGrossPct === null ? "" : `, target ${pct(r.targetGrossPct)}`}</small></span><b>{usd(hasBudget?r.projectedGrossProfit:null, true)}</b></li>
                 <li><span>Work done, at contract value</span><b>{usd(hasBudget?r.earned:null, true)}</b></li>
                 <li><span>{r.overbilled > 0 ? "Paid for ahead of the work" : "Work done ahead of billing"}</span><b>{usd(!hasBudget?null:r.overbilled > 0 ? r.overbilled : r.underbilled, true)}</b></li>
@@ -376,8 +387,8 @@ export default async function ProjectPage({ params, searchParams }: {
             <ul className="fd-fall">
               <li><span>Budget</span><b>{usd(hasBudget?r.revisedBudget:null)}</b></li>
               <li><span>Spent so far</span><b>{usd(r.actualCost)}</b></li>
-              <li><span>Ordered, not billed yet</span><b>{usd(r.committed)}</b></li>
-              <li><span>Still to spend</span><b>{usd(hasBudget?r.remainingCost:null)}</b></li>
+              <li><span>Open orders<small>Included in the remaining costs below</small></span><b>{usd(r.committed)}</b></li>
+              <li><span>Remaining costs, including open orders</span><b>{usd(hasBudget?r.remainingCost:null)}</b></li>
               <li className="fd-fall-total"><span>Expected final cost</span><b>{usd(hasBudget?r.estimateAtCompletion:null)}</b></li>
             </ul>
             {v.linesWithoutBudget > 0 && (
@@ -496,6 +507,7 @@ export default async function ProjectPage({ params, searchParams }: {
                 <button className="app-btn app-btn-primary" type="submit">Save P5 labor</button>
               </form>
             </details>}
+            {v.liveCost && <p className="app-muted">The saved P5 worksheet below can differ from the current QuickBooks forecast. <Link className="fd-link" href={here+"?tab=lines"}>See current QuickBooks amounts</Link>.</p>}
             <p className="app-muted">Grouped the way the cost book is. Tap a group, then a line, to see what was charged, budgeted and spent, and the QuickBooks bills behind it.</p>
             <details className="app-details">
               <summary><span>Find a line</span></summary>
@@ -555,7 +567,7 @@ export default async function ProjectPage({ params, searchParams }: {
                         <li><span>Paid</span><b>{usd(l.paid, true)}</b></li>
                         <li><span>Billed, not paid</span><b>{usd(l.unpaid, true)}</b></li>
                         <li><span>Ordered, not billed</span><b>{usd(l.committed, true)}</b></li>
-                        <li><span>Still to spend</span><b>{usd(l.remaining, true)}</b></li>
+                        <li><span>Remaining costs, including open orders</span><b>{usd(l.remaining, true)}</b></li>
                         <li><span>Profit expected<small>{pct(l.projectedMarginPct)}</small></span><b>{usd(l.projectedProfit, true)}</b></li>
                         <li><span>Profit made</span><b>{l.actualProfit === null ? "When finished" : usd(l.actualProfit, true)}</b></li>
                         <li><span>Scheduled</span><b>{l.startsOn ? `${day(l.startsOn)}${l.endsOn ? ` to ${day(l.endsOn)}` : ""}` : "No dates"}</b></li>
@@ -651,10 +663,10 @@ export default async function ProjectPage({ params, searchParams }: {
               </label>
               <Field label="Planned start" name="plannedStart" type="date" value={h.plannedStart} />
               <Field label="Planned finish" name="plannedCompletion" type="date" value={h.plannedCompletion} />
-              <Field label="Contract" name="contract" value={h.contract} hint="Set from the accepted estimate" />
-              <Field label="Total budget" name="originalBudget" value={h.currentBudget || h.originalBudget} hint="Only used when there are no budget lines" />
+              <Field label="Saved P5 contract" name="contract" value={h.contract} hint="Base price before changes. A matched QuickBooks price takes priority." />
+              <Field label="Saved P5 budget" name="originalBudget" value={h.currentBudget || h.originalBudget} hint="Backup amount when no verified QuickBooks budget or P5 cost lines apply." />
               <Field label="Type of job" name="projectType" value={h.projectType} />
-              <Field label="Cost still to come" name="etc" value={h.etc} hint="Only used when there are no budget lines" />
+              <Field label="Cost still to come" name="etc" value={h.etc} hint="With no P5 cost lines, a manual amount here controls remaining costs even when QuickBooks changes." />
               <Field label="Historical gross target, %" name="targetGrossPct" value={h.targetGrossPct} />
               <Field label="Higher internal target, % (minimum 20%)" name="targetNetPct" value={t?.pct??h.targetNetPct} />
               <input type="hidden" name="otherCostPct" value={h.otherCostRate===null?"":Math.round(h.otherCostRate*10000)/100}/>

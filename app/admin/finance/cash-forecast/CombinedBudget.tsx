@@ -5,7 +5,7 @@ export function CombinedBudget({job,selected}:{job?:Job;selected:string[]}){
  const plan=job?.constructionPlan;
  if(!plan)return null;
  const {number,price,cost,labor,scheduled,credit,source,quotePrice}=plan;
- const received=source==="guide"&&"received" in plan&&typeof plan.received==="number"?plan.received:undefined;
+ const received=plan.received;
  const remaining=scheduled-credit;
  const unused=received!==undefined&&quotePrice!==undefined?quotePrice-received-remaining:0;
  const garage=selected.includes("garage"),house=selected.includes("house");
@@ -18,7 +18,7 @@ export function CombinedBudget({job,selected}:{job?:Job;selected:string[]}){
  const scope=part?(garage?"Garage only":"House only"):"Garage and house";
  return <section className="combined-budget" aria-label="Garage and house estimate">
   <b>{scope} · {garage||house?"In forecast":"Off"}</b>
-  <small>Pending estimate #{number} · {garage||house?"Estimates before edits.":"Reference amounts only."} {source==="guide"?"We assume the price covers planning and both builds.":"Check whether the quote includes preconstruction."}</small>
+  <small>Pending estimate #{number} · {garage||house?"Estimates before edits.":"Reference amounts only."} {received!==undefined?"We assume the price covers planning and both builds.":"Check whether the quote includes preconstruction."}</small>
   {received!==undefined&&quotePrice!==undefined&&<>
     <b>Full project estimate</b>
     <dl>

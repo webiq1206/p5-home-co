@@ -60,15 +60,17 @@ export function jobCoverage(j:Job,events:Move[]){
     const costsDated=-costs.reduce((s,m)=>s+m.amount,0);
     const openBills=-rows.filter(m=>m.kind==="Bill"&&m.amount<0&&m.source==="QuickBooks").reduce((s,m)=>s+m.amount,0);
     const reservedToday=-costs.filter(m=>m.needsDate&&!m.retimed).reduce((s,m)=>s+m.amount,0);
-    const coveredByPayroll=Math.min(j.remaining,Math.max(0,j.salaryRemaining??0));
+    const coveredByPayroll=Math.min(j.remaining,Math.max(0,j.plannedPayroll??j.salaryRemaining??0));
     // Use the same whole-job basis in job warnings and in the cost bridge.
     // A line-level payroll balance of zero is decisive once the work was
     // assigned. Never reinstate the original full allowance after posting.
     const guide=j.guide?.labor.reduce((n,[k,v])=>k==="base"?n+v:n,0)??0;
-    const provisional=!j.salaryAssigned&&!j.salaryRemaining&&guide>0;
-    const plannedLabor=provisional?guide:Math.max(0,j.salaryRemaining??0);
+    const provisional=!j.salaryAssigned&&!j.salaryRemaining&&guide>0&&j.plannedPayroll!==0;
+    const plannedLabor=j.plannedPayroll??(provisional?guide:Math.max(0,j.salaryRemaining??0));
     const issued=j.unpostedCost??0;
-    const remaining=j.budget-j.actual-issued-plannedLabor;
+    // The approved budget remains a reference. Completed work and line
+    // overruns can make today's estimate to finish different from that cap.
+    const remaining=(j.liveCost?j.remaining:j.budget-j.actual)-issued-plannedLabor;
     const scheduledCosts=costsDated+direct;
     const base=j.progressBasis==="fixed"&&j.budget>0&&!j.approved&&j.actual>=0?
         {posted:j.actual,issued,plannedLabor,provisional,remaining,scheduled:scheduledCosts,difference:scheduledCosts-remaining}:undefined;

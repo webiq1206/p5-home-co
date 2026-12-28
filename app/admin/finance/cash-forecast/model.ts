@@ -153,6 +153,10 @@ export type Job = {
     /** Already included in the private spent baseline, pending matching in the books. */
     unpostedCost?:number;
     salaryAssigned?:number;
+    /** The matched QuickBooks projection drives the cost to finish. */
+    liveCost?:boolean;
+    /** Portion of remaining work already included in the pay schedule. */
+    plannedPayroll?:number;
     constructionExcluded?:boolean;
     constructionReview?:boolean;
     previewHiddenPhases?:string[];
@@ -161,7 +165,7 @@ export type Job = {
     progressOriginals?:{id:string; amount:number}[];
     officePlan?:{management:number;admin:number;accounting:number;rate:number;total:number;included:number;draft:boolean;basis:string};
     guide?:ProjectGuide;advanceBalance?:number;
-    costLines?:{priorIssued?:number;documentKeys?:string[];docId?:string;lineId?:string;division:string;price:number|null;budget:number|null;actual:number;committed:number;complete:boolean}[];
+    costLines?:{priorIssued?:number;documentKeys?:string[];docId?:string;lineId?:string;division:string;price:number|null;budget:number|null;projection?:number|null;actual:number;committed:number;complete:boolean}[];
     estimates?:{url:string;number:string;amount:number;status:string}[];
     registryKey?:string; uniqueCustomer?:boolean;
     progressBasis?:"bank"|"advance"|"fixed"|"invoice";
@@ -213,7 +217,7 @@ export type Snapshot = {
     reconciliation?:{id:string;name:string;balance:number|null;card:boolean}[];
     integrityChecks?:string[];
     reserveAccountsVerified?:boolean;
-    reserveBuild?:{start:string;finish:string;protected:number};
+    reserveBuild?:{start:string;finish:string;protected:number;required?:number};
     taxBasis?:{rate:number;confirmed:boolean;book:number;calculated:number;source:string};
     progressDate?:string;progressFailed?:boolean;
     ownerPayPosted?:{date:string;amount:number;id?:string;owner?:string}[];
@@ -313,7 +317,7 @@ export function assumptions(d: Snapshot, r: Rules, budget?:OperatingBudget, deci
     const value = known.reduce((s, j) => s + j.contract + j.approved, 0);
     const size = r.size || (known.length ? Math.round(value / known.length) : 0);
     const gross = r.gross || (value ? Math.round(10000 * known.reduce((s, j) => s + (j.gross ?? 0), 0) / value) / 100 : 0);
-    return { size, gross, burn: r.burn ?? (budget?budgetTotal(budget):d.burn), reserve: r.reserve ?? d.reserve };
+    return { size, gross, burn: r.burn ?? (budget?budgetTotal(budget):d.burn), reserve: Math.max(d.reserveBuild?.required??0,r.reserve??d.reserve) };
 }
 // Existing saved plans express a split as a reduced payment and one extra
 // installment. Recognize it only on a unique, cent-exact match, in both
@@ -818,8 +822,24 @@ export function plan(d: Snapshot, b: Book, mode: Mode, scenario?: Scenario, cove
                 amount:-undated,kind:"Purchase order",source:"Job budget",estimated:false,
                 included:true,committed:true,needsDate:true});
         }
-        if (!selected.has(j.id) || !j.remaining || j.progressBasis) continue;
+        if (!selected.has(j.id) || !j.remaining) continue;
         const {begin,finish}=schedule(j);
+        if(j.progressBasis){
+            // Current progress installments exclude a potential payroll share.
+            // Use the same finite payroll pool as all other jobs. Put any
+            // uncovered labor back into cash once, with an estimated date.
+            const requested=j.plannedPayroll??0;
+            if(requested){
+                const covered=drawPayroll(payroll,begin,finish,requested);
+                j.plannedPayroll=covered;
+                if(requested>covered){
+                    errors.push(j.name+" · "+money(requested-covered)+" in P5 labor is not covered by scheduled payroll. Included as estimated payments.");
+                    for(const [date,amt] of spread(requested-covered,begin,finish))
+                        if(amt)push(fixed(date,-amt,j.name+" · uncovered P5 labor","Job labor","p5labor:"+j.id+":"+date,j.id));
+                }
+            }
+            continue;
+        }
         const original = windows.has(j.id) ? schedule(originalJobs.find(x => x.id === j.id)!, false) : undefined;
         const scheduled = -sum(included.filter(e=>e.job===j.id));
         let rest = Math.max(0,j.remaining-scheduled-undated);

@@ -1,3 +1,4 @@
+import { budgetIssue } from "../project-review.ts";
 import type { ProjectView } from "../../../lib/finance/dashboard.ts";
 
 export type Money = number | null;
@@ -62,7 +63,7 @@ export function totalFor(rows:MarginRow[]):MarginTotal {
 }
 
 export function estimateRow(v:ProjectView,date="",issue=""):MarginRow {
-  const {head:h,result:r,books:b,allocation:a,labor,linesWithoutBudget,target:t}=v;
+  const {head:h,result:r,books:b,allocation:a,labor,target:t}=v;
   const reasons:string[]=[];
   const manualChanges=v.changeOrders.filter(c=>c.status==="approved"&&!c.qboEstimateId)
     .reduce((total,c)=>total+toCents(c.price),0);
@@ -77,15 +78,15 @@ export function estimateRow(v:ProjectView,date="",issue=""):MarginRow {
   if(b?.notes.some(note=>note.includes("currency")))reasons.push("Check reporting currency.");
   const revenue=reasons.length?null:price;
   const problems:string[]=[];
-  if(budget<=0 || linesWithoutBudget)problems.push("Complete the cost budget.");
-  if(b?.estimates.some(e=>e.conflict)||b?.notes.some(note=>note.includes("differs from the QuickBooks budget")) ||
-    (b?.complete&&b.budget!==budget))problems.push("QuickBooks and P5 cost figures need review.");
-  if(b?.native && !b.native.archived && b.native.state==="LOCKED" &&
-    !(Date.now()-Date.parse(b.native.updated)<36*3600000))problems.push("Refresh the linked budget.");
+  const budgetProblem = budgetIssue(v);
+  if (budgetProblem) problems.push(budgetProblem);
   if(!a || !h.office || h.office.draft || labor.invalid || labor.salary>r.revisedBudget ||
     a.credit>r.revisedBudget || a.total<0 || a.total>r.revisedBudget+r.companyCost)problems.push("Verify office hours and the included payroll split on Costs.");
-  if(v.lines.length && v.changeOrders.some(c=>c.status==="approved"&&c.cost!==0) &&
-    toCents(r.revisedBudget-r.originalBudget)!==v.changeOrders.filter(c=>c.status==="approved").reduce((n,c)=>n+toCents(c.cost),0))
+  const costChanges = v.changeOrders.filter(c => c.status === "approved" && c.cost !== 0);
+  // A new base cost can change a synced job's total independently of its
+  // linked changes. The original budget is historical, not a fixed base.
+  if(v.lines.length && costChanges.length && !(v.liveCost && costChanges.every(c=>c.qboEstimateId)) &&
+    toCents(r.revisedBudget-r.originalBudget)!==costChanges.reduce((n,c)=>n+toCents(c.cost),0))
     problems.push("Match approved change costs to the revised line budget.");
   // companyCost already nets out office labor included within the cost budget.
   const cost=problems.length?null:budget+toCents(r.companyCost);

@@ -1,3 +1,4 @@
+import { budgetIssue, projectSourceIssue } from "../project-review.ts";
 import Link from "next/link";
 import {getSessionUser} from "../../../lib/auth.ts";
 import {qboLink,type ProjectView} from "../../../lib/finance/dashboard.ts";
@@ -79,9 +80,10 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
  if(!viewer||!["manager","administrator"].includes(viewer.role))return null;
  const b=v.books,r=v.result;
  if(!b)return <section className="app-card">No QuickBooks project link. Review this job in Finance.</section>;
- const stale=b.stale;
+ const stale=b.stale || b.currentLink === false;
  const cost=Math.round(r.actualCost*100),orders=Math.round(r.committed*100),contract=Math.round(r.revisedContract*100);
- const budget=r.revisedBudget>0&&!v.linesWithoutBudget?Math.round(r.revisedBudget*100):null;
+ const budget=budgetIssue(v)?null:Math.round(r.revisedBudget*100);
+ const ready = budget !== null && !projectSourceIssue(v);
  const net=b.billed-b.credits;
  const rows=b.lines.filter(x=>filter==="over"?x.cost!==null&&x.actual+x.committed>x.cost:filter==="under"?x.cost!==null&&x.complete&&x.actual+x.committed<x.cost:filter==="open"?x.open>0:filter==="missing"?x.cost===null:true);
  return <section data-keep className="jb">
@@ -96,14 +98,14 @@ export default async function JobBooks({view:v,filter}:{view:ProjectView;filter?
       <Value label="Remaining to collect" n={contract?Math.max(0,contract-b.received-b.unapplied):b.outstanding}/>
       <Value label="Cost budget" n={budget}/><Value label="Actual costs" n={cost}/>
       <Value label="Open orders" n={orders}/><Value label="Budget left after orders" n={budget===null?null:budget-cost-orders} alert={budget!==null&&cost+orders>budget}/>
-      <Value label="Budgeted gross margin" n={v.plan?v.plan.grossPct.toFixed(2)+"%":"Unknown"}/>
-      <Value label="Budgeted net margin" n={v.plan?v.plan.netPct.toFixed(2)+"%":"Unknown"}/>
+      <Value label="Budgeted gross margin" n={ready&&v.plan?v.plan.grossPct.toFixed(2)+"%":"Unknown"}/>
+      <Value label="Budgeted net margin" n={ready&&v.plan?v.plan.netPct.toFixed(2)+"%":"Unknown"}/>
       <Value label="P5 labor within budget" n={Math.round(v.labor.amount*100)}/>
       <Value label="Payroll within P5 labor" n={Math.round(v.labor.covered*100)}/>
       <Value label="Total office recovery" n={v.allocation?Math.round(v.allocation.total*100):null}/>
       <Value label="Added beyond budget" n={v.plan?Math.round(r.companyCost*100):null}/>
-      <Value label="Projected gross margin" n={budget!==null&&contract&&!stale?pct(Math.round(r.projectedGrossProfit*100),contract):"Unknown"}/>
-      <Value label="Projected net margin" n={budget!==null&&contract&&!stale&&r.projectedNetPct!==null?pct(Math.round(r.projectedNetProfit*100),contract):"Unknown"}/>
+      <Value label="Projected gross margin" n={ready&&contract?pct(Math.round(r.projectedGrossProfit*100),contract):"Unknown"}/>
+      <Value label="Projected net margin" n={ready&&contract&&r.projectedNetPct!==null?pct(Math.round(r.projectedNetProfit*100),contract):"Unknown"}/>
     </dl>
     {b.deposits>0&&<p>Collections include {money(b.deposits)} in deposits recorded on invoices.</p>}
     {b.unapplied!==0&&<p>Unapplied receipts · {money(b.unapplied)}</p>}

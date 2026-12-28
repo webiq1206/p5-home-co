@@ -1,3 +1,4 @@
+import { budgetIssue, projectSourceIssue } from "../project-review.ts";
 import { requireFinanceViewer } from "../../page-access.ts";
 /**
  * Where we stand (owner, 3 December 2026).
@@ -10,6 +11,7 @@ import { requireFinanceViewer } from "../../page-access.ts";
 
 import Link from "next/link";
 
+import { LiveBooks } from "../projects/LiveBooks.tsx";
 import { checkDatabase } from "../../../lib/db.ts";
 import { loadCompany, type CompanyView } from "../../../lib/finance/dashboard.ts";
 import { ensureProjectsRegistered } from "../../../lib/finance/project-registry.ts";
@@ -36,9 +38,9 @@ function read(v: CompanyView) {
     runwayMonths:v.monthlyOwnerPay>0 && v.position.monthlyBurn>0
       ? Math.round(Math.max(0,availableToOperate)/v.position.monthlyBurn*10)/10 : null,
     canPayOwners:v.monthlyOwnerPay>0 && availableToOperate>=v.monthlyOwnerPay};
-  const active = v.projects.filter((x) => x.result.revisedContract > 0&&x.result.revisedBudget>0&&!x.linesWithoutBudget&&x.result.projectedNetPct!==null);
-  const losing = active.filter((x) => x.result.projectedGrossProfit < 0);
-  const underFloor = active.filter((x) => x.result.projectedNetPct !== null && x.result.projectedNetPct < 15 && x.result.projectedGrossProfit >= 0);
+  const active = v.projects.filter((x) => !projectSourceIssue(x) && !budgetIssue(x) && x.result.projectedNetPct !== null);
+  const losing = active.filter((x) => x.result.projectedNetProfit < 0);
+  const underFloor = active.filter((x) => x.result.projectedNetPct !== null && x.result.projectedNetPct < 15 && x.result.projectedNetProfit >= 0);
   const over = active.filter((x) => x.result.revisedBudget > 0 && x.result.budgetVariance < 0);
   const overBy = over.reduce((a, x) => a - x.result.budgetVariance, 0);
   const short = v.projects.filter((x) => x.coverage.short && x.result.remainingCost + x.result.unpaidCost > 0);
@@ -47,7 +49,7 @@ function read(v: CompanyView) {
   const next = v.outlook.inflows
     .filter((i) => i.amount > 0)
     .sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"))[0] ?? null;
-  const worst = v.projects
+  const worst = active.filter(x => !x.liveCost)
     .flatMap((x) => x.lines.filter((l) => l.variance !== null && l.variance < 0).map((l) => ({ id: x.head.id, job: x.head.name, title: l.title, by: -(l.variance as number) })))
     .sort((a, b) => b.by - a.by)
     .slice(0, 3);
@@ -105,6 +107,7 @@ export default async function PositionPage() {
 
   return (
     <main className="admin-main app-stack fd-page">
+      <LiveBooks budgets />
       <div>
         <h1 className="app-title">Where we stand</h1>
         <p>These are the amounts on the books. For planned draws, owner payments and future cash, <Link href="/admin/finance/cash-forecast">open the financial dashboard</Link>.</p>

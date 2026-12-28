@@ -54,9 +54,9 @@ export function MapTable({view,known,select,show,selected,year,filter}:Props){
    const funds=known&&row.balanced?closingFunds(row,view.operatingGoal):null;
    const title=annual?text:periodName;
    const entries=funds?[
-     ["Operating",funds.operating,"Added",row.toOperating],
-     ["Tax savings",funds.tax,"Added",row.toTax],
-     ["Available",funds.available,"Held",funds.held]
+     ["Operating",funds.plannedOperating,"New",row.budgetOperating],
+     ["Tax plan",funds.plannedTax,"New",row.budgetTax],
+     [funds.afterPlan<0?"Gap":"After plan",funds.afterPlan,"Held",funds.held]
    ] as const:null;
    function click(){
      if(annual){show(row,"Net change");return}
@@ -116,7 +116,7 @@ export function MapTable({view,known,select,show,selected,year,filter}:Props){
     <button aria-label={chart?"Hide chart":"Show chart"} aria-expanded={chart} onClick={()=>plot(!chart)}><span>{chart?"Hide chart":"Show chart"}</span><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3v18h18M6 15l5-6 4 3 6-8"/></svg></button>
    </div>
    {chart&&<MapChart key={year+String(both)} months={points} all={year?(both?view.halves:view.months):points} focus={selected} minimum={view.policy.minimum} onSelect={(r,h)=>show(r,h??"Monthly breakdown")}/>}
-   <div className="mp-hint">Closing includes savings. Available is what’s left after savings and holds. Tap for details.<span className="mp-small"> Rounded USD.</span></div>
+   <div className="mp-hint">Closing includes savings. The plan subtracts required reserves and holds. Tap for details.<span className="mp-small"> Rounded USD.</span></div>
    {years.map(y=><Fragment key={y.start}><table className="mp-sheet" data-responsive-table="" aria-label={"Monthly cash forecast "+y.start.slice(0,4)}>
     <thead><tr><th scope="col"><span className="mp-wide">Period · {y.start.slice(0,4)}</span><span className="mp-small">{y.start.slice(0,4)}</span></th>{headers.map((h,k)=><th className={"mp-col"+k} key={h} scope="col"><span className="mp-wide">{h}</span><span className="mp-small">{short[k]}</span></th>)}</tr></thead>
     <tbody>
