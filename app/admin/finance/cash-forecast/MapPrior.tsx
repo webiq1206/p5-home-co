@@ -36,9 +36,9 @@ export function MapPrior({raw,f,documents,range}:Props){
      <div><span>{year} job costs</span><b>{money(j.outgoing)}</b></div>
     </article>)}
     {!h.planned.length&&<p>No job payments are scheduled in this period.</p>}
-    <p>Company costs appear separately in the Money Map. Changing project selections only changes which jobs appear above.</p>
-    <h3>All {h.year} invoices</h3>
-    <p>Dates are invoice dates. Voided and zero total invoices are excluded. These credits never increase the forecast’s opening balance.</p>
+    <p>Company costs appear separately in the Money Map. Selecting different projects leaves the invoices below unchanged.</p>
+    <h3>{review?"Available":"All"} {h.year} invoices</h3>
+    <p>Dates are invoice dates. Voided and zero total invoices are excluded. A credit already in the bank balance isn’t added again.</p>
     {h.invoices.map(i=><article key={i.id}>
      <h4>{i.name}</h4><small>{stamp(i.date,true)} · Invoice #{i.number||i.id.slice(8)}{!i.included?" · Outside this forecast period":""}</small>
      <div><span>Credited</span><b>{money(i.applied)}</b></div>
