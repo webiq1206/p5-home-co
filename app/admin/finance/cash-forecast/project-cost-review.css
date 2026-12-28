@@ -23,7 +23,11 @@
 }
 .cp .jl .pcr .pcr-bar { padding:4px 0; }
 .cp .jl .pcr .pcr-bar h3 { margin:0; font-size:1.05rem; }
-.cp .jl .pcr .pcr-bar a { font-size:.9rem; padding:8px 4px; }
+.cp .jl .pcr .pcr-bar a {
+  font-size:.9rem;
+  padding:10px 4px;
+  scroll-margin-top:calc(var(--mp-heading-top,0px) + 8rem);
+}
 .cp .jl .pcr :is(.pcr-split,.pcr-inputs,.pcr-evidence) {
   display:grid;
   gap:8px 16px;
@@ -79,6 +83,10 @@
 }
 @media screen {
   .cp .jl .pcr .pcr-division > h4 { position:sticky; top:var(--mp-heading-top,0px); z-index:2; }
+  /* A wrapped heading can cover the row link inside a very narrow dialog. */
+  @container (max-width: 16rem) {
+    .cp .jl .pcr .pcr-division > h4 { position:static; }
+  }
 }
 @container (min-width: 34rem) {
   .cp .jl .pcr :is(.pcr-split,.pcr-inputs,.pcr-evidence) { grid-template-columns:repeat(3,minmax(0,1fr)); }

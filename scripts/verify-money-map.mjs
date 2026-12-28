@@ -176,7 +176,12 @@ for(const [width,height,december,extra] of [[320,568,false,"proposals"],[390,844
       assert.match(await review.innerText(),/1,300.00/);
       await review.locator(".pcr-lines > summary").click();
       const first=review.locator(".pcr-division").first();
-      await first.evaluate(el=>el.scrollIntoView({block:"center"}));
+      await first.locator("a").first().evaluate(el=>el.scrollIntoView({block:"start"}));
+      await settle();
+      assert.ok(await first.locator("a").first().evaluate(el=>{
+        const box=el.getBoundingClientRect();
+        return document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)===el;
+      }),"The row link must be accessible below the sticky heading");
       assert.match(await first.innerText(),/Check trade scope/);
       assert.match(await first.innerText(),/1,800.00/);
       assert.match(await first.locator("a").first().getAttribute("href"),/gid=7&range=C8:Z8/);
