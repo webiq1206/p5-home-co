@@ -113,6 +113,7 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
     const baseline=p.spent-issued;
     if(["Closed","Warranty","Cancelled"].includes(j.status))continue;
     if(!["Active","Ready to Start","Deposit Pending","Substantial Completion","Closeout"].includes(j.status)||j.contract<=0||j.uniqueCustomer===false){
+      if(construction.has(j.id))j.constructionReview=true;
       const reason="Check the project status, price and customer link before using the draw plan.";
       j.notes.push(reason);
       flag(j.name+" · "+reason);continue
@@ -145,6 +146,12 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
     const build=basis&&j.contract===p.contract&&!j.approved&&constructionSchedule(p,basis);
     if(build){
       j.constructionPlan=build.summary;
+      if(build.summary.provisionalAsOf){
+        const message="The garage and house use the saved estimate while QuickBooks needs an update.";
+        j.notes.push(message);
+        d.warnings.push(j.name+" · "+message);
+        d.integrityChecks=[...(d.integrityChecks??[]),j.name+" · "+message];
+      }
       // Saved payment splits must refer to the current quote and draw credit.
       j.progressOriginals=[
         ...build.planned.draws.map(r=>({id:drawId(j.id,r[5]),amount:r[2]})),
@@ -156,6 +163,7 @@ export function progressSnapshot(input:Snapshot,plan:ProgressPlan,closed:ClosedS
         flag(j.name+" · "+message);
       }
     }else if(basis!==undefined){
+      j.constructionReview=true;
       flag(j.name+" · Review the construction estimate, project link, costs and payment schedule. Construction profit is excluded.");
     }
     applyProject(d,j,build?build.planned:p,plan.asOf,invoiceTotal,baseline,flag,closed.filter(c=>c.job===job),

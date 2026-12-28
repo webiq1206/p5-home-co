@@ -5,7 +5,7 @@ import {cache} from "react";
 import {officeTotal,rateFor} from "../../../lib/finance/office-budget.ts";
 import {estimateRow} from "../margins/model.ts";
 import {closedStageInvoices,registryLedger,isHoldback} from "./draw-ledger.ts";
-import {constructionInput,type ConstructionInput} from "./construction-budget.ts";
+import {forecastConstructionInput,type ConstructionInput} from "./construction-budget.ts";
 import {openSchedule,progressSnapshot} from "./progress-plan.ts";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
 import {applyRecord,bankRecord} from "./bank-record.ts";
@@ -55,7 +55,7 @@ const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
     const first=await financeSyncEvidence().catch(()=>null);
-    const [{snapshot,projects,links},bank]=await Promise.all([loadSnapshot(),bankRecord().catch(()=>null)]);
+    const [{snapshot,projects,links},bank]=await Promise.all([loadSnapshot(first?.lastComplete??null),bankRecord().catch(()=>null)]);
     const {readBankCheck}=await import("./statement-store.ts");
     const [bankCheck,register]=await Promise.all([
         readBankCheck(snapshot.today).catch(()=>undefined),readJobRegister(projects).catch(()=>undefined)
@@ -74,7 +74,7 @@ export async function readSources(): Promise<Snapshot> {
     return applyRecord({...snapshot,register,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]},bank);
 }
 
-async function loadSnapshot(){
+async function loadSnapshot(lastComplete:string|null){
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Boise", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const historyFrom=day(today,-760);
     const [c, balances, rows, scheduled, deals, connection, evidence, orders, templates, posted, history, notesByInvoice, documents] = await Promise.all([
@@ -118,16 +118,19 @@ async function loadSnapshot(){
     WHERE closed_at IS NULL AND stage NOT IN ('Closed Won','Closed Lost') ORDER BY amount DESC,received_at DESC`),
         query<{
             ok: boolean; current_sync:boolean; budget_failures:number; unregistered:number; time_unavailable:boolean;
-            started_at:string|null; finished_at:string|null;
+            started_at:string|null; finished_at:string|null; same_company:boolean;
         }>(`SELECT c.refresh_expires_at>now() AS ok, s.started_at>=c.connected_at AS current_sync,s.started_at,s.finished_at,
+          ($1::timestamptz BETWEEN c.connected_at AND now() AND EXISTS(SELECT 1 FROM qbo_report
+             WHERE report_key='finance-company' AND raw->>'realm'=c.realm_id)) AS same_company,
           coalesce((s.entities->>'BudgetChecksFailed')::int,0) AS budget_failures,
           s.entities->>'TimeUnavailable'='1' AS time_unavailable,
           (SELECT count(*)::int FROM qbo_customer a WHERE a.is_project AND a.active AND
             NOT EXISTS(SELECT 1 FROM p5_project p WHERE p.qbo_customer_id=a.qbo_id)) AS unregistered
           FROM qbo_connection c LEFT JOIN LATERAL
-            (SELECT started_at,finished_at,entities FROM qbo_sync_run ORDER BY started_at DESC,id DESC LIMIT 1) s ON true WHERE c.id=1`),
-        query<{id:string;origin:string|null;accepted:boolean;offer:string|null;advance:string|null;estimates:{id:string;number:string|null;amount:string;status:string}[]|null}>(`
+            (SELECT started_at,finished_at,entities FROM qbo_sync_run ORDER BY started_at DESC,id DESC LIMIT 1) s ON true WHERE c.id=1`,[lastComplete]),
+        query<{id:string;origin:string|null;active:boolean;accepted:boolean;offer:string|null;advance:string|null;estimates:{id:string;number:string|null;amount:string;status:string}[]|null}>(`
           SELECT p.id,p.origin,
+            EXISTS(SELECT 1 FROM qbo_customer c WHERE c.qbo_id=p.qbo_customer_id AND c.active) AS active,
             (SELECT sum(l.amount) FROM qbo_txn_line l
               JOIN qbo_txn v ON v.txn_type=l.txn_type AND v.qbo_id=l.qbo_id
               WHERE l.txn_type='Invoice' AND coalesce(l.customer_qbo_id,v.customer_qbo_id)=p.qbo_customer_id
@@ -261,10 +264,10 @@ async function loadSnapshot(){
             url:qboLink("Estimate",e.id)!,number:e.number??"",amount:cents(e.amount),status:e.status
         })):undefined;
         const link=links.get(h.id);
-        const basisForBuild=constructionInput(h.p5Id,project.books,{
+        const basisForBuild=forecastConstructionInput(h.p5Id,project.books,{
             linked:!!(link?.leaf&&link.unique_job&&link.cap),
             estimates:source?.estimates,changes:project.changeOrders
-        });
+        },{active:!!(source?.active&&connected&&connection[0]?.same_company),lastComplete,contract:cents(r.originalContract)});
         if(basisForBuild!==undefined)construction.set(h.id,basisForBuild);
         // Use one source of line status. A populated budget is not proof
         // that the work is done. Local completion is an explicit job decision.

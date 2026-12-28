@@ -29,14 +29,35 @@ const reference={
 // the whole thing to a single proposal without a confirmed scope.
 export function constructionInput(key:string,books:Books|undefined,evidence:Evidence,match=reference):ConstructionInput|null|undefined{
  if(digest(key)!==match.job)return;
- if(!evidence.linked||!books?.currentLink||!books.connected||books.stale||!books.project||books.budgetId||books.native||
+ if(!books?.currentLink||books.stale)return null;
+ return matchedInput(key,books,evidence,match);
+}
+
+// A running or failed refresh does not replace the last published documents.
+// Only the owner's original price-only proposal can keep its planned draws
+// during a sync gap. This never certifies the source or changes the register.
+export function forecastConstructionInput(key:string,books:Books|undefined,evidence:Evidence,
+ saved:{active:boolean;lastComplete:string|null;contract:number},match=reference):ConstructionInput|null|undefined{
+ const current=constructionInput(key,books,evidence,match);
+ if(current!==null||!books||books.currentLink&&!books.stale)return current;
+ if(!saved.active||!saved.lastComplete||!Number.isFinite(Date.parse(saved.lastComplete)))return null;
+ // The separate accepted cap must still agree with the registry. The
+ // private schedule independently checks this contract before using draws.
+ if(!Number.isSafeInteger(saved.contract)||saved.contract<=0)return null;
+ const basis=matchedInput(key,books,evidence,match,saved.contract);
+ return basis?.source==="guide"?{...basis,provisionalAsOf:saved.lastComplete}:null;
+}
+
+function matchedInput(key:string,books:Books,evidence:Evidence,match:typeof reference,savedContract?:number):ConstructionInput|null{
+ if(!evidence.linked||!books.connected||!books.project||books.budgetId||books.native||
     books.estimates.length!==1||books.estimates[0].project!==books.project||books.quotes.length!==1)return null;
  const q=books.quotes[0],line=q.lines[0];
  const identity=[key,books.project,q.id,q.doc];
  const pending=evidence.estimates?.filter(e=>e.status==="Pending");
  const accepted=evidence.estimates?.filter(e=>["Accepted","Closed"].includes(e.status));
  if(pending?.length!==1||pending[0].id!==q.id||pending[0].number!==q.doc||cents(pending[0].amount)!==q.total||
-   accepted?.length!==1||accepted[0].id!==books.estimates[0].id)return null;
+   accepted?.length!==1||accepted[0].id!==books.estimates[0].id||
+   (savedContract!==undefined&&cents(accepted[0].amount)!==savedContract))return null;
  // The registry imports a pending estimate as a pending change order. Match
  // that record once. An approved, duplicate or conflicting row needs review.
  const changes=evidence.changes.filter(c=>c.qboEstimateId===q.id);

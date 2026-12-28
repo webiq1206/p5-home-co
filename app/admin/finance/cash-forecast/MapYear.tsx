@@ -2,10 +2,11 @@ import type {ReactNode} from "react";
 import {money,type Forecast} from "./model.ts";
 import {bucket,titles,type Bucket} from "./monthly-money.ts";
 import type {Period} from "./map-reserves.ts";
+import {buildSummary,jobTitle,type InvoiceContext} from "./map-job-cash.ts";
 import "./map-year.css";
 
 /** Work only from movements included in the visible period, never from contract totals. */
-export function MapYear({row,f,scope}:{row:Period;f:Forecast;scope?:ReactNode}){
+export function MapYear({row,f,scope,credits}:{row:Period;f:Forecast;scope?:ReactNode;credits?:InvoiceContext}){
  const byJob=new Map<number,{received:number;paid:number}>();
  const expenses=new Map<Bucket,number>();
  let costs=0,otherIn=0;
@@ -27,7 +28,12 @@ export function MapYear({row,f,scope}:{row:Period;f:Forecast;scope?:ReactNode}){
  }
  const after=row.incoming-costs,company=row.outgoing-costs;
  const names=new Map(f.jobs.map(j=>[j.id,j.name]));
- const jobs=Array.from(byJob,([id,v])=>({id,...v,net:v.received-v.paid})).sort((a,b)=>a.net-b.net);
+ const jobs=Array.from(byJob,([id,v])=>{
+   const name=names.get(id)??(id?"Project "+id:"Scenario jobs");
+   return {id,name,title:jobTitle(name),...v,net:v.received-v.paid,prior:credits?.applied?.get(id)};
+ }).sort((a,b)=>a.title.localeCompare(b.title)||a.id-b.id);
+ const year=row.start.slice(0,4);
+ const builds=buildSummary(f,row);
  const bills=Array.from(expenses).sort((a,b)=>b[1]-a[1]);
  const amount=(label:string,value:number)=> <div className="mp-metric" key={label}><span>{label}</span><b>{money(value)}</b></div>;
  return <section className="my-year">
@@ -42,14 +48,33 @@ export function MapYear({row,f,scope}:{row:Period;f:Forecast;scope?:ReactNode}){
    <div className={"md-total"+(row.net<0?" md-out":"")}>{amount("Cash change",row.net)}</div>
    {amount("Opening cash",row.opening)}
    {amount("Closing cash",row.closing)}
-   {jobs.some(j=>j.net<0)&&<p>Earlier deposits don’t come in again. A profitable job can use cash this year if the customer paid before the work was finished.</p>}
    </section>
    {scope}
-   {jobs.length>0&&<section><h3>Cash by job</h3>
-    {jobs.map(j=><details key={j.id} className="md-group">
-      <summary><span>{names.get(j.id)??(j.id?"Project "+j.id:"Scenario jobs")}</span><b className={j.net<0?"mp-red":""}>{money(j.net)}</b></summary>
-      <div className="md-body">{amount("Scheduled receipts",j.received)}{amount("Scheduled payments",-j.paid)}</div>
-    </details>)}
+   {jobs.length>0&&<section><h3>Payments and costs by job</h3>
+    <p>Customers may pay before work is finished. “Cash used” means this year’s job payments exceed new receipts. Profit depends on the whole job.</p>
+    {credits&&(credits.applied?
+     <p className="my-key">Earlier payments and adjustments credited to {credits.year} invoices are shown separately. They never count as new cash in {year}.</p>:
+     <p className="my-key my-unverified" role="status">Check QuickBooks. Earlier credits are hidden until the invoice records agree and are up to date.</p>)}
+    {jobs.map(j=>{
+      const build=builds.find(b=>b.id===j.id);
+      return <article key={j.id} className="my-job" aria-label={j.name}>
+       <h4 title={j.name}>{jobs.some(other=>other.id!==j.id&&other.title===j.title)?j.name:j.title}</h4>
+       {credits&&!!j.prior&&<div className="my-earlier"><span>Already credited on {credits.year} invoices</span><b>{money(j.prior)}</b></div>}
+       <dl>
+        <div><dt>{year} money in</dt><dd>{money(j.received)}</dd></div>
+        <div><dt>{year} money out</dt><dd>{money(j.paid)}</dd></div>
+        <div className="my-change"><dt>{year} cash {j.net<0?"used":j.net>0?"added":"change"}</dt><dd>{money(Math.abs(j.net))}</dd></div>
+       </dl>
+       {build&&<div className="my-phases">
+         <strong>How the {year} totals break down</strong>
+         {build.parts.map(p=><div key={p.title}>
+           <b>{p.title}{p.state&&" · "+p.state}</b>
+           {(!!p.incoming||!!p.outgoing)&&<span>{money(p.incoming)} in · {money(p.outgoing)} out</span>}
+         </div>)}
+         {build.asOf&&<span>Using the saved estimate until QuickBooks updates.</span>}
+       </div>}
+      </article>;
+    })}
    </section>}
    {!!otherIn&&amount("Other receipts",otherIn)}
    {bills.length>0&&<section><h3>Company payments</h3>
