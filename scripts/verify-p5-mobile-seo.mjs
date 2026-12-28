@@ -49,6 +49,67 @@ try{
  for(const field of ['title','description']){const used=new Map();for(const p of results.pages.filter(p=>!p.redirectTo&&!p.robots.includes('noindex'))){assert.ok(!used.has(p[field]),`Duplicate ${field}: ${p.route} and ${used.get(p[field])}`);used.set(p[field],p.route);}}
  for(const asset of ['/brand/page-preview.png','/brand/search-icon-96.png','/brand/search-icon-180.png'])assert.equal((await page.request.get(base+asset)).status(),200,`Missing image: ${asset}`);
  assert.deepEqual(results.errors,[],'All inventoried public routes must respond successfully');
+ await checkPlanningLinks();
  results.completed=true;
  console.log(JSON.stringify({pages:results.pages.length,mobile:results.mobile,errors:results.errors}));
 }finally{await writeFile(`${out}/verification.json`,JSON.stringify(results,null,2));await browser.close();}
+
+// Verify real editorial anchors in an offline local build. Never follow an external link.
+async function checkPlanningLinks() {
+  const origin = new URL(base).origin;
+  if (!['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw Error('Local build required');
+  const checks = [
+    ["/about", {"href": "/adu", "label": "ADU layouts and conversion options"}],
+    ["/", {"href": "https://boisehandyman.co/re-10-repairs-boise", "label": "how to prepare an RE-10 repair list"}],
+    ["/", {"href": "/warranty", "label": "workmanship coverage and project support"}]
+  ];
+  const sizes = [[320,568],[360,640],[390,844],[430,932],[768,1024],[1024,768],[1280,720],[1440,900],[1920,1080]];
+  const local = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' });
+  await local.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url());
+    return url.origin === origin && !url.pathname.startsWith('/api/') && req.method() === 'GET'
+      ? route.continue() : route.abort();
+  });
+  const tab = await local.newPage();
+  const rows = [];
+  try {
+    for (const [index, [path, { href, label }]] of checks.entries()) {
+      const source = new URL(path, origin);
+      assert.equal(source.origin, origin);
+      await tab.setViewportSize({width:390,height:844});
+      const res = await tab.goto(source.href, {waitUntil:'load'});
+      assert.equal(res?.status(), 200, path);
+      const link = tab.locator('a[href=' + JSON.stringify(href) + ']').filter({hasText:label}).first();
+      await link.waitFor({state:'attached',timeout:7500});
+      assert.equal((await link.textContent()).trim(), label, path);
+      await link.evaluate(el => { for(let p=el.parentElement;p;p=p.parentElement) if(p.tagName==='DETAILS') p.open=true; });
+      for (const [width,height] of sizes) {
+        const file = 'reading-' + index + '-' + width;
+        await tab.setViewportSize({width,height});
+        await tab.evaluate(() => document.fonts.ready.then(() => true));
+        if ((width===390 || width===1440) && checks.findIndex(([p]) => p.split('/')[1]===path.split('/')[1]) === index) {
+          await tab.evaluate(() => window.scrollTo({top:0,behavior:'instant'}));
+          await tab.screenshot({path:out+'/'+file+'-top.jpg',quality:58,animations:'disabled'});
+          await tab.screenshot({path:out+'/'+file+'-page.jpg',quality:55,fullPage:true,animations:'disabled'});
+        }
+        await link.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
+        await link.focus();
+        await link.click({trial:true, timeout:5000});
+        const state = await link.evaluate(el => {
+          const s=getComputedStyle(el), fragments=[...el.getClientRects()];
+          return {family:s.fontFamily,size:s.fontSize,decoration:s.textDecorationLine,
+            focus:document.activeElement===el,fragments:fragments.length,
+            fits:fragments.every(r=>r.left>=-1&&r.right<=innerWidth+1),
+            overflow:document.documentElement.scrollWidth>innerWidth+1};
+        });
+        const block = link.locator('xpath=ancestor::*[self::p or self::li or self::div][1]');
+        await block.screenshot({path:out+'/'+file+'.jpg',quality:84,animations:'disabled'});
+        rows.push({path,href,label,width,height,file,...state});
+        assert.ok(state.focus && state.fragments && state.fits, path+' at '+width);
+      }
+    }
+  } finally {
+    await writeFile(out+'/planning-links.json', JSON.stringify(rows,null,2));
+    await local.close();
+  }
+}
