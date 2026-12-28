@@ -53,14 +53,15 @@ function Line({name,value}:{name:ReactNode;value:number|string}){
 }
 
 function Activity({row,view,d,items}:Pick<Props,"row"|"view"|"d"|"items">){
+  const known=!!reserveBalance(d,view.days,row.end);
   const prior=view.days.findLast(p=>p.date<row.start);
   return row.points.map((p,i)=>{
     const before=i?row.points[i-1]:prior;
     const released=(before?.restricted??p.restricted)-p.restricted;
     const taxBefore=before?.tax??d.taxBasis?.book;
     const used=taxBefore===undefined?0:taxBefore+p.toTax-p.tax;
-    const isLow=p.date===row.low.date;
-    if(!p.incoming&&!p.outgoing&&!p.toTax&&!p.toOperating&&!used&&!released&&!isLow)return null;
+    const isLow=known&&p.date===row.low.date;
+    if(!p.incoming&&!p.outgoing&&!(known&&(p.toTax||p.toOperating||used))&&!released&&!isLow)return null;
     // Same ordering as the daily cash check. Show funded tax use separately
     // from its bank payment so the payment only changes the running total once.
     let bank=p.opening;
@@ -75,9 +76,9 @@ function Activity({row,view,d,items}:Pick<Props,"row"|"view"|"d"|"items">){
       <h4><time dateTime={p.date}>{stamp(p.date)}</time><span>Opening bank {money(p.opening)}</span></h4>
       {released!==0&&<Line name={released>0?"Estimated hold release · no deposit":"New bank restriction"} value={signed(released)}/>}
       {p.items.filter(m=>m.amount<0).map(transaction)}
-      {used>0&&<Line name="Tax savings used toward payments above" value={used}/>}
-      {p.toOperating>0&&<Line name="Transfer to operating savings" value={p.toOperating}/>}
-      {p.toTax>0&&<Line name="Transfer to tax savings" value={p.toTax}/>}
+      {known&&used>0&&<Line name="Tax savings used toward payments above" value={used}/>}
+      {known&&p.toOperating>0&&<Line name="Transfer to operating savings" value={p.toOperating}/>}
+      {known&&p.toTax>0&&<Line name="Transfer to tax savings" value={p.toTax}/>}
       {isLow&&<div className={"st-marker"+(p.short?" st-short":"")}>
         <Line name="Lowest cash after savings" value={p.outside}/>
         <small>{money(p.low)} in the bank{p.incoming>0?" before deposits":""}, less {money(p.tax+p.operating)} in savings{p.restricted>0?" and "+money(p.restricted)+" on hold or awaiting a match":""}.</small>
@@ -85,7 +86,7 @@ function Activity({row,view,d,items}:Pick<Props,"row"|"view"|"d"|"items">){
       {p.items.filter(m=>m.amount>0).map(transaction)}
       <div className="st-end">
         <Line name="Closing bank" value={p.cash}/>
-        <Line name="After savings and holds" value={p.cash-p.tax-p.operating-p.restricted}/>
+        {known&&<Line name="After savings and holds" value={p.cash-p.tax-p.operating-p.restricted}/>}
       </div>
     </section>;
   });
@@ -117,13 +118,18 @@ export function StatementView({row,view,d,f,items,navigate,inspect,preview}:Prop
       <div><small>Closing bank</small><b>{money(row.closing)}</b></div>
     </div>
     <Line name="Change in bank total" value={signed(row.net)}/>
-    <Line name="Closing after savings and holds" value={balance?.after??"Check balances"}/>
-    <div className={"st-marker"+(low.short?" st-short":"")}>
+    {balance&&<>
+      <Line name="Operating reserve" value={-last.operating||0}/>
+      <Line name="Tax savings" value={-last.tax||0}/>
+      <Line name="Holds and unmatched deposits" value={-last.restricted||0}/>
+    </>}
+    <div className="st-total"><Line name="Available operating cash" value={balance?.after??"Check balances"}/></div>
+    {balance&&<div className={"st-marker"+(low.short?" st-short":"")}>
       <Line name={<>Lowest cash after savings <time dateTime={low.date}>· {stamp(low.date)}</time></>} value={low.outside}/>
       <small>{low.incoming>0?"Before same-day deposits. ":""}{low.short?money(low.short)+" below "+
         (view.minimumSet?"the "+money(view.policy.minimum)+" minimum.":"$0."):
         view.minimumSet?"At or above the "+money(view.policy.minimum)+" minimum.":"No minimum is set."}</small>
-    </div>
+    </div>}
     <small className="st-note">{preview||d.bankPreview?"Preview":"Forecast"} · {d.bankPreview?"Bank totals use your preview balance.":"Closing bank includes savings and holds."} {unverified?"Verify the figures before spending.":"Other commitments can reduce what you can spend."}</small>
     <div className="st-actions">
       <button type="button" onClick={()=>navigate("timing")}>Edit payments</button>
@@ -171,6 +177,8 @@ export function StatementView({row,view,d,f,items,navigate,inspect,preview}:Prop
             <div className="st-total"><Line name="Closing" value={end}/></div>
             <Line name={operating?"Full goal":"Estimated tax goal"} value={goal}/>
             <Line name="Left to save" value={Math.max(0,goal-end)}/>
+            {operating&&last.operatingTarget<goal&&<Line name="Goal by this date" value={last.operatingTarget}/>}
+            {operating&&last.opGap>0&&<Line name="To catch up" value={last.opGap}/>}
             {row.points.map(p=>{
               const why=operating?p.transfer?.operatingReason:p.transfer?.taxReason;
               const sent=operating?p.toOperating:p.toTax;

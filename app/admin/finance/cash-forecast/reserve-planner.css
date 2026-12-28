@@ -112,3 +112,19 @@
   .cp .rv :is(.rv-ledger.rv-wide>div,.rv-dates.rv-wide .mp-limit,.rv-wide .rv-labels)>:first-child {grid-column:1/-1}
   .cp .rv :is(.rv-ledger.rv-wide>div,.rv-dates.rv-wide .mp-limit,.rv-wide .rv-labels)>:nth-child(2) {text-align:left}
 }
+
+.cp .rv-path {margin-block:12px;padding:14px 16px;border:1px solid #cbdcd3;border-radius:12px;background:#fffefa}
+.cp .rv-path h4,.cp .rv-path p {margin:0 0 8px}
+.cp .rv-path small {display:block;line-height:1.45;color:#475b53}
+.admin-body .cp .rv .rv-dates > .rv-labels {position:sticky;top:calc(0px - var(--mp-pad,0px));z-index:3;background:#e3eee8;box-shadow:0 1px 0 #becfc6}
+.admin-body .cp .rv .rv-dates .mp-limit {scroll-margin-top:5rem}
+
+.admin-body .cp .rv .rv-dates button.mp-limit>small {
+ color:#42584f;font-weight:450;line-height:1.4;font-variant-numeric:tabular-nums;
+}
+.admin-body .cp .rv .rv-dates button.mp-limit>small.rv-reason {
+ color:#69461a;border-inline-start:3px solid #d5b37d;background:#fbf4e6;padding:7px 10px;border-radius:4px;
+}
+@media screen and (max-height:620px){
+ .admin-body .cp .rv .rv-dates > .rv-labels {top:-12px}
+}

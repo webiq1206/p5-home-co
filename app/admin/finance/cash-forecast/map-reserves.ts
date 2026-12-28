@@ -1,6 +1,6 @@
 import {restrictedCash} from "./bank-opening.ts";
 import {reconcileMap} from "./map-reconciliation.ts";
-import {day,reserveSchedule,type Day,type Snapshot,type Book,type Scenario,type Forecast} from "./model.ts";
+import {day,goalOn,reserveSchedule,type Day,type Snapshot,type Book,type Scenario,type Forecast} from "./model.ts";
 import type {PositionDay, DecisionReport} from "./cfo.ts";
 import type {reservePlanSchema} from "./map-reserves-schema.ts";
 import type {z} from "zod";
@@ -172,9 +172,11 @@ export function mapFor(d:Snapshot,f:Forecast,b:Book,s:Scenario|undefined,report:
     problems.unshift("Confirm your minimum cash balance in Reserve plan.");
   if(days.some(p=>p.due&&!p.covered))problems.push("Extend coverage before setting money aside.");
   const available=problems.length?null:Math.max(0,Math.min(report.safe,...days.map(p=>p.usable)));
-  const build=reserveSchedule(d,b.rules).reserveBuild;
+  const schedule=reserveSchedule(d,b.rules),build=schedule.reserveBuild;
   const operatingGoal=Math.max(b.rules.reserve??d.reserve,build?.protected??0);
   const operatingDeadline=build?.finish;
-  return {...ledger,failures,problems,available,minimumSet,operatingGoal,operatingDeadline};
+  const openingOperatingTarget=goalOn(schedule,operatingGoal,day(days[0].date,-1))-d.tax;
+  return {...ledger,failures,problems,available,minimumSet,operatingGoal,operatingDeadline,
+    operatingStart:build?.start,openingOperatingTarget};
 }
 export type MapView=ReturnType<typeof mapFor>;

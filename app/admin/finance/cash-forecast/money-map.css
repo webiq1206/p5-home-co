@@ -257,3 +257,34 @@
    }
  }
 }
+
+/* The second line of each period reconciles balances, not cash flows. */
+.cp .mp-table .mp-funds td {background:#fafbf9;border-bottom:1px solid #cbd7d1}
+.cp .mp-table .mp-funds-half td {background:#faf8f2}
+.cp .mp-table .mp-funds-year td {background:#e0ece6;border-radius:0 0 8px 8px}
+.cp .mp-table tr.mp-year :is(th,td:last-child) {border-radius:0}
+.admin-body .cp .mp-table .mp-sheet .mp-funds td button {
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;gap:0;
+ padding:9px 0 11px;text-align:left;color:#28473e;letter-spacing:normal;
+}
+.cp .mp-table .mp-funds button>span {
+ display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 6px;
+ padding-inline:clamp(12px,1.6cqw,24px);min-width:0;overflow-wrap:anywhere;
+}
+.cp .mp-table .mp-funds button>span+span {border-inline-start:1px solid #cbd7d1}
+.cp .mp-table .mp-funds button>span:only-child {grid-column:1/-1;display:block;text-align:center}
+.cp .mp-table .mp-funds button>span:nth-child(3) b {color:#105341;font-weight:800}
+.cp .mp-table .mp-funds button>span b.mp-red {color:#982f1b}
+.cp .mp-table .mp-funds small {font-size:.81rem;line-height:1.32;letter-spacing:0;font-weight:600}
+.cp .mp-table .mp-funds small:last-child {grid-column:1/-1;color:#51615a;font-weight:450}
+@container mp-plan (max-width:63rem){
+ .cp .mp-table .mp-funds button>span {grid-template-columns:1fr;text-align:right;padding-inline:clamp(6px,2.6cqw,18px)}
+ .cp .mp-table .mp-funds button>span small {font-size:clamp(.72rem,3.1cqw,.84rem)}
+}
+@container mp-plan (max-width:20rem){
+ .admin-body .cp .mp-table .mp-sheet .mp-funds td button {grid-template-columns:1fr;gap:6px;padding-inline:8px}
+ .cp .mp-table .mp-funds button>span {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;padding-inline:4px}
+ .cp .mp-table .mp-funds button>span+span {border:0}
+ .cp .mp-table .mp-funds button>span small:last-child {order:1}
+ .cp .mp-table .mp-funds button>span b {order:2;margin-left:auto}
+}
