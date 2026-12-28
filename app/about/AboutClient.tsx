@@ -29,12 +29,12 @@ const COMPANIES = [
     href: "https://boisehandyman.co",
     line: "handles repairs, installs and maintenance, including RE-10 inspection repair lists, with one written price before work starts.",
   },
-  // Listed so the count matches the homepage and sitemap: four live sites plus Boise ADU Co, shown as coming.
+  // Keep the request on P5 and offer a separate planning path for undecided visitors.
   {
     name: "Boise ADU Co",
     // No Boise ADU Co site yet: the link opens the P5 ADU request.
     href: ADU_REQUEST_PATH,
-    line: "projects currently run through Boise Construction Co. Start an ADU request on this site.",
+    line: <>helps you plan a detached cottage, attached suite or conversion. Compare <Link href="/adu" className="underline underline-offset-2">ADU layouts and conversion options</Link> before requesting a quote.</>,
   },
 ] as const;
 
@@ -157,7 +157,7 @@ export default function AboutClient({
           <h2 id="the-company">The company</h2>
           <ul>
             <li>P5 Home Co, Boise, Idaho.{" "}<a href={doplLookup} target="_blank" rel="noopener noreferrer">Idaho Registered Contractor #{registration}</a>. Insured; certificate on request.</li>
-            <li>Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co are DBAs of P5 Home Co; Boise ADU Co projects currently run through Boise Construction Co.</li>
+            <li>Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co are DBAs of P5 Home Co; Boise Construction Co handles detached ADUs. Boise Remodeling Co handles attached suites and conversions.</li>
           </ul>
         </section>
 

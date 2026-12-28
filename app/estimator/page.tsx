@@ -11,7 +11,7 @@ import { estimatorImages } from "@/app/lib/estimator/images";
 
 export const metadata: Metadata = withBrandPageMetadata({
   title: { absolute: "Instant estimate for your home project | P5 Home Co" },
-  description: "Instant estimate for your Treasure Valley home project. Answer a few questions and see a free preliminary price range on screen. No appointment needed.",
+  description: "Get a free preliminary estimate for Boise home repairs, cabinets, remodeling, ADUs or new construction. Answer a few questions to see a planning range.",
   alternates: { canonical: "/estimator" },
 }, "/estimator");
 
