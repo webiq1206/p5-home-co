@@ -6,11 +6,11 @@ import {mapFor,type Policy} from "../app/admin/finance/cash-forecast/map-reserve
 import {closingFunds,fundingPace,fundingSteps} from "../app/admin/finance/cash-forecast/funding-plan.ts";
 
 const start="2031-01-01",finish="2031-12-31";
-function build(caps:Policy["caps"]=[],today=start,saved=0,bank=20_000_000){
+function build(caps:Policy["caps"]=[],today=start,saved=0,bank=20_000_000,protectedOpening=0){
  const d:Snapshot={today,bank,operating:bank-saved,savings:saved,tax:0,reserve:10_000_000,cards:0,
    ar:0,ap:0,held:0,overdue:0,ytd:0,undeposited:0,taxDue:0,burn:0,connected:true,fresh:true,sync:today,
    warnings:[],accounts:[{name:"Bank",balance:bank}],actuals:[],moves:[],pipeline:[],jobs:[],balanceSync:today,
-   reserveBuild:{start,finish,protected:0},taxBasis:{rate:0,confirmed:true,calculated:0,book:0,source:"Fixture"}};
+   reserveBuild:{start,finish,protected:protectedOpening},taxBasis:{rate:0,confirmed:true,calculated:0,book:0,source:"Fixture"}};
  const b=defaults();
  b.rules.minimum=1_000_000;
  b.base.reservePlan={priority:"Tax",lookAhead:180,caps};
@@ -69,4 +69,10 @@ test("reserve gaps only reduce the hypothetical comparison, never the bank closi
  const last={...p,cash:2_000_001,operating:700_001,tax:100_000,taxTarget:350_000,restricted:74_992};
  const funds=closingFunds({...row,closing:last.cash,points:[last]},1_000_000);
  assert.deepEqual([funds.available,funds.operatingLeft,funds.taxLeft,funds.afterBoth],[1_125_008,299999,250000,575009]);
+});
+
+test("an opening protection cannot be called a missed installment before the first check",()=>{
+ const v=build([{date:start,end:start,operating:0}],start,0,20_000_000,2_500);
+ const [first,second]=[...fundingSteps(v).values()];
+ assert.deepEqual([first.newDue,first.carried,second.carried,second.added],[416667,0,416667,833333]);
 });

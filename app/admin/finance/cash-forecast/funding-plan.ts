@@ -1,3 +1,4 @@
+import {day} from "./model.ts";
 import type {CashPoint,MapView,Period} from "./map-reserves.ts";
 import {endAvailable} from "./map-review.ts";
 
@@ -18,7 +19,13 @@ export function fundingSteps(view:MapView){
  const steps=new Map<string,ReturnType<typeof fundingStep>>();
  let prior=view.openingOperatingTarget;
  for(const point of view.days){
-   if(point.due)steps.set(point.date,fundingStep(point,prior));
+   if(point.due){
+     // A protected opening amount is not a missed installment. Only carry a
+     // target if a previous transfer date belongs to this funding schedule.
+     const previous=point.date.endsWith("-15")?point.date.slice(0,8)+"01":day(point.date,-1).slice(0,8)+"15";
+     const carry=view.operatingStart&&previous<view.operatingStart?0:prior;
+     steps.set(point.date,fundingStep(point,carry));
+   }
    prior=point.operatingTarget;
  }
  return steps;
