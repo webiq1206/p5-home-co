@@ -1,3 +1,4 @@
+import {closingFunds} from "./funding-plan.ts";
 import {planningCash} from "./bank-opening.ts";
 import {type ReactNode} from "react";
 import {money,type Snapshot,type Forecast,type Move} from "./model.ts";
@@ -13,7 +14,7 @@ import type {InvoiceContext} from "./map-job-cash.ts";
 import {ReserveProgress} from "./ReservePlanner.tsx";
 import {StatementView} from "./StatementView.tsx";
 
-export type Focus="Opening cash"|"Money in"|"Money out"|"Lowest cash after savings"|"Net change"|"Closing cash"|"Safe to spend now"|"In the bank"|"Days and weeks"|"Monthly breakdown";
+export type Focus="Savings and available cash"|"Opening cash"|"Money in"|"Money out"|"Lowest cash after savings"|"Net change"|"Closing cash"|"Safe to spend now"|"In the bank"|"Days and weeks"|"Monthly breakdown";
 export function Metric({label,value}:{label:string;value:string|number}){
  return <div className="mp-metric"><span>{label}</span><b>{typeof value==="number"?money(value):value}</b></div>;
 }
@@ -66,10 +67,21 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
  const prior=view.days.findLast(p=>p.date<row.start);
  const tax=prior?.tax??savings.tax,operating=prior?.operating??savings.operating;
  const accountNames=new Map(d.reconciliation?.map(a=>[a.id,a.name]));
+ const funds=closingFunds(row,view.operatingGoal);
+ const known=savings.tax!==null&&tax!==null&&operating!==null&&row.balanced&&!view.failures.length;
+ const split=known?<section className="md-block">
+   <h3>What’s left on {stamp(row.end,true)}</h3>
+   <Metric label="Total in the bank" value={funds.bank}/>
+   <Metric label="Operating reserve" value={-funds.operating||0}/>
+   <Metric label="Tax savings" value={-funds.tax||0}/>
+   <Metric label="Holds and unmatched deposits" value={-funds.held||0}/>
+   <div className={"md-total"+(funds.available<0?" md-out":"")}><Metric label="Available operating cash" value={funds.available}/></div>
+   <p>Upcoming bills and money committed to jobs can reduce what’s safe to spend.</p>
+ </section>:<p role="alert">Check the bank and savings balances before using this projection.</p>;
  const reserves=<div className="md-reserves">
    <h3>Money set aside</h3>
    <p>The forecast checks savings on the 1st and 15th. Transfers leave less for bills and keep the bank total unchanged.</p>
-   {savings.tax===null||tax===null||operating===null?<p>Verify both savings balances in QuickBooks.</p>:<>
+   {known&&<>
    <ReserveProgress view={view} point={last}/>
    <div className="md-columns">
      <div><h4>Tax savings</h4>
@@ -86,10 +98,16 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
        <Metric label={"Goal by "+stamp(last.date,true)} value={last.operatingTarget}/>
        <Metric label="Behind schedule" value={last.opGap}/></div>
    </div>
-   {last.restricted>0&&<Metric label="Holds and unmatched deposits" value={-last.restricted}/>}
-   <div className={"md-total"+(row.closing-last.tax-last.operating-last.restricted<0?" md-out":"")}><Metric label="Closing cash after savings" value={row.closing-last.tax-last.operating-last.restricted}/></div></>}
+   {funds.operatingLeft+funds.taxLeft>0&&<div className="rv-total">
+     <h4>If you filled both reserves on {stamp(row.end)}</h4>
+     <Metric label="Operating savings still needed" value={funds.operatingLeft}/>
+     <Metric label="Estimated tax savings still needed" value={funds.taxLeft}/>
+     <Metric label={funds.afterBoth<0?"Additional cash needed":"Cash left before future bills"} value={Math.abs(funds.afterBoth)}/>
+     <small>This comparison uses only the unfunded amounts. It doesn’t change the forecast.</small>
+   </div>}</>}
    <button onClick={()=>navigate("reserves")}>Plan savings transfers</button>
  </div>;
+ if(focus==="Savings and available cash")return <div className="md-sheet">{split}{reserves}</div>;
  if(focus==="Safe to spend now"||focus==="In the bank")return <div className="md-sheet">
    <section className="md-block">
    <h3>{d.bankPreview?"Starting cash preview":record?"Bank review · "+stamp(record.date,true):"QuickBooks balances"}</h3>
@@ -253,6 +271,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
    <Metric label="Net change (in − out)" value={row.net}/>
    <p>The closing balance becomes the next period’s opening balance.</p></section></>}
    {focus==="Days and weeks"&&history}
+   {split}
    {reserves}
    <div className="md-columns">{breakdown(true)}{breakdown(false)}</div>
    {focus!=="Days and weeks"&&history}

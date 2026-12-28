@@ -281,6 +281,21 @@ try{
   assert.equal(await p.locator(".mp-month").count(),12);
   assert.equal(await p.locator(".mp-year").count(),1);
   assert.equal(await p.locator(".mp-half").count(),24);
+  for(const kind of ["year","month","half"]){
+    const funds=p.locator(".mp-funds-"+kind+" button");
+    assert.equal(await funds.count(),await p.locator(".mp-"+kind).count());
+    assert.ok(await funds.first().evaluate(b=>Math.abs(b.getBoundingClientRect().width-b.closest("table").getBoundingClientRect().width)<3));
+  }
+  const split=p.locator(".mp-funds-month button").first();
+  await split.click();
+  await detail.waitFor();
+  const summaryText=await detail.innerText();
+  for(const phrase of ["Total in the bank","74,890.00","Operating reserve","Tax savings","Holds and unmatched deposits","Available operating cash"]){
+    assert.ok(summaryText.includes(phrase),phrase);
+  }
+  await back();
+  await detail.waitFor({state:"hidden"});
+  assert.ok(await split.evaluate(b=>b===document.activeElement));
   if(width<900){
     await firstMonth.locator(".mp-col5 button").click();
     await detail.waitFor();

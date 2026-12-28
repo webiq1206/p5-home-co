@@ -1,3 +1,4 @@
+import {fundingPace,fundingSteps} from "./funding-plan.ts";
 import {useState} from "react";
 import {money,type Book,type Scenario,type Snapshot} from "./model.ts";
 import {distribute,type CashPoint,type MapView,type Policy} from "./map-reserves.ts";
@@ -9,7 +10,7 @@ import {reserveBalance,reserveDraft,reserveLimitInput,reserveProgress} from "./r
 import "./reserve-planner.css";
 
 type Props={
-  minimumOnly?:boolean;d:Snapshot;view:MapView;book:Book;scenario?:Scenario;coverage?:PositionDay[];preview?:boolean;
+  initialFrom?:string;initialThrough?:string;minimumOnly?:boolean;d:Snapshot;view:MapView;book:Book;scenario?:Scenario;coverage?:PositionDay[];preview?:boolean;
   returnToForm:()=>void;apply:(b:Book)=>void;update:(s:Partial<Scenario>)=>void;
 };
 type Screen="Balances"|"Schedule"|"Adjust";
@@ -50,6 +51,7 @@ function TransferNote({point,kind,days}:{point:CashPoint;kind:"operating"|"tax";
 
 export function ReserveProgress({view,point}:{view:MapView;point:CashPoint}){
  const progress=reserveProgress(view,point);
+ const pace=fundingPace(view);
  const deadline=view.operatingDeadline;
  return <>
    {view.operatingGoal>0&&<div className="rv-total">
@@ -57,9 +59,16 @@ export function ReserveProgress({view,point}:{view:MapView;point:CashPoint}){
      <Amount name={"Projected by "+asDate(point.date)} value={point.operating}/>
      <Amount name="Left to reach full goal" value={progress.remaining}/>
    </div>}
+   {pace.remaining>0&&<div className="rv-path">
+     <h4>Operating reserve schedule</h4>
+     {pace.average!==null&&<p>To reach the goal, average <b>{money(pace.average)}</b> over {pace.count} remaining {pace.count===1?"date":"dates"} on the 1st and 15th.</p>}
+     {pace.next&&<Amount name="Next check" value={asDate(pace.next.date)}/>}
+     {pace.first?<Amount name={"Next projected addition · "+asDate(pace.first.date)} value={pace.first.toOperating}/>:
+       <p>No operating transfers are projected through {asDate(view.all.end)}.</p>}
+     <small>Each check includes missed amounts. Only cash left after protected funds, the cash minimum and {view.policy.lookAhead} days of bills can move to savings.</small>
+   </div>}
    {!!progress.deadlineGap&&deadline&&progress.deadlineGap!==progress.remaining&&<p>Projected savings gap on {asDate(deadline)} is {money(progress.deadlineGap)}.</p>}
-   {progress.remaining>0&&<p>{progress.reached?"Projected to reach the goal on "+asDate(progress.reached)+"."
-     :"The forecast doesn’t reach this goal by "+asDate(view.all.end)+"."}</p>}
+   {progress.remaining>0&&progress.reached&&<p>Projected to reach the goal on {asDate(progress.reached)}.</p>}
    {progress.operatingMiss&&<TransferNote point={progress.operatingMiss} kind="operating" days={view.policy.lookAhead}/>}
    {point.opGap>0&&progress.next&&<p>The plan tries again on {asDate(progress.next)}, including {money(point.opGap)} still needed.
      {progress.operatingCatchUp&&" Operating savings catch up to schedule on "+asDate(progress.operatingCatchUp)+"."}</p>}
@@ -93,7 +102,7 @@ function Balances({d,view,preview,through,select}:{d:Snapshot;view:MapView;previ
    </label>
    {rows&&totals&&point?<>
      <ReserveProgress view={view} point={point}/>
-     <p>The forecast checks savings on the 1st and 15th. It carries forward any amount still needed.</p>
+     <p>These are forecast transfers. No money moves at the bank.</p>
      <div role="table" aria-label={"Savings from "+asDate(d.today)+" through "+asDate(through)}
        className={"rv-ledger"+(rows.some(([,a,b])=>Math.max(Math.abs(a),Math.abs(b))>=10000000)?" rv-wide":"")}>
        <div role="row"><span role="columnheader">Reserve</span><b role="columnheader">Tax</b><b role="columnheader">Operating</b></div>
@@ -105,7 +114,7 @@ function Balances({d,view,preview,through,select}:{d:Snapshot;view:MapView;previ
        <Amount name="Projected bank balance" value={point.cash}/>
        <Amount name="Total set aside" value={totals.total}/>
        {point.restricted>0&&<Amount name="Holds and unmatched deposits" value={point.restricted}/>}
-       <Amount name="Cash after savings" value={totals.after}/>
+       <Amount name="Available operating cash" value={totals.after}/>
      </div>
      <p>Moving money to savings keeps the bank total unchanged. Upcoming bills and customer deposits can limit what’s safe to spend.</p>
      {totals.paid>0&&<p>Tax payments use {money(totals.paid)} of savings. The bank balance already includes those payments.</p>}
@@ -139,14 +148,16 @@ function Rules({policy,book,scenario,onChange}:{policy:Policy;book:Book;scenario
  </details>;
 }
 
-export default function ReservePlanner({minimumOnly,d,view,book,scenario,preview=false,coverage,apply,update,returnToForm}:Props){
+export default function ReservePlanner({initialFrom,initialThrough,minimumOnly,d,view,book,scenario,preview=false,coverage,apply,update,returnToForm}:Props){
  const {policy,days}=view;
  const due=days.filter(v=>v.due);
  const [screen,show]=useState<Screen>("Balances");
- const [date,select]=useState(due[0]?.date);
+ const initialMonth=initialThrough&&view.months.find(m=>m.end>=initialThrough)?.end;
+ // Keep a selected period on drill-through. General editing starts at the next eligible date.
+ const [date,select]=useState(due.find(p=>p.date>=(initialFrom??""))?.date??due.at(-1)?.date??"");
  const [last,until]=useState(date);
  const [year,choose]=useState(date?.slice(0,4));
- const [target,through]=useState("");
+ const [target,through]=useState(initialMonth||"");
  const [error,say]=useState("");
  const [edits,edit]=useState<Edits>({});
  if(view.failures.length||!due.length)return <p role="alert">Check the forecast before planning savings. {view.failures[0]}</p>;
@@ -155,6 +166,7 @@ export default function ReservePlanner({minimumOnly,d,view,book,scenario,preview
  const deadline=view.operatingDeadline;
  const goalMonth=deadline&&deadline>=start?view.months.find(m=>m.end>=deadline)?.end:undefined;
  const close=view.months.find(m=>m.end===target)?.end??goalMonth??view.months.find(m=>m.end>=start)!.end;
+ const steps=fundingSteps(view);
  const activeYear=due.some(p=>p.date.startsWith(year))?year:due[0].date.slice(0,4);
  const at=(next:string)=>{select(next);until(next);choose(next.slice(0,4));edit({})};
  const change=(plan:Policy,settings=false)=>{
@@ -207,10 +219,12 @@ export default function ReservePlanner({minimumOnly,d,view,book,scenario,preview
      <p>{!known?"Check the bank balances to see planned transfers.":added?
        "The forecast sets aside "+money(added)+" across these dates.":"No transfers are planned for these dates."} Pick a date to adjust it.</p>
      {known&&dates.some(v=>v.short>0)&&<small>Cash drops below your minimum on some dates. Savings wait until there’s room.</small>}
-     {known&&<p>Each amount is a planned transfer. Any shortfall carries forward to the next date.</p>}
+     {known&&<p>Tax and operating show the amounts projected to move. Missed amounts carry forward. No bank transfer is made.</p>}
      <div className={"rv-dates"+(dates.some(v=>Math.max(v.toTax,v.toOperating)>=10000000)?" rv-wide":"")}>
-       <div className="rv-labels"><span>Date</span><span>Tax</span><span>Operating</span></div>
+       <div className="rv-labels"><span>Date</span><span>To tax</span><span>To operating</span></div>
        {dates.map(v=>{
+         const step=steps.get(v.date)!;
+         const pace=fundingPace(view,v);
          const status=known&&v.transfer?.operatingReason?"Operating · "+v.transfer.operatingReason:
            known&&v.transfer?.taxReason?"Tax · "+v.transfer.taxReason:
            !v.covered?"Check upcoming bills":v.cap.tax===0&&v.cap.operating===0?"Paused":
@@ -219,8 +233,13 @@ export default function ReservePlanner({minimumOnly,d,view,book,scenario,preview
            aria-label={"Edit "+asDate(v.date)+(known?", tax "+money(v.toTax)+", operating "+money(v.toOperating):", check balances")+(status?", "+status:"")}
            onClick={()=>{at(v.date);show("Adjust");returnToForm()}}>
            <b>{stamp(v.date)}</b><span>{known?money(v.toTax):"Check"}</span><span>{known?money(v.toOperating):"Check"}</span>
-           {known&&v.operatingTarget>0&&<small>Operating reserve {money(v.operating)} · goal {money(v.operatingTarget)}</small>}
-           {status&&<small>{status}</small>}
+           {known&&v.operatingTarget>0&&<>
+             {step.requested>0&&<small>To save · {step.newDue>0?money(step.newDue)+" new":""}{step.carried>0?(step.newDue?" + ":"")+money(step.carried)+" carried forward":""}</small>}
+             <small>Operating · {money(step.balance)} of {money(v.operatingTarget)} planned</small>
+             {step.behind>0&&<small>Behind by {money(step.behind)}{pace.average!==null?" · Need "+money(pace.average)+" on average over "+pace.count+" remaining "+(pace.count===1?"date":"dates"):""}</small>}
+           </>}
+           {known&&v.taxTarget+v.tax>0&&<small>Tax · {money(v.tax)} of {money(v.taxTarget)} estimated</small>}
+           {status&&<small className="rv-reason">{status}</small>}
          </button>;
        })}
      </div>

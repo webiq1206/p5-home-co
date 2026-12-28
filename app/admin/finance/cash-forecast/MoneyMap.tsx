@@ -89,6 +89,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
  const blocked=!!checks.length||!checked||saving.tax===null||broken||!!comparison?.issues.length||!!preview||!!dirty||!!scenario||mode!=="Expected"||!activity||!!activity.partial||!!alerts?.critical||!alerts;
  const safe=blocked?null:view.available;
  const missing=!d.accounts.length;
+ const fundsKnown=!missing&&saving.tax!==null&&!broken;
  const planName=scenario?"Preview · "+scenario.name:preview?"Preview":book.base.name;
  const sync=formatSync(d.evidence?.lastComplete??d.sync);
 
@@ -147,15 +148,17 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
        <small>{record&&!d.bankPreview?stamp(record.date,true):checked||d.bankPreview?stamp(d.today,true):"Bank unverified"}</small>
        <b>{missing?"Unavailable":money(!d.bankPreview&&record?record.available:d.bank)}</b>
      </button>
-     <button className="mm-end" onClick={()=>show(annual,"Net change")}>
-       <span>{stamp(annual.end,true)}</span><small>After savings &amp; holds</small>
-       <b className={closing<0?"mp-red":""}>{missing?"Unavailable":money(closing)}</b>
+     <button className="mm-end" onClick={()=>show(annual,"Savings and available cash")}>
+       <span>{stamp(annual.end,true)}</span><small>Available after savings &amp; holds</small>
+       <b className={closing<0?"mp-red":""}>{!fundsKnown?"Check balances":money(closing)}</b>
      </button>
-     <button className={"mm-low"+(annual.low.outside<0?" mm-negative":annual.low.short||estimated?" mm-watch":"")} onClick={()=>show(annual,"Lowest cash after savings")}>
+     {fundsKnown?<button className={"mm-low"+(annual.low.outside<0?" mm-negative":annual.low.short||estimated?" mm-watch":"")} onClick={()=>show(annual,"Lowest cash after savings")}>
        <span>{range} low after savings · {stamp(annual.low.date)}</span>
-       <b>{missing?"Check cash":money(annual.low.outside)} ›</b>
-       <small>{missing?"Check account balances.":!view.minimumSet?"Set a cash minimum.":annual.low.short?money(annual.low.short)+" below minimum. First gap "+stamp(annual.first!,true)+".":"Minimum "+money(view.policy.minimum)+"."} {blocked?"Provisional forecast.":""}</small>
-     </button>
+       <b>{money(annual.low.outside)} ›</b>
+       <small>{!view.minimumSet?"Set a cash minimum.":annual.low.short?money(annual.low.short)+" below minimum. First gap "+stamp(annual.first!,true)+".":"Minimum "+money(view.policy.minimum)+"."} {blocked?"Provisional forecast.":""}</small>
+     </button>:<button className="mm-low mm-watch" onClick={()=>visit("cash-checks")}>
+       <span>Verify balances to see the lowest available cash ›</span>
+     </button>}
    </section>
    {inBank&&<>
    {!missing&&<section className="cr-opening" aria-label="Source of starting cash">
@@ -194,8 +197,11 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
     </button>
     <button onClick={()=>visit("reserves")}>
      <strong>Savings plan ›</strong>
-     <small>{saving.operating===null?"Check savings":money(saving.operating)+" of "+money(view.operatingGoal)}</small>
-     <small>Tax {saving.tax===null?"unknown":money(saving.tax)}</small>
+     {saving.operating===null||broken?<small>Check savings balances</small>:<>
+       <small>{yearLabel} operating reserve · {money(endSavings)} of {money(view.operatingGoal)}</small>
+       <small>{annual.toOperating?money(annual.toOperating)+" added":endSavings>=view.operatingGoal?"Goal met":"No additions projected"}</small>
+       <small>Tax savings · {money(annual.points.at(-1)!.tax)}</small>
+     </>}
     </button>
    </section>}
    <section className="jl-summary" aria-label={"Forecast breakdown for "+range}>
@@ -244,7 +250,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
      selected.focus==="Company expenses"?<ExpensesLedger audit={audit} items={items} edit={()=>visit("expenses")}/>:
      selected.focus==="Forecast checks"?
      <CoverageDetails notes={projects.notes} checks={checks} scope={scope} f={f} navigate={visit}/>:<>
-    {["Opening cash","Closing cash","Net change","Days and weeks"].includes(selected.focus)&&<button className={"mp-low-link"+(detail.low.short?" is-short":"")} onClick={()=>setSelected({...selected,low:true})}>
+    {fundsKnown&&["Opening cash","Closing cash","Net change","Days and weeks"].includes(selected.focus)&&<button className={"mp-low-link"+(detail.low.short?" is-short":"")} onClick={()=>setSelected({...selected,low:true})}>
       <span>Lowest cash after savings · {stamp(detail.low.date)}</span><b>{money(detail.low.outside)} ›</b>
     </button>}
     <MapDetails {...detailProps} row={detail} focus={selected.focus}/>
@@ -261,12 +267,12 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
   {originalView&&!originalView.map.failures.length&&<Comparison expanded={false} original={originalView.map} view={detailProps.view} before={originalView.f} after={f} focus={row.start}/>}
   {inPlan&&(!year||comparisonYear.start.startsWith(year)||Number(year)===Number(comparisonYear.start.slice(0,4))-1)&&
     <MapPrior raw={raw} f={f} documents={documents} range={comparisonYear}/>}
-  {inPlan&&<MapTable view={view} selected={row.start} year={year} filter={filterYear} select={v=>{setDate(v);setSelected(null)}} show={show}/>}
+  {inPlan&&<MapTable view={view} known={fundsKnown} selected={row.start} year={year} filter={filterYear} select={v=>{setDate(v);setSelected(null)}} show={show}/>}
   </>}
   <div className="mp-row mp-foot">
     <button className="mp-link" onClick={()=>visit("advisor")}>Ask CFO</button>
     <a href="/admin/finance/alerts">See all alerts{alerts?" ("+alerts.count+")":""}</a>
-    {!broken&&view.all.first&&<button className="mp-link" onClick={()=>show(view.all,"Lowest cash after savings")}>Largest gap · {money(view.all.low.short)} on {stamp(view.all.low.date,true)}</button>}
+    {fundsKnown&&view.all.first&&<button className="mp-link" onClick={()=>show(view.all,"Lowest cash after savings")}>Largest gap · {money(view.all.low.short)} on {stamp(view.all.low.date,true)}</button>}
     <button className="mp-link" onClick={()=>visit("reserves")}>Reserve plan</button>
     <button className="mp-link" onClick={()=>visit("jobs")}>Jobs</button>
     <button className="mp-link" onClick={()=>visit("expenses")}>Expenses</button>

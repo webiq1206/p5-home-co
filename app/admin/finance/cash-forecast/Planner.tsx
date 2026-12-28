@@ -697,7 +697,11 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  <details className="mp-editor" id="expenses"><summary>Expenses and owner pay</summary><ExpensePlanner key={current} {...options}/>
    <button onClick={()=>openSection("Costs")}>Review budget and other costs</button></details>
  <details className="mp-editor" id={tool==="minimum"?"minimum":"reserves"}><summary>Reserve plan</summary>
-   <ReservePlanner minimumOnly={tool==="minimum"} d={d} coverage={reportFor.expected.coverage} preview={needsReview||!!scenario||mode!=="Expected"} returnToForm={()=>navigate("reserves")} key={current+String(tool==="minimum")} view={view} book={book} scenario={scenario} apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
+   <ReservePlanner key={JSON.stringify([current,tool==="minimum",selected?.start,selected?.end,mapYear])}
+     initialFrom={selected?.start} initialThrough={selected?.end??(mapYear?displayYear(view,mapYear).end:undefined)}
+     minimumOnly={tool==="minimum"} d={d} coverage={reportFor.expected.coverage} preview={needsReview||!!scenario||mode!=="Expected"}
+     returnToForm={()=>navigate("reserves")} view={view} book={book} scenario={scenario}
+     apply={b=>{apply(b);returnMap()}} update={v=>{update(v);returnMap()}}/>
    {tool!=="minimum"&&<button onClick={()=>openSection("Plans")}>Plan settings</button>}</details>
  <div id="private-plans"><PrivatePlans book={book} version={saved.version} onPreview={b=>{apply(b);choose("base");previewPrivate(true);returnMap()}}/></div>
  <SheetReview d={d} book={book} f={f} view={view} blocked={!!scenario||selection.active||mode!=="Expected"} preview={b=>{apply(b);previewPrivate(true);returnMap()}} inspect={id=>{pointJob(id);navigate("edit-job")}} expenses={()=>navigate("expenses")}/>
