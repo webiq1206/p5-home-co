@@ -7,6 +7,7 @@ import { requireFinanceViewer } from "../../page-access.ts";
  * so this flags who to look at rather than declaring who gets filed for.
  */
 
+import { LiveBooks } from "../projects/LiveBooks.tsx";
 import { checkDatabase } from "../../../lib/db.ts";
 import { taxCenter } from "../modules.ts";
 import { money } from "../queries.ts";
@@ -33,6 +34,7 @@ export default async function TaxPage() {
 
   return (
     <main className="admin-main">
+      <LiveBooks />
       <h1 className="admin-h1">Tax Center</h1>
       <p className="admin-sub">
         Tax reserve and 1099 readiness for {tax.year}. Reportable payments follow cash

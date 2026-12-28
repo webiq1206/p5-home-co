@@ -9,6 +9,7 @@ const ordered=(v:{from:string;to?:string})=>!v.to||v.to>=v.from;
 const allocation=z.strictObject({
   job:z.number().int().positive(), phase:z.enum(["base","garage","house","change","planning"]),
   price:cents.positive(),margin:z.number().min(-1000).max(100),labor:cents,
+  sourceBudget:z.strictObject({budget:cents,live:z.boolean(),outside:cents.nullable(),labor:cents}).optional(),
   fixed:cents.optional(),start:date.optional(),finish:date.optional(),
   hours:z.number().nonnegative().max(100000).optional(),rate:cents.optional()
 }).refine(a=>

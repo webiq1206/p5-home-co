@@ -98,23 +98,27 @@ export async function projectTick(force=false,verify:"normal"|"legacy"|"admin"="
    r.raw->>'authorized'='true' AS verified FROM qbo_connection c
    LEFT JOIN qbo_report r ON r.report_key='project-access:'||c.realm_id
    LEFT JOIN qbo_report p ON p.report_key='project-poll:'||c.realm_id
-   WHERE c.id=1 AND c.refresh_expires_at>now() AND
-     ($1='admin' OR r.raw->>'authorized'='true' OR r.raw->>'requested'='true' OR
+   WHERE c.id=1 AND c.refresh_expires_at>now()
+   AND ($2::boolean OR NOT EXISTS(SELECT 1 FROM qbo_sync_run
+      WHERE status='running' AND started_at>now()-interval '10 minutes'))
+   AND ($1='admin' OR r.raw->>'authorized'='true' OR r.raw->>'requested'='true' OR
       ($1='legacy' AND r.raw->>'authorized'='false' AND r.raw->>'requested' IS NULL
       AND (p.synced_at IS NULL OR p.synced_at<r.synced_at OR
        (p.raw->>'reason' IN ('provider','throttled') AND p.synced_at<now()-interval '6 hours'))))
    AND ($1='admin' OR p.synced_at IS NULL OR p.synced_at<c.connected_at OR
-        coalesce(p.raw->>'reason','') NOT IN ('scope','restricted','session') OR p.synced_at<now()-interval '12 hours')`,[verify]);
+        coalesce(p.raw->>'reason','') NOT IN ('scope','restricted','session') OR p.synced_at<now()-interval '12 hours')`,[verify,force]);
  if(!auth)return;
  const realm=auth.realm_id;
  const key="project-poll:"+realm;
  const lease=await queryOne<{stamp:string}>(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES($1,'{"running":true}',now())
-   ON CONFLICT(report_key) DO UPDATE SET raw=EXCLUDED.raw,synced_at=now()
+   ON CONFLICT(report_key) DO UPDATE SET raw=qbo_report.raw||EXCLUDED.raw,synced_at=now()
    WHERE qbo_report.synced_at<$3::timestamptz OR qbo_report.synced_at<now()-interval '3 minutes' OR
      (qbo_report.raw->>'running'='false' AND ($2::boolean OR qbo_report.synced_at<now()-interval '55 seconds'))
    RETURNING synced_at::text AS stamp`,[key,force,auth.stamp]);
  if(!lease)return;
  let reason:string|null=null,verified=false;
+ let failedCustomers:string[]=[];
+ const checkedHints:string[]=[];
  try{
   const recent=await queryOne("SELECT 1 FROM qbo_report WHERE report_key=$1 AND synced_at>now()-interval '15 minutes' AND synced_at>=$2::timestamptz",["project-directory:"+realm,auth.stamp]);
   if(force||!auth.verified||!recent)await directory(realm,auth.stamp);
@@ -126,8 +130,7 @@ export async function projectTick(force=false,verify:"normal"|"legacy"|"admin"="
   for(const hint of hints){
    try{
     await considerBudget(realm,hint.entity_id);
-    await query(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES ($1,'{}',now())
-     ON CONFLICT(report_key) DO UPDATE SET synced_at=now()`,["budget-event:"+realm+":"+hint.entity_id]);
+    checkedHints.push(hint.entity_id);
    }catch{reason="budgets"}
   }
  }catch(e){
@@ -135,10 +138,20 @@ export async function projectTick(force=false,verify:"normal"|"legacy"|"admin"="
    reason=verified?"budgets":["scope","restricted","query","session","connection","throttled"].includes(category)?category:"provider";
  }
  if(verified){
-  try{if((await refreshBudgets()).failed)reason="budgets"}catch{reason="budgets"}
+  try{
+   failedCustomers=(await refreshBudgets()).failedCustomers;
+   if(failedCustomers.length)reason="budgets";
+   // The webhook must stay pending if a linked budget did not actually refresh.
+   // Only acknowledge events already present at the start of this read.
+   else for(const id of checkedHints){
+    await query(`INSERT INTO qbo_report(report_key,raw,synced_at) VALUES ($1,'{}',$2::timestamptz)
+     ON CONFLICT(report_key) DO UPDATE SET synced_at=greatest(qbo_report.synced_at,EXCLUDED.synced_at)`,
+     ["budget-event:"+realm+":"+id,lease.stamp]);
+   }
+  }catch{reason="provider"}
  }
  await query("UPDATE qbo_report SET raw=$2::jsonb,synced_at=now() WHERE report_key=$1 AND synced_at=$3::timestamptz",
-   [key,JSON.stringify({running:false,error:!!reason,reason}),lease.stamp]);
+   [key,JSON.stringify({running:false,error:!!reason,reason,failedCustomers}),lease.stamp]);
 }
 export async function projectStatus(){
  return queryOne<{authorized:boolean;requested:boolean;directory:string|null;error:boolean;reason:string|null;running:boolean;event:string|null;sync:string|null}>(`

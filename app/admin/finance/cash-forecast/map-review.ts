@@ -6,7 +6,7 @@ import type {Period} from "./map-reserves.ts";
 // once, including any unavailable membership share and temporary check hold.
 export function endAvailable(row:Period){
  const last=row.points.at(-1)!;
- return last.cash-last.tax-last.operating-last.restricted;
+ return last.cash-(last.plannedTax??last.tax)-(last.plannedOperating??last.operating)-last.restricted;
 }
 
 export function cardReview(d:Snapshot,f:Forecast){

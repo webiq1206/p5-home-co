@@ -81,9 +81,9 @@ export function monthlyMoney(d:Snapshot,f:Forecast,r:DecisionReport){
    const savings=r.savings[monthIndex],goal=savings?.goal??0;
    const taxAdded=m.tax-tax+used,goalChange=goal-target;
    const covered=Math.min(goal,savings?.operating??0);
-   const afterSavings=m.bank-savings.tax-savings.operating-savings.restricted;
+   const afterSavings=m.bank-savings.plannedTax-savings.plannedOperating-savings.restricted;
    const taxGap=Math.max(0,m.tax-savings.tax);
-   const afterHolds=afterSavings-m.jobMoney-m.debt-taxGap-savings.minimum;
+   const afterHolds=afterSavings-m.jobMoney-m.debt-savings.minimum;
    const balanced=valid&&savings?.date===m.date&&incoming===m.inflow&&out===m.outflow&&opening+incoming-out===m.bank&&running===m.bank&&
      m.left===m.bank-m.tax-m.debt-m.jobMoney&&m.bankLow===low&&taxAdded>=0&&used>=0&&f.days[index-1]?.date===m.date;
    const line={...m,key:m.date.slice(0,7),opening,start,partial:!start?.endsWith("-01")||!day(m.date,1).endsWith("-01"),

@@ -1,3 +1,4 @@
+import type {ProjectView} from "../../../lib/finance/dashboard.ts";
 import Link from "next/link";
 import {query} from "../../../lib/db.ts";
 import {officePlan} from "../../../lib/finance/office-budget.ts";
@@ -8,7 +9,7 @@ import {monthlyBudget} from "../cash-forecast/cost-rules.ts";
 import {classify} from "../cash-forecast/projects.ts";
 import {Stat,usd} from "../dash-ui.tsx";
 
-async function dataForMonth(){
+async function dataForMonth(views:ProjectView[]){
   const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
   const month=today.slice(0,7);
   const [{book},projects,time,statement]=await Promise.all([
@@ -34,9 +35,14 @@ async function dataForMonth(){
   const posted=statement?.report.totals.Expenses?.[period];
   const postedCents=posted==null||posted<0?null:Math.round(posted*100);
   const tagged=time.filter(t=>isOfficeTime(t.item_name));
+  const current = new Map(views.map(v => [v.head.id, v.result]));
   const source=projects.map(j=>{
-    const id=Number(j.id),price=Number(j.amount??0),p=officePlan(j.office);
-    const basis=[id,j.client,j.status,Math.round(price*100),j.origin].join(":");
+    const id=Number(j.id), result=current.get(id), p=officePlan(j.office);
+    // Match the Money Map's decision to the base price. Approved changes
+    // affect classification without being added to the client price twice.
+    const base = result?.originalContract ?? Number(j.amount ?? 0);
+    const price = result?.revisedContract ?? base;
+    const basis=[id,j.client,j.status,Math.round(base*100),j.origin].join(":");
     const decision=book.decisions?.find(d=>d.id===id&&d.basis===basis);
     const stage=decision?.stage??classify(j.status,j.origin==="quickbooks",price,j.start??"",today);
     const unique=j.client && projects.filter(x=>x.client===j.client).length===1;
@@ -51,8 +57,8 @@ async function dataForMonth(){
 
 const display=(c:number|null)=>c===null?"Pending":usd(c/100,true);
 
-export async function OfficeCoverage(){
-  const m=await dataForMonth().catch(()=>null);
+export async function OfficeCoverage({views}:{views:ProjectView[]}){
+  const m=await dataForMonth(views).catch(()=>null);
   if(!m)return <section className="app-card" id="office-coverage">Office coverage unavailable. Refresh the jobs and monthly plan.</section>;
   const lines=m.rows.filter(r=>r.used>0||r.posted>0);
   const dated=m.rows.filter(r=>r.source==="Dates needed").length;

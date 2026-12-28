@@ -1,4 +1,5 @@
 /** All calculations here are in integer cents. Never infer a cost from a client price. */
+import {costCents} from "./qbo/cost-amount.ts";
 import {createHash} from "node:crypto";
 import type { CostRow, BudgetLineView } from "./dashboard.ts";
 
@@ -60,7 +61,7 @@ function sales(doc:SalesDoc){
   const nested=estimate?cents(decimal(d?.CostAmount)):null;
   const total=outer||nested||null;
   // Multiply the original unit amount before rounding. Never backsolve costs from sales or markup.
-  const product=qty!==null&&unit!==null?cents(qty*unit):null;
+  const product=qty!==null&&unit!==null?costCents(d?.UnitCostPrice,d?.Qty):null;
   const differentTotals=!!outer&&!!nested&&outer!==nested;
   const conflict=differentTotals||total!==null&&product!==null&&product!==0&&Math.abs(total-product)>1;
   const cost=conflict?null:total||product||null;
@@ -95,7 +96,7 @@ function pendingQuote(doc:SalesDoc,repeated:boolean){
    const unit=decimal(d?.UnitCostPrice);
    const qty=decimal(d?.Qty);
    return !!v.costCheck||[l.CostAmount,d?.CostAmount].some(invalidAmount)||invalid(d?.UnitCostPrice)||
-     unit!==null&&unit>0&&(qty===null||qty<=0||cents(unit*qty)!==v.cost);
+     unit!==null&&unit>0&&(qty===null||qty<=0||costCents(d?.UnitCostPrice,d?.Qty)!==v.cost);
  });
  // QuickBooks can omit all line costs while supplying a valid total. Once
  // line amounts are present, don't use a partial set or disagreeing totals.

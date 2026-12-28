@@ -8,6 +8,8 @@ import { requireFinanceViewer } from "../../page-access.ts";
  * page exists to make visible.
  */
 
+import Link from "next/link";
+import { LiveBooks } from "../projects/LiveBooks.tsx";
 import { checkDatabase } from "../../../lib/db.ts";
 import { apBoard, arBoard, scheduledReportStatus, wipSchedule } from "../modules.ts";
 import { money } from "../queries.ts";
@@ -44,13 +46,20 @@ export default async function ReportsPage() {
 
   return (
     <main className="admin-main">
+      <LiveBooks budgets />
       <h1 className="admin-h1">Reports</h1>
       <p className="admin-sub">
-        Work in progress, backlog and aging, plus what the scheduler has actually
-        produced.
+        Open jobs with a contract. Projected costs include spending to date and the remaining job forecast.
+        The totals exclude proposals, closed jobs and jobs awaiting review.
       </p>
 
-      <div className="fin-hero">
+      {wip.review.length > 0 && <div className="admin-notice">
+        <strong>Totals include {wip.rows.length} jobs. Check {wip.review.length} more.</strong>
+        <ul>{wip.review.map(job => <li key={job.id}>
+          <Link href={"/admin/finance/projects/" + job.id}>{job.name}</Link> · {job.issue}
+        </li>)}</ul>
+      </div>}
+      {wip.rows.length > 0 && <div className="fin-hero">
         <div className="admin-stat">
           <span>Backlog</span>
           <b>{money(wip.backlogValue)}</b>
@@ -64,10 +73,10 @@ export default async function ReportsPage() {
           <b>{money(wip.totals.underbilled)}</b>
         </div>
         <div className="admin-stat">
-          <span>Projected GP</span>
+          <span>Projected gross profit</span>
           <b>{money(wip.totals.projectedGrossProfit)}</b>
         </div>
-      </div>
+      </div>}
 
       {(wip.totals.overbilled > 0 || wip.totals.underbilled > 0) && (
         <div className="admin-notice">
@@ -92,8 +101,8 @@ export default async function ReportsPage() {
         <h2>Work in progress</h2>
         {wip.rows.length === 0 ? (
           <div className="admin-empty">
-            <h2>No projects yet</h2>
-            <p>The WIP schedule appears once projects exist with a contract and a forecast.</p>
+            <h2>No jobs ready to total</h2>
+            <p>Each job needs a current client price, cost forecast and QuickBooks link.</p>
           </div>
         ) : (
           <>
@@ -103,17 +112,17 @@ export default async function ReportsPage() {
                   <tr>
                     <th>Project</th><th>Division</th><th>Contract</th>
                     <th>Cost to date</th><th>Projected cost</th><th>%</th>
-                    <th>Earned</th><th>Billed</th><th>Over</th><th>Under</th><th>GP%</th>
+                    <th>Earned</th><th>Billed</th><th>Over</th><th>Under</th><th>Gross margin</th>
                   </tr>
                 </thead>
                 <tbody>
                   {wip.rows.map((r) => (
                     <tr key={r.p5Id}>
                       <td>
-                        {r.p5Id} · {r.name}
+                        <Link href={"/admin/finance/projects/" + r.id}>{r.p5Id} · {r.name}</Link>
                         {r.forecastStale && (
                           <span className="fin-chip fin-chip-warning" style={{ marginLeft: 6 }}>
-                            stale ETC
+                            Review remaining costs
                           </span>
                         )}
                       </td>
@@ -149,8 +158,7 @@ export default async function ReportsPage() {
               </table>
             </div>
             <p className="fin-footnote">
-              Percent complete is cost based (cost to date over projected final cost), not
-              an estimate of how finished the work looks.
+              Percent complete divides costs to date by projected final cost. Gross profit uses the full job price before office costs.
               {wip.staleCount > 0 &&
                 ` ${wip.staleCount} project${wip.staleCount === 1 ? " has" : "s have"} a stale estimate to complete, so those rows are only as good as their last forecast.`}
             </p>

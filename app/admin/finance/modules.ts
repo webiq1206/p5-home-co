@@ -9,6 +9,8 @@
  */
 
 import { query } from "../../lib/db.ts";
+import { loadPortfolio, type ProjectView } from "../../lib/finance/dashboard.ts";
+import { budgetIssue, projectSourceIssue } from "./project-review.ts";
 import {
   summariseAging,
   forecastWeeks,
@@ -24,7 +26,7 @@ import {
   openInvoices,
   type OpenTxn,
 } from "../../lib/finance/reporting.ts";
-import { loadFinanceSettings } from "../../lib/finance/settings.ts";
+import { loadFinanceSettings, type FinanceSettings } from "../../lib/finance/settings.ts";
 import { wipRow, wipTotals } from "../../lib/finance/wip.ts";
 
 // ---------------------------------------------------------------------------
@@ -233,7 +235,7 @@ export type TaxCenter = {
 };
 
 export async function taxCenter(): Promise<TaxCenter> {
-  const year = new Date().getUTCFullYear();
+  const year = Number(new Intl.DateTimeFormat("en-US", {year:"numeric", timeZone:"America/Boise"}).format(new Date()));
   const [cash, settings] = await Promise.all([cashPosition(), loadFinanceSettings()]);
 
   // Payments actually made to each vendor this calendar year. 1099 reporting
@@ -287,154 +289,62 @@ export async function taxCenter(): Promise<TaxCenter> {
 // Client funding, per project
 // ---------------------------------------------------------------------------
 
-export type FundingRow = {
-  id: number;
-  p5Id: string;
-  name: string;
-  status: "green" | "yellow" | "red";
-  collected: number;
-  consumed: number;
-  available: number;
-  nearTermRequirement: number;
-  recommendedDraw: number;
-  contractStructureReview: boolean;
-  /**
-   * Requirement components P5 has not recorded, which were therefore passed to
-   * the engine as zero.
-   *
-   * Non-empty means the recommended draw is a FLOOR, not the answer. An
-   * unrecorded cost does not make the number obviously wrong - it makes it
-   * plausibly too low, and P5 fronts the difference without noticing.
-   */
-  unrecorded: string[];
-};
+// Keep the same signed-job scope for current funding and work in progress.
+// Proposals remain available in the planning view. They cannot support a draw.
+const currentJob = ({head}: ProjectView) =>
+  ["Deposit Pending", "Ready to Start", "Active", "On Hold", "Substantial Completion", "Closeout"].includes(head.status);
+
+function staleForecast(v: ProjectView, settings: FinanceSettings, today: Date): boolean {
+  if (v.liveCost || v.result.hasBudgetLines || v.head.etc === null) return false;
+  const when = v.head.etcUpdatedAt && new Date(v.head.etcUpdatedAt);
+  return !when || !Number.isFinite(when.getTime()) || forecastIsStale(when, today, settings);
+}
+
+export function fundingRows(views: ProjectView[], settings: FinanceSettings, today: Date) {
+  const rows = views.filter(currentJob).map(v => {
+    const {head:h, result:r} = v;
+    const issue = projectSourceIssue(v);
+    const unrecorded: string[] = [];
+    const check = budgetIssue(v, today.getTime());
+    if (check) unrecorded.push(check);
+    if (staleForecast(v, settings, today)) unrecorded.push("Review the remaining cost estimate.");
+    const buffer = h.fundingBuffer ?? 0;
+    // Do not treat a bill as paid or an open invoice as still billable.
+    // A full-job budget is not a payment schedule. Show its remaining cost
+    // separately from recorded obligations without counting commitments twice.
+    const funding = projectFunding({
+      clearedClientPayments: r.collected,
+      clearedProjectOutflows: r.paidCost,
+      commitmentsDueInHorizon: r.committed,
+      plannedUncommittedPurchases: 0,
+      expectedLabor: 0,
+      otherKnownOutflows: r.unpaidCost,
+      etcInHorizonNotCommitted: 0,
+      requiredProjectBuffer: buffer,
+      desiredPostDrawBuffer: buffer ? 0 : settings.defaultPostDrawBuffer,
+      remainingContractBillable: Math.min(r.remainingToBill, r.remainingToCollect),
+    });
+    return {
+      id: h.id, p5Id: h.p5Id, name: h.name,
+      status: issue ? "review" as const : funding.status,
+      collected: r.collected, consumed: r.paidCost,
+      available: funding.projectCashHeld,
+      nearTermRequirement: funding.nearTermRequirement,
+      remainingCost: check ? null : roundMoney(r.remainingCost + r.unpaidCost),
+      recommendedDraw: issue ? null : funding.recommendedDraw,
+      contractStructureReview: !issue && funding.contractStructureReview,
+      issue, unrecorded,
+    };
+  });
+  const rank = { red: 0, review: 1, yellow: 2, green: 3 } as const;
+  return rows.sort((a, b) => rank[a.status] - rank[b.status]);
+}
+
+export type FundingRow = ReturnType<typeof fundingRows>[number];
 
 export async function fundingBoard(today = new Date()): Promise<FundingRow[]> {
   const settings = await loadFinanceSettings();
-  const projects = await query<{
-    id: string;
-    p5_id: string;
-    name: string;
-    qbo_customer_id: string | null;
-    contract_amount: string;
-    approved_change_orders: string;
-    funding_buffer: string;
-    retainage_pct: string;
-    status: string;
-    etc_amount: string;
-    etc_updated_at: string | null;
-  }>(
-    // Status values are capitalised by the CHECK constraint on p5_project
-    // ('Closed', 'Cancelled'). Comparing against lowercase matched nothing, so
-    // this filter silently did not filter and finished jobs kept appearing
-    // here with a recommended draw against them.
-    `SELECT id, p5_id, name, qbo_customer_id, contract_amount,
-            approved_change_orders, funding_buffer, retainage_pct,
-            status, etc_amount, etc_updated_at::text
-       FROM p5_project
-      WHERE status NOT IN ('Closed','Cancelled')
-      ORDER BY p5_id`,
-  );
-
-  const rows: FundingRow[] = [];
-  for (const p of projects) {
-    // Without a QuickBooks link there is no cash history, so the honest
-    // answer is zeros rather than a funding position we cannot evidence.
-    let collected = 0;
-    let consumed = 0;
-    let commitments = 0;
-    if (p.qbo_customer_id) {
-      const [inflow, outflow, open] = await Promise.all([
-        query<{ total: string | null }>(
-          `SELECT SUM(total) AS total FROM qbo_txn
-            WHERE txn_type = 'Payment' AND customer_qbo_id = $1`,
-          [p.qbo_customer_id],
-        ),
-        query<{ total: string | null }>(
-          `SELECT SUM(total) AS total FROM qbo_txn
-            WHERE txn_type IN ('Bill','Purchase') AND customer_qbo_id = $1`,
-          [p.qbo_customer_id],
-        ),
-        query<{ total: string | null }>(
-          `SELECT SUM(COALESCE(balance, total)) AS total FROM qbo_txn
-            WHERE txn_type = 'PurchaseOrder' AND customer_qbo_id = $1
-              AND COALESCE(po_status, '') <> 'Closed'`,
-          [p.qbo_customer_id],
-        ),
-      ]);
-      collected = Number(inflow[0]?.total ?? 0);
-      consumed = Number(outflow[0]?.total ?? 0);
-      commitments = Number(open[0]?.total ?? 0);
-    }
-
-    const revisedContract =
-      Number(p.contract_amount ?? 0) + Number(p.approved_change_orders ?? 0);
-
-    // Which components of the requirement P5 has actually recorded.
-    //
-    // This matters more than it looks. Everything not recorded is passed as
-    // zero, and a zero makes the recommended draw SMALLER - so an unrecorded
-    // cost does not produce an obviously wrong number, it produces a
-    // plausible number that is too low. P5 then under-requests and quietly
-    // finances the difference, which is the exact failure the funding board
-    // exists to prevent.
-    //
-    // The fix is not to guess the missing pieces into the number. It is to say
-    // which pieces are missing, so the recommendation is read as the floor it
-    // actually is.
-    const unrecorded: string[] = [];
-    if (!p.qbo_customer_id) unrecorded.push("no QuickBooks link, so no cash history at all");
-    unrecorded.push("planned purchases not yet committed");
-    unrecorded.push("expected labour");
-    const etcStale =
-      !p.etc_updated_at ||
-      forecastIsStale(new Date(p.etc_updated_at), today, settings);
-    if (Number(p.etc_amount ?? 0) > 0 && etcStale) {
-      unrecorded.push("cost-to-complete forecast is stale");
-    }
-
-    const funding = projectFunding({
-      clearedClientPayments: collected,
-      clearedProjectOutflows: consumed,
-      // Only open commitments are evidenced here. The other requirement
-      // components exist in the engine so callers cannot double count; they
-      // stay zero until P5 records planned purchases and labour, rather than
-      // being guessed into the number people draw against.
-      commitmentsDueInHorizon: commitments,
-      plannedUncommittedPurchases: 0,
-      expectedLabor: 0,
-      otherKnownOutflows: 0,
-      // Deliberately still zero. etc_amount is the estimate to complete the
-      // WHOLE remaining job, not the part falling inside the funding horizon,
-      // and prorating it without a project end date would trade understating
-      // the draw for overstating it. It is disclosed above instead.
-      etcInHorizonNotCommitted: 0,
-      requiredProjectBuffer: Number(p.funding_buffer ?? 0),
-      desiredPostDrawBuffer:
-        Number(p.funding_buffer ?? 0) || settings.defaultPostDrawBuffer,
-      // The contract ceiling: never recommend billing more than the contract
-      // still permits (S56).
-      remainingContractBillable: roundMoney(revisedContract - collected),
-    });
-
-    rows.push({
-      id: Number(p.id),
-      p5Id: p.p5_id,
-      name: p.name,
-      status: funding.status,
-      collected: roundMoney(collected),
-      consumed: roundMoney(consumed),
-      available: funding.projectCashHeld,
-      nearTermRequirement: funding.nearTermRequirement,
-      recommendedDraw: funding.recommendedDraw,
-      contractStructureReview: funding.contractStructureReview,
-      unrecorded,
-    });
-  }
-
-  // Red first: this page exists to surface projects P5 is financing.
-  const rank = { red: 0, yellow: 1, green: 2 } as const;
-  return rows.sort((a, b) => rank[a.status] - rank[b.status]);
+  return fundingRows(await loadPortfolio(settings), settings, today);
 }
 
 // ---------------------------------------------------------------------------
@@ -594,104 +504,41 @@ export async function debtBoard(): Promise<{ debts: DebtRow[]; totalBalance: num
 // Reports
 // ---------------------------------------------------------------------------
 
-export type WipScheduleRow = {
-  p5Id: string;
-  name: string;
-  division: string;
-  revisedContract: number;
-  costToDate: number;
-  projectedFinalCost: number;
-  percentComplete: number;
-  earnedRevenue: number;
-  billedToDate: number;
-  overbilled: number;
-  underbilled: number;
-  projectedGrossProfit: number;
-  projectedGrossMarginPct: number;
-  /** True when the ETC behind these numbers is stale enough to distrust. */
-  forecastStale: boolean;
-};
-
-export async function wipSchedule(): Promise<{
-  rows: WipScheduleRow[];
-  totals: ReturnType<typeof wipTotals>;
-  backlogValue: number;
-  staleCount: number;
-}> {
-  const settings = await loadFinanceSettings();
-  const projects = await query<{
-    id: string; p5_id: string; name: string; division: string;
-    contract_amount: string; approved_change_orders: string;
-    etc_amount: string; etc_updated_at: Date | null; qbo_customer_id: string | null;
-  }>(
-    `SELECT id, p5_id, name, division, contract_amount, approved_change_orders,
-            etc_amount, etc_updated_at, qbo_customer_id
-       FROM p5_project
-      -- Capitalised to match the CHECK constraint. Lowercase matched nothing,
-      -- so cancelled jobs were being included in the WIP schedule - which is
-      -- an input to the financial statements, not just a screen.
-      WHERE status NOT IN ('Cancelled')
-      ORDER BY p5_id`,
-  );
-
-  const rows: WipScheduleRow[] = [];
-  const computed: ReturnType<typeof wipRow>[] = [];
-
-  for (const p of projects) {
-    let costToDate = 0;
-    let billedToDate = 0;
-    if (p.qbo_customer_id) {
-      const [costs, billed] = await Promise.all([
-        query<{ total: string | null }>(
-          `SELECT SUM(total) AS total FROM qbo_txn
-            WHERE txn_type IN ('Bill','Purchase') AND customer_qbo_id = $1`,
-          [p.qbo_customer_id],
-        ),
-        query<{ total: string | null }>(
-          `SELECT SUM(total) AS total FROM qbo_txn
-            WHERE txn_type = 'Invoice' AND customer_qbo_id = $1`,
-          [p.qbo_customer_id],
-        ),
-      ]);
-      costToDate = Number(costs[0]?.total ?? 0);
-      billedToDate = Number(billed[0]?.total ?? 0);
+export function workInProgress(views: ProjectView[], settings: FinanceSettings, today: Date) {
+  const review: { id: number; name: string; issue: string }[] = [];
+  const rows = views.filter(currentJob).flatMap(v => {
+    const {head:h, result:r} = v;
+    const issue = projectSourceIssue(v) || budgetIssue(v, today.getTime()) ||
+      (r.estimateAtCompletion <= 0 ? "Check the projected cost." : "");
+    if (issue) {
+      review.push({id:h.id, name:h.name, issue});
+      return [];
     }
-
+    // The project view already reconciles current prices, approved changes,
+    // split bills, commitments and the remaining budget. Do not replay them.
     const row = wipRow({
-      revisedContract:
-        Number(p.contract_amount ?? 0) + Number(p.approved_change_orders ?? 0),
-      costToDate,
-      estimateToComplete: Number(p.etc_amount ?? 0),
-      billedToDate,
+      revisedContract: r.revisedContract,
+      costToDate: r.actualCost,
+      estimateToComplete: r.remainingCost,
+      billedToDate: r.invoiced,
     });
-    computed.push(row);
-
-    const stale = forecastIsStale(
-      p.etc_updated_at ? new Date(p.etc_updated_at) : null,
-      new Date(),
-      settings,
-    );
-
-    rows.push({
-      p5Id: p.p5_id,
-      name: p.name,
-      division: p.division,
-      ...row,
-      forecastStale: stale,
-    });
-  }
-
+    return [{
+      id: h.id, p5Id: h.p5Id, name: h.name, division: h.division, ...row,
+      forecastStale: staleForecast(v, settings, today),
+    }];
+  });
   return {
-    rows,
-    totals: wipTotals(computed),
-    backlogValue: backlog(
-      computed.map((r) => ({
-        revisedContract: r.revisedContract,
-        earnedToDate: r.earnedRevenue,
-      })),
-    ),
-    staleCount: rows.filter((r) => r.forecastStale).length,
+    rows, review, totals: wipTotals(rows),
+    backlogValue: backlog(rows.map(r => ({revisedContract:r.revisedContract, earnedToDate:r.earnedRevenue}))),
+    staleCount: rows.filter(r => r.forecastStale).length,
   };
+}
+
+export type WipScheduleRow = ReturnType<typeof workInProgress>["rows"][number];
+
+export async function wipSchedule() {
+  const settings = await loadFinanceSettings();
+  return workInProgress(await loadPortfolio(settings), settings, new Date());
 }
 
 export type ScheduledReportStatus = {

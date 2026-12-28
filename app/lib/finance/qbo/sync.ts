@@ -9,7 +9,7 @@ import {estimateDetail} from "./estimate-detail.ts";
  * cursors can arrive later without changing callers.
  */
 
-import { query, queryOne, transaction } from "../../db.ts";
+import { query, transaction } from "../../db.ts";
 import { qboQueryAll } from "./client.ts";
 import {checkCompany,confirmedMissing,mirrorContext,mirrorTransaction,removeTransaction,type TxnKey,type Entity} from "./mirror.ts";
 import { normalizeRecurring } from "./recurring.ts";
@@ -193,7 +193,7 @@ async function readEntity(entity:Entity,previous:TxnKey[],realm:string){
   const ids=new Set(rows.map(r=>r.Id));
   if (ids.size!==rows.length||rows.some(r=>!r.Id)) throw Error("Incomplete QuickBooks transaction list.");
   const removed=await confirmedMissing(entity,ids,previous,realm);
-  if(entity==="Estimate") for(const [i,r] of rows.entries()) rows[i]=await estimateDetail(r);
+  if(entity==="Estimate") for(const [i,r] of rows.entries()) rows[i]=await estimateDetail(r,realm);
   return {entity,rows,removed};
 }
 
@@ -341,7 +341,9 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
       if(existing&&(existing.budget!==budget||existing.project&&existing.project!==project))throw Error("Ambiguous budget.");
       links.set(customer,{budget,project});
     }
-    const budgets=await refreshBudgets(stage,links);
+    // Classify budget accounts with this pull, even when a new account is not in the old mirror.
+    const accountTypes=new Map(names[0][1].map(account=>[account.Id,str(account.AccountType)??""]));
+    const budgets=await refreshBudgets(stage,links,accountTypes);
     counts.ProjectBudget=budgets.updated;
     counts.BudgetChecksFailed=budgets.failed;
     if(budgets.failed)throw Error(source);
@@ -373,7 +375,10 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
         counts[entity]=rows.length;
       }
       for(const row of time)await upsertTimeActivity(row,save);
-      for(const [sql,args] of reports)await save(sql,args);
+      for(const [sql,args] of reports){
+        const result=await client.query(sql,args);
+        if(String(args[0]).startsWith("project-budget:")&&result.rowCount!==1)throw Error(source);
+      }
       // Importing a record is not evidence that its workflow ran. Preserve
       // those events even when recovery commits before the live webhook.
       if(!operations){

@@ -76,11 +76,11 @@ export function MonthlyMoney({d,f,report,items}:Props){
      <small>Job costs include payments tied to a job. Owner pay and company bills appear separately. Payments already sent count once while they clear.</small>
     </div>
     <div className="mm-hold">
-     <h3>Planned savings this month</h3>
+     <h3>Required this month</h3>
      <small>Transfers stay in the bank and don’t count as spending.</small>
-     {line("To operating savings",verified?m.savings.toOperating:"Check balances")}
-     {line("To tax savings",verified?m.savings.toTax:"Check balances")}
-     {line("Ending tax savings",verified?m.savings.tax:"Check balances")}
+     {line("New operating reserve",verified?m.savings.budgetOperating:"Check balances")}
+     {line("New tax reserve",verified?m.savings.budgetTax:"Check balances")}
+     {line("Required tax balance",verified?m.savings.plannedTax:"Check balances")}
      <details><summary>How we calculated reserves</summary>
       {line("Operating goal change",signed(m.goalChange))}
       {line("New tax estimate",known?money(m.taxAdded):"Check rate")}
@@ -95,16 +95,16 @@ export function MonthlyMoney({d,f,report,items}:Props){
       {line("Ending bank balance",m.bank)}
       {verified?<><div className="mm-progress"><b>Operating reserve</b>
        {line("Goal by month end",m.goal)}
-       {line("Projected balance",m.savings.operating)}
+       {line("Covered by projected transfers and savings",m.savings.operating)}
        {m.goal>0&&<progress aria-label="Operating goal covered" value={m.covered} max={m.goal}/>}
        {m.unfunded>0?line("Behind schedule",m.unfunded,"mm-red"):m.extra>0?line("Above the goal",m.extra):<small>On schedule</small>}
       </div>
-      {line("Total in both reserves",-m.savings.tax-m.savings.operating)}
+      {line("Both required reserves",-m.savings.plannedTax-m.savings.plannedOperating)}
       {!!m.savings.restricted&&line("Holds and unmatched deposits",-m.savings.restricted)}
-      {line("Cash after savings",m.afterSavings,m.afterSavings<0?"mm-total mm-red":"mm-total")}
+      {line(m.afterSavings<0?"Funding gap":"Cash after savings",m.afterSavings,m.afterSavings<0?"mm-total mm-red":"mm-total")}
       <details><summary>What else must this cash cover?</summary>
        {line("Customer funds",-m.jobMoney)}
-       {!!m.taxGap&&line("Taxes still to set aside",-m.taxGap)}
+       <small>Both reserves are already deducted.</small>
        {!!m.debt&&line("Borrowed money still owed",-m.debt)}
        {line("Checking minimum",-m.savings.minimum)}
        {line("After these amounts",m.afterHolds,m.afterHolds<0?"mm-total mm-red":"mm-total")}

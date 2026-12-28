@@ -74,10 +74,10 @@ export function JobLedger({audit,register,items,inspect,choose}:{audit:Audit;reg
      {!!(j.actual-j.paid)&&<Metric label="Of that, still unpaid" value={j.actual-j.paid}/>}
      <Metric label="Estimated cost left" value={j.remaining||j.budget?j.remaining:"Check budget"}/>
      <Metric label="Of that, already committed" value={j.committed}/>
-     {!!j.salaryRemaining&&<Metric label="Covered by payroll" value={j.salaryRemaining}/>}
+     {!!(j.plannedPayroll??j.salaryRemaining)&&<Metric label="Covered by payroll" value={j.plannedPayroll??j.salaryRemaining!}/>}
      {base&&active&&<>
       <h3>Base job cost check</h3>
-      <Metric label="Budget before changes" value={j.budget}/>
+      <Metric label={j.liveCost?"Current projected cost":"Budget before changes"} value={j.liveCost?j.actual+j.remaining:j.budget}/>
       <Metric label="Recorded costs" value={-base.posted}/>
       {!!base.issued&&<Metric label="Issued, awaiting book match" value={-base.issued}/>}
       <Metric label={base.provisional?"Estimated payroll share":"Remaining payroll share"} value={-base.plannedLabor}/>
@@ -95,9 +95,9 @@ export function JobLedger({audit,register,items,inspect,choose}:{audit:Audit;reg
      {j.constructionPlan&&<>
       <h3>Construction plan</h3>
       <Metric label={"Price #"+j.constructionPlan.number} value={j.constructionPlan.quotePrice??j.constructionPlan.price}/>
-      {j.constructionPlan.source==="guide"&&<>
+      {j.constructionPlan.received!==undefined&&<>
        <small>The estimate provisionally includes planning. Future deposits use the lower of the saved schedule and the price left after the advance.</small>
-       {j.constructionPlan.received!=null&&<Metric label="Advance already received" value={j.constructionPlan.received}/>}
+       <Metric label="Advance already received" value={j.constructionPlan.received}/>
       </>}
       <Metric label={j.constructionPlan.source==="guide"?"Estimated cost":"Budget"} value={j.constructionPlan.cost}/>
       <Metric label="Includes P5 labor" value={j.constructionPlan.labor}/>

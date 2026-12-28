@@ -71,40 +71,44 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
  const known=savings.tax!==null&&tax!==null&&operating!==null&&row.balanced&&!view.failures.length;
  const split=known?<section className="md-block">
    <h3>What’s left on {stamp(row.end,true)}</h3>
+   {view.taxReview&&<p className="md-check">{view.taxReview}</p>}
    <Metric label="Total in the bank" value={funds.bank}/>
-   <Metric label="Operating reserve" value={-funds.operating||0}/>
-   <Metric label="Tax savings" value={-funds.tax||0}/>
+   <Metric label="Operating reserve" value={-funds.plannedOperating||0}/>
+   <Metric label="Tax savings" value={-funds.plannedTax||0}/>
    <Metric label="Holds and unmatched deposits" value={-funds.held||0}/>
-   <div className={"md-total"+(funds.available<0?" md-out":"")}><Metric label="Available operating cash" value={funds.available}/></div>
-   <p>Upcoming bills and money committed to jobs can reduce what’s safe to spend.</p>
+   <div className={"md-total"+(funds.afterPlan<0?" md-out":"")}><Metric label={funds.afterPlan<0?"Funding gap":"Available operating cash"} value={funds.afterPlan}/></div>
+   <p>Both reserves are required. {funds.afterPlan<0?"This gap shows the extra cash needed to cover the plan.":"Upcoming bills and client commitments can reduce what’s safe to spend."}</p>
+   {row.low.outside<0&&<div>
+     <Metric label="First gap this period" value={stamp(row.points.find(p=>p.outside<0)!.date,true)}/>
+     <Metric label={"Largest gap to zero · "+stamp(row.low.date,true)} value={row.low.outside}/>
+     <small>Daily lows count bills before deposits.</small>
+   </div>}
  </section>:<p role="alert">Check the bank and savings balances before using this projection.</p>;
  const reserves=<div className="md-reserves">
-   <h3>Money set aside</h3>
-   <p>The forecast checks savings on the 1st and 15th. Transfers leave less for bills and keep the bank total unchanged.</p>
+   <h3>Required this period</h3>
+   <p>Transfers between accounts leave the bank total unchanged. Money already reserved counts once.</p>
    {known&&<>
-   <ReserveProgress view={view} point={last}/>
+   <Metric label="New operating reserve" value={row.budgetOperating}/>
+   <Metric label="New estimated tax reserve" value={row.budgetTax}/>
+   {row.usedPlanTax>0&&<Metric label="Applied to tax payments" value={-row.usedPlanTax}/>}
+   <h3>What transfers can cover</h3>
+   <p>These projections protect upcoming bills. Any amount still needed stays in the plan.</p>
    <div className="md-columns">
      <div><h4>Tax savings</h4>
-       <Metric label="Starting balance" value={tax}/>
-       <Metric label="Added this period" value={row.toTax}/>
+       <Metric label="Starting savings" value={tax}/>
+       <Metric label="Projected transfers" value={row.toTax}/>
        {tax+row.toTax>last.tax&&<Metric label="Used for taxes" value={last.tax-tax-row.toTax}/>}
-       <Metric label="Ending balance" value={last.tax}/>
+       <Metric label="Projected savings" value={last.tax}/>
        <Metric label="Estimated tax goal" value={last.taxTarget}/>
        <Metric label="Still needed for taxes" value={last.taxGap}/></div>
      <div><h4>Operating savings</h4>
-       <Metric label="Starting balance" value={operating}/>
-       <Metric label="Added this period" value={row.toOperating}/>
-       <Metric label="Ending balance" value={last.operating}/>
+       <Metric label="Starting savings" value={operating}/>
+       <Metric label="Projected transfers" value={row.toOperating}/>
+       <Metric label="Projected savings" value={last.operating}/>
        <Metric label={"Goal by "+stamp(last.date,true)} value={last.operatingTarget}/>
        <Metric label="Behind schedule" value={last.opGap}/></div>
    </div>
-   {funds.operatingLeft+funds.taxLeft>0&&<div className="rv-total">
-     <h4>If you filled both reserves on {stamp(row.end)}</h4>
-     <Metric label="Operating savings still needed" value={funds.operatingLeft}/>
-     <Metric label="Estimated tax savings still needed" value={funds.taxLeft}/>
-     <Metric label={funds.afterBoth<0?"Additional cash needed":"Cash left before future bills"} value={Math.abs(funds.afterBoth)}/>
-     <small>This comparison uses only the unfunded amounts. It doesn’t change the forecast.</small>
-   </div>}</>}
+   <ReserveProgress view={view} point={last}/></>}
    <button onClick={()=>navigate("reserves")}>Plan savings transfers</button>
  </div>;
  if(focus==="Savings and available cash")return <div className="md-sheet">{split}{reserves}</div>;
@@ -185,15 +189,15 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
      </div>
      {!known&&<p className="md-check" role="alert">The savings balances need verification. Treat this low as an estimate.</p>}
      <p className={!d.connected||!d.fresh||!!d.integrityChecks?.length?"md-check":undefined}>{startingCash}</p>
-     <p>Payments may clear before deposits on the same day. Savings stay in the bank but aren’t available for bills.</p>
+     <p>Payments may clear before deposits on the same day. We deduct both required reserves even when transfers fall behind. A gap shows how much extra cash the plan needs.</p>
    <section className="md-block">
      <h3>Before deposits on {stamp(low.date)}</h3>
      <Metric label={"Opening on "+stamp(low.date)} value={low.opening}/>
      <Metric label="Payments due" value={-low.outgoing}/>
      <Metric label="Bank before deposits" value={low.low}/>
      {low.restricted>0&&<Metric label="Holds and unmatched deposits" value={-low.restricted}/>}
-     {known?<><Metric label="Less tax savings" value={-low.tax}/>
-       <Metric label="Less operating savings" value={-low.operating}/></>:
+     {known?<><Metric label="Less tax savings" value={-low.plannedTax}/>
+       <Metric label="Less operating savings" value={-low.plannedOperating}/></>:
        <Metric label="Estimated savings" value={low.outside-low.low+low.restricted}/>}
      <div className={"md-total"+(low.short?" md-out":" md-neutral")}><Metric label="Cash after savings" value={low.outside}/></div>
      {minimum>0&&<Metric label="Minimum to keep" value={minimum}/>}
@@ -218,8 +222,8 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
              <Metric label="Bank before deposits" value={p.low}/>
              {entries(p.items.filter(m=>m.amount>0))}
              <Metric label="Bank at close" value={p.cash}/>
-             {p.toTax>0&&<Metric label="Moved to tax savings" value={p.toTax}/>}
-             {p.toOperating>0&&<Metric label="Moved to operating savings" value={p.toOperating}/>}
+             {p.budgetTax>0&&<Metric label="Required for taxes" value={p.budgetTax}/>}
+             {p.budgetOperating>0&&<Metric label="Required for operations" value={p.budgetOperating}/>}
              {p.restricted>0&&<Metric label="Holds and unmatched deposits" value={-p.restricted}/>}
              <Metric label={known?"Low after savings":"Estimated low after savings"} value={p.outside}/>
            </div>

@@ -53,7 +53,7 @@ const code=await build({
     b.onLoad({filter:/.*/,namespace:"find"},()=>({contents:"export default function StaffFind(){return null}"}));
     b.onResolve({filter:/((^|[/-])actions|\/interpret|\/LiveBooks|\/Walkthrough|next\/navigation|next\/link)\b/},a=>({path:a.path,namespace:"offline"}));
     b.onLoad({filter:/.*/,namespace:"offline"},()=>({contents:`
-     export const usePathname=()=>"/admin/finance",useRouter=()=>({refresh(){}}),StaffHelp=()=>null,Walkthrough=()=>null,LiveBooks=()=>null;
+     export const usePathname=()=>"/admin/finance",useRouter=()=>({refresh(){}}),StaffHelp=()=>null,Walkthrough=()=>null,LiveBooks=()=>null,useLiveBooks=()=>"";
      export default function Link({href,children,prefetch,...props}){return <a href={href} {...props}>{children}</a>}
      const no=async()=>null;
      export {no as catchUpBooks,no as savePlan,no as checkBalanceSheet,no as restoreRevision,no as refreshBooks,no as interpretQuestion,no as logFinanceExport,no as reviewMonth,no as managePrivatePlans,no as reviewChange,no as checkDraw,no as saveCostAnswers,no as currentBookRevision,no as readPosted,no as recordBankCheck,no as compareTracker,no as compareMoneyMap};

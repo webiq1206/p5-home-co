@@ -9,14 +9,14 @@ const cost=(l:Line)=>!!(Number(l.CostAmount)||Number(l.SalesItemLineDetail?.Cost
 const key=(l:Line)=>[l.Id,l.SalesItemLineDetail?.ItemRef?.value,l.Amount,l.SalesItemLineDetail?.Qty];
 /** Some list responses omit optional costing fields. The by-ID read is optional,
  * must be the same document version, and cannot change prices, identity or scope. */
-export async function estimateDetail<T extends {Id:string}>(row:T):Promise<T>{
+export async function estimateDetail<T extends {Id:string}>(row:T,realm?:string):Promise<T>{
  const h:Header=row;
  if(!h.ProjectRef?.value||!h.CustomerRef?.value||!/^\d{1,30}$/.test(h.Id)||h.SyncToken==null||
    !["Accepted","Closed","Pending"].includes(h.TxnStatus??""))return row;
  const lines=flat(h.Line??[]);
  if(!lines.some(l=>l.SalesItemLineDetail&&Number(l.Amount)>0&&(!cost(l)||l.SalesItemLineDetail.MarkupInfo?.Percent==null||!l.SalesItemLineDetail.UnitCostPrice)))return row;
  try{
-  const {Estimate:d}=await qboRequest<{Estimate?:Header}>("/estimate/"+h.Id,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(8000)});
+  const {Estimate:d}=await qboRequest<{Estimate?:Header}>("/estimate/"+h.Id,{method:"GET",cache:"no-store",signal:AbortSignal.timeout(8000)},realm);
   if(!d||d.Id!==h.Id||d.SyncToken!==h.SyncToken||d.ProjectRef?.value!==h.ProjectRef.value||
     d.CustomerRef?.value!==h.CustomerRef.value||d.TotalAmt!==h.TotalAmt||d.TxnStatus!==h.TxnStatus)return row;
   const richer=flat(d.Line??[]);

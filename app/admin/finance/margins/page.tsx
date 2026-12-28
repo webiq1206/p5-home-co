@@ -1,3 +1,4 @@
+import { budgetIssue } from "../project-review.ts";
 import Link from "next/link";
 import { requireFinanceViewer } from "../../page-access.ts";
 import {sourceInfo, reviewLink, priceCheck} from "./evidence.ts";
@@ -34,14 +35,15 @@ export default async function MarginsPage({searchParams}:{searchParams:Promise<S
   await requireFinanceViewer();
   const q=await searchParams;
   const param=(key:string,fallback="")=>typeof q[key]==="string"?q[key]:fallback;
-  const today=boiseDate(new Date());
+  const now = new Date();
+  const today=boiseDate(now);
   const basis=q.basis==="actual"?"actual":"estimate";
   const preset=param("period",basis==="estimate"?"all":"ytd");
   const year=param("year",today.slice(0,4));
   const custom={start:param("start",today.slice(0,4)+"-01-01"),end:param("end",today)};
   const range=rangeFor(preset,year,today,custom);
   const ids=Array.isArray(q.job)?q.job:q.job?[q.job]:[];
-  try{
+  async function readReport(){
     await ensureProjectsRegistered(5*60_000);
     const [all,info,status,ledger]=await Promise.all([
       loadFinanceSettings().then(s=>loadPortfolio(s,{all:true})), sourceInfo(),projectStatus().catch(()=>null),ledgerState()
@@ -51,7 +53,7 @@ export default async function MarginsPage({searchParams}:{searchParams:Promise<S
     const warnings:string[]=[];
     if(!ledger)warnings.push("QuickBooks disconnected.");
     else if(ledger.state!=="succeeded")warnings.push(ledger.state==="running"?"Sync in progress.":"The last full sync did not finish successfully.");
-    if(!ledger?.last||Date.now()-new Date(ledger.last).getTime()>36*3600000)warnings.push("Check the last full sync before relying on these figures.");
+    if(!ledger?.last||now.getTime()-new Date(ledger.last).getTime()>36*3600000)warnings.push("Check the last full sync before relying on these figures.");
     if(Number(ledger?.missing))warnings.push(ledger!.missing+" QuickBooks projects still need matching.");
     if(!status?.authorized||status.error)warnings.push("Check project budget access. Internal budgets may differ from QuickBooks.");
     if(picked.some(v=>v.books?.stale))warnings.push("Some project records need refreshing.");
@@ -94,8 +96,13 @@ export default async function MarginsPage({searchParams}:{searchParams:Promise<S
       "Current whole-job budgets by first accepted estimate date, or planned start if undated. Each project counts once.",
       asOf:displayTime(new Date()),sync:"QuickBooks transaction sync "+(ledger?.last?displayTime(new Date(ledger.last)):"unavailable"),
       warning:warnings.join(" "),rows,total:totalFor(rows),omitted};
-    return <main className="admin-main app-stack fd-page pm-root" data-keep>
-      {!actual&&<LiveBooks budgets/>}
+    return {all, picked, actual, actualIncome, error, report, rows, selected};
+  }
+  const data = await readReport().catch(() => null);
+  if (!data) return <main className="admin-main"><LiveBooks budgets/><h1>Project margins</h1><p role="alert">The job data could not be verified. Totals are unavailable.</p><Link href="/admin/finance/health">Review QuickBooks sync</Link></main>;
+  const {all, picked, actual, actualIncome, error, report, rows, selected} = data;
+  return <main className="admin-main app-stack fd-page pm-root" data-keep>
+      <LiveBooks budgets/>
       <div className="pm-tools"><h1 className="app-title">Project margins</h1>
         <Link href="/admin/finance/cash-forecast#income">Monthly income &amp; expenses</Link>
         <form action={syncNow}><button className="app-btn app-btn-quiet" type="submit">Sync QuickBooks</button></form>
@@ -103,12 +110,9 @@ export default async function MarginsPage({searchParams}:{searchParams:Promise<S
       <Filters key={JSON.stringify(q)} {...{basis,preset,year,today,custom,ids}} jobs={all.map(v=>({id:v.head.id,name:v.head.name}))}/>
       {error?<p role="alert">{error} <Link href="/admin/finance/margins">Reset</Link></p>:<Report report={report}/>}
       {!error&&range&&<PaidCosts projects={all} selected={picked.map(v=>v.head.id)} range={range}/>}
-      {selected&&!actual&&<CompareExport key={selected.head.id+"-"+String(ledger?.last)} name={selected.head.name}
-        revenue={rows[0].revenue} cost={selected.result.revisedBudget>0&&!selected.linesWithoutBudget?toCents(selected.result.revisedBudget):null}
+      {selected&&!actual&&<CompareExport key={selected.head.id} name={selected.head.name}
+        revenue={rows[0].revenue} cost={!budgetIssue(selected)?toCents(selected.result.revisedBudget):null}
         actualCost={selected.books?.connected?toCents(selected.result.actualCost):null} actualIncome={actualIncome}/>}
       <p className="pm-help"><Link href="/admin/finance/health">Connection and sync history</Link> · <Link href="/admin/finance/projects?show=all">Budget and labor settings</Link></p>
     </main>;
-  }catch{
-    return <main className="admin-main"><h1>Project margins</h1><p role="alert">The job data could not be verified. Totals are unavailable.</p><Link href="/admin/finance/health">Review QuickBooks sync</Link></main>;
-  }
 }

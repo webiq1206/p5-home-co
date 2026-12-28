@@ -1,3 +1,4 @@
+import { budgetIssue, projectSourceIssue } from "../project-review.ts";
 import {MarginPair} from "../margins/MarginPair.tsx";
 import {sourceInfo,priceCheck} from "../margins/evidence.ts";
 import {OfficeCoverage} from "./OfficeCoverage.tsx";
@@ -89,7 +90,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const links=new Map((await sourceInfo().catch(()=>[])).map(row=>[Number(row.id),row] as const));
   const status = await projectStatus().catch(() => null);
   const notice=callbackNotice(search.access);
-  const verified=all.filter(p=>p.result.revisedBudget>0&&!p.linesWithoutBudget).length;
+  const verified=all.filter(p=>!budgetIssue(p)).length;
   const sum=(fn:(p:ProjectView)=>number)=>all.reduce((n,p)=>n+fn(p),0);
   const time=(stamp:string|null)=>stamp?new Date(stamp).toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit",timeZone:"America/Boise"})+" MT":"No check yet";
 
@@ -107,7 +108,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </p>
       </div>
 
-      <LiveBooks budgets={!!status?.requested}/>
+      <LiveBooks budgets/>
       <Link href="/admin/finance/margins" className="fd-link">All job margins, period totals &amp; PDF</Link>
       <section className="app-card jb" data-keep>
         <h2>{search.show==="all"?"All jobs":"Open jobs"}</h2>
@@ -137,7 +138,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           </>:<a href="/admin/finance/health">Check the connection</a>}
         </details>
       </section>
-      <OfficeCoverage/>
+      <OfficeCoverage views={all}/>
       <details className="app-details">
         <summary><span>Find, filter or sort</span></summary>
         <form method="get" className="fd-filter fd-pad">
@@ -165,8 +166,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <p>Jobs appear here by themselves from QuickBooks projects each time QuickBooks is read. If none appear, no customer in QuickBooks is set up as a project yet.</p>
         </section>
       ) : projects.map(project => {
-        const {head:h,result:r,target:t,coverage,health,warnings,linesWithoutBudget}=project;
-        const ready=!!r.revisedBudget&&!linesWithoutBudget;
+        const {head:h,result:r,target:t,coverage,health,warnings}=project;
+        const ready=!budgetIssue(project);
         const over = r.revisedBudget > 0 && r.budgetVariance < 0;
         return (
           <section className="app-card" key={h.id}>
@@ -177,11 +178,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <MarginPair project={project} issue={priceCheck(links.get(h.id))}/>
             <p className="app-muted">{warnings[0]?.text ?? `${h.division}, ${h.status}`}</p>
             <div className="fd-grid fd-grid-3">
-              {!ready||!r.revisedContract||r.projectedNetPct===null?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}
+              {!ready||projectSourceIssue(project)||r.projectedNetPct===null?<Stat label="Profit expected" value="Needs review"/>:<Stat label="Profit expected" value={usd(r.projectedNetProfit)} note={`${pct(r.projectedNetPct)} of ${usd(r.revisedContract)}`} tone={r.projectedNetPct !== null && r.projectedNetPct < 15 ? "bad" : undefined} />}
               <Stat label="Budget" value={!ready ? "Needs review" : over ? `${usd(-r.budgetVariance)} over` : "On budget"} note={r.revisedBudget ? `${usd(r.estimateAtCompletion)} of ${usd(r.revisedBudget)}` : undefined} tone={over ? "bad" : undefined} />
               <Stat label="Cash to next payment" value={!ready?"Unknown":coverage.short ? `${usd(-coverage.surplus)} short` : "Covered"} note={coverage.next ? `${usd(coverage.next.amount)} coming` : "No payment due"} tone={coverage.short ? "bad" : undefined} />
             </div>
-            {t && <p><Link className="fd-link" href={`/admin/finance/projects/${h.id}?tab=costs#target`}>{t.pct}% internal target</Link> · {t.basis}
+            {t && ready && !projectSourceIssue(project) && <p><Link className="fd-link" href={`/admin/finance/projects/${h.id}?tab=costs#target`}>{t.pct}% internal target</Link> · {t.basis}
               {t.limit!==null && <> · {usd(t.limit,true)} total cost limit{t.excess?" · "+usd(t.excess,true)+" over":t.variance===null?" · Planning only":" · Within target"}</>}</p>}
             {ready&&<Meter value={r.actualCost} of={r.estimateAtCompletion} label={`${Math.round(r.percentComplete * 100)} percent done`} tone={over ? "bad" : "good"} />}
             <p className="app-muted">{usd(r.collected,true)} received · {usd(r.outstanding,true)} open</p>

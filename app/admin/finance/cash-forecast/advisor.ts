@@ -291,8 +291,8 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
                         caps:[...base.policy.caps,{date:next.date,end,tax:0,operating:0}]}};
                     const after=mapFor(d,active,book,preview,report!);
                     const caught=after.days.find(p=>p.date>end&&p.due&&p.taxGap===0&&p.opGap===0);
-                    reserveTest={preview,title:next.date+" · Planned set-asides of "+fmt(next.toTax)+" for tax and "+fmt(next.toOperating)+" for operations.",
-                        detail:"Pause through "+end+" and the next 90 days’ lowest cash after savings changes from "+fmt(base.near.low.outside)+" to "+fmt(after.near.low.outside)+
+                    reserveTest={preview,title:next.date+" · New requirements of "+fmt(next.budgetTax)+" for tax and "+fmt(next.budgetOperating)+" for operations.",
+                        detail:"Pausing transfers through "+end+" keeps the reserve requirement in place. The next 90 days’ low after savings is "+fmt(after.near.low.outside)+
                             ". "+(caught?"Both targets are funded on "+caught.date+".":"The plan does not fully fund both targets within this window.")+
                             " Taxes due and actual payments stay scheduled."};
                 }
@@ -395,7 +395,7 @@ export function analyzeDecision(d:Snapshot,book:Book,scenario:Scenario|undefined
     calculations.push("We start with "+fmt(d.bank)+" in the bank. Each day we count bills before deposits.");
         if(schedule.reserveBuild){
             calculations.push("Protect "+fmt(schedule.reserveBuild.protected)+" already set aside and "+fmt(d.tax)+" for taxes today. "+
-            "The operating goal rises on the 1st and 15th to "+fmt(Math.max(reserve,schedule.reserveBuild.protected))+" by "+schedule.reserveBuild.finish+". Only add savings when bills are covered. This does not move money or add an expense.");
+            "The operating goal rises on the 1st and 15th to "+fmt(Math.max(reserve,schedule.reserveBuild.protected))+" by "+schedule.reserveBuild.finish+". Both reserves reduce the cash budget even when transfers have to wait. No money moves.");
     }else calculations.push("We aim to keep "+fmt(floor)+" for savings and taxes.");
     if(expected.customerFunds.opening)calculations.push(fmt(expected.customerFunds.opening)+" of the bank balance is set aside for customers. We leave it out of what we can spend.");
     const tightest=(h:Horizon)=>h.low<0?"we’d be short by "+fmt(-h.low)+" on "+h.lowDate:"we’d have as little as "+fmt(h.low)+" left on "+h.lowDate;

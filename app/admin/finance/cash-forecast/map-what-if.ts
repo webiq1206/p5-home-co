@@ -76,7 +76,7 @@ export function whatIf(d:Snapshot,f:Forecast,view:MapView,annual:Period,input:Te
     const opening=cash,low=opening-outgoing;
     cash=low+incoming;
     if(low<lowest){lowest=low;lowDate=p.date}
-    const outside=low-p.tax-p.operating-p.restricted;
+    const outside=low-p.plannedTax-p.plannedOperating-p.restricted;
     return {...p,items,opening,incoming,outgoing,cash,low,outside,short:Math.max(0,view.policy.minimum-outside)};
   });
   const trial={days,policy:view.policy,all:period(days),near:period(days.slice(0,90)),

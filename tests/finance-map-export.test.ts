@@ -26,7 +26,7 @@ test("exports keep additions, cumulative targets and closing cash distinct at ea
    assert.equal(table.headers.length,15);
    for(const [j,row] of table.rows.entries()){
      const r=rows[j],last=r.points.at(-1)!;
-     assert.deepEqual(row,[r.start+" to "+r.end,bank,0,0,0,bank,share,bank-share-3000-last.operating,
+     assert.deepEqual(row,[r.start+" to "+r.end,bank,0,0,0,bank,share,bank-share-3000-last.operatingTarget,
        r.toOperating,last.operating,last.operatingTarget,last.opGap,r.toTax,3000,0]);
    }
  }
@@ -34,6 +34,8 @@ test("exports keep additions, cumulative targets and closing cash distinct at ea
  assert.equal(sections[0].rows[1][8],Math.round(reserve*4/24));
  assert.equal(sections[2].rows[0][8],reserve);
  assert.equal(sections[2].rows[0][7],bank-share-3000-reserve);
+ const plan=sections.find(s=>s.title==="Required reserves")!;
+ assert.deepEqual(plan.rows[0].slice(1),[reserve,3000,0,reserve,3000,bank-share-3000-reserve,0]);
  assert.equal(sections[3].rows[0].at(-1),view.years[0].low.outside);
 });
 

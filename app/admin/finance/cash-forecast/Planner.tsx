@@ -24,8 +24,8 @@ import {combinedView,bestPrefix} from "./scenario-view.ts";
 import {ProgressPayments} from "./ProgressPayments.tsx";
 import {contractReceipt,protectedMove} from "./matching.ts";
 import type {FinancialDetails} from "./sources.ts";
-import {catchUpBooks,currentBookRevision,savePlan,checkBalanceSheet,restoreRevision,refreshBooks} from "./actions.ts";
-import {LiveBooks} from "../projects/LiveBooks.tsx";
+import {savePlan,checkBalanceSheet,restoreRevision,refreshBooks} from "./actions.ts";
+import {useLiveBooks} from "../projects/LiveBooks.tsx";
 import {Costs,gaps} from "./Costs.tsx";
 import {costName} from "./cost-rules.ts";
 import {Income} from "./Income.tsx";
@@ -73,13 +73,13 @@ function Curve({f,base}:{f:Forecast;base:Forecast}){
  </svg><div className="cp-line"><small>{rows[0].label}</small><small>{rows[12].label}</small><small>{rows.at(-1)?.label}</small></div>
  <small>Solid · selected plan &nbsp; Dotted · baseline &nbsp; Dashed · savings and taxes, growing to {money(f.floor)}</small></div>
 }
-function RuleInput({title,field,rules,change}:{title:string;field:Exclude<keyof Rules,"savingsBy">;rules:Rules;change:(r:Rules)=>void}){
+function RuleInput({title,field,rules,change,min=0}:{min?:number;title:string;field:Exclude<keyof Rules,"savingsBy">;rules:Rules;change:(r:Rules)=>void}){
  const dollars=["burn","size","reserve","stretch","minimum"].includes(field),pct=["gross","savings","overrun"].includes(field);
  const val=rules[field],initial=val==null?"":String(Number(val)/(dollars?100:1));
  const [v,set]=useState(initial);
  const max=dollars?1e9:pct?100:1126;
- const ok=(v===""&&dollars)||((dollars||pct?/^\d+(\.\d{1,2})?$/:/^\d+$/).test(v)&&Number(v)<=max);
- return <label>{title}<input type="text" inputMode={dollars||pct?"decimal":"numeric"} value={v} placeholder="Automatic" onChange={e=>set(e.target.value)} onBlur={()=>{if(ok)change({...rules,[field]:v===""&&field==="minimum"?undefined:v===""&&field!=="size"?null:dollars?cents(v):Number(v)})}}/>{!ok&&<small role="alert">Enter 0 to {max}. This change hasn’t been applied.</small>}</label>
+ const ok=(v===""&&dollars)||((dollars||pct?/^\d+(\.\d{1,2})?$/:/^\d+$/).test(v)&&Number(v)>=min&&Number(v)<=max);
+ return <label>{title}<input type="text" inputMode={dollars||pct?"decimal":"numeric"} value={v} placeholder="Automatic" onChange={e=>set(e.target.value)} onBlur={()=>{if(ok)change({...rules,[field]:v===""&&field==="minimum"?undefined:v===""&&field!=="size"?null:dollars?cents(v):Number(v)})}}/>{!ok&&<small role="alert">Enter {min} to {max}. This change hasn’t been applied.</small>}</label>
 }
 function PeriodRows({f,items}:{f:Forecast;items:(m:Move[])=>React.ReactNode}){
  const [view,select]=useState<typeof views[number]>("Month"),[page,turn]=useState(0);
@@ -254,7 +254,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  const [choices,chooseProjects]=useState<ProjectChoices>({});
  const [mapYear,setMapYear]=useState("");
  const [opening,setOpening]=useState<{entry:Opening;revision:string}|null>(null);
- const revision=useMemo(()=>JSON.stringify([ledger.today,ledger.accounts,ledger.ownerDraw,ledger.cards,ledger.moves]),[ledger]);
+ const revision=useMemo(()=>JSON.stringify([ledger.today,ledger.accounts,ledger.ownerDraw,ledger.cards,ledger.moves,ledger.jobs]),[ledger]);
  const [release,setRelease]=useState<{date:string;revision:string}|null>(null);
  const raw=useMemo(()=>{
    const source=release?.revision===revision&&ledger.bankRecord?{...ledger,holdRelease:release.date}:ledger;
@@ -352,40 +352,8 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  if(detail?.jobs.some(j=>j.flags.length>0))problems.push("Review differences in Projects and QuickBooks detail.");
  if(!book.budget)problems.push("No monthly operating plan is loaded. Set the budget in Costs.");
  if(book.budget&&r.burn!==null)problems.push("The pooled budget override replaces the monthly plan. Clear the override in Plans to restore category allowances.");
- const [syncProblem,notifySync]=useState("");
- const lastCatchup=useRef(0);
- useEffect(()=>{
-   if(dirty||busy||editor||prompt||checking||tool||selected||!d.connected)return;
-   let stopped=false,running=false,last=0;
-   const ready=()=>!stopped&&document.visibilityState==="visible"&&!document.querySelector("dialog[open]")&&
-     !document.activeElement?.matches("input,textarea,select,[contenteditable=true]");
-   const poll=async()=>{
-     if(!ready()||running||Date.now()-last<2000)return;
-     running=true;last=Date.now();
-     try{
-       // Only the existing rate-limited worker can start a provider sync.
-       // Detect changes from webhooks or other viewers even when it did no work.
-       const due=Date.now()-lastCatchup.current>=300000;
-       if(due)lastCatchup.current=Date.now();
-       const update=due?await catchUpBooks():null;
-       if(!ready())return;
-       const latest=d.evidence?await currentBookRevision():null;
-       if(!ready())return;
-       const today=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-       const failed=!!d.evidence&&!latest||!!update&&!update.ok;
-       notifySync(failed?"Couldn’t verify the latest books. Balances may be out of date.":"");
-       if(update||latest&&(latest!==d.evidence?.revision||today!==d.today))router.refresh();
-     }catch{if(!stopped)notifySync("Update failed. Check QuickBooks before relying on this plan.")}
-     finally{running=false}
-   };
-   void poll();
-   const timer=setInterval(poll,30000);
-   document.addEventListener("visibilitychange",poll);
-   window.addEventListener("focus",poll);
-   window.addEventListener("pageshow",poll);
-   return ()=>{stopped=true;clearInterval(timer);document.removeEventListener("visibilitychange",poll);
-     window.removeEventListener("focus",poll);window.removeEventListener("pageshow",poll)};
- },[dirty,busy,editor,prompt,d.connected,d.evidence,d.today,router,tool,selected,checking]);
+ const syncProblem=useLiveBooks({budgets:true,revision:d.evidence?.revision??null,today:d.today,
+   paused:dirty||busy||!!editor||!!prompt||checking||!!tool||!!selected||quick||openJob||privateDraft||!d.connected});
  const shortDay=f.days.find(row=>row.low<0);
  const provisional=!detail?.months.length||!!detail?.jobs.some(j=>j.flags.length>0)||!d.fresh||!!problems.length||!!f.issues.length||!a.burn;
  const openChecks=useMemo(()=>scheduleChecks(d,comparison??f),[d,comparison,f]);
@@ -499,7 +467,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  const jobsTotal=(fn:(j:typeof work[number])=>number)=>work.reduce((s,j)=>s+fn(j),0);
  const impact=(id:number)=>sum(f.events.filter(m=>m.job===id));
  const first=f.days.find(g=>g.date===f.breach);
- const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} rules={r} change={rules=>apply({...book,rules})}/>;
+ const rule=(title:string,field:Exclude<keyof Rules,"savingsBy">)=><RuleInput key={field+":"+String(r[field])} title={title} field={field} min={field==="reserve"?(d.reserveBuild?.required??0)/100:0} rules={r} change={rules=>apply({...book,rules})}/>;
  const view=useMemo(()=>mapFor(d,comparison??f,book,combined??scenario,reportFor),[d,comparison,f,book,combined,scenario,reportFor]);
  const projectBase=useMemo(()=>{
    if(tool!=="project-list"||!selection.active)return null;
@@ -599,7 +567,6 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
    if(control)trigger.current=control;
  }}>
  {prompt&&<DecisionDialog prompt={prompt} dismiss={()=>ask(null)}/>}
- <LiveBooks budgets paused={dirty||busy||!!editor||!!prompt||!!selected||!!tool}/>
  {(dirty||editor)&&<DraftStatus revision={sourceAtEdit??d.evidence?.revision}/>}
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<div inert={busy}>
@@ -882,7 +849,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  <details className="cp-detail"><summary>Recurring commitments</summary>{d.moves.filter(e=>e.repeat&&e.repeat!=="Once").map(e=><Line key={e.id} label={e.label+" · "+e.repeat} value={e.amount}/>)}<a href="/admin/finance/registries">Manage recurring expenses</a></details>
  </section>
  <section className="cp-panel"><h2>Forecast assumptions</h2><p>Shared by all plans. Clear a dollar field to use P5 figures. Adjustments take effect when you leave the field.</p>
- <details className="cp-detail"><summary>Monthly spending and reserves</summary><p>Without an override, each expense category has its own weekly allowance. An override pools all included company expenses. Monthly average from Finance is {money(d.burn)}. Plan savings on the 1st and 15th through {r.savingsBy??d.reserveBuild?.finish??"the target date"}. The Money Map measures the minimum outside funded savings. The CFO also checks the savings target and commitments. Save only when bills, job money and taxes are covered. This goal does not move money.</p>{rule("Monthly operating budget ($)","burn")}{rule("Operating minimum ($)","minimum")}<label>Reach the savings goal by<input type="date" min={d.reserveBuild?day(d.reserveBuild.start,1):d.today} max="2100-12-31" value={r.savingsBy??d.reserveBuild?.finish??""} onChange={e=>{if(e.target.validity.valid)apply({...book,rules:{...r,savingsBy:e.target.value||undefined}})}}/></label>{rule("Operating savings goal ($)","reserve")}{rule("Stretch goal ($, optional)","stretch")}<small>The stretch goal is a second comparison. It does not change the money needed for bills or the first savings goal.</small></details>
+ <details className="cp-detail"><summary>Monthly spending and reserves</summary><p>Without an override, each expense category has its own weekly allowance. An override pools all included company expenses. Monthly average from Finance is {money(d.burn)}. Plan savings on the 1st and 15th through {r.savingsBy??d.reserveBuild?.finish??"the target date"}. The Money Map protects required operating and tax reserves before checking the cash minimum. {d.reserveBuild?.required?"The operating goal must be at least "+money(d.reserveBuild.required)+". ":""}Transfer limits affect timing. They never cancel the requirement. No funds move at the bank.</p>{rule("Monthly operating budget ($)","burn")}{rule("Operating minimum ($)","minimum")}<label>Reach the savings goal by<input type="date" min={d.reserveBuild?day(d.reserveBuild.start,1):d.today} max="2100-12-31" value={r.savingsBy??d.reserveBuild?.finish??""} onChange={e=>{if(e.target.validity.valid)apply({...book,rules:{...r,savingsBy:e.target.value||undefined}})}}/></label>{rule("Operating savings goal ($)","reserve")}{rule("Stretch goal ($, optional)","stretch")}<small>The stretch goal is a second comparison. It does not change the money needed for bills or the first savings goal.</small></details>
  <details className="cp-detail"><summary>Typical project</summary><p>Automatic values use confirmed jobs with budgets. Set job size and gross margin to estimate new work needed. Zero uses the calculated value.</p>{rule("Contract value ($)","size")}{rule("Gross margin (%)","gross")}</details>
  <details className="cp-detail"><summary>Sales and collection timing</summary>{rule("Lead to signing (days)","sales")}{rule("Signing to start (days)","start")}{rule("Collection delay (days)","collection")}</details>
  <details className="cp-detail"><summary>Conservative outlook</summary>{rule("Receipts delayed (days)","late")}{rule("Estimated costs increase (%)","overrun")}</details>

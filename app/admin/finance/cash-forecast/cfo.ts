@@ -68,21 +68,30 @@ export function scheduledDrawChecks(f:Forecast,b:Book){
 // Recompute the extra tax provision on projected operating results, never
 // gross deposits. Keep each calendar year's high-water amount protected until
 // a refreshed book balance or tax review supersedes the estimate.
-function provisions(f:Forecast,d:Snapshot,b:Book,mode:Mode,s:Scenario|undefined,end:string){
+function provisions(f:Forecast,d:Snapshot,b:Book,mode:Mode,s:Scenario|undefined,end:string,visibleEnd:string){
  const rate=d.taxBasis?.rate;
  const known=rate!=null&&Number.isFinite(rate)&&rate>=0&&rate<=1;
  let previous="",earned=0,carried=0,protectedTax=0;
  const byMonth=new Map<string,number>();
+ const missing=new Set<string>();
+ let provisional=false;
  for(let from=f.start;from<=end;){
   const key=from.slice(0,7),next=month(key+"-01",1),year=key.slice(0,4);
   const through=next>end?end:day(next,-1);
   if(previous!==year){carried=protectedTax;earned=0;previous=year}
-  earned+=incomeFor(f,s,from,through,mode,b.rules).net;
+  const income=incomeFor(f,s,from,through,mode,b.rules);
+  if(from<=visibleEnd){
+    for(const job of income.missingEarnings)missing.add(job);
+    provisional||=income.estimatedOnly;
+  }
+  earned+=income.net;
   if(known)protectedTax=Math.max(protectedTax,carried+Math.round(Math.max(0,earned)*rate));
   byMonth.set(key,protectedTax);
   from=next;
  }
- return {byMonth,known};
+ const taxReview=!known?"Tax plan incomplete. Check the tax rate.":
+   missing.size?"Tax plan incomplete. Projected earnings excluded for "+[...missing].join(", ")+".":undefined;
+ return {byMonth,known,taxReview,provisional};
 }
 export type PositionDay={
  releasedTax?:number;
@@ -132,7 +141,7 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  s=f.scenario??s;
  const extended=plan(d,b,mode,s,365);
  const earnings=incomeFor(f,s,f.start,through,mode,b.rules);
- const {known,byMonth}=provisions(extended,d,b,mode,s,extended.end);
+ const {known,byMonth,taxReview,provisional}=provisions(extended,d,b,mode,s,extended.end,f.end);
  const expected=evaluate(extended,d,byMonth,f.end);
  const drawChecks=scheduledDrawChecks(f,b);
  const issues=new Set<string>(cashDuplicates(f));
@@ -155,7 +164,8 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  if(expected.unmatched)issues.add("Match the remaining customer money to jobs before using it.");
  if(f.conditionalReceipts||f.pending.length||f.incompleteReceipts||f.errors.length||f.issues.length)
   issues.add("Verify payment dates, funding conditions and missing job costs.");
- if(!earnings.earningsComplete||earnings.issues.length)issues.add("Some earnings or job budgets still need review.");
+ if(taxReview)issues.add(taxReview);
+ if(provisional||!earnings.earningsComplete||earnings.issues.length)issues.add("Some earnings or job budgets still need review.");
  if(f.events.some(m=>m.kind==="Financing"&&m.amount>0))issues.add("Verify loan principal, repayment dates and interest. Borrowing is excluded from savings.");
  if(-sum(f.events.filter(m=>m.kind==="Tax"&&m.amount<0))>(f.days.at(-1)?.taxUsed??0))
     issues.add("Some tax payments are separate from the opening tax hold. Review them in Check the numbers.");
@@ -176,7 +186,8 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
  // The CFO goal alone can also contain the minimum checking balance.
  const savings=group(points.slice(0,f.days.length),"month").map(m=>{
   const p=m.points.at(-1)!;
-  return {date:p.date,toTax:m.toTax,toOperating:m.toOperating,operating:p.operating,tax:p.tax,
+  return {date:p.date,plannedTax:p.plannedTax,plannedOperating:p.plannedOperating,
+    budgetOperating:m.budgetOperating,budgetTax:m.budgetTax,toTax:m.toTax,toOperating:m.toOperating,operating:p.operating,tax:p.tax,
     restricted:p.restricted,goal:p.operatingTarget,minimum:policy.minimum};
  });
  const safe=issues.size?0:Math.max(0,Math.min(f.free,f.safe,risk.ownRoom,...points.slice(0,f.days.length).map(p=>p.usable)));
@@ -199,6 +210,6 @@ export function decisions(d:Snapshot,f:Forecast,b:Book,mode:Mode,s:Scenario|unde
   return [{date:r.date,pay:r.pay,tight,room,capacity:issues.size||window.length<91?null:capacity}];
  });
  const dated=f.events.filter(m=>m.date>=f.start&&m.date<=day(f.start,29)).sort((a,z)=>a.date.localeCompare(z.date)||a.amount-z.amount);
- return {expected,drawChecks,earnings,issues:[...issues],safe,risk,sales,gross,through,paydays,dated,savings};
+ return {expected,drawChecks,earnings,taxReview,issues:[...issues],safe,risk,sales,gross,through,paydays,dated,savings};
 }
 export type DecisionReport=ReturnType<typeof decisions>;

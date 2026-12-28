@@ -40,6 +40,7 @@ export type ProjectHead = {
   id: number; p5Id: string; name: string; division: string; projectType: string; status: string;
   qboCustomerId: string | null; scopeProjectId: number | null; jobClass: string | null;
   contract: number; originalBudget: number; currentBudget: number; etc: number | null;
+  etcUpdatedAt?: string | null; fundingBuffer?: number;
   contractType?:string; targetGrossPct: number | null; targetNetPct: number | null;
   ownerLaborBudget?: number; office?:OfficePlan|null; tradeDraft?:TradePlan|null;
   otherCostRate: number | null; otherCostAmount: number | null;
@@ -89,6 +90,8 @@ export type ProjectView = {
   target?:CostTarget;
   head: ProjectHead;
   result: ProjectResult;
+  /** A validated QuickBooks projection drives EAC, including matched P5 line adjustments. */
+  liveCost?: boolean;
   lines: BudgetLineView[];
   divisions: DivisionView[];
   unassigned: CostRow[];
@@ -108,7 +111,7 @@ export type ProjectView = {
 };
 
 const HEAD_COLS = `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
-  contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, target_gp_pct, target_net_pct,
+  contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, funding_buffer, target_gp_pct, target_net_pct,
   other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.tradeDraft.' || p5_project.id::text) AS trade_draft,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.officeHours.' || p5_project.id::text) AS office_budget,
@@ -123,6 +126,7 @@ function head(r: HeadRow): ProjectHead {
     qboCustomerId: r.qbo_customer_id, scopeProjectId: r.scope_project_id === null ? null : n(r.scope_project_id),
     jobClass: r.job_class, contract: n(r.contract_amount), originalBudget: n(r.original_budget),
     currentBudget: n(r.current_budget), etc: r.etc_updated_at ? n(r.etc_amount) : null,
+    etcUpdatedAt:r.etc_updated_at?new Date(r.etc_updated_at).toISOString():null, fundingBuffer:n(r.funding_buffer),
     targetGrossPct: r.target_gp_pct === null ? null : n(r.target_gp_pct),
     targetNetPct: r.target_net_pct === null ? null : n(r.target_net_pct),
     ownerLaborBudget: n(r.owner_labor_budget), office:officePlan(r.office_budget), tradeDraft:readTradePlan(r.trade_draft),
@@ -352,7 +356,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
     changeOrders=refreshed.changes;
     books={...(refreshed.cost||!lines.length?source:load(false)),mapVersion:mapping?.id??"0",
       currentLink:!!(link.currentSync&&link.uniqueLeaf&&!link.budgetFailures),
-      connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last,stale,
+      connected:link.connected,projectsEnabled:!!link.projectsEnabled,project:link.project,budgetId:native?.id||link.budget||"",last,stale:stale||!!link.budgetFailures,
       parentQuotes:projectBooks(parent,[],[]).quotes};
     rev.collected=(books.received+books.unapplied)/100;
   }
@@ -362,6 +366,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   const labor = laborTotals(lines.map(l=>l.p5Labor!),h.ownerLaborBudget);
   const allocation = officeAllocation(h.office,labor.salary);
   const imported=refreshed?.cost;
+  const liveCost=imported?.projected!=null&&!books?.stale&&(lines.length>0||h.etc===null);
   const result = projectFinancials({
     contract: refreshed?.contract??h.contract,
     quickBooksCost: imported,
@@ -417,7 +422,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   const target=costTarget({
     contract:result.revisedContract,contractType:h.contractType,target:h.targetNetPct,office:h.office,
     draft:h.tradeDraft,fixed:h.otherCostAmount??0,posted:result.actualCost,committed:result.committed,
-    forecast:imported?.projected===null||invalidLabor||result.projectedNetPct===null||lines.some(l=>l.budget===null)?null:
+    forecast:imported?.projected===null||invalidLabor||result.projectedNetPct===null||(!liveCost&&lines.some(l=>l.budget===null))?null:
       roundMoney(result.estimateAtCompletion+result.companyCost),
     baseline:roundMoney(result.revisedBudget+result.companyCost)
   });
@@ -439,7 +444,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   }
   if(books?.complete&&!imported&&result.revisedBudget!==books.budget/100)
     warnings.unshift({level:"watch",text:"P5 budget differs from QuickBooks. Review the job budget before using margins."});
-  if(books&&(!result.revisedBudget||lines.some(l=>l.budget===null))){
+  if(books&&!liveCost&&(!result.revisedBudget||lines.some(l=>l.budget===null))){
     warnings.unshift({level:"watch",text:"Cost budget incomplete. Review QuickBooks line items before using margins."});
   }
   if(books?.native&&Date.now()-Date.parse(books.native.updated)>36*3600000)warnings.unshift({level:"watch",text:"QuickBooks project budget is over 36 hours old. Refresh the linked budget."});
@@ -452,6 +457,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   }
   return {
     head: h, result, books, lines, divisions, unassigned, costs, changeOrders, milestones, coverage,
+    liveCost,
     warnings, health: healthOf(warnings), laborHours: cost.hours,
     linesWithoutBudget: lines.filter((l) => l.budget === null).length,
     target, allocation, labor, plan,

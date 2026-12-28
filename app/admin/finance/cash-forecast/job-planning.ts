@@ -58,6 +58,25 @@ export function phaseBudget(j:Job,phase:string){
     outside:parts.reduce((n,p)=>n+p.direct,0),start:parts.map(p=>p.start).sort()[0],finish:parts.map(p=>p.finish).sort().at(-1)!};
 }
 
+// Capture the unedited cost basis, including the source of the amount.
+// A refresh at the same price can still change labor, outside costs or both.
+export function allocationSource(j:Job,phase:string){
+  const plan=phaseBudget(j,phase);
+  if(!plan)return;
+  const live=phase==="base"?!!j.liveCost:
+    (phase==="garage"||phase==="house")&&j.constructionPlan?.source==="qbo";
+  return {budget:phase==="base"?j.budget:plan.labor+(plan.outside??0),
+    live,outside:plan.outside,labor:plan.labor};
+}
+export function allocationMatches(j:Job,a:Allocation){
+  const saved=a.sourceBudget,current=allocationSource(j,a.phase);
+  if(!current)return false;
+  // Older drafts have no source amounts. They cannot override a verified
+  // provider budget until reviewed and saved against the current figures.
+  return saved?saved.budget===current.budget&&saved.live===current.live&&
+    saved.outside===current.outside&&saved.labor===current.labor:!current.live;
+}
+
 // Move linked phase estimates in proportion to their original dates.
 // Invoices, commitments, issued payments, holdbacks and pinned dates stay put.
 export function shiftEstimate(m:Move,jobs:Job[],base:Planning,scenario:Planning|undefined,edits:Map<string,Change>):Move {
@@ -87,6 +106,10 @@ export function applyJobPlanning(d:Snapshot,b:Book,scenario:Scenario|undefined,m
     const current=phaseBudget(job,a.phase);
     const warn=(message:string)=>errors.push(job.name+" · "+message);
     if(!current||a.price!==current.price){warn("Job price or phase changed. Check the planning allocation.");continue}
+    if(!allocationMatches(job,a)){
+      warn("The saved margin and labor assumptions no longer match the source budget. Using current costs. Review the job to reapply them.");
+      continue;
+    }
     const main=a.phase==="base";
     const rows=events.filter(m=>m.job===job.id&&phaseOf(m)===a.phase);
     if(!main&&!rows.length)continue;
@@ -98,7 +121,7 @@ export function applyJobPlanning(d:Snapshot,b:Book,scenario:Scenario|undefined,m
     const sourceCosts=!main&&job.progressOriginals?d.moves.reduce((n,m)=>
       m.job===job.id&&m.source==="Progress plan"&&m.amount<0&&phaseOf(m)===a.phase?n-m.amount:n,0):null;
     const credited=sourceCosts===null?0:Math.min(Math.max(job.actual,job.paid,0)+job.committed,Math.max(0,(current.outside??0)-sourceCosts));
-    const incurred=main?Math.max(0,job.actual,job.paid):credited;
+    const incurred=main?Math.max(0,job.actual,job.paid)+(job.unpostedCost??0):credited;
     const direct=rows.reduce((n,m)=>n+(m.progress?.direct??0),0);
     const adjustable:Move[]=[];
     let committed=0,pinned=0;
@@ -139,7 +162,8 @@ export function applyJobPlanning(d:Snapshot,b:Book,scenario:Scenario|undefined,m
     }
     if(main){
       job.incomePlan={revenue:a.price,cost:cost+a.labor,office:a.labor};
-      job.remaining=cost-incurred;
+      job.remaining=cost-incurred+(job.unpostedCost??0);
+      job.plannedPayroll=0;
       job.salaryRemaining=0;
       job.laborRemaining=0;
       job.gross=a.price-cost-a.labor;
