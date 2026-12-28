@@ -157,7 +157,7 @@ export default function AboutClient({
           <h2 id="the-company">The company</h2>
           <ul>
             <li>P5 Home Co, Boise, Idaho.{" "}<a href={doplLookup} target="_blank" rel="noopener noreferrer">Idaho Registered Contractor #{registration}</a>. Insured; certificate on request.</li>
-            <li>Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co are DBAs of P5 Home Co. Boise Construction Co handles detached ADUs. Boise Remodeling Co handles attached suites and conversions.</li>
+            <li>Boise Construction Co, Boise Remodeling Co, Boise Cabinet Co and Boise Handyman Co are DBAs of P5 Home Co; Boise Construction Co handles detached ADUs. Boise Remodeling Co handles attached suites and conversions.</li>
           </ul>
         </section>
 
