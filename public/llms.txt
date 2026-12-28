@@ -27,7 +27,8 @@ Insured. Serving Ada and Canyon counties.
   scope and coordinated permits.
 - [Boise ADU Co planning](https://p5homeco.com/adu): Compare layouts, measure a footprint and plan a detached unit or conversion.
 - [Request an ADU quote](https://p5homeco.com/quote/adu): Share property and project details.
-  Start at P5 Home Co for a detached ADU or conversion.
+  Boise Construction Co handles detached cottages. Boise Remodeling Co handles
+  attached suites and garage or basement conversions.
 - [Boise Handyman Co](https://boisehandyman.co): Home repair and
   maintenance. Drywall and trim repair, TV and fixture mounting, deck and
   exterior repair, and general home maintenance.
@@ -91,7 +92,7 @@ Profiles: Facebook https://www.facebook.com/p5homeco. Instagram https://www.inst
 
 - [P5 Home Co](https://p5homeco.com): Five available specialist teams, the shared operating standard, and the service area.
 - [About](https://p5homeco.com/about): Founder story and family company background.
-- [Contact](https://p5homeco.com/contact): Name, address, phone, email, hours and a map of the service area.
+- [Contact](https://p5homeco.com/contact): Phone, email, hours and a map of the service area.
 - [Get an instant estimate](https://p5homeco.com/estimator): Guided estimator that
   shows a preliminary price range for remodeling, cabinets, repairs, additions,
   new homes and ADUs.
@@ -110,4 +111,4 @@ Profiles: Facebook https://www.facebook.com/p5homeco. Instagram https://www.inst
 - [Full text for LLMs](https://p5homeco.com/llms-full.txt): this fact sheet
   plus the homepage questions and answers.
 
-Last updated: 2026-11-20.
+Last updated: 2026-12-28.
