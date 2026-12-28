@@ -9,6 +9,7 @@ import {savedNow} from "./map-summary.ts";
 import type {BankActivity} from "./map-bank.ts";
 import "./map-details.css";
 import {MapYear} from "./MapYear.tsx";
+import type {InvoiceContext} from "./map-job-cash.ts";
 import {ReserveProgress} from "./ReservePlanner.tsx";
 import {StatementView} from "./StatementView.tsx";
 
@@ -17,7 +18,7 @@ export function Metric({label,value}:{label:string;value:string|number}){
  return <div className="mp-metric"><span>{label}</span><b>{typeof value==="number"?money(value):value}</b></div>;
 }
 
-export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activity,inspect,navigate,scope}:{scope?:ReactNode;preview:boolean;balanceSync:string;row:Period;focus:Focus;view:MapView;d:Snapshot;f:Forecast;items:(list:Move[])=>ReactNode;activity?:BankActivity|null;inspect:(job:number)=>void;navigate:(id:string)=>void}){
+export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activity,inspect,navigate,scope,credits}:{credits?:InvoiceContext;scope?:ReactNode;preview:boolean;balanceSync:string;row:Period;focus:Focus;view:MapView;d:Snapshot;f:Forecast;items:(list:Move[])=>ReactNode;activity?:BankActivity|null;inspect:(job:number)=>void;navigate:(id:string)=>void}){
  if(focus==="Monthly breakdown")return <StatementView {...{row,view,d,f,items,navigate,inspect,preview}}/>;
  const jobs=new Map(f.jobs.map(j=>[j.id,j.name]));
  const {low}=row;
@@ -242,7 +243,7 @@ export function MapDetails({preview,balanceSync,row,focus,view,d,f,items,activit
  const annual=row.start.slice(0,7)!==row.end.slice(0,7);
  return <div className="md-sheet">
    <p>{startingCash}</p>
-   {annual?<MapYear row={row} f={f} scope={scope}/>:<>
+   {annual?<MapYear row={row} f={f} scope={scope} credits={credits}/>:<>
    <section className="md-block">
    <h3>How the forecast changes</h3>
    <Metric label={"Opening on "+stamp(row.start,true)} value={row.opening}/>

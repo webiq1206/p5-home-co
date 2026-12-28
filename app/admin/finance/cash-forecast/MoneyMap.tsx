@@ -6,6 +6,7 @@ import {displayYear,savedNow} from "./map-summary.ts";
 import {CoverageDetails} from "./MapCoverage.tsx";
 import {compareScope,checkMessages} from "./forecast-coverage.ts";
 import {MapPrior} from "./MapPrior.tsx";
+import {buildSummary,invoiceContext} from "./map-job-cash.ts";
 import type {FinancialDetails} from "./sources.ts";
 import {MapTable} from "./MapTable.tsx";
 import {stamp} from "./MapChart.tsx";
@@ -96,12 +97,14 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
  const postedOut=ledger?.reduce((n,m)=>n+Math.max(0,-m.amount),0)??0;
  const focused=selected&&view.days.filter(p=>p.date>=selected.start&&p.date<=selected.end);
  const detail=focused?.length?period(focused):null;
+ const credits=detail&&detail.start.slice(0,7)!==detail.end.slice(0,7)?invoiceContext(documents,raw,detail,f):undefined;
+ const builds=buildSummary(f,annual);
  function show(v:Period,focus:Selection["focus"]){
    setSelected({start:v.start,end:v.end,focus});
  }
  const visit=navigate;
  const close=()=>setSelected(null);
- const detailProps={scope,preview:!!(dirty||scenario||preview||mode!=="Expected"),balanceSync:formatSync(d.balanceSync),view:blocked?{...view,available:null,problems:[...new Set([...view.problems,...checks])]}:view,f,d,activity,items,navigate:visit,inspect};
+ const detailProps={scope,credits,preview:!!(dirty||scenario||preview||mode!=="Expected"),balanceSync:formatSync(d.balanceSync),view:blocked?{...view,available:null,problems:[...new Set([...view.problems,...checks])]}:view,f,d,activity,items,navigate:visit,inspect};
  return <section className="mp" id="map-top" tabIndex={-1} aria-label="Money Map">
   <div className="mp-row mp-head">
     <h1>Money Map</h1>
@@ -207,6 +210,11 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
       <small>{range}</small>
       <span>{money(companyOut)}</span>
     </button>
+    {inPlan&&builds.map(build=><button key={build.id} className="jl-reserve" onClick={()=>visit("project-list")}>
+      <strong>{build.name} · {range} ›</strong>
+      <small>{build.phases.map(p=>p.title+" "+p.state.toLowerCase()).join(" · ")}</small>
+      {build.asOf&&<small>Using the saved estimate from {formatSync(build.asOf)}. Check QuickBooks.</small>}
+    </button>)}
     {inBank&&view.operatingGoal>0&&<button className="jl-reserve" onClick={()=>visit("reserves")}>
       <strong>Operating reserve goal · {money(view.operatingGoal)} ›</strong>
       <small>{saving.operating===null||missing?"Check savings balance":range+" · "+money(annual.toOperating)+" added · "+money(Math.max(0,view.operatingGoal-endSavings))+" left to save"}</small>

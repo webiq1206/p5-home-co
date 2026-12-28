@@ -19,3 +19,36 @@
 }
 .admin-body .cp .mp-lightbox .my-scope button[aria-pressed=true] {background:#21574c;color:white}
 .admin-body .cp .my-scope button small,.admin-body .cp .my-options button small {font-size:.875rem;font-weight:500}
+.cp .my-year .my-key {font-size:.92rem;line-height:1.45;color:#435a50}
+.cp .my-year .my-unverified {background:#fff3dc;color:#68451d;padding:12px 16px;border-radius:10px}
+.cp .my-year .my-job {
+  margin:16px 0 0;padding:0;border:1px solid #ccd9d2;border-radius:12px;
+  background:#fff;color:#243e36;line-height:1.4;overflow-wrap:anywhere;
+}
+.cp .my-year .my-job h4 {
+  margin:0;padding:14px 16px;background:#eff4f1;border-radius:11px 11px 0 0;
+  font-size:1.06rem;color:#193f35;font-weight:700;
+}
+.cp .my-job dl,.cp .my-job dd,.cp .my-job dt {margin:0;padding:0}
+.cp .my-job dl>div,.cp .my-job .my-earlier {
+  display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+  gap:4px 12px;padding:10px 16px;font-size:.95rem;
+}
+.cp .my-job .my-earlier {background:#f6f9f7;color:#305f52;border-block:1px solid #dee8e2}
+.cp .my-job .my-earlier span {flex:1 1 8rem}
+.cp .my-job .my-earlier b,.cp .my-job dd {
+  font-weight:650;margin-inline-start:auto;text-align:right;font-variant-numeric:tabular-nums;
+}
+.cp .my-job dl .my-change {border-top:1px solid #d5dfd9;padding-block:12px;font-weight:700}
+.cp .my-job .my-phases {
+  padding:12px 16px;background:#f8f7f2;border-radius:0 0 11px 11px;
+  font-size:.91rem;display:grid;gap:10px;font-variant-numeric:tabular-nums;
+}
+.cp .my-job .my-phases>div {display:flex;justify-content:space-between;gap:2px 10px;flex-wrap:wrap}
+@container (min-width: 640px) {
+ .cp .my-job dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .cp .my-job dl>div {display:grid;gap:4px}
+ .cp .my-job dl>div+div {border-left:1px solid #d5dfd9}
+ .cp .my-job dl .my-change {border-top:0;padding-block:10px}
+ .cp .my-job dd {margin-inline-start:0;text-align:left;font-size:1.05rem}
+}

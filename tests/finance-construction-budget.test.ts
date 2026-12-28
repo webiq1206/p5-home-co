@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {test} from "node:test";
 import {projectBooks,type SalesDoc} from "../app/lib/finance/project-books.ts";
 import {committedView,decisions} from "../app/admin/finance/cash-forecast/cfo.ts";
-import {constructionInput,constructionSchedule,type ConstructionInput} from "../app/admin/finance/cash-forecast/construction-budget.ts";
+import {constructionInput,forecastConstructionInput,constructionSchedule,type ConstructionInput} from "../app/admin/finance/cash-forecast/construction-budget.ts";
 import {incomeFor} from "../app/admin/finance/cash-forecast/income.ts";
 import {blank,defaults,plan,type Job,type Snapshot,type Move} from "../app/admin/finance/cash-forecast/model.ts";
 import {progressSnapshot,type ProgressPlan} from "../app/admin/finance/cash-forecast/progress-plan.ts";
@@ -75,6 +75,71 @@ test("one pending registry change mirrors the quote, never a second contract or 
  const changed=quote(601,470.91);
  changed.raw.Line![0].SalesItemLineDetail!.ItemRef!.value="another";
  assert.equal(get(books(changed),evidence(601)),null);
+});
+
+const saved={active:true,lastComplete:"2030-12-31T19:00:00.000Z",contract:6000};
+const proposal=(b:ReturnType<typeof books>,e:Parameters<typeof constructionInput>[2]=evidence(),
+ proof:Parameters<typeof forecastConstructionInput>[3]=saved)=>forecastConstructionInput("example",b,e,proof,reference);
+
+test("an interrupted or stale check preserves both planned phases and their cost, credit and cap, without certifying them",()=>{
+ const source=structuredClone(schedule);
+ source.jobs[0].draws[1][2]=source.jobs[0].draws[1][3]=46000;
+ const fresh=snapshot(guide,{},[],source),b=defaults();
+ for(const [currentLink,stale] of [[false,false],[false,true],[true,true]]){
+   const docs={...books(),currentLink,stale};
+   const original=structuredClone(docs);
+   assert.equal(get(docs),null);
+   const provisional=proposal(docs)!;
+   assert.deepEqual(provisional,{...guide,provisionalAsOf:saved.lastComplete});
+   const raw=snapshot(provisional,{},[],source);
+   assert.equal(raw.jobs[0].constructionPlan?.provisionalAsOf,saved.lastComplete);
+   assert.ok(raw.integrityChecks?.some(s=>s.includes("saved estimate")));
+   assert.equal(raw.jobs[0].constructionReview,undefined);
+   assert.deepEqual(raw.moves,fresh.moves);
+   assert.deepEqual(raw.jobs[0].phasePlans,fresh.jobs[0].phasePlans);
+   assert.deepEqual(raw.jobs[0].drawLedger,fresh.jobs[0].drawLedger);
+   const expected=projectView(raw,b);
+   assert.deepEqual(expected.rows[0].parts.map(p=>[p.title,p.on]),[["Garage",true],["House",true]]);
+   assert.equal(expected.d.moves.filter(m=>m.amount>0).reduce((n,m)=>n+m.amount,0),54000);
+   assert.equal(plan(expected.d,b,"Expected").safe,0);
+   for(const garage of [true,false])for(const house of [true,false]){
+     const choices={[phaseKey(8,"garage")]:garage,[phaseKey(8,"house")]:house};
+     assert.deepEqual(projectView(raw,b,choices).d.moves,projectView(fresh,b,choices).d.moves);
+   }
+   const excluded=blank("Example","example");
+   excluded.cancel=[8];
+   assert.ok(!projectView(raw,b,{},excluded).rows[0].on);
+   assert.deepEqual(original,docs);
+ }
+});
+
+test("an outdated check never revives a changed or unverified estimate, or overrides current QuickBooks pricing",()=>{
+ const old={...books(),currentLink:false};
+ assert.equal(forecastConstructionInput("other",old,evidence(),saved,reference),undefined);
+ assert.deepEqual(proposal(books()),guide);
+ for(const proof of [{...saved,active:false},{...saved,lastComplete:null},{...saved,lastComplete:"invalid"}])
+   assert.equal(proposal(old,evidence(),proof),null);
+ for(const currentLink of [false,true]){
+   const stale={...old,currentLink,stale:true};
+   assert.equal(proposal(stale,evidence(),{...saved,contract:6001}),null);
+   for(const amount of ["59.99","60.01","invalid"]){
+     const changed=evidence();
+     changed.estimates[0].amount=amount;
+     assert.equal(proposal(stale,changed),null);
+   }
+ }
+ const duplicate=evidence().changes[0];
+ for(const e of [{...evidence(),linked:false},{...evidence(),estimates:[]},{...evidence(),changes:[duplicate,duplicate]},
+   {...evidence(),changes:[{...duplicate,status:"approved" as const}]},evidence(601)])assert.equal(proposal(old,e),null);
+ for(const change of [{project:"310"},{budgetId:"other"},{connected:false}])assert.equal(proposal({...old,...change}),null);
+ assert.equal(proposal({...books(quote(601)),currentLink:false},evidence(601)),null);
+ const refreshed=books(quote(601,470.91));
+ assert.equal(proposal({...refreshed,currentLink:false},evidence(601)),null);
+ assert.deepEqual(proposal(refreshed,evidence(601)),get(refreshed,evidence(601)));
+ for(const data of [snapshot(null),snapshot(proposal(old),{contract:6200}),snapshot(proposal(old),{uniqueCustomer:false})]){
+   assert.equal(data.jobs[0].constructionReview,true);
+   assert.ok(!data.moves.some(m=>m.ownerExpected));
+ }
 });
 
 test("rescaling preserves schedule keys, indexed obligations and dates, with no undated receipt",()=>{
