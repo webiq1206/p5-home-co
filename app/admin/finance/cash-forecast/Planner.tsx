@@ -604,7 +604,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  {tab!=="Overview"&&<button onClick={returnMap}>‹ Money Map</button>}
  {tab==="Overview"&&<div inert={busy}>
  {syncProblem&&<p role="alert" className="mp-warning">{syncProblem}</p>}
- <div className="mp-home"><MoneyMap selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
+ <div className="mp-home"><MoneyMap documents={detail?.documents} selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
    raw={raw} projects={selection} mapYear={mapYear} setMapYear={setMapYear}
    scope={<div className="my-scope">{scopeSwitches}</div>}
    confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}

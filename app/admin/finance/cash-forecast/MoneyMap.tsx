@@ -5,6 +5,8 @@ import {mapFor,period,type Period} from "./map-reserves.ts";
 import {displayYear,savedNow} from "./map-summary.ts";
 import {CoverageDetails} from "./MapCoverage.tsx";
 import {compareScope,checkMessages} from "./forecast-coverage.ts";
+import {MapPrior} from "./MapPrior.tsx";
+import type {FinancialDetails} from "./sources.ts";
 import {MapTable} from "./MapTable.tsx";
 import {stamp} from "./MapChart.tsx";
 import {MapDetails,Metric,type Focus} from "./MapDetails.tsx";
@@ -25,6 +27,7 @@ import "./map-overview.css";
 export type Selection={start:string;end:string;focus:Focus|"Forecast checks"|"Job totals"|"Company expenses";low?:boolean};
 
 type Props={
+ documents?:FinancialDetails["documents"];
  raw:Snapshot;projects:{off:number;active:boolean;summary:string;count:number;total:number;notes:string[];proposals:number};mapYear:string;setMapYear:(year:string)=>void;scope?:ReactNode;selected:Selection|null;setSelected:(selection:Selection|null)=>void;
  trigger:RefObject<HTMLElement|null>;more:boolean;toggle:(open:boolean)=>void;
  confirmed:Snapshot;view:ReturnType<typeof mapFor>;d:Snapshot;f:Forecast;book:Book;scenario?:Scenario;mode:Mode;report:DecisionReport;original:Book;
@@ -38,7 +41,7 @@ function formatSync(value?:string){
  if(value.length===10)return stamp(value,true);
  return new Date(value).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})+" MT";
 }
-export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
+export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
 
  const originalView=useMemo(()=>{
    if(!dirty&&!scenario&&!preview&&mode==="Expected")return null;
@@ -61,6 +64,7 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
  const row=view.months.find(p=>p.start===date)??view.months[0];
  const record=d.bankRecord;
  const checked=statementMatches(d);
+ const comparisonYear=displayYear(view,"");
  const annual=displayYear(view,year);
  const savedYear=originalView&&!originalView.map.failures.length?displayYear(originalView.map,year):null;
  const saving=savedNow(d);
@@ -247,6 +251,8 @@ export function MoneyMap({raw,projects,mapYear,setMapYear,scope,selected,setSele
   </MapLightbox>}
   {!broken&&(inBank||inPlan)&&<>
   {originalView&&!originalView.map.failures.length&&<Comparison expanded={false} original={originalView.map} view={detailProps.view} before={originalView.f} after={f} focus={row.start}/>}
+  {inPlan&&(!year||comparisonYear.start.startsWith(year)||Number(year)===Number(comparisonYear.start.slice(0,4))-1)&&
+    <MapPrior raw={raw} f={f} documents={documents} range={comparisonYear}/>}
   {inPlan&&<MapTable view={view} selected={row.start} year={year} filter={filterYear} select={v=>{setDate(v);setSelected(null)}} show={show}/>}
   </>}
   <div className="mp-row mp-foot">
