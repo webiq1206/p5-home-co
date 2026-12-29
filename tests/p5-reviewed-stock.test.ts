@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { baselinePricing, runWithPricing } from "../lib/p5/pricingReleaseScope.ts";
-import { STOCK_VERSION, validatePricingSnapshot } from "../lib/p5/pricingRelease.ts";
+import { DIRECT_VERSION, STOCK_VERSION, validatePricingSnapshot } from "../lib/p5/pricingRelease.ts";
 import { runPricingProbe } from "../lib/p5/pricingProbe.ts";
 import { NET_POLICY_VERSION, quoteForScope, type ReviewedJobTerms } from "../lib/p5/netPricingPolicy.ts";
 
@@ -54,4 +54,40 @@ test("a storage round trip leaves the pricing check unchanged", () => {
   const policy = release.snapshot.rules.directPolicy!;
   policy.variants = Object.fromEntries(Object.entries(policy.variants).reverse()) as typeof policy.variants;
   assert.deepEqual(runPricingProbe(release), before);
+});
+
+test("cabinet-only pricing requires both the written items and the scope to agree", () => {
+  runWithPricing(fixture(), () => {
+    for (const scope of ["Stock supply and plumbing", "Kitchen renovation", "Cabinets and electrical work"]) {
+      const quote = quoteForScope("cabinet-product", scope, [], 770, 0.06, 125, 0, terms, undefined, NET_POLICY_VERSION, [product]);
+      assert.equal(quote.jobClass, "retail-cabinets");
+      assert.equal(price(terms, { ...product, text: scope }).jobClass, "retail-cabinets");
+    }
+    assert.equal(price(terms, { ...product, code: "22-42-01" }).jobClass, "retail-cabinets");
+    assert.equal(price().jobClass, "builder-cabinets");
+  });
+});
+
+test("explicit kitchen exclusions never erase affirmative work, risk flags or staff review", () => {
+  const release = fixture();
+  const same = { ...terms, jobClass: "same-layout-kitchen" as const };
+  const kitchen = (scope: string, review?: ReviewedJobTerms, risks: string[] = []) =>
+    quoteForScope("kitchen", scope, risks, 700, 0.06, 100, 0, review).jobClass;
+  runWithPricing(release, () => {
+    for (const scope of ["Kitchen refresh, no layout changes", "Kitchen with no structural changes", "Kitchen remodel, no moving walls"]) {
+      assert.equal(kitchen(scope, same), "same-layout-kitchen");
+      assert.equal(kitchen(scope, { ...same, jobClass: "complex-remodel" }), "complex-remodel");
+      assert.equal(kitchen(scope, same, ["unknown-utilities"]), "complex-remodel");
+      assert.equal(kitchen(scope + "; moving walls", same), "complex-remodel");
+    }
+    assert.equal(kitchen("Kitchen refresh, no layout changes"), "same-layout-kitchen");
+    assert.equal(kitchen("Kitchen with no structural changes"), "complex-remodel");
+    assert.equal(kitchen("Kitchen refresh, no moving walls, relocate the plumbing"), "complex-remodel");
+    assert.equal(kitchen("Kitchen refresh, structural beam"), "complex-remodel");
+    assert.equal(kitchen("New layout, no moving walls", same), "complex-remodel");
+    assert.equal(kitchen("Kitchen, no layout changes except for a new island", same), "complex-remodel");
+  });
+  release.snapshot.rules.directPolicy!.version = DIRECT_VERSION;
+  runWithPricing(release, () => assert.equal(kitchen("Kitchen, no layout changes", same), "complex-remodel"));
+  runWithPricing(baselinePricing(), () => assert.equal(kitchen("Kitchen, no moving walls", same), "complex-remodel"));
 });
