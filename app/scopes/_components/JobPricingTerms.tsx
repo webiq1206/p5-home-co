@@ -4,7 +4,7 @@ import { JOB_POLICIES, defaultJobClass, type JobClass, type ReviewedJobTerms } f
 import { api, type Workspace } from "./client.ts";
 
 const LABELS: Record<JobClass,string> = {
-  "builder-cabinets":"Repeat builder stock cabinets","retail-cabinets":"Retail cabinet supply","installed-cabinets":"Installed cabinets",
+  "builder-cabinets":"Builder stock","retail-cabinets":"Retail cabinets","installed-cabinets":"Installed cabinets",
   "same-layout-kitchen":"Same-layout kitchen","standard-remodel":"Bathroom or light remodel","complex-remodel":"Structural kitchen or whole-home remodel",
   "short-service":"Handyman or short work","simple-addition":"Verified one-story addition","verified-conversion":"Verified ADU conversion","protected":"Protected scope",
 };
@@ -67,7 +67,7 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
       <label>Dealer cost reference <input name="dealerCostRef" maxLength={160} defaultValue={saved?.builder?.dealerCostRef??""}/></label>
       <label>Builder company name <input name="builderCompany" maxLength={160} defaultValue={saved?.builder?.account?.company??""}/></label>
       <label>Builder contractor registration number <input name="builderRegistration" maxLength={60} defaultValue={saved?.builder?.account?.registrationNumber??""}/></label>
-      {stockReview ? <p>Only ordinary stock cabinet supply qualifies. Include the dealer reference, written landed cost, owner hours, deposit, layout and any risk allowance once. Verify two previous booked orders or an established steady, production or spec builder. A registration number alone is insufficient. The approved rate applies automatically after verification. Keep installation and rush work separate.</p> : <>
+      {stockReview ? <p>Only qualifying repeat builders buying stock cabinets without installation receive this rate. Include the dealer reference, written landed cost, owner hours, deposit, layout and any risk allowance once. Verify two previous booked orders or an established steady, production or spec builder. A registration number alone is insufficient. The approved rate applies automatically after verification. Keep installation and rush work separate.</p> : <>
       {!automatic && <>
       <p>A builder with a verified account (company name and contractor registration number, both checked by us) gets builder pricing.</p>
       <p>Stock supply qualifies on project three or for a steady builder, or from the first bid for a production builder with a dealer-portal cost attached. Verify the layout, costs, owner hours and payment covering the order.</p>
