@@ -143,7 +143,7 @@ export function qualifiedStock(service:string, terms:ReviewedJobTerms | undefine
       (Number.isSafeInteger(relationship.priorBookedProjects)&&relationship.priorBookedProjects>=2)) ||
       !terms.costSource?.trim() || !proof?.reason?.trim() || proof.costsVerified!==true || proof.scopeDefined!==true ||
       proof.capacityOrRepeat!==true || proof.ownerReturnConfirmed!==true || proof.cashCovered!==true) return false;
-  const incompatible = (value:string) => /\b(?:install(?:s|ation|ing|ed)?|custom|remodel(?:ing)?|rush|expedite(?:d)?|demolition|refacing|countertops?)\b/i.test(
+  const incompatible = (value:string) => /\b(?:install(?:s|ation|ing|ed)?|custom|remodel(?:ing)?|rush|expedite(?:d)?|demolition|refacing|countertops?|renovat(?:e|ing|ions?)|plumbing|electrical|drywall|framing|flooring|hvac)\b/i.test(
     value.replace(/\b(?:no|without|excludes?) (?:cabinet )?install(?:ation)?\b/gi,""));
   if (incompatible(summary)) return false;
   // A matching prefix alone does not establish that a product exists in this release.
@@ -256,12 +256,20 @@ export function quoteForScope(service:string,scope:string,risks:readonly string[
   if (reviewed && !(validClasses[service]??["protected"]).includes(jobClass)) throw new Error("The reviewed job class does not match the service.");
   if (["new-construction","construction","rush","change-order"].includes(service) ||
       (["addition","adu"].includes(service) && (/second[- ]stor|detached|underpinn|uncertain foundation|unknown utilit|major structural|complex tie[- ]in/i.test(scope) || risks.some(r=>["unknown-utilities","soil-slope","incomplete-plans"].includes(r))))) jobClass="protected";
-  if (service==="kitchen" && /structural|moving walls|load[- ]bearing|relocat(?:e|ing) (?:the )?(?:plumbing|utilities)/i.test(scope)) jobClass="complex-remodel";
+  // Only ignore explicit, complete exclusions in the new schedule. They do not
+  // authorize a lower class, and the rest of the scope still controls.
+  const currentKitchen = service==="kitchen" && stockSchedule(policyVersion);
+  const workScope = currentKitchen
+    ? scope.replace(/(^|[,;:.!\n]|\bwith\b)\s*no\s+(?:layout changes?|structural changes?|moving walls)\b(?=\s*(?:[,;:.!\n]|$))/gi, "$1")
+    : scope;
+  const structuralKitchen = service==="kitchen" && /structural|moving walls|load[- ]bearing|relocat(?:e|ing) (?:the )?(?:plumbing|utilities)/i.test(workScope);
+  if (structuralKitchen) jobClass="complex-remodel";
   if (model) {
     if (reviewed && (reviewed.otherCostDollars!==0 || Math.abs(reviewed.otherCostRate-rate)>1e-9)) {
       throw new Error("Use the released residual rate once. Remove historical overhead and document any other direct costs in the estimate.");
     }
-    const complex=/second[- ]stor|underpinn|major structural|moving walls|load[- ]bearing|layout chang|complex tie[- ]in|unknown utilit|new layout|relocate fixtures/i.test(scope) ||
+    const complex=(currentKitchen && structuralKitchen) ||
+      /second[- ]stor|underpinn|major structural|moving walls|load[- ]bearing|layout chang|complex tie[- ]in|unknown utilit|new layout|relocate fixtures/i.test(workScope) ||
       risks.some(r=>["unknown-utilities","soil-slope","incomplete-plans"].includes(r));
     const stockCandidate=stockSchedule(policyVersion) && jobClass==="builder-cabinets";
     const rushText=(text:string)=>/\b(?:rush|expedite(?:d)?)\b/i.test(text);
