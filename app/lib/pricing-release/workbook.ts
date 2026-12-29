@@ -139,6 +139,20 @@ export function diffSnapshots(active: PricingSnapshot, candidate: PricingSnapsho
   for (const key of ["rushMinNet", "rushCabinetMinNet"] as const) {
     if (active.rules[key] !== candidate.rules[key]) ruleChanges.push({ rule: key === "rushMinNet" ? "Rush work: net floor" : "Rush cabinets: net floor", before: show(active.rules[key]), after: show(candidate.rules[key]) });
   }
+  const oldDirect=active.rules.directPolicy, nextDirect=candidate.rules.directPolicy;
+  if(oldDirect || nextDirect) {
+    const changes = [
+      ["Cost model",oldDirect?.version??"Historical",nextDirect?.version??"Historical"],
+      ["Owner cost per hour",dollars(oldDirect?.ownerUnitCost),dollars(nextDirect?.ownerUnitCost)],
+      ["Remaining overhead",show(oldDirect?.remainingOverhead??null),show(nextDirect?.remainingOverhead??null)],
+      ...Object.keys((nextDirect ?? oldDirect)!.variants).map(name=>{
+        const key=name as keyof NonNullable<typeof nextDirect>["variants"];
+        return [name+" (gross / concession / net)",oldDirect?.variants[key].map(show).join(" / ")??"Prior rule",
+          nextDirect?.variants[key].map(show).join(" / ")??"Prior rule"];
+      }),
+    ];
+    for(const [rule, before, after] of changes) if(before!==after) ruleChanges.push({rule,before,after});
+  }
   return { rateChanges, ruleChanges, wordingChanges, lines: candidate.lines.length };
 }
 

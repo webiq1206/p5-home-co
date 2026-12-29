@@ -91,7 +91,14 @@ export function runPricingProbe(release: ActivePricing): ProbeResult {
       } catch { missing.push(item.code); lines.push(empty); }
     }
     const policies = releasedJobPolicies();
-    const rules = { policies: Object.keys(policies).sort().map(key => [key, policies[key as keyof typeof policies]]), rush: releasedRushFloors(), minimumNet: release.snapshot.rules.minimumNetMargin,
+    // Persisted JSON can reorder object keys. Keep the legacy probe unchanged
+    // and serialize each new control in an explicit, deterministic order.
+    const model = release.snapshot.rules.directPolicy;
+    const controls = model ? {
+      directPolicy: [model.version, model.ownerUnitCost, model.remainingOverhead,
+        Object.entries(model.variants).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)],
+    } : {};
+    const rules = { ...controls, policies: Object.keys(policies).sort().map(key => [key, policies[key as keyof typeof policies]]), rush: releasedRushFloors(), minimumNet: release.snapshot.rules.minimumNetMargin,
       services: release.snapshot.rules.projectServices.map(s => [s.code, s.rate, s.minimumHours, s.hoursPer1000]) };
     const digest = createHash("sha256").update(JSON.stringify({ probe: PRICING_PROBE_VERSION, lines, rules })).digest("hex");
     return { probeVersion: PRICING_PROBE_VERSION, cases: lines.length, digest, missing: [...new Set(missing)], lines };

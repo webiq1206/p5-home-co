@@ -12,11 +12,21 @@ export type ReleasedProjectService = {
   minimumHours: number;
   hoursPer1000: number;
 };
+// Optional discriminator for the new cost basis. Old snapshots stay byte-for-byte replayable.
+export const DIRECT_VERSION = "P5-BID-2026-12-28";
+export const STOCK_VERSION = "P5-BID-2026-12-29";
+export type DirectPolicy = {
+  version: typeof DIRECT_VERSION | typeof STOCK_VERSION;
+  ownerUnitCost: number;
+  remainingOverhead: number;
+  variants: Record<"newBuild" | "tieIn" | "lightHome" | "unverifiedConversion" | "rush", ReleasedJobPolicy>;
+};
 export type PricingSnapshot = {
   schemaVersion: 1;
   currency: "USD";
   lines: PriceBookRow[];
   rules: {
+    directPolicy?: DirectPolicy;
     minimumNetMargin: number;
     jobPolicies: Record<JobClass, ReleasedJobPolicy>;
     rushMinNet: number;
@@ -50,6 +60,12 @@ const JOBS = {
   "verified-conversion": [.32, .30, .18],
   "protected": [0, null, .20],
 } as const satisfies Record<JobClass, readonly [number, number | null, number]>;
+// Owner, 29 December 2026. Check only the approved rule subset. The private
+// workbook supplies all rates. Catalog prices can still be refreshed separately.
+const APPROVED_SCHEDULES = {
+  [DIRECT_VERSION]: "0d90a9736bfc064bcaffd62aac7baf6db070e219dc98b41da4541d30d335dfaa",
+  [STOCK_VERSION]: "1408b3fd1d7770896838bede63cb19fac289a0de0a67f00ccc212769c1a1771c",
+};
 const SERVICES = { "01-31-03": "48", "01-31-04": "49", "01-31-05": "47" } as const satisfies Record<ProjectServiceCode, string>;
 const UNITS = new Set(["HR", "SF", "EA", "LF", "MO", "DAY", "TON", "SQ", "RL", "W", "AC", "CY"]);
 const PERCENT_UNITS = new Set(["% of const.", "% of cost"]);
@@ -127,7 +143,8 @@ export function validatePricingSnapshot(value: unknown): PricingSnapshot {
     }
     if (!validNumber(premium, 0, 1)) issue(`${code}: invalid remodel premium.`);
   }
-  if (!object(rules) || !(exactKeys(rules, RULE_KEYS) || exactKeys(rules, [...RULE_KEYS, "fixedCharges"]))) {
+  if (!object(rules) || !(exactKeys(rules, RULE_KEYS) || exactKeys(rules, [...RULE_KEYS, "fixedCharges"]) ||
+      exactKeys(rules, [...RULE_KEYS, "fixedCharges", "directPolicy"]))) {
     issue("The release must include the full approved bid rule set.");
   } else {
     if (rules.fixedCharges !== undefined) {
@@ -137,6 +154,24 @@ export function validatePricingSnapshot(value: unknown): PricingSnapshot {
         issue("Fixed selling prices must list each fixed handyman charge once, as a positive amount.");
       } else if (FIXED_CHARGE_CODES.some(code => !lineMap.has(code))) {
         issue("A fixed selling price names a cost code that is not in the catalog.");
+      }
+    }
+    const direct = Object.hasOwn(rules,"directPolicy");
+    if (direct) {
+      const policy = rules.directPolicy;
+      if (!object(policy) || !exactKeys(policy,["version","ownerUnitCost","remainingOverhead","variants"]) ||
+          (policy.version !== DIRECT_VERSION && policy.version !== STOCK_VERSION) || !validNumber(policy.ownerUnitCost,.01,125) ||
+          !validNumber(policy.remainingOverhead,0,1) ||
+          !object(rules.fixedCharges) || rules.fixedCharges["01-31-02"] !== 125 ||
+          ["01-01-01","01-01-02","01-01-03"].some(code => !object(rules.fixedCharges) || rules.fixedCharges[code] !== 95)) {
+        issue("The direct-labor release requires verified rates, residual overhead and the agreed fixed charges.");
+      }
+      if (object(policy) && (policy.version === DIRECT_VERSION || policy.version === STOCK_VERSION)) {
+        const { directPolicy, jobPolicies, rushMinNet, rushCabinetMinNet } = rules;
+        const schedule = canonicalPricingJSON({ directPolicy, jobPolicies, rushMinNet, rushCabinetMinNet });
+        if (createHash("sha256").update(schedule, "utf8").digest("hex") !== APPROVED_SCHEDULES[policy.version]) {
+          issue("The owner rate, overhead or project rules differ from the approved schedule. Check the private worksheet.");
+        }
       }
     }
     if (rules.minimumNetMargin !== .15) issue("The private concession floor must be 15% net.");
@@ -149,6 +184,7 @@ export function validatePricingSnapshot(value: unknown): PricingSnapshot {
       for (const [job, [grossFloor, permittedConcessionFloor, netFloor]] of Object.entries(JOBS)) {
         const policy = rules.jobPolicies[job];
         if (!Array.isArray(policy) || policy.length !== 3) { issue(`${job}: invalid job policy.`); continue; }
+        if (direct) continue; // The schedule check includes all class and variant rows.
         const [gross, concession, net] = policy;
         const cabinet = Object.hasOwn(CABINET_CONTRACT, job) ? CABINET_CONTRACT[job as keyof typeof CABINET_CONTRACT] : undefined;
         if (cabinet) {
@@ -214,7 +250,7 @@ export function requireCatalogCompatibility(snapshot: PricingSnapshot, required:
   if (issues.length) throw new PricingReleaseValidationError(issues);
 }
 
-export function canonicalPricingJSON(value: PricingSnapshot): string {
+export function canonicalPricingJSON(value: unknown): string {
   function stringify(obj: unknown): string {
     if (Array.isArray(obj)) return `[${obj.map(stringify).join(",")}]`;
     if (object(obj)) return `{${Object.keys(obj).sort().map(key => `${JSON.stringify(key)}:${stringify(obj[key])}`).join(",")}}`;

@@ -1,5 +1,5 @@
 import {activePricing} from './pricingContext.ts';
-import {STANDING_NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,NET_POLICY_VERSION,isNetPricingVersion,releasedJobPolicies,defaultJobClass,allocatePrice,creditVisitMinimum,quoteForScope,checkFixedQuote,residualRate,fixedBookCharge,releasedVisitMinimum,type NetFinance,type ReviewedJobTerms} from './netPricingPolicy.ts';
+import {qualifiedStock,stockSchedule,directPolicy,STANDING_NET_POLICY_VERSION,LEGACY_NET_POLICY_VERSION,NET_POLICY_VERSION,isNetPricingVersion,releasedJobPolicies,defaultJobClass,allocatePrice,creditVisitMinimum,quoteForScope,checkFixedQuote,residualRate,fixedBookCharge,releasedVisitMinimum,releasedProjectServiceRate,type NetFinance,type ReviewedJobTerms} from './netPricingPolicy.ts';
 import {publicPricingText} from './customerProjection.ts';
 import {projectServiceLines,projectServiceCode,projectOverheadCredit,billsInternalLaborInFull,ownerHourCost,trueNet,PROJECT_OVERHEAD_CREDIT_ID,duplicateOwnerServiceCost,documentProjectServiceBasis} from './projectServices.ts';
 import {tradeForLine,apportionAmount,type TradeCategory} from "./trades.ts";
@@ -175,7 +175,7 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
   if (!input.scopeSummary.trim() || !input.revision.trim()) throw new Error("A scope summary and estimate revision are required");
   if (!Object.hasOwn(SERVICE_MATRIX,input.service)) throw new Error("Unknown service");
   if (!input.lines.length) throw new Error("At least one direct-cost line is required");
-  if(input.projectServices?.version==="project-services-v2"){
+  if(input.projectServices?.version==="project-services-v2" || stockSchedule(input.pricingVersion)){
     const ids=new Set<string>();
     for(const line of input.lines){
       if(!line.id.trim()||ids.has(line.id))throw new Error("Blank or duplicated direct-cost line before owner-service replacement.");
@@ -189,9 +189,14 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
   // range feeds the HIGH end of the estimate, so including the modeled value can only make the top
   // of the range honest, never narrower than the work actually priced.
   const oldServicePolicy=input.projectServices?.version==="project-services-v1";
-  const replacedOwnerLines=input.projectServices?input.lines.filter(l=>duplicateOwnerServiceCost(l,oldServicePolicy)):[];
+  const releasedDirect=directPolicy(input.pricingVersion);
+  // A mapped task can carry the project-service identifier in its bookCode only.
+  // Preserve separately documented third-party supervision.
+  const allInRelease = Boolean(releasedDirect && (input.service==="handyman" || input.service==="re10"));
+  const replacedOwnerLines=input.projectServices||allInRelease?input.lines.filter(l=>duplicateOwnerServiceCost(l,oldServicePolicy) ||
+    (releasedDirect && l.bookCode && duplicateOwnerServiceCost({...l,id:l.bookCode}))):[];
   const replacedIds=new Set(replacedOwnerLines.map(l=>l.id));
-  input = {...input,...(input.projectServices?{allowances:input.allowances.map(a=>({...a,
+  input = {...input,...(input.projectServices||allInRelease?{allowances:input.allowances.map(a=>({...a,
     costLineIds:a.costLineIds.filter(id=>!replacedIds.has(id)),
     directAmount:a.directAmount-replacedOwnerLines.filter(l=>a.costLineIds.includes(l.id)).reduce((n,l)=>n+l.quantity*l.unitCost,0),
   })).filter(a=>a.costLineIds.length)}:{}),lines: input.lines.filter(line => !replacedIds.has(line.id)).map(line => {
@@ -218,19 +223,39 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
   const margin = input.targetMargin ?? riskMargin;
   finite(margin, "Operating-profit target");
   if (margin > matrix.stretch) warn("above-stretch", "The selected target is above the service stretch target; confirm the documented value and market position.");
-  if (margin < matrix.target) warn("below-target", "Value-engineer the scope first. Record the reason for using a target below the standard service target.");
+  if (margin < matrix.target && !(stockSchedule(input.pricingVersion) && input.reviewedJobTerms?.jobClass==="builder-cabinets")) warn("below-target", "Value-engineer the scope first. Record the reason for using a target below the standard service target.");
   const validApprovals = approvals.filter(a => ["Nick", "Jared"].includes(a.owner) && a.estimateRevision === input.revision && a.recordId.trim() && a.writtenReason.trim().length >= 20 && Number.isFinite(dateValue(a.approvedAt)) && dateValue(a.approvedAt) <= now.getTime());
   if (margin < matrix.floor && !["Nick", "Jared"].every(owner => validApprovals.some(a => a.owner === owner))) warn("owner-approval-required", "Below-floor pricing requires written approval from both owners for this exact estimate revision.", "block");
   // Owner rule October 1: one 10% reserve on estimated direct project cost.
   // For non-remodel/non-construction work it is embedded in customer items.
   // Stale saved policy overrides cannot add another reserve or remove this one.
-  const contingencyRate = .10;
+  // On a verified landed stock order, the written cost already includes the documented risk allowance.
+  const stockLines = input.projectServices && service==="cabinet-product" && input.complexity!=="complex" && !input.allowances.length
+    ? input.lines.map(line => ({code:line.bookCode??line.id,text:line.description,cost:line.quantity*line.unitCost,
+        written:["materials","subcontractors","engineering-design"].includes(line.category) &&
+          line.evidence?.basis==="written-quote" && Boolean(line.evidence.reference?.trim()) && !line.allowance &&
+          (!line.priceBasis || line.priceBasis==="direct-cost") && dateValue(line.evidence.verifiedAt)<=now.getTime() &&
+          dateValue(line.evidence.validUntil)>=now.getTime() && (line.category!=="materials" || Boolean(line.landed))})) : [];
+  const verifiedStock=qualifiedStock(service,input.reviewedJobTerms,stockLines,input.scopeSummary,input.pricingVersion);
+  const contingencyRate = verifiedStock ? (input.contingencyRate ?? 0) : .10;
+  if (verifiedStock && (!Number.isFinite(contingencyRate) || contingencyRate<0 || contingencyRate>1))
+    throw new Error("Verify the stock order risk allowance.");
   const ids = new Set<string>();
   const directByCategory = Object.fromEntries(COST_CATEGORIES.map(c => [c, 0])) as Record<CostCategory, number>;
   const netVersion = input.pricingVersion ?? (input.projectServices?.hourlyRate===125 ? LEGACY_NET_POLICY_VERSION : undefined);
   const useNetPolicy = isNetPricingVersion(netVersion);
+  const plan = releasedDirect;
+  if (plan && input.projectServices && (!billsInternalLaborInFull(input.projectServices) ||
+      (stockSchedule(input.pricingVersion) && (input.projectServices.version!=="project-services-v2" ||
+       input.projectServices.hourlyRate!==releasedProjectServiceRate()))))
+    throw new Error("Reopen a legacy service plan under its historical release.");
+  if (plan && !input.projectServices && !["handyman","re10"].includes(input.service))
+    warn("owner-hours-missing","Confirm project hours before issuing a price.","block");
   function fixedChargeFor(line: DirectCostLine) {
     const code = line.bookCode ?? line.evidence?.reference.match(/\bPB-(\d\d-\d\d-\d\d)\b/)?.[1] ?? line.id;
+    if (plan && /^(?:PB-)?01-31-02$/.test(code) && line.supervisionProvider!=="owner" &&
+        (line.supervisionProvider==="outside" || line.category==="subcontractors") && line.evidence.basis==="written-quote")
+      return undefined;
     return useNetPolicy ? fixedBookCharge(code) : undefined;
   }
   const bookHourlyWithoutEvidence = (line: DirectCostLine) => Boolean(fixedChargeFor(line)?.hours) && !["payroll","written-quote","market-replacement"].includes(line.evidence?.basis ?? "");
@@ -252,7 +277,7 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     // conversions that are never read (pricing release rule). Its cost is what an hour of our time costs:
     // the owner hour (owner, 8 December 2026), unless payroll, a written quote or a market replacement says otherwise.
     const ownHours = useNetPolicy && bookHourlyWithoutEvidence(line) ? fixedChargeFor(line)!.hours! : 0;
-    const unitCost = ownHours ? Math.round(ownHours*ownerHourCost(finance.ownerSalaryOverheadAnnual??200000)*100)/100 : line.unitCost;
+    const unitCost = ownHours ? Math.round(ownHours*(plan?.ownerUnitCost??ownerHourCost(finance.ownerSalaryOverheadAnnual??200000))*100)/100 : line.unitCost;
     const cost = line.quantity * unitCost; finite(cost, "Extended cost", needsPositiveCost);
     if (line.category === "materials") {
       if (!line.landed) warn("landed-cost-missing", `${line.id}: net cost, tax, freight, delivery, waste, storage and handling must be itemized before a firm proposal.`, modeled?"review":"block");
@@ -292,7 +317,12 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     for (const id of a.costLineIds) { if (!ids.has(id) || allocatedLines.has(id)) throw new Error("Allowance has an unknown or duplicated cost line"); allocatedLines.add(id); linkedCost += lines.find(l => l.id === id)!.cost; }
     if (Math.abs(linkedCost - a.directAmount) > 1e-8) throw new Error("Allowance amount must match its direct-cost lines; never add it twice");
   }
-  const allocations = companyAllocation(finance, now); warnings.push(...allocations.warnings);
+  // The old annual budget includes the entire owner payroll. A direct release carries
+  // only residual overhead. Never feed its rate through the historical minimum again.
+  if (plan && !lines.length) throw new Error("There is no independent work after removing duplicate owner services.");
+  const allocations = plan ? {model:"unified-overhead" as const,approvedRate:plan.remainingOverhead,
+    overhead:plan.remainingOverhead,requiredOverhead:null,total:plan.remainingOverhead,warnings:[] as PricingWarning[]} : companyAllocation(finance, now);
+  warnings.push(...allocations.warnings);
   const directCost = sum(lines.map(l => l.cost)); finite(directCost, "Total direct cost", true);
   const minimumIndexes: number[] = [];
   function fixedPrice(line:DirectCostLine, index:number):number|undefined {
@@ -309,13 +339,16 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
   const flexible=lines.map((line,index)=>fixedAmounts[index]===undefined?line.cost:0);
   const variableCost=sum(flexible);
   const contingency = variableCost * contingencyRate;
-  const riskAdjustedDirectCost = directCost + contingency;
-  const ordinaryPrice = priceFromRiskAdjustedCost(riskAdjustedDirectCost, allocations.total, margin);
+  const outsideWithReserve = directCost + contingency;
+  const ordinaryPrice = priceFromRiskAdjustedCost(outsideWithReserve, allocations.total, margin);
   const serviceBasis=input.projectServices?(oldServicePolicy?{outsideDirectCost:directCost,milestoneOutsideCosts:undefined}:documentProjectServiceBasis(input.lines,directCost)):undefined;
   // Handyman Co bills $95/hour all-in, so new handyman plans add no separate $120 internal-labor lines.
   const handymanAllIn = billsInternalLaborInFull(input.projectServices) && (input.service === "handyman" || input.service === "re10");
   const services = input.projectServices && !handymanAllIn ? projectServiceLines(input.projectServices,serviceBasis!.outsideDirectCost,lines.length,serviceBasis!.milestoneOutsideCosts) : [];
   const projectServiceRecovery = sum(services.map(s=>s.price));
+  const laborInDirect = plan ? Math.round(sum(services.map(s=>Math.round(s.quantity*plan.ownerUnitCost*100))))/100 : 0;
+  const riskAdjustedDirectCost = outsideWithReserve + laborInDirect;
+  if (plan) directByCategory["project-supervision"] += laborInDirect;
   const overlapCredit = projectServiceRecovery>0&&!billsInternalLaborInFull(input.projectServices)?projectOverheadCredit(projectServiceRecovery,ordinaryPrice,allocations.overhead,finance.annualOverhead,oldServicePolicy?finance.annualOverhead:finance.ownerSalaryOverheadAnnual??200000):0;
   const baselinePrice = ordinaryPrice + projectServiceRecovery - overlapCredit;
   const residual=useNetPolicy?residualRate(finance,allocations.overhead):{rate:allocations.overhead,confirmed:false};
@@ -325,21 +358,29 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
   const serviceNet = service === "rush" && (netVersion === NET_POLICY_VERSION || netVersion === STANDING_NET_POLICY_VERSION)
     ? releasedJobPolicies()[defaultJobClass(input.service, input.scopeSummary, [...riskSet])][2] : 0;
   const requestedNet = Math.max(input.targetMargin ?? 0, input.complexity === "complex" ? 0.20 : 0, serviceNet);
-  const reviewedTerms = (netVersion === NET_POLICY_VERSION || netVersion === STANDING_NET_POLICY_VERSION) && service === "rush" && input.service !== "rush" && input.reviewedJobTerms
+  const reviewedTerms = !plan && (netVersion === NET_POLICY_VERSION || netVersion === STANDING_NET_POLICY_VERSION) && service === "rush" && input.service !== "rush" && input.reviewedJobTerms
     ? { ...input.reviewedJobTerms, jobClass: "protected" as const } : input.reviewedJobTerms;
-  let economics=useNetPolicy?quoteForScope(service,input.scopeSummary,[...riskSet],riskAdjustedDirectCost,
-    residual.rate,Math.max(fixedSell+projectServiceRecovery,(input.service==="handyman" || netVersion===NET_POLICY_VERSION && input.service==="re10")?releasedVisitMinimum():0),baselinePrice,reviewedTerms,requestedNet,netVersion):undefined;
+  // Prior synthetic prices include markup on outside work plus a service add-on.
+  // Only documented same-scope prices may act as protection for a new direct bid.
+  const quoteService=plan ? input.service : service;
+  const quoteTerms=plan && service==="rush" && input.service!=="rush"
+    ? {...(reviewedTerms??{jobClass:defaultJobClass(input.service,input.scopeSummary,[...riskSet]),otherCostRate:residual.rate,
+      otherCostDollars:0,costSource:"Active pricing release"}),rush:true} : reviewedTerms;
+  let economics=useNetPolicy?quoteForScope(quoteService,input.scopeSummary,[...riskSet],riskAdjustedDirectCost,
+    residual.rate,Math.max(fixedSell+projectServiceRecovery,(input.service==="handyman" || netVersion===NET_POLICY_VERSION && input.service==="re10")?releasedVisitMinimum():0),plan?0:baselinePrice,quoteTerms,requestedNet,netVersion,stockLines):undefined;
+  if (stockSchedule(netVersion) && reviewedTerms?.jobClass==="builder-cabinets" && economics?.jobClass==="retail-cabinets")
+    warn("stock-review", "Retail pricing applies. Verify stock-only scope, current written costs, owner time and buyer eligibility before issuing.", "block");
   if (economics?.jobClass === "protected" && !input.reviewedJobTerms?.approvedSameScopePrice) {
     const preliminary = input.estimatePurpose === "preliminary" && !input.firmPrice;
     warn("protected-price-review", "Record the owner-approved price for this scope before issuing a firm proposal.", preliminary ? "review" : "block");
   }
-  if(economics && input.targetMargin!==undefined && input.targetMargin<.15) warn("net-floor-enforced","The quote was raised to the required net minimum.");
+  if(economics && input.targetMargin!==undefined && input.targetMargin<(stockSchedule(netVersion) && economics.jobClass==="builder-cabinets" ? releasedJobPolicies()[economics.jobClass][2] : .15)) warn("net-floor-enforced","The quote was raised to the required net minimum.");
   const fixedContract=Math.round((fixedSell+projectServiceRecovery-overlapCredit)*100)/100;
   const contractPrice = economics && variableCost===0 ? fixedContract : economics?.price??baselinePrice;
   if(economics && variableCost===0) {
     const fixed=checkFixedQuote(economics,contractPrice);
     if(!fixed.meets || contractPrice<(input.reviewedJobTerms?.approvedSameScopePrice??0) ||
-       ((service==="handyman" || netVersion===NET_POLICY_VERSION && input.service==="re10")&&contractPrice<releasedVisitMinimum()) || economics.jobClass==="protected"&&contractPrice+0.005<baselinePrice)
+       ((service==="handyman" || netVersion===NET_POLICY_VERSION && input.service==="re10")&&contractPrice<releasedVisitMinimum()) || !plan&&economics.jobClass==="protected"&&contractPrice+0.005<baselinePrice)
       warn("fixed-rate-conflict","The fixed charge falls below the required price. Review the scope before quoting.","block");
     economics=fixed.quote;
   }
@@ -358,14 +399,14 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     const lineContingency=(fixedAmounts[index]===undefined?line.cost:0)*contingencyRate;
     const riskAdjustedCost=line.cost+lineContingency;
     const sellingAmount=fixedAmounts[index]??allocatedSell?.[index]??riskAdjustedCost/divisor;
-    const overheadRecovery=economics?(allocationDollars.overhead-projectServiceRecovery+overlapCredit)*line.cost/directCost:sellingAmount*allocations.overhead;
+    const overheadRecovery=plan?sellingAmount*residual.rate:economics?(allocationDollars.overhead-projectServiceRecovery+overlapCredit)*line.cost/directCost:sellingAmount*allocations.overhead;
     const operatingProfit=economics?sellingAmount-riskAdjustedCost-overheadRecovery:sellingAmount*margin;
     return {...line,contingency:lineContingency,riskAdjustedCost,overheadRecovery,operatingProfit,sellingAmount,sellingUnitPrice:sellingAmount/line.quantity};
   });
   // Our own hours carry what an owner hour costs (owner, 8 December 2026): the owner salaries in overhead,
-  // spread over two owners' working hours. Reporting only: directCost, the price and every check are unchanged.
+  // spread over two owners' working hours for older releases. A direct release also costs each hour above.
   // A plan saved with the older salary credit keeps its hours at $0 and its overhead whole.
-  const ownerHour = billsInternalLaborInFull(input.projectServices) ? ownerHourCost(finance.ownerSalaryOverheadAnnual??200000) : 0;
+  const ownerHour = plan?.ownerUnitCost ?? (billsInternalLaborInFull(input.projectServices) ? ownerHourCost(finance.ownerSalaryOverheadAnnual??200000) : 0);
   let ownerLaborCost = 0, ownerLaborHours = 0;
   for (const service of services) {
     const cost = Math.round(service.quantity*ownerHour*100)/100;
@@ -373,9 +414,9 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     pricedLines.push({
       id: service.code, category: "project-supervision", trade: "General Conditions", description: service.description,
       quantity: service.quantity, unit: "HR", unitCost: ownerHour, cost,
-      evidence: {basis:"approved-cost-book",reference:ownerHour>0?`${service.source} Our cost: owner salary / 2,080 hours = $${ownerHour.toFixed(2)} an hour.`:service.source,verifiedAt:now.toISOString(),validUntil:"9999-12-31"},
+      evidence: {basis:"approved-cost-book",reference:plan?`${service.source} Loaded owner cost from this release, allocated once.`:ownerHour>0?`${service.source} Our cost: owner salary / 2,080 hours = $${ownerHour.toFixed(2)} an hour.`:service.source,verifiedAt:now.toISOString(),validUntil:"9999-12-31"},
       quantitySource: service.source, allowance: true, priceBasis:"customer-price",
-      contingency:0,riskAdjustedCost:cost,overheadRecovery:service.price-cost,operatingProfit:0,
+      contingency:0,riskAdjustedCost:cost,overheadRecovery:plan?service.price*residual.rate:service.price-cost,operatingProfit:plan?service.price*(1-residual.rate)-cost:0,
       sellingAmount:service.price,sellingUnitPrice:service.unitPrice,
     });
   }
@@ -385,8 +426,10 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     hours: Math.round(ownerLaborHours*100000)/100000, hourCost: ownerHour, cost: ownerLaborCost, billed: Math.round(projectServiceRecovery*100)/100,
     ...trueNet({price:contractPrice,outsideCost:directCost,reserve:contingency,ownerLabor:ownerLaborCost,
       companyRate:economics?economics.otherCostRate:allocations.overhead,companyDollars:economics?.otherCostDollars??0,
-      overheadRate:allocations.overhead,annualOverhead:finance.annualOverhead,ownerSalaryOverheadAnnual:finance.ownerSalaryOverheadAnnual??200000}),
+      overheadRate:plan?0:allocations.overhead,annualOverhead:finance.annualOverhead,ownerSalaryOverheadAnnual:finance.ownerSalaryOverheadAnnual??200000}),
   } : undefined;
+  // The new worksheet and Scope count the reserve once in gross direct cost.
+  if (ownerLabor && stockSchedule(netVersion)) ownerLabor.grossProfit=Math.round((contractPrice-riskAdjustedDirectCost)*100)/100;
   if(overlapCredit>0) pricedLines.push({
     id:PROJECT_OVERHEAD_CREDIT_ID,category:"project-supervision",trade:"General Conditions",
     description:"Project coordination allowance adjustment",quantity:1,unit:"LS",unitCost:0,cost:0,
@@ -418,7 +461,7 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
   const sourceHigh=directCost+sum(upsides);
   const highCost = sourceHigh + sum(lines.map((line,index)=>fixedAmounts[index]===undefined?(line.cost+upsides[index])*contingencyRate:0));
   const legacyHigh = priceFromRiskAdjustedCost(highCost,allocations.total,margin);
-  const modeledHigh = economics ? quoteForScope(service,input.scopeSummary,[...riskSet],highCost,residual.rate,projectServiceRecovery+fixedSell,legacyHigh,reviewedTerms,requestedNet,netVersion).price : legacyHigh;
+  const modeledHigh = economics ? quoteForScope(quoteService,input.scopeSummary,[...riskSet],highCost+laborInDirect,residual.rate,projectServiceRecovery+fixedSell,plan?0:legacyHigh,quoteTerms,requestedNet,netVersion,stockLines).price : legacyHigh;
   planningRange.high=Math.max(planningRange.high,Math.ceil(modeledHigh/step)*step);
   // A firm price is the modeled, margin-correct contract price, rounded up to the step: the number the
   // range was built around, never its low end. Quantities a document leaves open are priced at the
@@ -443,9 +486,12 @@ export function calculateP5Estimate(input: PricingInput, finance: FinancePolicy,
     currentCostsConfirmed: !lines.some(line=>['owner-estimating-schedule','sourced-market-average','regional-planning-average','owner-budget-allowance'].includes(line.evidence.basis)),
     service, requestedService: input.service, matrix, lines:pricedLines, coverage: input.coverage,
     ...(input.projectServices?{projectServices:input.projectServices,projectServiceBasis:serviceBasis,projectServiceOverheadCredit:overlapCredit}:{}),
-    directByCategory, directCost, contingencyRate, contingency, riskAdjustedDirectCost,
+    directByCategory, directCost:directCost+laborInDirect, contingencyRate, contingency, riskAdjustedDirectCost,
     allocations, allocationDollars, targetOperatingProfit: economics?.netTarget??margin, operatingProfit, divisor,
     ...(ownerLabor?{ownerLabor}:{}),
+    // Freeze which lines have a final sale amount so customer-copy allocation
+    // never needs a mutable price book or a second pricing pass.
+    ...(stockSchedule(netVersion)?{fixedSaleLineIds:pricedLines.filter((_,i)=>i>=lines.length || fixedAmounts[i]!==undefined).map(line=>line.id)}:{}),
     contractPrice, planningRange, planningBandHigh, assumptions: input.assumptions, allowances: input.allowances,
     exclusions: input.exclusions, missingInformation: input.missingInformation,
     riskFactors: [...riskSet], manualAdjustments: input.manualAdjustments ?? [],
@@ -568,7 +614,15 @@ export function customerEstimate(estimate: P5Estimate, summary: string) {
   estimate={...estimate,lines:estimate.lines.filter(line=>line.id!==PROJECT_OVERHEAD_CREDIT_ID)};
   const trades=[...new Set(estimate.lines.map(l=>tradeForLine(l)))];
   const weights=estimate.lines.map(line=>line.cost);
-  const lows=apportionAmount(estimate.planningRange.low,weights);
+  const fixedIds=new Set(estimate.fixedSaleLineIds);
+  const fixed=estimate.lines.map(line=>fixedIds.has(line.id)?line.sellingAmount:0);
+  const fixedTotal=sum(fixed);
+  const allocateRange=(total:number, parts:number[])=>{
+    if (!estimate.fixedSaleLineIds) return apportionAmount(total,parts);
+    const shares=allocatePrice(Math.max(0,total-fixedTotal),parts.map((w,i)=>fixedIds.has(estimate.lines[i].id)?0:w));
+    return shares.map((part,i)=>part+fixed[i]);
+  };
+  const lows=allocateRange(estimate.planningRange.low,weights);
   // Reserve each line's supported upper quantity/cost first. Allocating the
   // whole band by modeled cost hid 0.6-hour labor behind a 0.5-hour amount
   // whenever the project band already covered that small upside. Only the
@@ -579,7 +633,7 @@ export function customerEstimate(estimate: P5Estimate, summary: string) {
   const residual=Math.max(0,estimate.planningRange.high-sum(highAmounts));
   const totalWeight=sum(weights);
   const highs=estimate.planningRange.low===estimate.planningRange.high?lows:
-    apportionAmount(estimate.planningRange.high,highAmounts.map((value,i)=>value+residual*weights[i]/totalWeight));
+    allocateRange(estimate.planningRange.high,highAmounts.map((value,i)=>value+residual*weights[i]/totalWeight));
   const lineItems=estimate.publishable?estimate.lines.map((line,i)=>({id:line.id,category:tradeForLine(line),description:line.description,quantity:line.quantity,unit:line.unit,low:lows[i],high:highs[i],unitLow:lows[i]/line.quantity,unitHigh:highs[i]/line.quantity,...(line.building?{building:line.building}:{}),...(line.floor?{floor:line.floor}:{}),...(line.quantityRange?{quantityRange:line.quantityRange}:{}),pricingStatus:line.allowance||line.estimatingBasis==='sourced-market-average'||line.estimatingBasis==='regional-planning-average'?'estimated-allowance':line.evidence.basis==='owner-estimating-schedule'?'owner-planning-rate':'verified-cost',...(line.estimatingBasis==='regional-planning-average'?{verification:'Regional planning average, not verified local pricing. Confirm current local rates, quantities and selections before a firm proposal.'}:line.allowance||line.estimatingBasis==='sourced-market-average'||line.evidence.basis==='owner-estimating-schedule'?{verification:'Confirm quantities, selections and current supplier/trade pricing before a firm proposal.'}:{}),...(line.evidence.provenance?{rateLocation:line.evidence.provenance.location,rateDate:line.evidence.provenance.retrievedAt,rateSources:line.evidence.provenance.sources.map(s=>s.url)}:{})})):[];
   return customerSafeProjection({
     status: estimate.publishable ? "planning-range" as const : "review-required" as const,

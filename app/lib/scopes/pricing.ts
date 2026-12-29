@@ -24,7 +24,7 @@ import {
   companyAllocation,
   type FinancePolicy,
 } from "../../../lib/p5/pricing.ts";
-import {MINIMUM_NET_MARGIN, NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, defaultJobClass, fixedBookCharge, releasedHandymanHour, releasedProjectServiceRate, releasedJobPolicies, releasedVisitMinimum, residualRate, type JobClass, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
+import {qualifiedStock,stockSchedule,directPolicy, MINIMUM_NET_MARGIN, NET_POLICY_VERSION,isNetPricingVersion, quoteForScope, checkFixedQuote, allocatePrice, creditVisitMinimum, defaultJobClass, fixedBookCharge, releasedHandymanHour, releasedProjectServiceRate, releasedJobPolicies, releasedVisitMinimum, residualRate, type JobClass, type NetQuote} from "../../../lib/p5/netPricingPolicy.ts";
 import { cabinetSourceNote } from "../../../lib/p5/cabinetSource.ts";
 import type { FinishTier } from "../../../lib/p5/priceBook.ts";
 import { activePricing } from "../../../lib/p5/pricingContext.ts";
@@ -159,14 +159,22 @@ export function withReleasePricing(doc: ScopeDoc): ScopeDoc {
 
 export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const now = ctx.now ?? new Date();
-  const { multiplier, overhead, profit } = priceMultiplier(ctx.service, now, ctx.finance);
+  const plan=directPolicy(doc.pricingVersion);
+  const current=stockSchedule(doc.pricingVersion);
+  if (plan && doc.projectServices && (!billsInternalLaborInFull(doc.projectServices) ||
+      (current && (doc.projectServices.version!=="project-services-v2" || doc.projectServices.hourlyRate!==releasedProjectServiceRate()))))
+    throw new Error("Use the saved release for a legacy service plan.");
+  const prior=priceMultiplier(ctx.service,now,ctx.finance);
+  const { multiplier, overhead, profit } = plan ? {overhead:plan.remainingOverhead,profit:prior.profit,
+    multiplier:(1+CONTINGENCY_RATE)/(1-plan.remainingOverhead-prior.profit)} : prior;
   const settings = ctx.settings;
   const newPolicy = isNetPricingVersion(doc.pricingVersion);
-  const laborRate = newPolicy ? (ctx.service === "handyman" || doc.handymanAllIn ? releasedHandymanHour() : releasedProjectServiceRate()) : laborRateFor(ctx.service, settings);
+  const inVisit = Boolean(plan && (ctx.service==="handyman" || ctx.service==="re10" || doc.handymanAllIn));
+  const laborRate = newPolicy ? (ctx.service === "handyman" || plan && ctx.service==="re10" || doc.handymanAllIn ? releasedHandymanHour() : releasedProjectServiceRate()) : laborRateFor(ctx.service, settings);
   // What an hour of P5 labor costs. Pricing setup's figure when one is entered; otherwise what an owner hour
   // costs (owner, 8 December 2026: owner salary / 2 owners / 2,080 hours), so a job with our own labor is
   // never left without a cost. Older pricing versions keep the unknown cost they were saved with.
-  const laborCost: number | null = settings.laborLoadedCost ?? (newPolicy ? ownerHourCost((ctx.finance ?? DEFAULT_FINANCE).ownerSalaryOverheadAnnual ?? 200000) : null);
+  const laborCost: number | null = settings.laborLoadedCost ?? plan?.ownerUnitCost ?? (newPolicy ? ownerHourCost((ctx.finance ?? DEFAULT_FINANCE).ownerSalaryOverheadAnnual ?? 200000) : null);
   const laborCostAssumed = settings.laborLoadedCost === null && laborCost !== null;
   const fixedLines = new Set<string>();
   const visitMinimumIds = new Set<string>();
@@ -223,7 +231,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     // Owner rule: the hourly rate is the customer's price. Overhead, reserve
     // and profit are never added to it, on any service.
     const unitPrice = laborRate;
-    const unitCost = laborCost;
+    const unitCost = plan && (task.supervisionProvider==="owner" || isSuperintendentCode(task.costCode??"")) ? plan.ownerUnitCost : laborCost;
     lines.push({
       id: `${task.id}:labor`,
       taskId: task.id,
@@ -310,11 +318,25 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     if (measured) coveredBy.set(task.id, measured);
   }
 
+  const pricedIds=new Set<string>();
   for (const task of doc.tasks) {
     if (!isPriced(task)) continue;
+    if (current) {
+      if (!task.id.trim() || pricedIds.has(task.id)) {
+        issue({key:"duplicate-task",kind:"company-cost-review",blocking:true,message:"Resolve blank or repeated task IDs before issuing a price."});
+        continue;
+      }
+      pricedIds.add(task.id);
+    }
     // Project-wide services are synthesized once after all rooms/scopes.
     const outsideSupervision=task.supervisionProvider==="outside"||
       task.supervisionProvider!=="owner"&&task.performer==="subcontractor"&&Boolean(task.quote);
+    if (current && (doc.projectServices || inVisit) && (
+      projectServiceCode(task.id) || task.id===PROJECT_OVERHEAD_CREDIT_ID ||
+      !outsideSupervision && isSuperintendentCode(task.id) || task.ownerLaborTreatment==="included-in-overhead"
+    )) continue;
+    if (inVisit && (projectServiceCode(task.costCode??"") || (!outsideSupervision && isSuperintendentCode(task.costCode??""))))
+      continue;
     if (doc.projectServices && (projectServiceCode(task.costCode ?? "") ||
       doc.projectServices.version!=="project-services-v1"&&task.ownerLaborTreatment==="included-in-overhead"||
       isSuperintendentCode(task.costCode ?? "")&&(doc.projectServices.version==="project-services-v1"||!outsideSupervision))) continue;
@@ -510,7 +532,8 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
 
     const fixed = newPolicy ? fixedBookCharge(entry.code) : undefined;
     const hours = fixed?.hours;
-    const unitCost = fixed ? (hours !== undefined && laborCost !== null ? hours * laborCost : fixed.zeroDirect ? 0 : null) : rate.amount;
+    const fixedCost = plan && isSuperintendentCode(task.costCode??"") ? plan.ownerUnitCost : laborCost;
+    const unitCost = fixed ? (hours !== undefined && fixedCost !== null ? hours * fixedCost : fixed.zeroDirect ? 0 : null) : rate.amount;
     const unitPrice = fixed?.price ?? sell(rate.amount);
     if (fixed) fixedLines.add(task.id + ":main");
     if (fixed?.visitMinimum) visitMinimumIds.add(task.id + ":main");
@@ -628,7 +651,9 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
 
   let serviceBasis:ProjectServiceBasis|undefined;
   // Pricing Policy: Boise Handyman labor is all-in. "No separate P5 coordination recovery on these jobs."
-  const allInHandyman = newPolicy && (ctx.service === "handyman" || doc.handymanAllIn === true);
+  const allInHandyman = newPolicy && (ctx.service === "handyman" || plan && ctx.service==="re10" || doc.handymanAllIn === true);
+  if (plan && !doc.projectServices && !allInHandyman)
+    issue({key:"owner-hours",kind:"company-cost-review",blocking:true,message:"Confirm owner hours before issuing a price."});
   if (doc.projectServices && !allInHandyman && lines.some(l => !l.optional && l.basis !== "trip-charge")) {
     const ordinary = lines.filter(l => !l.optional && l.basis !== "trip-charge");
     const byTask=new Map<string,typeof ordinary>();
@@ -650,8 +675,8 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       (ctx.finance??DEFAULT_FINANCE).annualOverhead,oldServicePolicy?(ctx.finance??DEFAULT_FINANCE).annualOverhead:(ctx.finance??DEFAULT_FINANCE).ownerSalaryOverheadAnnual??200000);
     // Our own hours carry what they cost us (owner, 8 December 2026). Historical plans with a credit keep $0.
     const ownerSalary=(ctx.finance??DEFAULT_FINANCE).ownerSalaryOverheadAnnual??200000;
-    const hourCost=billsInternalLaborInFull(doc.projectServices)?ownerHourCost(ownerSalary):0;
-    const costWords=hourCost>0?` Our cost: owner salary $${(ownerSalary/OWNER_COUNT).toLocaleString("en-US")} a year / ${OWNER_HOURS_PER_YEAR.toLocaleString("en-US")} hours = $${hourCost.toFixed(2)} an hour. Overhead on this job leaves owner salaries out, so they are counted once.`:
+    const hourCost=plan?.ownerUnitCost??(billsInternalLaborInFull(doc.projectServices)?ownerHourCost(ownerSalary):0);
+    const costWords=plan?" The release includes direct owner hours once. Only remaining company expenses belong in overhead.":hourCost>0?` Our cost: owner salary $${(ownerSalary/OWNER_COUNT).toLocaleString("en-US")} a year / ${OWNER_HOURS_PER_YEAR.toLocaleString("en-US")} hours = $${hourCost.toFixed(2)} an hour. Overhead on this job leaves owner salaries out, so they are counted once.`:
       " Salary cost remains in the existing overhead budget, not a second direct cost.";
     for (const service of services) {
       lines.push({
@@ -699,11 +724,10 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   const baseCostKnown = base.every((l) => l.cost !== null);
   let basePrice = round2(base.reduce((s, l) => s + l.price, 0));
   const baseCost = baseCostKnown ? round2(base.reduce((s, l) => s + (l.cost ?? 0), 0)) : null;
-  // What our own project hours cost. It is shown and counted in profit, and it never sets a price:
-  // every price below is worked out from the cost of the work itself, exactly as before.
+  // Historical releases excluded role labor from pricing. A direct release includes each role once.
   const ownerLines = base.filter((l) => l.basis === "project-service" && (l.cost ?? 0) > 0);
   const ownerLaborCost = round2(ownerLines.reduce((s, l) => s + (l.cost ?? 0), 0));
-  const pricedCost = baseCost === null ? null : round2(baseCost - ownerLaborCost);
+  const pricedCost = plan ? baseCost : baseCost === null ? null : round2(baseCost - ownerLaborCost);
 
   // What stops cost and margin from being known, in plain counts.
   // Every line whose cost is null counts, including P5 labor. A $0 project
@@ -716,17 +740,31 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
 
   // Where the money goes: direct cost, overhead, the reserve, and what is left.
   let economics: NetQuote | undefined;
-  const reserve = round2(base.filter(line => !fixedLine(line)).reduce((sum, line) => sum + (line.cost ?? 0) * CONTINGENCY_RATE, 0));
+  const stockRequest=current && doc.reviewedJobTerms?.jobClass==="builder-cabinets";
+  const scopeText = [doc.summary, ...doc.siteConditions, ...doc.goals,...(stockRequest?doc.inclusions??[]:[])].join(" ");
+  const uniqueStockTasks = new Set(doc.tasks.map(task=>task.id)).size===doc.tasks.length;
+  const stockLines=doc.projectServices && ctx.service==="cabinet-product" && uniqueStockTasks && !allInHandyman
+    ? base.filter(l=>l.basis!=="project-service").map(line=>{
+        const task=doc.tasks.find(t=>t.id===line.taskId);
+        return {code:task?.costCode,text:[task?.title,task?.description,task?.notes].join(" "),cost:line.cost??0,
+          written:Boolean(line.basis==="written-quote" && task?.quote && task.quote.amount>0 && !task.allowance &&
+            !task.dismissed && task.performer!=="internal" && !task.laborHours)};
+      }) : [];
+  const stock=qualifiedStock(ctx.service,doc.reviewedJobTerms,stockLines,scopeText,doc.pricingVersion);
+  const reserveRate=stock ? 0 : CONTINGENCY_RATE;
+  const reserve = round2(base.filter(line => !fixedLine(line)).reduce((sum, line) => sum + (line.cost ?? 0) * reserveRate, 0));
   if (newPolicy && basePrice > 0 && pricedCost !== null) {
     const flexible = base.filter(line => !fixedLine(line));
     const fixedTotal = round2(base.filter(fixedLine).reduce((sum, line) => sum + line.price, 0));
     const minimum = ctx.service === "handyman" || (doc.pricingVersion === NET_POLICY_VERSION && ctx.service === "re10") ? releasedVisitMinimum() : 0;
-    const scopeText = [doc.summary, ...doc.siteConditions, ...doc.goals].join(" ");
     const residual = residualRate(ctx.finance ?? DEFAULT_FINANCE, overhead);
     if (!residual.confirmed && !doc.reviewedJobTerms) {
       issue({key:"net-cost-review", kind:"company-cost-review", blocking:true, message:COMPANY_COSTS_MESSAGE});
     }
-    const ordinary = quoteForScope(ctx.service, scopeText, [], pricedCost + reserve, residual.rate, fixedTotal, basePrice, doc.reviewedJobTerms, undefined, doc.pricingVersion);
+    const ordinary = quoteForScope(ctx.service, scopeText, [], pricedCost + reserve, residual.rate, fixedTotal, plan?0:basePrice, doc.reviewedJobTerms, undefined, doc.pricingVersion, stockLines);
+    if (stockSchedule(doc.pricingVersion) && doc.reviewedJobTerms?.jobClass==="builder-cabinets" && ordinary.jobClass==="retail-cabinets") {
+      issue({key:"stock-review", kind:"company-cost-review", blocking:true, message:"Retail pricing applies. Check stock-only scope, written dealer quote, hours, payment and eligibility."});
+    }
     if (ordinary.jobClass === "protected" && !doc.reviewedJobTerms?.approvedSameScopePrice) {
       issue({key:"protected-price-review", kind:"company-cost-review", blocking:true, message:"Record the owner-approved price for this scope before issuing a firm proposal."});
     }
@@ -738,7 +776,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
         basis:"cost-book",source:"One minimum charge for the visit",optional:false,allowance:false,notes:[]};
       base.push(line);lines.push(line);basePrice=round2(basePrice+visitBalance);
     }
-    economics = visitBalance ? quoteForScope(ctx.service,scopeText,[],pricedCost+reserve,residual.rate,minimum,basePrice,doc.reviewedJobTerms,undefined,doc.pricingVersion) : ordinary;
+    economics = visitBalance ? quoteForScope(ctx.service,scopeText,[],pricedCost+reserve,residual.rate,minimum,plan?0:basePrice,doc.reviewedJobTerms,undefined,doc.pricingVersion,stockLines) : ordinary;
     if (flexible.some(line => line.price > 0)) {
       const amounts = allocatePrice(economics.price - fixedTotal - visitBalance, flexible.map(line => line.price));
       flexible.forEach((line, index) => {
@@ -771,26 +809,25 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
   let pricedBasis: { grossMargin: number; netMargin: number } | null = null;
   if (baseCost !== null && pricedCost !== null && basePrice > 0) {
     const serviceRecovery = base.filter(l => l.basis === "project-service"||l.basis==="project-service-credit").reduce((n, l) => n + l.price, 0);
-    // The figures the price was set from: the work's own cost and the whole company rate. The margin
-    // floors are checked against these, so costing our hours can never move a price or withhold one.
+    // Check the same direct costs and residual allocation used to set the selling price.
     const pricedOverhead = economics ? round2(basePrice * economics.otherCostRate + economics.otherCostDollars) : round2((basePrice - serviceRecovery) * overhead + serviceRecovery);
     pricedBasis = {
-      grossMargin: Math.round(((basePrice - pricedCost) / basePrice) * 10000) / 10000,
+      grossMargin: Math.round(((basePrice - pricedCost - (plan?reserve:0)) / basePrice) * 10000) / 10000,
       netMargin: Math.round(((basePrice - pricedCost - pricedOverhead - reserve) / basePrice) * 10000) / 10000,
     };
     // What the job really leaves (owner, 8 December 2026): our hours at their cost, and overhead without
     // the owner salaries those hours already carry. With no costed hours this is the priced figure.
     const finance = ctx.finance ?? DEFAULT_FINANCE;
     const real = ownerLaborCost > 0
-      ? trueNet({ price: basePrice, outsideCost: pricedCost, reserve, ownerLabor: ownerLaborCost,
+      ? trueNet({ price: basePrice, outsideCost: plan ? pricedCost-ownerLaborCost : pricedCost, reserve, ownerLabor: ownerLaborCost,
           companyRate: economics ? economics.otherCostRate : overhead, companyDollars: economics?.otherCostDollars ?? 0,
-          overheadRate: overhead, annualOverhead: finance.annualOverhead, ownerSalaryOverheadAnnual: finance.ownerSalaryOverheadAnnual ?? 200000 })
+          overheadRate: plan?0:overhead, annualOverhead: finance.annualOverhead, ownerSalaryOverheadAnnual: finance.ownerSalaryOverheadAnnual ?? 200000 })
       : null;
-    const grossProfit = real ? real.grossProfit : round2(basePrice - baseCost);
+    const grossProfit = plan ? round2(basePrice-baseCost-reserve) : real ? real.grossProfit : round2(basePrice - baseCost);
     const overheadShare = real ? real.overhead : pricedOverhead;
     // Only marked-up lines carry the reserve; P5 labor and the trip charge are billed as is.
     const target = economics?.netTarget ?? profit;
-    const netProfit = real ? real.netProfit : round2(grossProfit - overheadShare - reserve);
+    const netProfit = real ? real.netProfit : round2(grossProfit - overheadShare - (plan?0:reserve));
     const netMargin = Math.round((netProfit / basePrice) * 10000) / 10000;
     const notes: string[] = [];
     // The target is what the company keeps after every cost, all owner pay included, so the job is judged on that.
@@ -811,7 +848,9 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     const cabinetNote = cabinetSourceNote(base.map((l) => ({ code: doc.tasks.find((t) => t.id === l.taskId)?.costCode ?? null, text: l.description })));
     if (cabinetNote) notes.push(cabinetNote);
     if (status === "high") notes.push("Profit is more than double the target. Check the price against what the market will bear before sending.");
-    if (real) {
+    if (real && plan) {
+      notes.unshift(`Direct owner labor is included once at $${plan.ownerUnitCost.toFixed(2)} per hour. Service charges are part of the total. Remaining overhead is included once.`);
+    } else if (real) {
       const hours = round2(ownerLines.reduce((n, l) => n + l.quantity, 0));
       notes.unshift(`Our own hours: ${hours} at $${(ownerLines[0].unitCost ?? 0).toFixed(2)} an hour cost $${ownerLaborCost.toLocaleString("en-US", { minimumFractionDigits: 2 })} and are billed at $${round2(serviceRecovery).toLocaleString("en-US", { minimumFractionDigits: 2 })}. Overhead here leaves owner salaries out, because these hours already carry them. The price was set the same way as before and has not changed.`);
       notes.splice(1, 0, `The two owner salaries are paid whether or not the hours are billed. These hours carry $${ownerLaborCost.toLocaleString("en-US", { minimumFractionDigits: 2 })} of them; the rest of this job's share is $${real.ownerPayNotOnJob.toLocaleString("en-US", { minimumFractionDigits: 2 })}. After all owner pay this job leaves $${real.netAfterAllOwnerPay.toLocaleString("en-US", { minimumFractionDigits: 2 })} (${(real.marginAfterAllOwnerPay * 100).toFixed(1)}% of the price).`);
@@ -833,19 +872,21 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       baseCost,
       basePrice,
       optionalPrice: round2(lines.filter((l) => l.optional).reduce((s, l) => s + l.price, 0)),
-      margin: baseCost !== null && basePrice > 0 ? Math.round(((basePrice - baseCost) / basePrice) * 10000) / 10000 : null,
+      margin: baseCost !== null && basePrice > 0 ? Math.round(((basePrice - baseCost - (plan?reserve:0)) / basePrice) * 10000) / 10000 : null,
       laborHours: round2(base.reduce((s, l) => s + (l.laborHours ?? 0), 0)),
     },
     policy: {
       overheadRate: classPolicy?.overheadRate ?? overhead,
       profitRate: classPolicy?.profitRate ?? profit,
-      contingencyRate: CONTINGENCY_RATE,
+      contingencyRate: reserveRate,
       ...(classPolicy ? {
         jobClass: classPolicy.jobClass,
         jobClassLabel: classPolicy.jobClassLabel,
         grossTarget: classPolicy.grossTarget,
         minimumNet: classPolicy.minimumNet,
         policyApplied: classPolicy.policyApplied,
+        ...(plan ? {directOwnerCosts:true} : {}),
+        ...(stockSchedule(doc.pricingVersion)?{stockSupplyReview:true}:{}),
       } : {}),
       laborRate,
       finishTier: ctx.finishTier,
@@ -885,7 +926,7 @@ function classPolicyFor(doc: ScopeDoc, ctx: PricingContext, economics: NetQuote 
     overheadRate: economics?.otherCostRate ?? residual.rate,
     profitRate: economics?.netTarget ?? rule[2],
     grossTarget: economics?.grossTarget ?? rule[0],
-    minimumNet: releaseMinimumNet(),
+    minimumNet: stockSchedule(doc.pricingVersion) && economics?.jobClass==="builder-cabinets" ? rule[2] : releaseMinimumNet(),
     policyApplied: Boolean(economics),
   };
 }

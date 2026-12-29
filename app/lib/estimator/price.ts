@@ -266,7 +266,7 @@ export function qualify(pricing: PricingResult, estimateClass: EstimateClass, cr
   const pricedGross = pricing.totals.pricedBasis?.grossMargin ?? pricing.totals.margin ?? 0;
   const pricedNet = pricing.totals.pricedBasis?.netMargin ?? pricing.totals.profit?.netMargin ?? 0;
   if (pricing.totals.margin === null) reasons.push({ code: "margin-unknown", message: "Internal cost is unknown for at least one line, so margin cannot be checked." });
-  else if (pricing.netPricing ? pricedGross < pricing.netPricing.grossTarget-0.00005 || pricedNet<0.15-0.00005 : pricedGross < MARGIN_FLOOR) {
+  else if (pricing.netPricing ? pricedGross < pricing.netPricing.grossTarget-0.00005 || pricedNet<(pricing.policy.stockSupplyReview ? Math.max(pricing.policy.minimumNet??.15,pricing.netPricing.netTarget) : .15)-0.00005 : pricedGross < MARGIN_FLOOR) {
     reasons.push({ code: "margin-floor", message: `Gross margin ${(pricedGross * 100).toFixed(1)}% is below the applicable gross or net requirement.` });
   }
   if (crossCheck && !crossCheck.within) {
@@ -500,10 +500,16 @@ export function internalReport(estimate: PricedEstimate): InternalReport {
   const grouped = groupByPhaseDivision(base);
   const adjustments: string[] = [];
   const p = estimate.pricing.policy;
+  const direct=estimate.pricing.netPricing?.costBasis==="direct-owner";
+  if (direct) {
+    adjustments.push("The job price includes the direct cost of owner time and one reserve on eligible work. The stronger gross, net or protected minimum applies.");
+    if (base.some(l=>l.sku)) adjustments.push("The fixed project-service charges are allocated within the total. Remaining overhead applies once.");
+  } else {
   adjustments.push(
     `Customer price is at least direct cost x ${(1 + p.contingencyRate).toFixed(2)} project reserve / (1 - ${(p.overheadRate * 100).toFixed(1)}% overhead - ${(p.profitRate * 100).toFixed(1)}% profit). The job class's own minimum margin or protected price applies when that is higher.`,
   );
   if(base.some(l=>l.sku))adjustments.push(`Project service exception: final $${estimate.doc.projectServices?.hourlyRate ?? 120}/person-hour, no markup. Frozen defaults: ${Object.entries(projectServiceDefaults(estimate.doc.projectServices?.defaults)).map(([code,d])=>`${code}: ${d.hoursPer1000} hours per $1,000 outside costs, whole-project minimum ${d.minimumHours} hours`).join("; ")}. Milestone cost shares or equal allocation; internal overrides prevail. Owner-salary overlap is credited once; distinct outside supervision remains chargeable.`);
+  }
   if (estimate.usesFinish) adjustments.push(`Cost book finish tier: ${p.finishTier}`);
   if (base.some((l) => /remodel premium/i.test(l.source) || / remodel direct cost/.test(l.source))) adjustments.push("Existing-home remodel premium applied where the cost book carries one");
   // Internal only (owner, 5 December 2026): cabinetry not yet on a ProCraft quote.
@@ -537,7 +543,7 @@ export function internalReport(estimate: PricedEstimate): InternalReport {
     }),
     totalCost: estimate.pricing.totals.baseCost,
     totalPrice: estimate.pricing.totals.basePrice,
-    grossProfit: estimate.pricing.totals.baseCost === null ? null : round2(estimate.pricing.totals.basePrice - estimate.pricing.totals.baseCost),
+    grossProfit: estimate.pricing.totals.baseCost === null ? null : round2(estimate.pricing.totals.basePrice - estimate.pricing.totals.baseCost - (direct ? estimate.pricing.totals.profit?.reserve??0 : 0)),
     grossMargin: estimate.pricing.totals.margin,
     profit: estimate.pricing.totals.profit ?? null,
     policy: estimate.pricing.policy,
