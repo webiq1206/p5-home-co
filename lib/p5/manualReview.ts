@@ -83,13 +83,18 @@ export async function approveManualReview(body:any,actor:Actor){
 export async function publishManualReview(body:any,actor:Actor){
   await ensureReviewSchema();const {review,draft,finance}=await currentReview(body.reviewId);
   if(body.confirmed!==true)throw new DraftError("Confirm the reviewed costs, uploads, allowances, exclusions and warning dispositions before publication.");
-  const estimate=calculate(review.input,finance,await approvalsFor(review.id));
-  if(!estimate.publishable)throw new DraftError("Resolve all blocking pricing warnings and required owner approvals before publication.",409);
+  // Owner rule (Jared, 29 December 2026): pricing changes must never alter an
+  // existing project. Publishing a review on an already submitted estimate keeps
+  // its saved amounts and release, unless staff explicitly choose to reprice it
+  // (reprice: true). A draft that was never submitted is priced as new work.
+  const keepSaved=body.reprice!==true&&draft.status==='submitted'&&Boolean(draft.internal_estimate)&&Boolean(draft.customer_estimate);
+  const estimate=keepSaved?draft.internal_estimate:calculate(review.input,finance,await approvalsFor(review.id));
+  if(!keepSaved&&!estimate.publishable)throw new DraftError("Resolve all blocking pricing warnings and required owner approvals before publication.",409);
   const contact=draft.payload.contact;
   if(!contact?.name?.trim()||!/^\S+@\S+\.\S+$/.test(contact.email||""))throw new DraftError("A valid customer contact is required before publication.");
   const uploads=await query("SELECT id,name,mime_type,size_bytes,sha256 FROM p5_estimator_files WHERE draft_id=$1 ORDER BY created_at",[draft.id]);
   const scope=draft.payload.reviewed||{text:draft.payload.text,answers:draft.payload.answers,extraction:draft.payload.extraction,uploads};
-  const customer=customerEstimate(estimate,review.input.scopeSummary);
+  const customer=keepSaved?draft.customer_estimate:customerEstimate(estimate,review.input.scopeSummary);
   const internal={...estimate,scope,contact,manualReview:{id:review.id,input:review.input,notes:review.notes,reviewedBy:review.actor_id,publishedBy:actor.id,publishedAt:new Date().toISOString()}};
   const revision=draft.revision+1;
   // The project this estimate answers, so the CRM delivery can attach it to the lead the visitor's

@@ -156,6 +156,24 @@ export async function jobProgressWorkKeys(job:Pick<Job,'input'|'createdAt'>){
   const identity=pricingDraftIdentity(input.draft);
   return [(await (await import('./pricingWork.ts')).pricingWorkSnapshot(input.draft.id,input.draft.reviewed!,input.configuration,new Date(job.createdAt),identity)).workKey];
 }
+/**
+ * A pricing job queued before jobs recorded their release has no pricingRelease.
+ * Owner rule (Jared, 29 December 2026): it must not be priced silently on a
+ * release published after it was queued. Pin it to the release that was active
+ * when it was queued, read from the activation history. When that history
+ * cannot be read, or nothing had been published yet, use the compiled baseline.
+ */
+export async function releaseActiveWhenQueued(createdAt:string):Promise<string>{
+  const {baselinePricing}=await import('./pricingReleaseScope.ts');
+  const baseline=baselinePricing().version;
+  const at=new Date(createdAt);
+  if(!Number.isFinite(at.getTime()))return baseline;
+  try{
+    const rows=await query("SELECT version FROM p5_pricing_release_activation WHERE activated_at <= $1 ORDER BY generation DESC LIMIT 1",[at.toISOString()]);
+    return rows[0]?.version??baseline;
+  }catch{return baseline;}
+}
+
 export async function queuedJob(input:Input,retry=false,holdMs=JOB_HOLD_MS){
   // A quiescing process admits neither new rows nor explicit retries. This is
   // deliberately checked before validation that can call a provider.
@@ -317,7 +335,8 @@ async function runPass(draftId:string,workKey:string):Promise<number|null>{
       const {priceSavedScope}=await import('./pricingWork.ts');
       try{const identity=pricingDraftIdentity(job.input.draft),input=job.input;const {withSitePricing}=await import('./pricingReleaseClient.ts');
         // Finish under the approved release the job was queued with, so its rate card and rules agree.
-        job.result=await withSitePricing(()=>priceSavedScope(input.draft.id,input.draft.reviewed!,input.configuration,new Date(job.createdAt),deadline,identity),input.pricingRelease);job.state='complete';job.progress='Pricing calculation saved.';}
+        const pinnedRelease=input.pricingRelease??await releaseActiveWhenQueued(job.createdAt);
+        job.result=await withSitePricing(()=>priceSavedScope(input.draft.id,input.draft.reviewed!,input.configuration,new Date(job.createdAt),deadline,identity),pinnedRelease);job.state='complete';job.progress='Pricing calculation saved.';}
       catch(error){
         if(!isPricingPending(error))throw error;
         if(error.fatal){job.state='failed';job.progress=error.message;job.attempts=3;again=null;console.error(`[p5-worker] pricing stopped: ${error.message}`);void recordEvent({draftId,estimator:job.input.draft.answers?.service||null,kind:'pricing',stage:'job',code:'fatal',message:error.message,outcome:'failed'});}

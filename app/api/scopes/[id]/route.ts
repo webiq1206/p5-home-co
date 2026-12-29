@@ -47,7 +47,9 @@ export async function PATCH(request: Request, { params }: Ctx) {
     }
     if (fields.finish_tier && !TIERS.has(fields.finish_tier)) delete fields.finish_tier;
     await updateProjectFields(g.project.id, fields);
-    if ("service" in fields || "finish_tier" in fields) await reprice(g.project.id, g.user.id, "Service or finish tier changed");
+    // A service or finish tier change keeps the saved price unless staff
+    // explicitly ask to reprice (reprice: true).
+    if (("service" in fields || "finish_tier" in fields) && body.reprice === true) await reprice(g.project.id, g.user.id, "Service or finish tier changed, repriced at staff request", { explicit: true });
     return ok({ workspace: await loadWorkspace(g.project.id, g.user) });
   } catch (error) {
     return fail(error);

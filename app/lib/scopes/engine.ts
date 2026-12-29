@@ -156,7 +156,7 @@ export async function commitDoc(
   source: string,
   note: string | null,
   userId: number | null,
-  opts: { clearProposal?: boolean; pricingReview?: boolean } = {},
+  opts: { clearProposal?: boolean; pricingReview?: boolean; reprice?: boolean; keep?: Pick<VersionRow, "doc" | "pricing"> | null } = {},
 ): Promise<{ version: VersionRow; computed: Computed }> {
   let doc = reconcileMeasurements(input);
   if (!opts.pricingReview && doc.reviewedJobTerms?.ownerConcession) {
@@ -164,14 +164,22 @@ export async function commitDoc(
     doc = {...doc, reviewedJobTerms: terms};
   }
   if (!project.current_version_id) doc = {...doc, projectServices: doc.projectServices ?? newProjectServices(await loadProjectServiceDefaults())};
-  doc = withReleasePricing(doc);
+  // Owner rule (Jared, 29 December 2026): pricing changes must never alter an
+  // existing project. A scope that already has a saved price keeps that price
+  // and the pricing version it was saved with, unless staff explicitly choose
+  // to reprice it. Only a scope with no saved price yet is priced as new work.
+  const kept = opts.reprice ? null : opts.keep !== undefined ? opts.keep : await currentVersion(project);
+  const keepSaved = Boolean(kept?.pricing);
+  if (!keepSaved) doc = withReleasePricing(doc);
+  else if (kept!.doc?.pricingVersion) doc = { ...doc, pricingVersion: kept!.doc.pricingVersion };
+  else { const { pricingVersion: _migrated, ...rest } = doc; doc = rest; }
   doc = withoutSizesAsCounts(doc);
   doc = { ...doc, tasks: [...doc.tasks, ...supportingSuggestions(doc, project.service)] };
   const computed = await compute(project, doc);
   const version = await saveVersion({
     projectId: project.id,
     doc,
-    pricing: computed.pricing,
+    pricing: keepSaved ? kept!.pricing! : computed.pricing,
     source,
     note,
     status: computed.readiness.status,
@@ -483,12 +491,12 @@ export async function processProject(projectId: number, userId: number): Promise
 // Employee actions
 // ---------------------------------------------------------------------------
 
-export async function acceptProposal(projectId: number, acceptedIds: string[], userId: number): Promise<VersionRow> {
+export async function acceptProposal(projectId: number, acceptedIds: string[], userId: number, opts: { reprice?: boolean } = {}): Promise<VersionRow> {
   const project = (await getProject(projectId))!;
   if (!project.pending_proposal) throw new Error("There are no proposed changes.");
   const { doc } = await currentDoc(project);
   const next = applyChanges(doc, project.pending_proposal, acceptedIds);
-  const { version } = await commitDoc(project, next, "regenerated", `Accepted ${acceptedIds.length} proposed change(s)`, userId, { clearProposal: true });
+  const { version } = await commitDoc(project, next, "regenerated", `Accepted ${acceptedIds.length} proposed change(s)`, userId, { clearProposal: true, reprice: opts.reprice === true });
   for (const id of project.pending_proposal.sourceIds ?? []) await updateAsset(id, { used_in_version: version.id });
   await logEvent(projectId, "proposal-accepted", { accepted: acceptedIds.length, of: project.pending_proposal.changes.length }, userId);
   return version;
@@ -515,9 +523,10 @@ export type EditOp =
   | { op: "summary"; value: string }
   | { op: "restore-version"; versionId: number };
 
-export async function editScope(projectId: number, ops: EditOp[], userId: number): Promise<VersionRow> {
+export async function editScope(projectId: number, ops: EditOp[], userId: number, opts: { reprice?: boolean } = {}): Promise<VersionRow> {
   const project = (await getProject(projectId))!;
   let { doc } = await currentDoc(project);
+  let restored: VersionRow | null = null;
   let note = "Edited by hand";
   for (const o of ops) {
     switch (o.op) {
@@ -582,12 +591,14 @@ export async function editScope(projectId: number, ops: EditOp[], userId: number
         const v = await getVersion(projectId, o.versionId);
         if (!v) throw new Error("That version was not found.");
         doc = v.doc;
+        restored = v;
         note = `Restored version ${v.version_no}`;
         break;
       }
     }
   }
-  const { version } = await commitDoc(project, doc, ops.some((o) => o.op === "restore-version") ? "restored" : "edited", note, userId, {pricingReview:ops.length === 1 && ops[0].op === "pricing-terms"});
+  // A restored version brings back its own saved price and release.
+  const { version } = await commitDoc(project, doc, ops.some((o) => o.op === "restore-version") ? "restored" : "edited", note, userId, {pricingReview:ops.length === 1 && ops[0].op === "pricing-terms", reprice: opts.reprice === true, ...(restored ? { keep: restored } : {})});
   return version;
 }
 
@@ -609,7 +620,8 @@ export async function answerQuestion(input: {
   await saveAnswer(input.projectId, input.key, "answered", input.answer, input.assetId, input.userId);
   if (input.key.startsWith("price-age:")) {
     // A one-time acknowledgement, not a scope change. "Not yet" keeps it open.
-    if ("value" in input.answer && input.answer.value === true) await reprice(input.projectId, input.userId, "Cost book prices confirmed current");
+    // Confirming that prices are current records the answer only. It does not
+    // reprice the saved scope; staff reprice explicitly when they choose to.
     return;
   }
   const { doc } = await currentDoc(project);
@@ -635,7 +647,10 @@ export async function lockedPricing(version: Pick<VersionRow, "pricing"> | null 
   const release = await activeRelease();
   const sameBook = pricing.policy?.costBookVersion === runWithPricing(release, costBookVersion);
   const saved = pricing.policy?.pricingRelease;
-  return sameBook && (!saved || saved.digest === release.digest) ? null : pricing;
+  // A version saved before releases were recorded carries no release digest,
+  // so it cannot be shown to match the release in force. Treat it as locked.
+  if (!saved?.digest) return pricing;
+  return sameBook && saved.digest === release.digest ? null : pricing;
 }
 
 /**
@@ -643,11 +658,12 @@ export async function lockedPricing(version: Pick<VersionRow, "pricing"> | null 
  * With respectLock (automatic re-pricing, such as a Pricing setup save), a
  * version priced on an earlier cost book keeps its locked prices.
  */
-export async function reprice(projectId: number, userId: number, note: string, opts: { respectLock?: boolean } = {}): Promise<void> {
+export async function reprice(projectId: number, userId: number, note: string, opts: { respectLock?: boolean; explicit?: boolean } = {}): Promise<void> {
   const project = (await getProject(projectId))!;
   const { version, doc } = await currentDoc(project);
   if (!version) return;
-  if (opts.respectLock && (await lockedPricing(version))) return;
+  // The lock holds by default. Only an explicit staff reprice moves a saved price.
+  if (!opts.explicit && version.pricing) return;
   // A site estimate's version holds the customer prices a website gave
   // (leads/site-estimate.ts). There is no scope behind it to price again, so a
   // pricing change must not replace it with an empty one. Once a person builds
@@ -658,5 +674,5 @@ export async function reprice(projectId: number, userId: number, note: string, o
     if (computed.readiness.status !== project.scope_status) await setProjectState(projectId, { scope_status: computed.readiness.status });
     return;
   }
-  await commitDoc(project, doc, "repriced", note, userId);
+  await commitDoc(project, doc, "repriced", note, userId, { reprice: true });
 }
