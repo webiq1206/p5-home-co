@@ -75,7 +75,17 @@ export default function JobPricingTerms({ws,onSave}:{ws:Workspace;onSave:(value:
       <label>Private owner-approved net target (%) <input name="privateTarget" type="number" min="15" max={concessionMax} step="0.01" defaultValue={saved?.ownerConcession ? Number((saved.ownerConcession.netTarget * 100).toFixed(2)) : ""}/></label>
       <p>Leave the target blank for standard pricing. An owner can approve a concession on defined routine work or cabinet supply and installation after confirming all five items.</p>
       </>}
-      {CHECKS.map(([key,label])=><label key={key}><input type="checkbox" name={key} defaultChecked={saved?.competitive?.[key]}/>{stockReview && key==="cashCovered" ? "Deposit verified to cover the order" : stockReview && key==="scopeDefined" ? "Stock-only layout, selections and owner hours verified" : label}</label>)}
+      {CHECKS.map(([key,label])=>{
+        const confirmStock=stockReview && (key==="cashCovered" || key==="scopeDefined");
+        const prompt=confirmStock
+          ? key==="cashCovered" ? "Deposit verified to cover the order" : "Stock-only layout, selections and owner hours verified"
+          : label;
+        // A general review cannot attest to stock-specific evidence.
+        return <label key={confirmStock ? "stock-"+key : key}>
+          <input type="checkbox" name={key} required={confirmStock} defaultChecked={confirmStock ? false : saved?.competitive?.[key]}/>
+          {prompt}
+        </label>;
+      })}
       <label>Pricing decision and supporting evidence <input name="reason" defaultValue={saved?.competitive?.reason}/></label>
       {error&&<p role="alert">{error}</p>}<button type="submit">{saving?"Saving":"Save pricing review"}</button>
     </fieldset></form></details>;
