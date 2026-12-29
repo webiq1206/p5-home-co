@@ -60,6 +60,12 @@ export async function attachEstimatePdfs(projectId: number, actor: number | null
     if (!ws || !ws.version || !ws.pricing.lines.length) return "skipped";
     // The PDFs must be the estimate QuickBooks holds, not a later draft of the scope.
     if (ws.version.id !== estimate.version_id) return "skipped";
+    // Same guard as the client PDF route: a scope edited since the saved price
+    // must not put a client file on the estimate.
+    if (ws.priceLock?.needsReprice) {
+      await logEvent(projectId, `${ESTIMATE_PDFS_EVENT}-failed`, { error: (ws.priceLock.message || "The scope changed after this price was saved.").slice(0, 300) }, actor);
+      return "skipped";
+    }
 
     const key = estimatePdfKey(estimate.qbo_estimate_id, ws.version.id, project.qbo_project_id);
     const rows = await query<{ detail: Attached | null }>(

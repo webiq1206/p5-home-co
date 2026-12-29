@@ -102,13 +102,39 @@ test("existing scopes keep their saved amount on the store, workspace and PDF un
   const ageId = await newProject();
   const acceptId = await newProject();
   const explicitId = await newProject();
+  const unchangedId = await newProject();
+  const samePriceId = await newProject();
   const missingId = await newProject();
   const savedAmount = await amountOf(editId);
   assert.ok(savedAmount > 0, "the saved scope has a price");
   const firstRestoreVersion = (await current(restoreId))!.id;
   await engine.editScope(restoreId, [{ op: "summary", value: "Second version" }], uid);
 
+  const sameBefore = await amountOf(samePriceId);
+  await engine.reprice(samePriceId, uid, "Repriced at staff request", { explicit: true });
+  assert.equal(await amountOf(samePriceId), sameBefore, "an explicit reprice on the same release keeps the same amount");
+  const sameAudit = await db.queryOne<{ detail: { who: number; oldAmount: number; newAmount: number } }>(
+    "SELECT detail FROM scope_event WHERE project_id = $1 AND kind = 'explicit-reprice' ORDER BY id DESC LIMIT 1",
+    [samePriceId],
+  );
+  assert.equal(sameAudit!.detail.who, uid);
+  assert.equal(sameAudit!.detail.oldAmount, sameBefore);
+  assert.equal(sameAudit!.detail.newAmount, sameBefore);
+
   await activate(laterRelease, laterDigest);
+
+  const unchanged = await pdfTotal(unchangedId);
+  assert.equal(await amountOf(unchangedId), savedAmount, "a newer release leaves the saved amount");
+  assert.equal(unchanged.ws.pricing.totals.basePrice, savedAmount, "workspace keeps the saved amount when only the release changed");
+  assert.equal(unchanged.ws.priceLock.needsReprice, false, "a release-only change does not flag the saved price");
+  assert.ok(unchanged.text.includes(usd(savedAmount)), "PDF keeps the saved amount when only the release changed");
+  assert.equal(unchanged.text.includes("reprice it explicitly"), false, "PDF does not flag a release-only change");
+  const estimateRoute = await import("node:fs").then((fs) => fs.readFileSync(new URL("../app/api/scopes/[id]/estimate/route.ts", import.meta.url), "utf8"));
+  const pdfRoute = await import("node:fs").then((fs) => fs.readFileSync(new URL("../app/api/scopes/[id]/estimate/pdf/route.ts", import.meta.url), "utf8"));
+  assert.match(estimateRoute, /case "create"[\s\S]*priceLock\?\.needsReprice/);
+  assert.match(estimateRoute, /case "send"[\s\S]*priceLock\?\.needsReprice/);
+  assert.match(pdfRoute, /kind === "client" && ws\.priceLock\?\.needsReprice/);
+  assert.equal(unchanged.ws.priceLock.needsReprice, false, "client PDF, estimate create and estimate send stay open at the saved amount");
 
   await engine.editScope(editId, [{ op: "measurement", id: "base-len", value: 60 }], uid);
   assert.equal(await amountOf(editId), savedAmount, "edit keeps the saved amount");
@@ -117,6 +143,7 @@ test("existing scopes keep their saved amount on the store, workspace and PDF un
   assert.equal(edited.ws.priceLock.needsReprice, true, "workspace flags that the scope needs an explicit reprice");
   assert.ok(edited.text.includes(usd(savedAmount)), "PDF keeps the saved amount");
   assert.ok(edited.text.includes("reprice it explicitly"), "PDF flags that the scope needs an explicit reprice");
+  assert.equal(edited.ws.priceLock.needsReprice, true, "client PDF, estimate create and estimate send are blocked after a scope edit");
 
   await engine.editScope(restoreId, [{ op: "restore-version", versionId: firstRestoreVersion }], uid);
   assert.equal(await amountOf(restoreId), savedAmount, "restore keeps the restored version's saved amount");
@@ -125,6 +152,7 @@ test("existing scopes keep their saved amount on the store, workspace and PDF un
   await store.updateProjectFields(tierId, { finish_tier: "luxury" });
   await engine.reprice(tierId, uid, "Service or finish tier changed");
   assert.equal(await amountOf(tierId), savedAmount, "tier change keeps the saved amount");
+  assert.equal((await loadWorkspace(tierId, { scopesOnly: false, role: "administrator" }))!.priceLock.needsReprice, true, "a tier change flags the saved price");
 
   const ageKey = (await engine.compute((await store.getProject(ageId))!, (await current(ageId))!.doc)).questions.find((q) => q.key.startsWith("price-age:"))?.key ?? "price-age:test";
   await engine.answerQuestion({ projectId: ageId, key: ageKey, answer: { value: true }, defer: false, assetId: null, userId: uid });

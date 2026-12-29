@@ -300,6 +300,8 @@ export type PricingResult = {
     contingencyRate: number;
     laborRate: number;
     finishTier: string;
+    /** The service this price was saved under. Absent on versions saved before it was recorded. */
+    service?: string;
     costBookSource: string;
     costBookVersion: string;
     /**

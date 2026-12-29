@@ -688,13 +688,68 @@ export async function assertExplicitRepriceAllowed(userId: number | null): Promi
   throw new Error("Only an administrator or owner can reprice a saved scope.");
 }
 
-/** True when a live calculation would move the saved amount or release. */
-export function savedPriceNeedsReprice(saved: PricingResult, fresh: PricingResult): boolean {
-  if (saved.totals.basePrice !== fresh.totals.basePrice) return true;
-  if (saved.totals.optionalPrice !== fresh.totals.optionalPrice) return true;
-  if ((saved.policy?.pricingRelease?.digest ?? null) !== (fresh.policy?.pricingRelease?.digest ?? null)) return true;
-  const lineKey = (pricing: PricingResult) => pricing.lines.map((line) => `${line.taskId}:${line.quantity}:${line.unit}:${line.price}`).join("|");
-  return lineKey(saved) !== lineKey(fresh);
+/** Pricing inputs of a scope. A later cost book is not one of them. */
+export function scopePriceInputs(doc: ScopeDoc): string {
+  return canonical({
+    pricingVersion: doc.pricingVersion ?? null,
+    handymanAllIn: doc.handymanAllIn ?? false,
+    reviewedJobTerms: doc.reviewedJobTerms ?? null,
+    projectServices: doc.projectServices ?? null,
+    measurements: doc.measurements.map((m) => ({ id: m.id, value: m.value, unit: m.unit, status: m.status })),
+    tasks: doc.tasks.map((task) => ({
+      id: task.id,
+      costCode: task.costCode ?? null,
+      quantity: task.quantity ?? null,
+      bucket: task.bucket,
+      certainty: task.certainty,
+      performer: task.performer,
+      laborHours: task.laborHours ?? null,
+      allowance: task.allowance ?? null,
+      quote: task.quote ?? null,
+      dismissed: task.dismissed ?? false,
+      clientSuppliedFixture: task.clientSuppliedFixture ?? null,
+      supervisionProvider: task.supervisionProvider ?? null,
+      phase: task.phase,
+    })),
+  });
+}
+
+/**
+ * The scope a saved price was computed from. Later versions that kept that
+ * same price are skipped, so an edit is compared with the priced scope.
+ */
+export async function docThatSavedPrice(projectId: number, saved: PricingResult): Promise<ScopeDoc | null> {
+  const rows = await query<{ doc: ScopeDoc; pricing: PricingResult | null }>(
+    `SELECT doc, pricing FROM scope_version WHERE project_id = $1 ORDER BY version_no ASC`,
+    [projectId],
+  );
+  let priced: ScopeDoc | null = null;
+  const key = canonical(saved);
+  for (const row of rows) {
+    if (row.pricing && canonical(row.pricing) === key) {
+      if (!priced) priced = row.doc;
+    } else {
+      priced = null;
+    }
+  }
+  return priced;
+}
+
+/**
+ * True only when the scope, answers, service or tier changed after the price
+ * was saved. A newer pricing release alone does not set this.
+ */
+export function savedScopeNeedsReprice(
+  saved: PricingResult,
+  current: ScopeDoc,
+  priced: ScopeDoc | null,
+  project: { service: string; finish_tier: string | null },
+): boolean {
+  const tier = project.finish_tier || "mid";
+  if ((saved.policy?.finishTier || "mid") !== tier) return true;
+  if (saved.policy?.service && saved.policy.service !== project.service) return true;
+  if (!priced) return true;
+  return scopePriceInputs(priced) !== scopePriceInputs(current);
 }
 
 export const SAVED_PRICE_REPRICE_MESSAGE =
@@ -723,6 +778,15 @@ export async function reprice(projectId: number, userId: number, note: string, o
   const computed = await compute(project, withoutSizesAsCounts(doc));
   if (canonical(computed.pricing) === canonical(version.pricing)) {
     if (computed.readiness.status !== project.scope_status) await setProjectState(projectId, { scope_status: computed.readiness.status });
+    // An explicit reprice is audited even when the amount does not move.
+    await logEvent(project.id, "explicit-reprice", {
+      who: userId,
+      at: new Date().toISOString(),
+      oldRelease: version.pricing?.policy?.pricingRelease ?? null,
+      newRelease: computed.pricing.policy?.pricingRelease ?? null,
+      oldAmount: version.pricing?.totals?.basePrice ?? null,
+      newAmount: computed.pricing.totals.basePrice,
+    }, userId);
     return;
   }
   await commitDoc(project, doc, "repriced", note, userId, { reprice: true });

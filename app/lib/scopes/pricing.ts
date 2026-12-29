@@ -896,6 +896,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
       } : {}),
       laborRate,
       finishTier: ctx.finishTier,
+      service: ctx.service,
       costBookSource: COST_BOOK_SOURCE,
       costBookVersion: costBookVersion(),
       pricingRelease: pricingReceiptRef(),

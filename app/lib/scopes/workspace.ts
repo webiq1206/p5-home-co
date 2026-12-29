@@ -4,7 +4,7 @@
  * nothing here is ever sent to a customer.
  */
 
-import { compute, currentDoc, savedPriceNeedsReprice, SAVED_PRICE_REPRICE_MESSAGE } from "./engine.ts";
+import { compute, currentDoc, docThatSavedPrice, savedScopeNeedsReprice, SAVED_PRICE_REPRICE_MESSAGE } from "./engine.ts";
 import { ESTIMATE_STATUS_LABEL, clientFieldsDiffer, clientFieldsFor, estimateStatus, qboWebUrl, type EstimateStatusName } from "./estimate.ts";
 import { applyMirroredStatus, isSandbox, projectIsProject, qboState } from "./qbo.ts";
 import {
@@ -129,7 +129,10 @@ export async function loadWorkspace(projectId: number, viewer: Pick<ScopeUser, "
     throw new Error("This saved scope has no saved price. An administrator or owner must reprice it explicitly.");
   }
   const saved = version?.pricing ?? null;
-  const needsReprice = Boolean(saved && savedPriceNeedsReprice(saved, fresh.pricing));
+  // A newer release alone keeps the saved price sendable. Only a scope,
+  // answer, service or tier change since that price asks for a reprice.
+  const pricedDoc = saved ? await docThatSavedPrice(projectId, saved) : null;
+  const needsReprice = Boolean(saved && savedScopeNeedsReprice(saved, doc, pricedDoc, project));
   const computed = saved ? { ...fresh, pricing: saved } : fresh;
   const priceLock = {
     locked: Boolean(saved),

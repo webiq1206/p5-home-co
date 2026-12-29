@@ -118,6 +118,9 @@ test("in QuickBooks the internal PDF is never attached to an email, and sits on 
   // The internal file goes straight to QuickBooks and is never a project file, so it cannot reach Drive or HubSpot.
   const source = readFileSync(new URL("../app/lib/scopes/estimatePdfSync.ts", import.meta.url), "utf8");
   assert.doesNotMatch(source, /insertAsset|createAsset|syncProjectFiles\(|from "[^"]*(hubspot|drive)/i);
+  const attach = source.slice(source.indexOf("export async function attachEstimatePdfs"));
+  assert.match(attach, /priceLock\?\.needsReprice/);
+  assert.ok(attach.indexOf("priceLock?.needsReprice") < attach.indexOf("renderScopeEstimatePdf"), "the QuickBooks PDF path checks the reprice flag before it renders");
 });
 
 test("a job from a child site prints that site's letterhead; anything else prints P5 Home Co", async () => {
