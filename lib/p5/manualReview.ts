@@ -87,9 +87,18 @@ export async function publishManualReview(body:any,actor:Actor){
   // existing project. Publishing a review on an already submitted estimate keeps
   // its saved amounts and release, unless staff explicitly choose to reprice it
   // (reprice: true). A draft that was never submitted is priced as new work.
+  // The publishable check still runs on the current review, so a review that
+  // is not ready cannot be published.
+  if(body.reprice===true){
+    const email=String(actor.email||"").trim().toLowerCase();
+    const owner=email==="hello@p5homeco.com"||(email&&email===process.env.P5_OWNER_NICK_EMAIL?.trim().toLowerCase())||(email&&email===process.env.P5_OWNER_JARED_EMAIL?.trim().toLowerCase());
+    const staff=(await query("SELECT role FROM app_user WHERE lower(email)=$1",[email]).catch(()=>[]))[0];
+    if(!owner&&staff?.role!=="administrator")throw new DraftError("Only an administrator or owner can reprice a saved estimate.",403);
+  }
   const keepSaved=body.reprice!==true&&draft.status==='submitted'&&Boolean(draft.internal_estimate)&&Boolean(draft.customer_estimate);
-  const estimate=keepSaved?draft.internal_estimate:calculate(review.input,finance,await approvalsFor(review.id));
-  if(!keepSaved&&!estimate.publishable)throw new DraftError("Resolve all blocking pricing warnings and required owner approvals before publication.",409);
+  const calculated=calculate(review.input,finance,await approvalsFor(review.id));
+  if(!calculated.publishable)throw new DraftError("Resolve all blocking pricing warnings and required owner approvals before publication.",409);
+  const estimate=keepSaved?draft.internal_estimate:calculated;
   const contact=draft.payload.contact;
   if(!contact?.name?.trim()||!/^\S+@\S+\.\S+$/.test(contact.email||""))throw new DraftError("A valid customer contact is required before publication.");
   const uploads=await query("SELECT id,name,mime_type,size_bytes,sha256 FROM p5_estimator_files WHERE draft_id=$1 ORDER BY created_at",[draft.id]);

@@ -73,6 +73,8 @@ export async function POST(request: Request, { params }: Ctx) {
           throw new Error("Save a priced scope version before creating a QuickBooks estimate.");
         }
         if (project.scope_status !== "ready") throw new Error("Mark the saved scope ready before creating a QuickBooks estimate.");
+        const lockView = await loadWorkspace(project.id, g.user);
+        if (lockView?.priceLock?.needsReprice) throw new Error(lockView.priceLock.message || "The scope changed after this price was saved. An administrator or owner must reprice it explicitly before a new price can be sent.");
         // The provider handoff never calls the current pricing engine. It sends
         // the selected immutable saved price, not the catalog active today.
         const response = await qboRequest<{ Customer?: { Id?: string; Active?: boolean; IsProject?: boolean; ParentRef?: { value?: string } } }>(
@@ -123,6 +125,8 @@ export async function POST(request: Request, { params }: Ctx) {
         }
         const version = (await currentDoc(project)).version;
         if (version && e.version_id !== version.id) throw new Error("The scope changed after this estimate was created. Update the estimate before sending it.");
+        const sendView = await loadWorkspace(project.id, g.user);
+        if (sendView?.priceLock?.needsReprice) throw new Error(sendView.priceLock.message || "The scope changed after this price was saved. An administrator or owner must reprice it explicitly before a new price can be sent.");
         await refreshEstimate(e);
         const live = await latestEstimate(project.id);
         if (!live || live.qbo_estimate_id !== e.qbo_estimate_id || live.status_error || !live.drift || live.drift.changed) {

@@ -4,7 +4,7 @@ import { after } from "next/server";
 
 import { refreshStaleCounties } from "../../../lib/scopes/county/index.ts";
 import { fail, ok, requireProject } from "../../../lib/scopes/http.ts";
-import { reprice } from "../../../lib/scopes/engine.ts";
+import { assertExplicitRepriceAllowed, reprice } from "../../../lib/scopes/engine.ts";
 import { refreshEstimate } from "../../../lib/scopes/qbo.ts";
 import { latestEstimate, logEvent, setProjectState, updateProjectFields, type EditableField } from "../../../lib/scopes/store.ts";
 import { loadWorkspace } from "../../../lib/scopes/workspace.ts";
@@ -49,7 +49,10 @@ export async function PATCH(request: Request, { params }: Ctx) {
     await updateProjectFields(g.project.id, fields);
     // A service or finish tier change keeps the saved price unless staff
     // explicitly ask to reprice (reprice: true).
-    if (("service" in fields || "finish_tier" in fields) && body.reprice === true) await reprice(g.project.id, g.user.id, "Service or finish tier changed, repriced at staff request", { explicit: true });
+    if (("service" in fields || "finish_tier" in fields) && body.reprice === true) {
+      await assertExplicitRepriceAllowed(g.user.id);
+      await reprice(g.project.id, g.user.id, "Service or finish tier changed, repriced at staff request", { explicit: true });
+    }
     return ok({ workspace: await loadWorkspace(g.project.id, g.user) });
   } catch (error) {
     return fail(error);

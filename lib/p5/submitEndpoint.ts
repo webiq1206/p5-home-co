@@ -120,7 +120,8 @@ async function completeSubmissionImpl(id:string,draft:Awaited<ReturnType<typeof 
     if(deterministicOnly&&opts.background)return json({qaProviderHold:true,error:QA_PROVIDER_HOLD},422);
     const deterministic=deterministicOnly?priceDeterministicScope(draft.reviewed,withSupportedServiceBook(configuration,draft.reviewed.answers.service||'')):null;
     if(deterministicOnly&&!deterministic)return json({qaProviderHold:true,providerCalls:0,error:QA_PROVIDER_HOLD},422);
-    const job=opts.background?await queuedJob({kind:'pricing',draft,configuration,pricingRelease:pricingReceiptRef().version},opts.retry,opts.holdMs):null;
+    const receipt=pricingReceiptRef();
+    const job=opts.background?await queuedJob({kind:'pricing',draft,configuration,pricingRelease:receipt.version,pricingReleaseDigest:receipt.digest},opts.retry,opts.holdMs):null;
     // A stopped job preserves the draft. Do not promise a human follow-up: this branch creates no delivery record.
     if(job&&job.state==='failed'){console.error(`[p5-pricing] handoff for draft ${id}: ${job.progress}`);return json({pricingReviewRequired:true,needsCustomerInput:false,handoff:true,missingFields:[],verificationItems:[],error:HANDOFF_ISSUE},422);}
     if(job&&job.state!=='complete')return json({pending:true,message:job.progress,processing:job.processing,retryAfterMs:2000},202);

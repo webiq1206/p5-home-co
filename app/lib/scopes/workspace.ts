@@ -4,7 +4,7 @@
  * nothing here is ever sent to a customer.
  */
 
-import { compute, currentDoc, lockedPricing } from "./engine.ts";
+import { compute, currentDoc, savedPriceNeedsReprice, SAVED_PRICE_REPRICE_MESSAGE } from "./engine.ts";
 import { ESTIMATE_STATUS_LABEL, clientFieldsDiffer, clientFieldsFor, estimateStatus, qboWebUrl, type EstimateStatusName } from "./estimate.ts";
 import { applyMirroredStatus, isSandbox, projectIsProject, qboState } from "./qbo.ts";
 import {
@@ -74,6 +74,8 @@ export type Workspace = {
   /** internal is false for scopes-only accounts: cost and margin are withheld. */
   viewer: { internal: boolean; canManagePricing: boolean };
   pricing: PricingResult;
+  /** Saved price lock: the screen and PDF show this saved amount until staff reprice. */
+  priceLock: { locked: boolean; needsReprice: boolean; message: string | null };
   questions: Question[];
   readiness: { status: string; blocking: number; blockers: string[] };
   proposal: { changes: Change[]; createdAt: string; sourceIds: number[] } | null;
@@ -120,10 +122,20 @@ export async function loadWorkspace(projectId: number, viewer: Pick<ScopeUser, "
   const settings = await loadScopeSettings();
   const { version, doc } = await currentDoc(project);
   const fresh = await compute(project, doc, settings);
-  // Current jobs keep their locked prices (owner rule, 24 November 2026): a
-  // version priced on an earlier cost book shows its saved pricing.
-  const locked = await lockedPricing(version);
-  const computed = locked ? { ...fresh, pricing: locked } : fresh;
+  // Owner rule (Jared, 29 December 2026): an existing project keeps its saved
+  // price on the screen and PDF, even when the live calculation would move.
+  // A later cost book or a scope edit does not change the figure shown.
+  if (version && !version.pricing) {
+    throw new Error("This saved scope has no saved price. An administrator or owner must reprice it explicitly.");
+  }
+  const saved = version?.pricing ?? null;
+  const needsReprice = Boolean(saved && savedPriceNeedsReprice(saved, fresh.pricing));
+  const computed = saved ? { ...fresh, pricing: saved } : fresh;
+  const priceLock = {
+    locked: Boolean(saved),
+    needsReprice,
+    message: needsReprice ? SAVED_PRICE_REPRICE_MESSAGE : null,
+  };
   if (version && computed.readiness.status !== project.scope_status) {
     await setProjectState(projectId, { scope_status: computed.readiness.status });
   }
@@ -222,6 +234,7 @@ export async function loadWorkspace(projectId: number, viewer: Pick<ScopeUser, "
           totals: { ...computed.pricing.totals, baseCost: null, margin: null, profit: null, costGaps: undefined },
           policy: { ...computed.pricing.policy, overheadRate: 0, profitRate: 0, contingencyRate: 0 },
         },
+    priceLock,
     questions: computed.questions,
     readiness: computed.readiness,
     proposal: pending_proposal ? { changes: pending_proposal.changes, createdAt: pending_proposal.createdAt, sourceIds: pending_proposal.sourceIds ?? [] } : null,

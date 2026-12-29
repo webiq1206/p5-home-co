@@ -103,8 +103,9 @@ export async function sitePricingVersion(version: string): Promise<ActivePricing
 }
 
 /** Resolve the release once and run the whole calculation inside it. */
-export async function withSitePricing<T>(fn: (release: ActivePricing) => T | Promise<T>, version?: string): Promise<T> {
+export async function withSitePricing<T>(fn: (release: ActivePricing) => T | Promise<T>, version?: string, digest?: string): Promise<T> {
   const release = version ? await sitePricingVersion(version) : await sitePricing();
+  if (digest && release.digest !== digest) throw new Error("The pinned pricing release digest did not match.");
   return runWithPricing(release, () => fn(release));
 }
 

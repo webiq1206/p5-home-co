@@ -10,6 +10,8 @@
  */
 
 import { query, queryOne } from "../db.ts";
+import { can } from "../leads/permissions.ts";
+import type { Role } from "../leads/types.ts";
 import {NET_POLICY_VERSION,isNetPricingVersion,validateReviewedTerms,type ReviewedJobTerms} from "../../../lib/p5/netPricingPolicy.ts";
 import {newProjectServices,validateProjectServices,projectServiceHoursEditable,type ProjectServicePlan} from "../../../lib/p5/projectServices.ts";
 import {loadProjectServiceDefaults} from "../../../lib/p5/projectServicePolicy.ts";
@@ -168,7 +170,12 @@ export async function commitDoc(
   // existing project. A scope that already has a saved price keeps that price
   // and the pricing version it was saved with, unless staff explicitly choose
   // to reprice it. Only a scope with no saved price yet is priced as new work.
-  const kept = opts.reprice ? null : opts.keep !== undefined ? opts.keep : await currentVersion(project);
+  const prior = await currentVersion(project);
+  if (opts.reprice) await assertExplicitRepriceAllowed(userId);
+  const kept = opts.reprice ? null : opts.keep !== undefined ? opts.keep : prior;
+  if (!opts.reprice && kept && !kept.pricing) {
+    throw new Error("This saved scope has no saved price. An administrator or owner must reprice it explicitly.");
+  }
   const keepSaved = Boolean(kept?.pricing);
   if (!keepSaved) doc = withReleasePricing(doc);
   else if (kept!.doc?.pricingVersion) doc = { ...doc, pricingVersion: kept!.doc.pricingVersion };
@@ -186,6 +193,16 @@ export async function commitDoc(
     userId,
     clearProposal: opts.clearProposal,
   });
+  if (opts.reprice) {
+    await logEvent(project.id, "explicit-reprice", {
+      who: userId,
+      at: new Date().toISOString(),
+      oldRelease: prior?.pricing?.policy?.pricingRelease ?? null,
+      newRelease: computed.pricing.policy?.pricingRelease ?? null,
+      oldAmount: prior?.pricing?.totals?.basePrice ?? null,
+      newAmount: computed.pricing.totals.basePrice,
+    }, userId);
+  }
   await prefillProject(project, doc);
   return { version, computed };
 }
@@ -653,6 +670,36 @@ export async function lockedPricing(version: Pick<VersionRow, "pricing"> | null 
   return sameBook && saved.digest === release.digest ? null : pricing;
 }
 
+const OWNER_EMAILS = () => [
+  "hello@p5homeco.com",
+  process.env.P5_OWNER_NICK_EMAIL?.trim().toLowerCase() ?? "",
+  process.env.P5_OWNER_JARED_EMAIL?.trim().toLowerCase() ?? "",
+].filter(Boolean);
+
+/** Explicit reprice is limited to an administrator or a configured owner. */
+export async function assertExplicitRepriceAllowed(userId: number | null): Promise<void> {
+  if (!userId) throw new Error("Only an administrator or owner can reprice a saved scope.");
+  const user = await queryOne<{ role: Role; email: string; scopes_only: boolean }>(
+    `SELECT role, email, COALESCE((to_jsonb(app_user)->>'scopes_only')::boolean, false) AS scopes_only FROM app_user WHERE id = $1`,
+    [userId],
+  );
+  if (!user || user.scopes_only) throw new Error("Only an administrator or owner can reprice a saved scope.");
+  if (can(user.role, "manage_settings") || OWNER_EMAILS().includes(user.email.trim().toLowerCase())) return;
+  throw new Error("Only an administrator or owner can reprice a saved scope.");
+}
+
+/** True when a live calculation would move the saved amount or release. */
+export function savedPriceNeedsReprice(saved: PricingResult, fresh: PricingResult): boolean {
+  if (saved.totals.basePrice !== fresh.totals.basePrice) return true;
+  if (saved.totals.optionalPrice !== fresh.totals.optionalPrice) return true;
+  if ((saved.policy?.pricingRelease?.digest ?? null) !== (fresh.policy?.pricingRelease?.digest ?? null)) return true;
+  const lineKey = (pricing: PricingResult) => pricing.lines.map((line) => `${line.taskId}:${line.quantity}:${line.unit}:${line.price}`).join("|");
+  return lineKey(saved) !== lineKey(fresh);
+}
+
+export const SAVED_PRICE_REPRICE_MESSAGE =
+  "The scope changed after this price was saved. An administrator or owner must reprice it explicitly before a new price can be sent.";
+
 /**
  * Re-price after a settings change, a tier or service change. No-op when nothing moved.
  * With respectLock (automatic re-pricing, such as a Pricing setup save), a
@@ -664,6 +711,10 @@ export async function reprice(projectId: number, userId: number, note: string, o
   if (!version) return;
   // The lock holds by default. Only an explicit staff reprice moves a saved price.
   if (!opts.explicit && version.pricing) return;
+  if (!opts.explicit && !version.pricing) {
+    throw new Error("This saved scope has no saved price. An administrator or owner must reprice it explicitly.");
+  }
+  await assertExplicitRepriceAllowed(userId);
   // A site estimate's version holds the customer prices a website gave
   // (leads/site-estimate.ts). There is no scope behind it to price again, so a
   // pricing change must not replace it with an empty one. Once a person builds

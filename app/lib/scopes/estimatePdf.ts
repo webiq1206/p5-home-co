@@ -40,6 +40,8 @@ export type EstimatePdfInput = {
   dateLabel: string;
   doc: Pick<ScopeDoc, "summary" | "inclusions" | "exclusions" | "assumptions">;
   pricing: PricingResult;
+  /** Shown when the saved price is locked and the scope has changed. */
+  lockNote?: string | null;
   /** Whose letterhead: the site the job came from. P5 Home Co when left out. */
   brand?: SheetBrand;
 };
@@ -172,7 +174,11 @@ async function clientPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   s.text(usd(p.totals.basePrice), 0, { size: 16, bold: true, right: W - M });
   s.y -= 16;
   s.text("One price for all of the work listed above.", M, { size: 8.5, color: MUTED });
-  s.y -= 24;
+  s.y -= 16;
+  if (input.lockNote) {
+    s.para(input.lockNote, M, W - 2 * M, { size: 8.5, gap: 8 });
+  }
+  s.y -= 8;
 
   if (optional.length) {
     s.heading("Optional work, not in the total");
@@ -243,6 +249,9 @@ async function internalPdf(input: EstimatePdfInput): Promise<Uint8Array> {
   s.shade(22);
   s.text("For P5 only. This file shows our costs and margin. The client receives the other PDF.", M + 8, { size: 9, bold: true });
   s.y -= 28;
+  if (input.lockNote) {
+    s.para(input.lockNote, M, W - 2 * M, { size: 9, gap: 8 });
+  }
 
   // Columns: description | qty | our unit cost | our cost | client unit price | client price | margin
   const X = { desc: M, qty: 312, ucost: 366, cost: 424, uprice: 478, price: 534, margin: W - M };

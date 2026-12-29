@@ -10,86 +10,126 @@ import { test } from "node:test";
 const url = process.env.TEST_DATABASE_URL;
 if (url) process.env.DATABASE_URL = url;
 
-test("existing scopes keep their saved price unless staff explicitly reprice", { skip: !url && "TEST_DATABASE_URL not set" }, async () => {
+test("existing scopes keep their saved amount on the store, workspace and PDF unless an administrator reprices", { skip: !url && "TEST_DATABASE_URL not set" }, async () => {
   const db = await import("../app/lib/db.ts");
   const store = await import("../app/lib/scopes/store.ts");
   const engine = await import("../app/lib/scopes/engine.ts");
+  const { loadWorkspace } = await import("../app/lib/scopes/workspace.ts");
+  const { renderScopeEstimatePdf, usd } = await import("../app/lib/scopes/estimatePdf.ts");
+  const { pdfTextLayers } = await import("../lib/p5/pdfText.ts");
   const { emptyScope, DEFAULT_SCOPE_SETTINGS } = await import("../app/lib/scopes/types.ts");
   const { baselinePricing } = await import("../lib/p5/pricingReleaseScope.ts");
-
-  const user = await db.queryOne<{ id: string }>("INSERT INTO app_user (email, full_name, role) VALUES ('lock-admin@example.invalid', 'Lock Admin', 'administrator') RETURNING id::text AS id");
-  const uid = Number(user!.id);
-  await store.saveScopeSettings({ ...DEFAULT_SCOPE_SETTINGS }, uid);
-
-  // A release published after the scope was saved, with a different digest.
-  const base = baselinePricing();
-  const later = structuredClone(base.snapshot) as typeof base.snapshot;
   const { digestPricingSnapshot } = await import("../lib/p5/pricingRelease.ts");
-  later.lines = later.lines.map((row, i) => (i === 0 ? row : row));
-  const digest = digestPricingSnapshot(later);
-  await db.query("INSERT INTO p5_pricing_release (version, digest, schema_version, snapshot, source_workbook, source_revision, staged_by) VALUES ($1, $2, 1, $3::jsonb, 'test', 'test', $4) ON CONFLICT DO NOTHING", ["P5-TEST-LATER", digest, JSON.stringify(later), uid]);
+  const { DEFAULT_FINANCE } = await import("../lib/p5/pricing.ts");
 
-  const activateLater = async () => {
+  const stamp = Date.now();
+  const admin = await db.queryOne<{ id: string }>("INSERT INTO app_user (email, full_name, role) VALUES ($1, 'Lock Admin', 'administrator') RETURNING id::text AS id", [`lock-admin-${stamp}@example.invalid`]);
+  const staff = await db.queryOne<{ id: string }>("INSERT INTO app_user (email, full_name, role) VALUES ($1, 'Lock Staff', 'manager') RETURNING id::text AS id", [`lock-staff-${stamp}@example.invalid`]);
+  const uid = Number(admin!.id);
+  const staffId = Number(staff!.id);
+  await store.saveScopeSettings({ ...DEFAULT_SCOPE_SETTINGS }, uid);
+  await db.query("INSERT INTO p5_estimator_policy(id,payload,updated_by) VALUES('current',$1::jsonb,'lock-admin') ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload", [JSON.stringify({ finance: { ...DEFAULT_FINANCE, interestRate: 0, companyTaxRate: 0, netCostSource: "Confirmed company budget." }, costBooks: [] })]);
+
+  const savedRelease = `P5-BID-2026-12-06-${stamp}`;
+  const laterRelease = `P5-TEST-LATER-LOCK-${stamp}`;
+  const base = baselinePricing();
+  const savedSnapshot = structuredClone(base.snapshot);
+  const laterSnapshot = structuredClone(base.snapshot);
+  laterSnapshot.lines = laterSnapshot.lines.map((row) => row[0] === "06-20-26" ? [row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10] * 2, row[11] * 2, row[12] * 2, row[13] * 2, row[14], row[15]] : row);
+  const savedDigest = digestPricingSnapshot(savedSnapshot);
+  const laterDigest = digestPricingSnapshot(laterSnapshot);
+  await db.query("INSERT INTO p5_pricing_release (version, digest, schema_version, snapshot, source_workbook, source_revision, staged_by) VALUES ($1, $2, 1, $3::jsonb, 'test', 'test', $4)", [savedRelease, savedDigest, JSON.stringify(savedSnapshot), uid]);
+  await db.query("INSERT INTO p5_pricing_release (version, digest, schema_version, snapshot, source_workbook, source_revision, staged_by) VALUES ($1, $2, 1, $3::jsonb, 'test', 'test', $4)", [laterRelease, laterDigest, JSON.stringify(laterSnapshot), uid]);
+
+  const { registerPricingSource, forgetSitePricing } = await import("../lib/p5/pricingReleaseClient.ts");
+  registerPricingSource(async (version) => {
+    const row = version
+      ? await db.queryOne<{ version: string; digest: string; snapshot: typeof savedSnapshot; generation: string }>(
+        `SELECT r.version, r.digest, r.snapshot, a.generation::text
+           FROM p5_pricing_release_activation a
+           JOIN p5_pricing_release r ON (r.version, r.digest) = (a.version, a.digest)
+          WHERE a.version = $1 AND a.action = 'publish'
+          ORDER BY a.generation DESC LIMIT 1`, [version])
+      : await db.queryOne<{ version: string; digest: string; snapshot: typeof savedSnapshot; generation: string }>(
+        `SELECT r.version, r.digest, r.snapshot, a.generation::text
+           FROM p5_pricing_release_activation a
+           JOIN p5_pricing_release r ON (r.version, r.digest) = (a.version, a.digest)
+          ORDER BY a.generation DESC LIMIT 1`);
+    if (!row) return base;
+    return { version: row.version, digest: row.digest, snapshot: row.snapshot, generation: Number(row.generation), source: "published" as const };
+  });
+  const activate = async (version: string, digest: string) => {
     const top = await db.queryOne<{ g: string }>("SELECT COALESCE(MAX(generation), 0)::text AS g FROM p5_pricing_release_activation");
-    await db.query("INSERT INTO p5_pricing_release_activation (generation, version, digest, action, activated_by, reason, verification_reference) VALUES ($1, 'P5-TEST-LATER', $2, 'publish', $3, 'test activation', 'test')", [Number(top!.g) + 1, digest, uid]);
-    const { forgetActiveRelease } = await import("../app/lib/pricing-release/runtime.ts");
-    forgetActiveRelease();
+    await db.query("INSERT INTO p5_pricing_release_activation (generation, version, digest, action, activated_by, reason, verification_reference) VALUES ($1, $2, $3, 'publish', $4, 'test activation', 'test')", [Number(top!.g) + 1, version, digest, uid]);
+    forgetSitePricing();
   };
+  await activate(savedRelease, savedDigest);
 
-  const doc = {
+  const docFor = (length: number) => ({
     ...emptyScope(),
     summary: "Replace baseboard",
-    measurements: [{ id: "base-len", label: "Baseboard length", value: 30, unit: "LF", status: "confirmed" as const, evidence: [] }],
+    measurements: [{ id: "base-len", label: "Baseboard length", value: length, unit: "LF", status: "confirmed" as const, evidence: [] }],
     tasks: [
       { id: "base", title: "Install baseboard", description: "Install new baseboard.", phase: "construction" as const, division: "06", bucket: "approved" as const, certainty: "confirmed" as const, costCode: "06-20-26", quantity: { measurementId: "base-len" }, performer: "subcontractor" as const, evidence: [] },
     ],
-  };
+  });
 
   const newProject = async () => {
     const id = await store.createProject(uid, { title: "Lock test", client_last_name: "Testerson", project_address: "1 Test St", service: "remodel" });
     const project = (await store.getProject(id))!;
-    await engine.commitDoc(project, doc as never, "generated", null, uid);
+    await engine.commitDoc(project, docFor(30) as never, "generated", null, uid);
     return id;
   };
   const current = async (id: number) => store.currentVersion((await store.getProject(id))!);
-  const markSql = "UPDATE scope_version SET pricing = jsonb_set(pricing, '{totals,savedPriceLockMarker}', to_jsonb('kept'::text)) WHERE id = $1";
-  const mark = async (id: number) => { await db.query(markSql, [(await current(id))!.id]); };
-  const marked = async (id: number) => ((await current(id))!.pricing as { totals?: { savedPriceLockMarker?: string } }).totals?.savedPriceLockMarker;
+  const amountOf = async (id: number) => (await current(id))!.pricing!.totals.basePrice;
+  const pdfTotal = async (id: number) => {
+    const ws = (await loadWorkspace(id, { scopesOnly: false, role: "administrator" }))!;
+    const bytes = await renderScopeEstimatePdf({
+      kind: "internal",
+      project: { title: ws.project.title, clientName: "Testerson" },
+      versionNo: ws.version?.versionNo ?? null,
+      dateLabel: "December 29, 2026",
+      doc: ws.doc,
+      pricing: ws.pricing,
+      lockNote: ws.priceLock.needsReprice ? ws.priceLock.message : null,
+    });
+    return { ws, text: (await pdfTextLayers(Buffer.from(bytes))).join("\n") };
+  };
 
-  // Save scopes before the later release is active.
   const editId = await newProject();
   const restoreId = await newProject();
   const tierId = await newProject();
   const ageId = await newProject();
+  const acceptId = await newProject();
   const explicitId = await newProject();
+  const missingId = await newProject();
+  const savedAmount = await amountOf(editId);
+  assert.ok(savedAmount > 0, "the saved scope has a price");
   const firstRestoreVersion = (await current(restoreId))!.id;
   await engine.editScope(restoreId, [{ op: "summary", value: "Second version" }], uid);
-  await db.query(markSql, [firstRestoreVersion]);
-  for (const id of [editId, tierId, ageId, explicitId]) await mark(id);
 
-  await activateLater();
+  await activate(laterRelease, laterDigest);
 
-  // Staff edit keeps the saved price and release.
-  await engine.editScope(editId, [{ op: "summary", value: "Edited summary" }], uid);
-  assert.equal(await marked(editId), "kept", "edit keeps the saved price");
+  await engine.editScope(editId, [{ op: "measurement", id: "base-len", value: 60 }], uid);
+  assert.equal(await amountOf(editId), savedAmount, "edit keeps the saved amount");
+  const edited = await pdfTotal(editId);
+  assert.equal(edited.ws.pricing.totals.basePrice, savedAmount, "workspace shows the saved amount");
+  assert.equal(edited.ws.priceLock.needsReprice, true, "workspace flags that the scope needs an explicit reprice");
+  assert.ok(edited.text.includes(usd(savedAmount)), "PDF keeps the saved amount");
+  assert.ok(edited.text.includes("reprice it explicitly"), "PDF flags that the scope needs an explicit reprice");
 
-  // Restore keeps the restored version's saved price.
   await engine.editScope(restoreId, [{ op: "restore-version", versionId: firstRestoreVersion }], uid);
-  assert.equal(await marked(restoreId), "kept", "restore keeps the restored version's saved price");
+  assert.equal(await amountOf(restoreId), savedAmount, "restore keeps the restored version's saved amount");
+  assert.equal((await loadWorkspace(restoreId, { scopesOnly: false, role: "administrator" }))!.pricing.totals.basePrice, savedAmount);
 
-  // Service or finish tier change goes through reprice, which respects the lock by default.
   await store.updateProjectFields(tierId, { finish_tier: "luxury" });
   await engine.reprice(tierId, uid, "Service or finish tier changed");
-  assert.equal(await marked(tierId), "kept", "tier change keeps the saved price");
+  assert.equal(await amountOf(tierId), savedAmount, "tier change keeps the saved amount");
 
-  // Price-age confirmation records the answer and does not reprice.
   const ageKey = (await engine.compute((await store.getProject(ageId))!, (await current(ageId))!.doc)).questions.find((q) => q.key.startsWith("price-age:"))?.key ?? "price-age:test";
   await engine.answerQuestion({ projectId: ageId, key: ageKey, answer: { value: true }, defer: false, assetId: null, userId: uid });
-  assert.equal(await marked(ageId), "kept", "price-age confirmation keeps the saved price");
+  assert.equal(await amountOf(ageId), savedAmount, "price-age confirmation keeps the saved amount");
 
-  // Accepting proposed changes keeps the saved price unless repriced explicitly.
-  const acceptId = await newProject();
-  await mark(acceptId);
   const propose = async () => {
     const cur = (await current(acceptId))!;
     await store.setProjectState(acceptId, { pending_proposal: { changes: [{ id: "c1", kind: "update-list", field: "summary", label: "Summary", after: "Proposed summary" }], generated: cur.doc, createdAt: new Date().toISOString() } });
@@ -97,18 +137,27 @@ test("existing scopes keep their saved price unless staff explicitly reprice", {
   await propose();
   await engine.acceptProposal(acceptId, ["c1"], uid);
   assert.equal((await current(acceptId))!.doc.summary, "Proposed summary", "proposal was applied");
-  assert.equal(await marked(acceptId), "kept", "accepting proposed changes keeps the saved price");
-  await propose();
-  await engine.acceptProposal(acceptId, ["c1"], uid, { reprice: true });
-  assert.equal(await marked(acceptId), undefined, "explicit reprice on accept prices the scope again");
+  assert.equal(await amountOf(acceptId), savedAmount, "accepting proposed changes keeps the saved amount");
 
-  // Explicit staff reprice prices the saved scope again on the release in force.
+  await assert.rejects(() => engine.reprice(explicitId, staffId, "Repriced at staff request", { explicit: true }), /administrator or owner/);
+  assert.equal(await amountOf(explicitId), savedAmount, "a non-admin cannot move the saved amount");
+
   await engine.reprice(explicitId, uid, "Repriced at staff request", { explicit: true });
-  assert.equal(await marked(explicitId), undefined, "explicit reprice prices the scope again");
+  const repricedAmount = await amountOf(explicitId);
+  assert.notEqual(repricedAmount, savedAmount, "explicit reprice by an administrator prices the scope again");
+  assert.ok(repricedAmount > savedAmount, "the later release prices higher");
+  const audit = await db.queryOne<{ detail: { who: number; oldAmount: number; newAmount: number; oldRelease: { version?: string } | null; newRelease: { version?: string } | null } }>(
+    "SELECT detail FROM scope_event WHERE project_id = $1 AND kind = 'explicit-reprice' ORDER BY id DESC LIMIT 1",
+    [explicitId],
+  );
+  assert.equal(audit!.detail.who, uid);
+  assert.equal(audit!.detail.oldAmount, savedAmount);
+  assert.equal(audit!.detail.newAmount, repricedAmount);
+  assert.equal(audit!.detail.oldRelease?.version, savedRelease);
+  assert.equal(audit!.detail.newRelease?.version, laterRelease);
 
-  // Explicit reprice through an edit.
-  await engine.editScope(editId, [{ op: "summary", value: "Edited and repriced" }], uid, { reprice: true });
-  assert.equal(await marked(editId), undefined, "explicit reprice on edit prices the scope again");
+  await db.query("UPDATE scope_version SET pricing = NULL WHERE id = $1", [(await current(missingId))!.id]);
+  await assert.rejects(() => engine.editScope(missingId, [{ op: "summary", value: "Missing price" }], uid), /no saved price/);
 });
 
 test("a legacy version with no recorded release is locked", async () => {

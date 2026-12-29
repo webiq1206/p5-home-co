@@ -3,7 +3,7 @@
 import { authenticatedBidOwner } from "../../../../../lib/p5/manualReview.ts";
 import { can } from "../../../../lib/leads/permissions.ts";
 import { fail, ok, requireProject } from "../../../../lib/scopes/http.ts";
-import { acceptProposal, editScope, rejectProposal, reprice, type EditOp } from "../../../../lib/scopes/engine.ts";
+import { acceptProposal, assertExplicitRepriceAllowed, editScope, rejectProposal, reprice, type EditOp } from "../../../../lib/scopes/engine.ts";
 import { loadWorkspace } from "../../../../lib/scopes/workspace.ts";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +18,7 @@ export async function POST(request: Request, { params }: Ctx) {
     const body = (await request.json()) as { action: string; ops?: EditOp[]; ids?: string[]; reprice?: boolean };
     // Existing scopes keep their saved price unless staff explicitly choose to reprice.
     const explicitReprice = body.reprice === true;
+    if (explicitReprice || body.action === "reprice") await assertExplicitRepriceAllowed(g.user.id);
     if (body.action === "edit") {
       if (!Array.isArray(body.ops) || !body.ops.length) throw new Error("Nothing to save.");
       if (body.ops.some(op => op.op === "pricing-terms") && (g.user.scopesOnly || !g.user.role || !can(g.user.role,"manage_settings")))

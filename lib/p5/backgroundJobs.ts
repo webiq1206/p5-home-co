@@ -17,9 +17,10 @@ import type {EstimatorConfiguration} from './costBook.ts';
 import type {ProcessingStatus} from './processingStatus.ts';
 import {assertAnalysisMigrationSafe,assertProjectSourceCoverage,SOURCE_COVERAGE_REQUIRED} from './documentServiceClient.ts';
 
-type Input={kind:'analysis';draft:Draft;text:string;answers:ScopeAnswers}|{kind:'pricing';draft:Draft;configuration:EstimatorConfiguration;pricingRelease?:string};
+type Input={kind:'analysis';draft:Draft;text:string;answers:ScopeAnswers}|{kind:'pricing';draft:Draft;configuration:EstimatorConfiguration;pricingRelease?:string;pricingReleaseDigest?:string};
 type PricingQueueBinding={signature:string;legacyDate?:string};
-type Job={input:Input;state:'queued'|'running'|'complete'|'failed';progress:string;attempts:number;result?:any;retryAt?:number;retryUnits?:boolean;createdAt:string;processing?:ProcessingStatus;pricingQueue?:PricingQueueBinding};
+type PinnedRelease={version:string;digest:string};
+type Job={input:Input;state:'queued'|'running'|'complete'|'failed';progress:string;attempts:number;result?:any;retryAt?:number;retryUnits?:boolean;createdAt:string;queuedAt?:string;processing?:ProcessingStatus;pricingQueue?:PricingQueueBinding};
 type DrainResult={drained:boolean;timedOut:boolean;startedInFlight:number;remainingInFlight:number};
 const runtime=globalThis as typeof globalThis & {
   p5JobTimer?:ReturnType<typeof setInterval>;
@@ -156,22 +157,63 @@ export async function jobProgressWorkKeys(job:Pick<Job,'input'|'createdAt'>){
   const identity=pricingDraftIdentity(input.draft);
   return [(await (await import('./pricingWork.ts')).pricingWorkSnapshot(input.draft.id,input.draft.reviewed!,input.configuration,new Date(job.createdAt),identity)).workKey];
 }
+export class PricingReleasePinError extends Error{
+  constructor(message:string){super(message);this.name='PricingReleasePinError';}
+}
 /**
  * A pricing job queued before jobs recorded their release has no pricingRelease.
  * Owner rule (Jared, 29 December 2026): it must not be priced silently on a
  * release published after it was queued. Pin it to the release that was active
- * when it was queued, read from the activation history. When that history
- * cannot be read, or nothing had been published yet, use the compiled baseline.
+ * when it was queued, by version and digest. A missing timestamp, a failed
+ * history read, or an incomplete receipt fails the job. The compiled baseline
+ * is used only when history shows nothing had been published yet.
  */
-export async function releaseActiveWhenQueued(createdAt:string):Promise<string>{
+export async function releaseActiveWhenQueued(queuedAt:string):Promise<PinnedRelease>{
   const {baselinePricing}=await import('./pricingReleaseScope.ts');
-  const baseline=baselinePricing().version;
-  const at=new Date(createdAt);
-  if(!Number.isFinite(at.getTime()))return baseline;
+  const {validPricingDigest,validPricingVersion}=await import('./pricingRelease.ts');
+  const at=new Date(queuedAt);
+  if(!Number.isFinite(at.getTime()))throw new PricingReleasePinError('The queued pricing job has no valid enqueue time, so its pricing release cannot be determined.');
+  let rows:{version?:string;digest?:string}[];
   try{
-    const rows=await query("SELECT version FROM p5_pricing_release_activation WHERE activated_at <= $1 ORDER BY generation DESC LIMIT 1",[at.toISOString()]);
-    return rows[0]?.version??baseline;
-  }catch{return baseline;}
+    rows=await query("SELECT version, digest FROM p5_pricing_release_activation WHERE activated_at <= $1 ORDER BY generation DESC LIMIT 1",[at.toISOString()]);
+  }catch(error){
+    // The release tables are not on this database yet: nothing has been published, so the compiled baseline is the release.
+    if((error as {code?:string})?.code==='42P01'){
+      const baseline=baselinePricing();
+      return {version:baseline.version,digest:baseline.digest};
+    }
+    throw new PricingReleasePinError('The pricing release history could not be read, so this queued job was not priced.');
+  }
+  if(!rows[0]){
+    const baseline=baselinePricing();
+    return {version:baseline.version,digest:baseline.digest};
+  }
+  if(!validPricingVersion(rows[0].version)||!validPricingDigest(rows[0].digest)){
+    throw new PricingReleasePinError('The pricing release active when this job was queued could not be verified.');
+  }
+  return {version:rows[0].version!,digest:rows[0].digest!};
+}
+async function pinPricingRelease(input:Extract<Input,{kind:'pricing'}>,queuedAt:string):Promise<PinnedRelease>{
+  if(input.pricingRelease&&input.pricingReleaseDigest){
+    const {validPricingDigest,validPricingVersion}=await import('./pricingRelease.ts');
+    if(!validPricingVersion(input.pricingRelease)||!validPricingDigest(input.pricingReleaseDigest)){
+      throw new PricingReleasePinError('The pricing release recorded on this queued job could not be verified.');
+    }
+    return {version:input.pricingRelease,digest:input.pricingReleaseDigest};
+  }
+  if(input.pricingRelease&&!input.pricingReleaseDigest){
+    const {baselinePricing}=await import('./pricingReleaseScope.ts');
+    const baseline=baselinePricing();
+    if(input.pricingRelease===baseline.version)return {version:baseline.version,digest:baseline.digest};
+    try{
+      const rows=await query("SELECT version, digest FROM p5_pricing_release_activation WHERE version=$1 AND action='publish' ORDER BY generation DESC LIMIT 1",[input.pricingRelease]);
+      if(rows[0]?.digest)return {version:rows[0].version,digest:rows[0].digest};
+    }catch(error){
+      if((error as {code?:string})?.code!=='42P01')throw new PricingReleasePinError('The pricing release history could not be read, so this queued job was not priced.');
+    }
+    throw new PricingReleasePinError('The pricing release recorded on this queued job could not be verified.');
+  }
+  return releaseActiveWhenQueued(queuedAt);
 }
 
 export async function queuedJob(input:Input,retry=false,holdMs=JOB_HOLD_MS){
@@ -190,7 +232,13 @@ export async function queuedJob(input:Input,retry=false,holdMs=JOB_HOLD_MS){
   const pricingQueue=input.kind==='pricing'?await pricingQueueKey(input,canonicalKey):null;
   const key=input.kind==='analysis'?await analysisQueueKey(input,canonicalKey):pricingQueue!.key;
   rejectQuiescedAdmission();
-  const initial:Job={input,state:'queued',progress:input.kind==='analysis'?(input.draft.uploads.length?'Your project files are saved and queued for review.':'Your project details are saved and queued for review.'):'Your scope is queued for pricing.',attempts:0,createdAt:new Date().toISOString(),...(pricingQueue?{pricingQueue:pricingQueue.binding}:{})};
+  const queuedAt=new Date().toISOString();
+  let pinnedInput=input;
+  if(input.kind==='pricing'){
+    const pin=await pinPricingRelease(input,queuedAt);
+    pinnedInput={...input,pricingRelease:pin.version,pricingReleaseDigest:pin.digest};
+  }
+  const initial:Job={input:pinnedInput,state:'queued',progress:input.kind==='analysis'?(input.draft.uploads.length?'Your project files are saved and queued for review.':'Your project details are saved and queued for review.'):'Your scope is queued for pricing.',attempts:0,createdAt:queuedAt,queuedAt,...(pricingQueue?{pricingQueue:pricingQueue.binding}:{})};
   await withQaWriteFence(input.draft.id,()=>query('INSERT INTO p5_estimator_work(draft_id,work_key,payload) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING',[input.draft.id,key,JSON.stringify(initial)]));
   rejectQuiescedAdmission();
   if(retry||pricingQueue?.needsBinding){
@@ -207,6 +255,11 @@ export async function queuedJob(input:Input,retry=false,holdMs=JOB_HOLD_MS){
       // Persist the verified original signature/date before a retry changes
       // createdAt. Subsequent polls and worker guards use this immutable proof.
       if(pricingQueue&&!previous.pricingQueue)previous.pricingQueue=pricingQueue.binding;
+      if(!previous.queuedAt)previous.queuedAt=previous.createdAt;
+      if(previous.input.kind==='pricing'&&(!previous.input.pricingRelease||!previous.input.pricingReleaseDigest)){
+        const pin=await pinPricingRelease(previous.input,previous.queuedAt);
+        previous.input={...previous.input,pricingRelease:pin.version,pricingReleaseDigest:pin.digest};
+      }
       if(retry&&(previous.state==='failed'||stale||rereadRequested||formatRetry)){previous.state='queued';previous.attempts=0;previous.retryAt=0;previous.retryUnits=true;previous.createdAt=new Date().toISOString();delete previous.result;}
       await writeWork(input.draft.id,key,lease.token,previous);
     }finally{await releaseWork(input.draft.id,key,lease.token);}}
@@ -335,8 +388,10 @@ async function runPass(draftId:string,workKey:string):Promise<number|null>{
       const {priceSavedScope}=await import('./pricingWork.ts');
       try{const identity=pricingDraftIdentity(job.input.draft),input=job.input;const {withSitePricing}=await import('./pricingReleaseClient.ts');
         // Finish under the approved release the job was queued with, so its rate card and rules agree.
-        const pinnedRelease=input.pricingRelease??await releaseActiveWhenQueued(job.createdAt);
-        job.result=await withSitePricing(()=>priceSavedScope(input.draft.id,input.draft.reviewed!,input.configuration,new Date(job.createdAt),deadline,identity),pinnedRelease);job.state='complete';job.progress='Pricing calculation saved.';}
+        const queuedAt=job.queuedAt||job.createdAt;job.queuedAt=queuedAt;
+        const pin=await pinPricingRelease(input,queuedAt);
+        job.input={...input,pricingRelease:pin.version,pricingReleaseDigest:pin.digest};
+        job.result=await withSitePricing(()=>priceSavedScope(input.draft.id,input.draft.reviewed!,input.configuration,new Date(queuedAt),deadline,identity),pin.version,pin.digest);job.state='complete';job.progress='Pricing calculation saved.';}
       catch(error){
         if(!isPricingPending(error))throw error;
         if(error.fatal){job.state='failed';job.progress=error.message;job.attempts=3;again=null;console.error(`[p5-worker] pricing stopped: ${error.message}`);void recordEvent({draftId,estimator:job.input.draft.answers?.service||null,kind:'pricing',stage:'job',code:'fatal',message:error.message,outcome:'failed'});}
@@ -349,6 +404,10 @@ async function runPass(draftId:string,workKey:string):Promise<number|null>{
     if(isProcessingDeadline(error)&&!jobExpired(job)){
       // The pass ran out of time, not the work. Saved stages resume on the next pass.
       job.progress='Continuing where the previous step stopped. Completed work is saved.';job.retryAt=Date.now()+250;again=250;
+    }else if(error instanceof PricingReleasePinError){
+      job.state='failed';job.attempts=3;job.progress=error.message;delete job.retryAt;again=null;
+      console.error(`[p5-worker] pricing stopped: ${error.message}`);
+      void recordEvent({draftId,estimator:job.input.draft.answers?.service||null,kind:job.input.kind,stage:'job',code:'pricing-release-pin',message:error.message,outcome:'failed'});
     }else if(job.input.kind==='analysis'&&error instanceof DraftError&&error.status===422){
       // The reader already exhausted its per-page attempts. Preserve the
       // actionable source/page message and wait for an explicit customer retry.
