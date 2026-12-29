@@ -125,8 +125,48 @@ export function bidLimits<T>(direct:T, otherDollars:T, otherRate:T, net:T, gross
 }
 const numericMath = {one:1, add:(a:number,b:number)=>a+b, subtract:(a:number,b:number)=>a-b, divide:(a:number,b:number)=>a/b};
 
+/** Only the release in scope enables direct owner costs. Do not reinterpret old receipts. */
+export function directPolicy(version?:string) {
+  return version===NET_POLICY_VERSION ? activePricing()?.snapshot.rules.directPolicy : undefined;
+}
+
+/** New, non-rush dealer stock supply only. No client-side switch can set the minimum directly. */
+export function stockSchedule(version?:string) {
+  return directPolicy(version)?.version==="P5-BID-2026-12-29";
+}
+export type StockLine = { code?: string | null; text:string; cost:number; written:boolean };
+export function qualifiedStock(service:string, terms:ReviewedJobTerms | undefined, lines:readonly StockLine[],
+  summary:string, version?:string):boolean {
+  if (!stockSchedule(version) || service!=="cabinet-product" || terms?.jobClass!=="builder-cabinets" || terms.rush) return false;
+  const relationship=terms.builder, proof=terms.competitive;
+  if (!relationship?.dealerCostRef?.trim() || !(relationship.steady===true || relationship.production===true ||
+      (Number.isSafeInteger(relationship.priorBookedProjects)&&relationship.priorBookedProjects>=2)) ||
+      !terms.costSource?.trim() || !proof?.reason?.trim() || proof.costsVerified!==true || proof.scopeDefined!==true ||
+      proof.capacityOrRepeat!==true || proof.ownerReturnConfirmed!==true || proof.cashCovered!==true) return false;
+  const incompatible = (value:string) => /\b(?:install(?:s|ation|ing|ed)?|custom|remodel(?:ing)?|rush|expedite(?:d)?|demolition|refacing|countertops?)\b/i.test(
+    value.replace(/\b(?:no|without|excludes?) (?:cabinet )?install(?:ation)?\b/gi,""));
+  if (incompatible(summary)) return false;
+  // A matching prefix alone does not establish that a product exists in this release.
+  const catalog=activePricing()?.snapshot.lines;
+  let cabinet=false;
+  for (const line of lines) {
+    const code=line.code?.replace(/^PB-/,"").replace(/-M$/,"")??"";
+    if (!catalog?.some(row=>row[0]===code) || !line.written || !Number.isFinite(line.cost) || line.cost<=0 || incompatible(line.text)) return false;
+    if (/^(?:12-32-(?!09|10|11)\d\d|12-33-\d\d|12-43-01)$/.test(code)) cabinet=true;
+    else if (!/^(?:12-3[458]-\d\d|12-39-0[89])$/.test(code)) return false;
+  }
+  return cabinet;
+}
+
 export function netQuotePrice(input: QuoteEconomics) {
-  const {direct,otherCostDollars,otherCostRate,fixedSell=0,protectedPrice=0} = input;
+  return priceFromClass(input);
+}
+
+function priceFromClass(input: QuoteEconomics, variant?: PolicyRow, verifiedStock=false) {
+  const {direct,otherCostDollars,fixedSell=0,protectedPrice=0} = input;
+  const model = directPolicy(input.policyVersion??NET_POLICY_VERSION);
+  if (model && (input.otherCostRate<0 || otherCostDollars!==0)) throw new Error("Remove duplicate overhead before quoting.");
+  const otherCostRate = model ? Math.max(input.otherCostRate,model.remainingOverhead) : input.otherCostRate;
   const amounts = [direct,otherCostDollars,otherCostRate,fixedSell,protectedPrice];
   if (!Object.hasOwn(JOB_POLICIES, input.jobClass) || amounts.some(x=>!Number.isFinite(x)||x<0))
     throw new Error("A valid project class and nonnegative job costs are required.");
@@ -143,16 +183,17 @@ export function netQuotePrice(input: QuoteEconomics) {
   const firstBid = relationship?.production === true && Boolean(relationship.dealerCostRef?.trim());
   // Owner, 7 December 2026: a builder with a verified account (company name and contractor registration number) qualifies.
   const account = Boolean(relationship?.account?.company?.trim() && relationship.account.registrationNumber?.trim());
-  const qualifiedBuilder = verified && (!current || relationship?.steady === true || firstBid || account ||
+  const qualifiedBuilder = verified && (!stockSchedule(version) || verifiedStock) && (!current || relationship?.steady === true || firstBid || account ||
     (Number.isInteger(relationship?.priorBookedProjects) && (relationship?.priorBookedProjects ?? 0) >= 2));
   const jobClass = !legacy && input.jobClass === "builder-cabinets" && !qualifiedBuilder
     ? "retail-cabinets" : input.jobClass;
-  const rule: PolicyRow = current ? releasedJobPolicies()[jobClass] : HISTORICAL_POLICIES[jobClass];
+  const rule: PolicyRow = current ? (variant ?? releasedJobPolicies()[jobClass]) : HISTORICAL_POLICIES[jobClass];
   const normalNet = legacy && jobClass.endsWith("-cabinets") ? 0.18 : rule[2];
   const decision = current ? input.ownerConcession : undefined;
   if (decision && (!verified || !decision.approvedBy?.trim() || rule[1] === null ||
       (jobClass === "short-service" && input.bundledVisit !== true) ||
-      !Number.isFinite(decision.netTarget) || decision.netTarget < MINIMUM_NET_MARGIN || decision.netTarget >= normalNet))
+      !Number.isFinite(decision.netTarget) || decision.netTarget < MINIMUM_NET_MARGIN || decision.netTarget >= (model ? Math.max(normalNet,rule[0]-otherCostRate)-1e-9 : normalNet) ||
+      (model && decision.netTarget+otherCostRate+1e-9 < rule[1])))
     throw new Error("This private concession needs an eligible scope, verified terms, a named owner and an allowed net target.");
   const lowerTier = legacy ? jobClass !== "protected" && verified : Boolean(decision);
   const netTarget = Math.max(decision?.netTarget ?? (lowerTier ? MINIMUM_NET_MARGIN : normalNet), input.minimumNetTarget ?? 0);
@@ -163,6 +204,7 @@ export function netQuotePrice(input: QuoteEconomics) {
   const price=Math.ceil(Math.max(limits.net,limits.gross,fixedSell,protectedPrice)-1e-8);
   const netProfit=price*(1-otherCostRate)-direct-otherCostDollars;
   return {version,jobClass,lowerTier,netTarget,grossTarget,direct,otherCostDollars,otherCostRate,
+    ...(model?{costBasis:"direct-owner" as const}:{}),
     price,netProfit,netMargin:price>0?netProfit/price:0};
 }
 /** Fractions of sales for costs outside budgeted overhead. A confirmed zero is valid. */
@@ -199,21 +241,57 @@ export function allocatePrice(total: number, weights: readonly number[], scale=1
 }
 
 export function quoteForScope(service:string,scope:string,risks:readonly string[],direct:number,rate:number,
-  fixedSell:number,oldPrice:number,terms?:ReviewedJobTerms,requestedNet?:number,policyVersion=NET_POLICY_VERSION) {
+  fixedSell:number,oldPrice:number,terms?:ReviewedJobTerms,requestedNet?:number,policyVersion=NET_POLICY_VERSION,stockLines:readonly StockLine[]=[]) {
   const reviewed=terms?validateReviewedTerms(terms):undefined;
+  const model = directPolicy(policyVersion);
   let jobClass=reviewed?.jobClass??defaultJobClass(service,scope,risks);
   // A review can confirm a simple tie-in or verified conversion, but can never
   // reclassify a new home, second story or detached new build as discounted work.
   const validClasses: Record<string, readonly JobClass[]> = {
     "cabinet-product":["builder-cabinets","retail-cabinets"], "cabinet-install":["installed-cabinets"],
     kitchen:["same-layout-kitchen","complex-remodel"], bathroom:["standard-remodel","complex-remodel"],
-    remodel:["standard-remodel","complex-remodel"], "whole-home":["complex-remodel"],
+    remodel:["standard-remodel","complex-remodel"], "whole-home":model?["complex-remodel","standard-remodel"]:["complex-remodel"],
     handyman:["short-service"], re10:["short-service"], addition:["simple-addition","protected"], adu:["verified-conversion","protected"]
   };
   if (reviewed && !(validClasses[service]??["protected"]).includes(jobClass)) throw new Error("The reviewed job class does not match the service.");
   if (["new-construction","construction","rush","change-order"].includes(service) ||
       (["addition","adu"].includes(service) && (/second[- ]stor|detached|underpinn|uncertain foundation|unknown utilit|major structural|complex tie[- ]in/i.test(scope) || risks.some(r=>["unknown-utilities","soil-slope","incomplete-plans"].includes(r))))) jobClass="protected";
   if (service==="kitchen" && /structural|moving walls|load[- ]bearing|relocat(?:e|ing) (?:the )?(?:plumbing|utilities)/i.test(scope)) jobClass="complex-remodel";
+  if (model) {
+    if (reviewed && (reviewed.otherCostDollars!==0 || Math.abs(reviewed.otherCostRate-rate)>1e-9)) {
+      throw new Error("Use the released residual rate once. Remove historical overhead and document any other direct costs in the estimate.");
+    }
+    const complex=/second[- ]stor|underpinn|major structural|moving walls|load[- ]bearing|layout chang|complex tie[- ]in|unknown utilit|new layout|relocate fixtures/i.test(scope) ||
+      risks.some(r=>["unknown-utilities","soil-slope","incomplete-plans"].includes(r));
+    const stockCandidate=stockSchedule(policyVersion) && jobClass==="builder-cabinets";
+    const rushText=(text:string)=>/\b(?:rush|expedite(?:d)?)\b/i.test(text);
+    const rushed=service==="rush"||reviewed?.rush===true||(stockCandidate && (rushText(scope) || stockLines.some(line=>rushText(line.text))));
+    if (stockCandidate && !rushed && /\binstall(?:ation|ed|ing|s)?\b/i.test(scope.replace(/\b(?:no|without|excludes?) (?:cabinet )?install(?:ation)?\b/gi,"")))
+      throw new Error("Use the installed cabinet class for installation work.");
+    const cabinet=service.startsWith("cabinet")||(service==="rush" && /cabinet|built[- ]in/i.test(scope));
+    if (rushed && reviewed?.ownerConcession) throw new Error("No owner concession on rush work.");
+    if (complex && ["whole-home","remodel","bathroom","kitchen"].includes(service)) jobClass="complex-remodel";
+    if (!reviewed && service==="kitchen" && !complex && /(?:kitchen refresh|kitchen remodel.{0,160}\brefresh\b)/i.test(scope)) jobClass="same-layout-kitchen";
+    const light=service==="whole-home" && jobClass==="standard-remodel";
+    const newBuild=["new-construction","construction"].includes(service) ||
+      (service==="adu" && /detached|new[- ]build/i.test(scope) && !/conversion|convert|existing/i.test(scope));
+    if (newBuild) jobClass="protected";
+    const variants=model.variants;
+    const variant=light?variants.lightHome:newBuild?variants.newBuild:
+      jobClass==="protected" && service==="addition"?variants.tieIn:
+      jobClass==="protected" && service==="adu"?variants.unverifiedConversion:undefined;
+    const protectedJob=rushed||jobClass==="protected";
+    if (protectedJob && reviewed?.ownerConcession && !reviewed.approvedSameScopePrice)
+      throw new Error("Verify the protected same-scope price before requesting a concession.");
+    return priceFromClass({policyVersion,jobClass:protectedJob?"protected":jobClass,direct,
+      otherCostDollars:0,otherCostRate:rate,fixedSell,
+      protectedPrice:Math.max(reviewed?.approvedSameScopePrice??0,protectedJob?oldPrice:0),
+      builder:reviewed?.builder,bundledVisit:reviewed?.bundledVisit,
+      ownerConcession:reviewed?.ownerConcession,competitive:reviewed?.competitive,
+      minimumGrossTarget:rushed?Math.max(variants.rush[0],releasedJobPolicies()[jobClass][0]):0,
+      minimumNetTarget:Math.max(requestedNet??0,rushed?(cabinet?releasedRushFloors().rushCabinet:releasedRushFloors().rush):0)
+    },rushed?variants.rush:variant,!rushed && qualifiedStock(service,reviewed,stockLines,scope,policyVersion));
+  }
   const rush = policyVersion === NET_POLICY_VERSION && reviewed?.rush === true;
   const rushCabinet = rush && (service.startsWith("cabinet") || (service === "rush" && /cabinet|built[- ]in/i.test(scope)));
   if (rush) jobClass="protected";

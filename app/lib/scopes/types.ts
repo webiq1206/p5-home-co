@@ -314,6 +314,8 @@ export type PricingResult = {
     minimumNet?: number;
     /** False while a missing cost has kept the class rule from setting the price. */
     policyApplied?: boolean;
+    stockSupplyReview?: boolean;
+    directOwnerCosts?: boolean;
     /** The approved pricing release these figures came from. Absent on versions saved before releases were recorded. */
     pricingRelease?: { version: string; digest: string; source: string };
   };
