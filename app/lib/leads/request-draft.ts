@@ -18,7 +18,7 @@
 
 import { BRAND_CONFIGS } from "../estimator/brands.ts";
 import { flowById } from "../estimator/flows.ts";
-import { internalReport, priceEstimate, priceWithheld, type PriceContext } from "../estimator/price.ts";
+import { priceEstimate, priceWithheld, type PriceContext } from "../estimator/price.ts";
 import type { BrandId, Submission } from "../estimator/types.ts";
 import type { ActivePricing } from "../../../lib/p5/pricingContext.ts";
 import { MAX_SITE_ESTIMATE_LINES, type SiteEstimate, type SiteEstimateLine } from "./intakeContract.ts";
@@ -145,23 +145,36 @@ export function buildRequestDraft(brandName: string, texts: (string | null | und
   const priced = priceEstimate(submission, context);
   if (!priced.doc.tasks.length) return { estimate: null, reason: `A ${priced.projectTitle} request needs the customer's choices before it can be priced, so no draft estimate was made.` };
   if (priceWithheld(priced)) return { estimate: null, reason: `The typical ${priced.projectTitle} could not be priced from the cost book (${priced.review.map((r) => r.code).join(", ") || "review"}), so no draft estimate was made.` };
-  const report = internalReport(priced);
-  let lines: SiteEstimateLine[] = report.lines
-    .filter((line) => line.price > 0)
+  // Use the same priced sales rows as guided estimates. Carry only the
+  // service SKU, never a caller-selected QuickBooks ID or an internal cost.
+  let lines: SiteEstimateLine[] = priced.pricing.lines
+    .filter((line) => !line.optional && line.price > 0)
     .map((line) => ({
-      // The work in words. Never the internal item name, which is a cost type.
+      ...(line.sku ? { sku: line.sku } : {}),
       title: (line.description || line.item).slice(0, 200),
       description: null,
       quantity: line.quantity && line.quantity > 0 ? line.quantity : null,
       unit: line.unit ?? null,
       amount: cents(line.price),
-      division: line.division ?? null,
+      division: line.item === "Cabinet Product" || line.item === "Cabinet Installation" || line.item === "Cabinet Freight and Delivery"
+        ? line.item : line.division ?? null,
     }));
-  // QuickBooks takes a limited number of lines from a website: beyond it, one line per division.
+  // Compact only ordinary work. Preserve each fixed service and each distinct
+  // cabinet sales group so no project hours get folded into a trade total.
   if (lines.length > MAX_SITE_ESTIMATE_LINES) {
-    lines = report.groups.filter((group) => group.price > 0).map((group) => ({
-      title: group.division, description: null, quantity: null, unit: null, amount: cents(group.price), division: group.division.slice(0, 2),
-    }));
+    const groups = new Map<string, number>();
+    for (const row of lines) {
+      if (row.sku) continue;
+      const group = row.division ?? "90";
+      groups.set(group, cents((groups.get(group) ?? 0) + row.amount));
+    }
+    lines = [
+      ...Array.from(groups, ([division, amount]) => ({
+        title: /^\d{2}$/.test(division) ? "Division " + division : division,
+        description: null, quantity: null, unit: null, amount, division,
+      })),
+      ...lines.filter((line) => line.sku),
+    ];
   }
   if (!lines.length || lines.length > MAX_SITE_ESTIMATE_LINES) return { estimate: null, reason: `The typical ${priced.projectTitle} has no lines a draft estimate can carry.` };
   const base = cents(lines.reduce((sum, line) => sum + line.amount, 0));

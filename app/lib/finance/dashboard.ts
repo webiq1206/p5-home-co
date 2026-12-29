@@ -1,3 +1,4 @@
+import { acceptedCosts, remainingReserve, ownerRole, type AcceptedCosts } from "./accepted-costs.ts";
 import {sharedLineSql} from "./qbo/shared-cost.ts";
 import {openOrderBalances,type OrderBalances} from "./qbo/lines.ts";
 import { currentFinanceAccounts } from "./qbo/balance.ts";
@@ -37,6 +38,7 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 // ---------------------------------------------------------------------------
 
 export type ProjectHead = {
+  receipt?: AcceptedCosts;
   id: number; p5Id: string; name: string; division: string; projectType: string; status: string;
   qboCustomerId: string | null; scopeProjectId: number | null; jobClass: string | null;
   contract: number; originalBudget: number; currentBudget: number; etc: number | null;
@@ -110,16 +112,31 @@ export type ProjectView = {
   books?:ReturnType<typeof projectBooks> & {currentLink?:boolean;connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
-const HEAD_COLS = `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
+// A finance-only database can lack the estimating subsystem. In that
+// case there is no authoritative version and the existing job terms apply.
+async function headCols() {
+  const scopes = await queryOne<{available:boolean}>(`SELECT
+    to_regclass('scope_version') IS NOT NULL AND to_regclass('scope_estimate') IS NOT NULL AS available`);
+  return `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
   contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, funding_buffer, target_gp_pct, target_net_pct,
   other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
+  ${scopes?.available ? `(SELECT v.pricing::text FROM scope_version v WHERE v.id=p5_project.budget_version_id AND v.project_id=p5_project.scope_project_id
+    AND v.pricing #>> '{netPricing,costBasis}' = 'direct-owner'
+    AND EXISTS (SELECT 1 FROM scope_estimate e WHERE e.version_id=v.id
+      AND e.project_id=p5_project.scope_project_id AND e.txn_status IN ('Accepted','Closed')
+      AND e.qbo_estimate_id = (SELECT t.qbo_id FROM qbo_txn t
+        WHERE t.txn_type='Estimate' AND t.customer_qbo_id=p5_project.qbo_customer_id
+          AND t.raw->>'TxnStatus' IN ('Accepted','Closed')
+        ORDER BY t.txn_date NULLS LAST,length(t.qbo_id),t.qbo_id LIMIT 1)))` : "NULL::text"} AS accepted_pricing,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.tradeDraft.' || p5_project.id::text) AS trade_draft,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.officeHours.' || p5_project.id::text) AS office_budget,
   (SELECT s.value->>'amount' FROM setting s WHERE s.key = 'finance.ownerLabor.' || p5_project.id::text) AS owner_labor_budget`;
+}
 
 type HeadRow = Record<string, string | null> & { etc_updated_at: Date | null };
 
 function head(r: HeadRow): ProjectHead {
+  const receipt=acceptedCosts(r.accepted_pricing);
   return {
     id: n(r.id), p5Id: r.p5_id ?? "", name: r.name ?? "", division: r.division ?? "",
     projectType: r.project_type ?? "", contractType:r.contract_type??"", status: r.status ?? "",
@@ -133,12 +150,13 @@ function head(r: HeadRow): ProjectHead {
     otherCostRate: r.other_cost_rate === null ? null : n(r.other_cost_rate),
     otherCostAmount: r.other_cost_amount === null ? null : n(r.other_cost_amount),
     plannedStart: r.planned_start, plannedCompletion: r.planned_completion,
+    ...(receipt ? {receipt, targetNetPct:receipt.netPct, targetGrossPct:receipt.grossPct, otherCostRate:receipt.rate} : {}),
   };
 }
 
 const EXPENSE_TYPES = new Set(["Cost of Goods Sold", "Expense", "Other Expense"]);
 
-async function costRows(customerId: string, laborRate: number, projectId:string,orders:OrderBalances): Promise<{ rows: Omit<CostRow, "match">[]; hours: number }> {
+async function costRows(customerId: string, laborRate: number, projectId:string,orders:OrderBalances,ownerRate?:number): Promise<{ rows: Omit<CostRow, "match">[]; hours: number }> {
   const lines = await query<{
     txn_type: string; qbo_id: string; line_no: number; txn_date: string | null; description: string | null;
     item_qbo_id:string|null; account_qbo_id:string|null; item_name: string | null; class_name: string | null; account_name: string | null; amount: string;
@@ -192,19 +210,22 @@ async function costRows(customerId: string, laborRate: number, projectId:string,
   }
   let hours = 0;
   const time = await query<{
-    qbo_id: string; txn_date: string | null; worker_name: string | null; item_name: string | null;
+    qbo_id: string; txn_date: string | null; worker_name: string | null; item_name: string | null; service_id: string | null;
     class_name: string | null; hours: string; cost_rate: string | null; description: string | null;
   }>(
-    `SELECT qbo_id, txn_date::text, worker_name, item_name, class_name, hours, cost_rate, description
+    `SELECT qbo_id, txn_date::text, worker_name, item_name, class_name, hours, cost_rate, description, raw #>> '{ItemRef,value}' AS service_id
        FROM qbo_time_activity WHERE customer_qbo_id = $1 ORDER BY txn_date NULLS LAST, qbo_id`,
     [customerId],
   ).catch(() => []);
   for (const t of time) {
     const h = n(t.hours);
     hours += h;
-    const cost = roundMoney(h * (t.cost_rate === null ? laborRate : n(t.cost_rate)));
+    const office = ownerRole(t.service_id,t.item_name);
+    const fallback = office ? ownerRate ?? laborRate : laborRate;
+    const cost = roundMoney(h * (t.cost_rate === null ? fallback : n(t.cost_rate)));
     if (!cost) continue;
     rows.push({
+      ...(ownerRate ? {itemId:t.service_id} : {}),
       key: `TimeActivity:${t.qbo_id}:1`, txnType: "TimeActivity", qboId: t.qbo_id, lineNo: 1, date: t.txn_date,
       vendorId: null, vendor: t.worker_name, docNumber: null,
       description: [`${h} hours`, t.description].filter(Boolean).join(": "),
@@ -254,7 +275,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
          LEFT JOIN qbo_txn t ON t.txn_type = 'Invoice' AND t.qbo_id = m.qbo_invoice_id
         WHERE m.project_id = $1
         ORDER BY COALESCE(m.expected_on, m.invoice_on) NULLS LAST, m.seq, m.id`, [h.id]),
-    h.qboCustomerId ? costRows(h.qboCustomerId, laborRate,identity?.project??"",balances) : Promise.resolve({ rows: [], hours: 0 }),
+    h.qboCustomerId ? costRows(h.qboCustomerId, laborRate,identity?.project??"",balances,h.receipt?.ownerUnitCost) : Promise.resolve({ rows: [], hours: 0 }),
     h.qboCustomerId ? revenue(h.qboCustomerId) : Promise.resolve({ invoiced: 0, collected: 0 }),
   ]);
 
@@ -262,7 +283,8 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
     id: n(b.id), title: b.title, costCode: b.cost_code, division: b.division ?? "01", vendorId: b.vendor_qbo_id,
   }));
   const chosen = new Map(assignments.map((a) => [`${a.txn_type}:${a.qbo_id}:${a.line_no}`, n(a.budget_line_id)]));
-  const costs: CostRow[] = cost.rows.map((c) => ({ ...c, match: matchCostToLine(c, matchLines, chosen.get(c.key)) }));
+  const costs: CostRow[] = cost.rows.map((c) => ({ ...c, match: matchCostToLine(c, matchLines, chosen.get(c.key),
+    h.receipt && c.txnType==="TimeActivity" ? ownerRole(c.itemId,c.itemName) : undefined) }));
 
   const byLine = new Map<number, CostRow[]>();
   const unassigned: CostRow[] = [];
@@ -364,7 +386,10 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   const pending = changeOrders.filter((c) => c.status === "pending");
   const approvedPrice = roundMoney(approved.reduce((a, c) => a + c.price, 0));
   const labor = laborTotals(lines.map(l=>l.p5Labor!),h.ownerLaborBudget);
-  const allocation = officeAllocation(h.office,labor.salary);
+  const receipt=h.receipt;
+  const allocation = receipt
+    ? {basis:"Owner cost in direct lines",hours:receipt.ownerHours,total:receipt.ownerCost,credit:receipt.ownerCost,adjustment:0}
+    : officeAllocation(h.office,labor.salary);
   const imported=refreshed?.cost;
   const liveCost=imported?.projected!=null&&!books?.stale&&(lines.length>0||h.etc===null);
   const result = projectFinancials({
@@ -381,8 +406,9 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
     },
     estimateToComplete: h.etc,
     invoiced: rev.invoiced, collected: rev.collected,
-    otherCostRate: 0, officeAdjustment: allocation?.adjustment ?? null, otherCostAmount: h.otherCostAmount ?? 0,
-    targetGrossPct: null, targetNetPct: internalTarget(h.targetNetPct),
+    otherCostRate: receipt?.rate ?? 0, otherCostAmount: receipt ? 0 : h.otherCostAmount ?? 0,
+    ...(receipt ? {receipt, closed:h.status==="Closed"} : {officeAdjustment:allocation?.adjustment ?? null}),
+    targetGrossPct: receipt?.grossPct ?? null, targetNetPct: receipt?.netPct ?? internalTarget(h.targetNetPct),
   });
 
   if(books)result.outstanding=books.outstanding/100;
@@ -419,19 +445,31 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   });
 
   const invalidLabor = labor.invalid || labor.salary > result.revisedBudget || (allocation?.credit ?? 0) > result.estimateAtCompletion;
+  const separateReview = receipt && receipt.floorPct < 15 && approved.length>0;
+  const expenseConflict = !!receipt && (h.otherCostAmount??0)!==0;
+  const unmatchedTime = !!receipt && unassigned.some(c=>c.txnType==="TimeActivity");
+  const officeTimePaid = receipt ? total(costs.filter(c=>c.txnType==="TimeActivity" &&
+    lines.some(l=>l.id===c.match.lineId && l.p5Labor?.covered)),c=>c.paid+c.unpaid) : 0;
+  const budgetReserve=receipt && h.status!=="Closed"
+    ? remainingReserve(receipt,result.revisedBudget,false) : 0;
   const target=costTarget({
     contract:result.revisedContract,contractType:h.contractType,target:h.targetNetPct,office:h.office,
-    draft:h.tradeDraft,fixed:h.otherCostAmount??0,posted:result.actualCost,committed:result.committed,
-    forecast:imported?.projected===null||invalidLabor||result.projectedNetPct===null||(!liveCost&&lines.some(l=>l.budget===null))?null:
-      roundMoney(result.estimateAtCompletion+result.companyCost),
-    baseline:roundMoney(result.revisedBudget+result.companyCost)
+    receipt,reserve:result.remainingReserve,draft:h.tradeDraft,fixed:receipt?result.companyCost:h.otherCostAmount??0,
+    posted:roundMoney(result.actualCost-Math.min(receipt?.ownerCost??0,officeTimePaid)),committed:result.committed,
+    forecast:separateReview||unmatchedTime||expenseConflict||imported?.projected===null||invalidLabor||result.projectedNetPct===null||(!liveCost&&lines.some(l=>l.budget===null))?null:
+      roundMoney(result.estimateAtCompletion+result.companyCost+(result.remainingReserve??0)),
+    baseline:roundMoney(result.revisedBudget+result.companyCost+budgetReserve)
   });
   if (target.forecast===null) result.projectedNetPct = null;
-  const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, result.revisedBudget, result.companyCost);
-  const warnings = marginWarnings(result);
+  const plan = result.projectedNetPct === null ? null : budgetMargin(result.revisedContract, roundMoney(result.revisedBudget+budgetReserve), result.companyCost);
+  const warnings = marginWarnings(result,receipt?.floorPct);
   if(costs.some(c=>c.txnType==="PurchaseOrder"&&balances.get(c.qboId+":"+c.lineNo)?.review))
     warnings.push({level:"watch",text:"Check open purchase orders against the linked bills. Unverified amounts remain reserved."});
-  if (!allocation || invalidLabor) warnings.unshift({level:"watch", text:h.office?.draft?"Office hours are in draft. Check the three internal lines on Costs.":"Review hours and payroll already in the budget on Costs before using the job margin."});
+  if (!receipt && (!allocation || invalidLabor)) warnings.unshift({level:"watch", text:h.office?.draft?"Office hours are in draft. Check the three internal lines on Costs.":"Review hours and payroll already in the budget on Costs before using the job margin."});
+  if(separateReview) warnings.unshift({level:"watch",text:"Review approved changes separately. The original cabinet terms cover supply only."});
+  if(unmatchedTime) warnings.unshift({level:"watch",text:"Match the unassigned time to the correct budget line before using this margin."});
+  if(expenseConflict) warnings.unshift({level:"watch",text:"Review the separate company charge against the approved allocation before using this margin."});
+  if(receipt && invalidLabor) warnings.unshift({level:"watch",text:"Reconcile the included labor lines with the accepted budget before relying on the margin."});
   if (labor.review) warnings.push({level:"watch",text:"Check P5 labor on Costs. Mixed charges or new spending may require a revised split."});
   if (costs.some(c => c.match.how === "QuickBooks division (review)"))
     warnings.push({level:"watch", text:"Check provisional QuickBooks division matches on Costs. Split bills still need a trade breakdown."});
@@ -449,7 +487,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
   }
   if(books?.native&&Date.now()-Date.parse(books.native.updated)>36*3600000)warnings.unshift({level:"watch",text:"QuickBooks project budget is over 36 hours old. Refresh the linked budget."});
   if (target.conflict) warnings.unshift({level:"watch",text:"Contract and worksheet prices differ. Review approved changes before relying on the margin."});
-  if (target.excess) warnings.unshift({level:target.variance!==null && (result.projectedNetPct??100)<15?"bad":"watch",
+  if (target.excess) warnings.unshift({level:target.variance!==null && (result.projectedNetPct??100)<(receipt?.floorPct??15)?"bad":"watch",
     text:(target.variance!==null?"Forecast costs":"Known costs with planned office hours")+" exceed the "+target.pct+"% target limit by "+
       target.excess.toLocaleString("en-US",{style:"currency",currency:"USD"})+"."});
   if (coverage.short && result.remainingCost + result.unpaidCost > 0) {
@@ -465,7 +503,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
 }
 
 export async function loadProject(id: number, settings: FinanceSettings): Promise<ProjectView | null> {
-  const row = await queryOne<HeadRow>(`SELECT ${HEAD_COLS} FROM p5_project WHERE id = $1`, [id]);
+  const row = await queryOne<HeadRow>(`SELECT ${await headCols()} FROM p5_project WHERE id = $1`, [id]);
   if (!row) return null;
   return buildProject(head(row), settings);
 }
@@ -475,7 +513,7 @@ const OPEN_STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending
 export async function loadPortfolio(settings: FinanceSettings, opts: { all?: boolean;orders?:OrderBalances } = {}): Promise<ProjectView[]> {
   const orders=opts.orders??await openOrderBalances();
   const rows = await query<HeadRow>(
-    `SELECT ${HEAD_COLS} FROM p5_project ${opts.all ? "" : "WHERE status = ANY($1)"}
+    `SELECT ${await headCols()} FROM p5_project ${opts.all ? "" : "WHERE status = ANY($1)"}
       ORDER BY (status = 'Active') DESC, p5_id DESC`,
     opts.all ? [] : [OPEN_STATUSES],
   );

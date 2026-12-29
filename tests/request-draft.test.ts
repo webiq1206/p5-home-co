@@ -89,3 +89,41 @@ test("the intake drafts only for a request: never a callback, the guided estimat
   assert.ok(handler.includes('extras.requestKind !== "callback" && ![DOCUMENT_ESTIMATE_FORM, PROJECT_REQUEST_FORM].includes('));
   assert.ok(handler.includes("if (deps.skipLeadAlert || alerts.siteEstimate || !(dealId > 0)) return;"));
 });
+
+test("request drafts keep fixed service items separate from cabinet sales", () => {
+  const draft = buildRequestDraft("Boise Cabinet Co", ["kitchen-cabinets"], {});
+  assert.ok(draft.estimate);
+  const estimate = readSiteEstimate(draft.estimate, { internal: true }).estimate;
+  assert.ok(estimate);
+  const pricing = siteEstimatePricing("Boise Cabinet Co", estimate);
+  const services = pricing.lines.filter(line => line.sku);
+  assert.deepEqual(services.map(line => line.sku).sort(), ["01-31-03", "01-31-04", "01-31-05"]);
+  assert.equal(new Set(services.map(line => line.qboItemId)).size, 3);
+  assert.ok(services.every(line => line.unitPrice === 125 && line.cost === null));
+  assert.ok(pricing.lines.some(line => line.item === "Cabinet Installation"));
+  assert.equal(pricing.totals.basePrice, estimate.base);
+});
+
+test("document cabinet supply, installation and separate freight resolve without splitting included delivery", () => {
+  for (const brand of ["P5 Home Co", "Boise Cabinet Co"] as const) {
+    for (const service of ["cabinet-product", "cabinet-install"]) {
+      const estimate = readSiteEstimate({
+        kind: "document", label: "Document estimate, " + service, verified: true,
+        low: 1000, high: 1000, base: 1000,
+        lines: [
+          { division: "Cabinets", title: "Base cabinets including delivery", amount: 720 },
+          { division: "Other Project Work", title: "Cabinet freight", amount: 80 },
+          { division: "Cabinets", title: "Install wall cabinets", amount: 200 },
+        ],
+      }).estimate;
+      assert.ok(estimate);
+      const pricing = siteEstimatePricing(brand, estimate);
+      assert.deepEqual(pricing.lines.map(l => l.item), [
+        service === "cabinet-product" ? "Cabinet Product" : "Cabinet Installation",
+        "Cabinet Freight and Delivery", "Cabinet Installation",
+      ]);
+      assert.deepEqual(pricing.lines.map(l => l.price), [720, 80, 200]);
+      assert.equal(pricing.totals.basePrice, estimate.base);
+    }
+  }
+});
