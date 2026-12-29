@@ -7,7 +7,15 @@ import {parseProjectSheet, projectRanges, type ProjectSheet, type ProjectTab} fr
 
 const approved = "824477764e66b8e0e52fecfb391d2e1fdee676274deecd0254d4394dd72cfd8b";
 // The editable sheet captions alone cannot reassign a tab to another job.
-const approvedLinks = "6e128e50b15cb915c7fc027518ffd03d829ed63cd23071a00878bb24c4681769";
+const approvedLinks = "8cf94c781606fbd8c4b720e083f7d55cf9cdb04bcd77d3472cfad0ddceee4de6";
+// Read only these worksheets in schema order, regardless of their visible
+// position. A copied or similarly named tab cannot replace a pinned source.
+const approvedTabs = [
+  "be5912db1b10c693013f2da933ff83ddd6251fa2439935f87e2331ae324c7770",
+  "8a3806397b43c229ecefd6b4f891003ad7dd24c3ae77e06dac584e08b9d67248",
+  "2b6c29004ba6a898c643e4c1cd4236e50639f3be29d8d5ca7a44d7bdc6769e8b",
+  "336eb7c351e525497ce52bdbf7fb92b3c442c343a2189f7a96757cd2cfd523d5",
+];
 
 // No caller-selected document, query, ranges, or credentials. Return only
 // checked project data to an active Finance user, never raw Google responses.
@@ -39,14 +47,20 @@ export async function readProjectSheet(): Promise<ProjectSheet|null> {
     const api = "https://sheets.googleapis.com/v4/spreadsheets/"+id;
     const metadata: {sheets:{properties:ProjectTab}[]} =
       await get(api+"?fields=sheets(properties(sheetId,title,index,hidden))");
-    const tabs = metadata.sheets.map(s=>s.properties).filter(t=>!t.hidden).sort((a,b)=>a.index-b.index).slice(0,3);
-    const params = new URLSearchParams({valueRenderOption:"UNFORMATTED_VALUE"});
+    const visible = metadata.sheets.map(s=>s.properties).filter(t=>!t.hidden);
+    const tabs = approvedTabs.map(key=>{
+      const tab=visible.find(t=>createHash("sha256").update(id+"/"+t.sheetId+"/"+t.title).digest("hex")===key);
+      if (!tab) throw Error("Check project tabs.");
+      return tab;
+    });
+    const params = new URLSearchParams({valueRenderOption:"UNFORMATTED_VALUE",dateTimeRenderOption:"SERIAL_NUMBER"});
     for (const range of projectRanges(tabs)) params.append("ranges",range);
     const data: {valueRanges:{values?:unknown[][]}[]} = await get(api+"/values:batchGet?"+params);
     const sheet = parseProjectSheet(tabs,data.valueRanges.map(r=>r.values ?? []),
       "https://docs.google.com/spreadsheets/d/"+id+"/edit",new Date().toISOString());
     const pairs = sheet.jobs.map(j=>j.tabId+":"+j.number).sort();
-    return createHash("sha256").update([id,...pairs].join("/")).digest("hex")===approvedLinks ? sheet : null;
+    const otherPhase=sheet.jobs[3].estimateNumbers?.[1];
+    return createHash("sha256").update([id,...pairs,otherPhase].join("/")).digest("hex")===approvedLinks ? sheet : null;
   } catch {
     return null;
   }
