@@ -12,8 +12,7 @@
  *     held for the job (collected less earned), however it was booked.
  *   * A line's projected cost is never below what has already been spent or
  *     committed on it, and a finished line costs what it cost.
- *   * The margin a job was sold at is the target; 15% net is the floor nothing
- *     may go under (`MINIMUM_NET_MARGIN` in lib/p5/netPricingPolicy.ts).
+ *   * Use the floor recorded on qualified jobs and the standard floor elsewhere.
  */
 
 import { remainingReserve, type AcceptedCosts } from "./accepted-costs.ts";
@@ -429,14 +428,14 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
     jobCash: roundMoney(input.collected - paidCost),
     projectedGrossProfit,
     ...(input.receipt ? { remainingReserve: allowance } : {}),
-    projectedGrossPct: pct(projectedGrossProfit, revisedContract),
+    projectedGrossPct: input.receipt && revisedContract > 0 ? roundMoney(projectedGrossProfit * 100 / revisedContract) : pct(projectedGrossProfit, revisedContract),
     grossToDate,
     grossToDatePct: pct(grossToDate, earned),
     companyCost,
     projectedNetProfit,
     projectedNetPct: validAllocation && revisedBudget > 0 &&
       input.lines.every(l => l.budget !== null) && revisedContract > 0
-      ? hourly ? roundMoney(projectedNetProfit * 100 / revisedContract) : pct(projectedNetProfit, revisedContract) : null,
+      ? hourly || input.receipt ? roundMoney(projectedNetProfit * 100 / revisedContract) : pct(projectedNetProfit, revisedContract) : null,
     targetGrossPct: input.targetGrossPct,
     targetNetPct: input.targetNetPct,
     hasBudgetLines: hasLines,
@@ -455,17 +454,22 @@ export type Health = "good" | "watch" | "bad";
 export type MarginWarning = { level: "watch" | "bad"; text: string };
 
 export function marginWarnings(
-  p: Pick<ProjectResult, "projectedNetPct" | "projectedGrossPct" | "targetNetPct" | "targetGrossPct" | "projectedGrossProfit" | "budgetVariance" | "revisedBudget">,
+  p: Pick<ProjectResult, "projectedNetPct" | "projectedGrossPct" | "targetNetPct" | "targetGrossPct" | "projectedGrossProfit" | "budgetVariance" | "revisedBudget"> & Partial<Pick<ProjectResult, "revisedContract" | "projectedNetProfit" | "remainingReserve">>,
   floorPct = NET_FLOOR_PCT,
 ): MarginWarning[] {
   const out: MarginWarning[] = [];
-  const one = (n: number): string => `${n.toFixed(1)}%`;
+  const one = (n: number): string => `${n.toFixed(p.remainingReserve !== undefined ? 2 : 1)}%`;
   if (p.projectedGrossProfit < 0) {
     out.push({ level: "bad", text: "This job is set to lose money: it will cost more than the customer is paying." });
   }
   if (p.projectedNetPct !== null) {
-    if (p.projectedNetPct < floorPct) {
-      out.push({ level: "bad", text: `Profit is tracking at ${one(p.projectedNetPct)}, under the ${floorPct}% floor.` });
+    // An accepted job can fall short by a cent even when the displayed percent rounds up.
+    const short = p.remainingReserve !== undefined && p.revisedContract && p.projectedNetProfit !== undefined
+      ? roundMoney(roundMoney(p.revisedContract * floorPct / 100) - p.projectedNetProfit) : 0;
+    if (p.projectedNetPct < floorPct || short > 0) {
+      out.push({ level: "bad", text: short > 0 && p.projectedNetPct >= floorPct
+        ? `Projected profit is ${short.toFixed(2)} below the ${floorPct}% floor.`
+        : `Profit is tracking at ${one(p.projectedNetPct)}, under the ${floorPct}% floor.` });
     } else if (p.projectedNetPct < floorPct + NET_FLOOR_NEAR_POINTS && (floorPct >= NET_FLOOR_PCT || p.projectedNetPct < (p.targetNetPct ?? floorPct))) {
       out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, within ${NET_FLOOR_NEAR_POINTS} points of the ${floorPct}% floor.` });
     }

@@ -307,6 +307,9 @@ describe("site estimates into QuickBooks", { skip: TEST_DB ? false : "TEST_DATAB
     estimates = new Map();
     customers = new Map();
     items = new Map(ITEMS.map((name, i) => [String(700 + i), { Id: String(700 + i), Name: name, Active: true, Type: "Service" }]));
+    for (const [Id, Name] of [["48","Project management"],["49","Project administration"],["47","Project accounting"]]) {
+      items.set(Id,{Id,Name,Active:true,Type:"Service"});
+    }
     requestIds = new Map();
     hubWrites = []; qboWrites = []; qboRequests = []; qboRefused = []; leaked = []; unexpected = []; timeline = []; sent = [];
     qboDown = false; estimateCreateDown = false; qboGate = null; nextId = 5000;
@@ -510,6 +513,9 @@ describe("site estimates into QuickBooks", { skip: TEST_DB ? false : "TEST_DATAB
       assert.equal(estimate.TxnStatus, "Pending");
       assert.equal(estimate.TotalAmt, expected.estimate!.base, "the cost book's figure, to the cent");
       assert.equal(sales(estimate).length, expected.estimate!.lines.length, "itemized");
+      const serviceIds = sales(estimate).map(line=>line.SalesItemLineDetail?.ItemRef?.value)
+        .filter(id=>id && ["47","48","49"].includes(id)).sort();
+      assert.deepEqual(serviceIds,["47","48","49"],"each included service posts once");
       // The customer has seen no price: the message they would read does not say they were given one.
       assert.equal(/range given online|was not shown/i.test(estimate.CustomerMemo?.value ?? ""), false);
       assert.match(estimate.PrivateNote!, /Draft priced by the instant estimator's engine/);

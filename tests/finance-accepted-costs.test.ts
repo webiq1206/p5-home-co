@@ -25,10 +25,14 @@ test("only the approved cost basis and reviewed class can carry the special targ
 test("the accepted fixed service stays in the total and costs stay in the direct budget",()=>{
   const line=(price:number,originalCost:number)=>lineFinancials({price,originalCost,paid:0,unpaid:0,committed:0,
     projectedCost:null,revisedCost:null,progress:"upcoming"});
-  const p=projectFinancials({contract:1000,approvedChangePrice:0,pendingChangePrice:0,receipt:plan,
-    fallbackOriginalBudget:0,fallbackCurrentBudget:0,lines:[line(875,750),line(125,40)],unassigned:{paid:0,unpaid:0,committed:0},
+  const calculate=(overrun=0)=>projectFinancials({contract:1000,approvedChangePrice:0,pendingChangePrice:0,receipt:plan,
+    fallbackOriginalBudget:0,fallbackCurrentBudget:0,lines:[line(875,750+overrun),line(125,40)],unassigned:{paid:0,unpaid:0,committed:0},
     estimateToComplete:null,invoiced:0,collected:0,otherCostRate:plan.rate,otherCostAmount:0,
     targetGrossPct:plan.grossPct,targetNetPct:plan.netPct});
+  const p=calculate();
+  assert.equal(calculate(0.4).projectedNetPct,11.96);
+  assert.equal(marginWarnings(calculate(0.4),plan.floorPct)[0].level,"bad");
+  assert.match(marginWarnings(calculate(0.01),plan.floorPct)[0].text,/0\.01 below/);
   assert.deepEqual([p.projectedGrossProfit,p.companyCost,p.projectedNetProfit],[210,90,120]);
   assert.deepEqual(marginWarnings(p,plan.floorPct),[]);
   assert.equal(marginWarnings(p)[0].level,"bad");

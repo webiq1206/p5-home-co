@@ -112,20 +112,26 @@ export type ProjectView = {
   books?:ReturnType<typeof projectBooks> & {currentLink?:boolean;connected:boolean;projectsEnabled:boolean;stale:boolean;project:string;last:string;mapVersion:string;parentQuotes:ReturnType<typeof projectBooks>["quotes"];budgetId:string};
 };
 
-const HEAD_COLS = `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
+// A finance-only database can lack the estimating subsystem. In that
+// case there is no authoritative version and the existing job terms apply.
+async function headCols() {
+  const scopes = await queryOne<{available:boolean}>(`SELECT
+    to_regclass('scope_version') IS NOT NULL AND to_regclass('scope_estimate') IS NOT NULL AS available`);
+  return `id, p5_id, name, division, project_type, contract_type, status, qbo_customer_id, scope_project_id, job_class,
   contract_amount, original_budget, current_budget, etc_amount, etc_updated_at, funding_buffer, target_gp_pct, target_net_pct,
   other_cost_rate, other_cost_amount, planned_start::text, planned_completion::text,
-  (SELECT v.pricing::text FROM scope_version v WHERE v.id=p5_project.budget_version_id AND v.project_id=p5_project.scope_project_id
+  ${scopes?.available ? `(SELECT v.pricing::text FROM scope_version v WHERE v.id=p5_project.budget_version_id AND v.project_id=p5_project.scope_project_id
     AND v.pricing #>> '{netPricing,costBasis}' = 'direct-owner'
     AND EXISTS (SELECT 1 FROM scope_estimate e WHERE e.version_id=v.id
       AND e.project_id=p5_project.scope_project_id AND e.txn_status IN ('Accepted','Closed')
       AND e.qbo_estimate_id = (SELECT t.qbo_id FROM qbo_txn t
         WHERE t.txn_type='Estimate' AND t.customer_qbo_id=p5_project.qbo_customer_id
           AND t.raw->>'TxnStatus' IN ('Accepted','Closed')
-        ORDER BY t.txn_date NULLS LAST,length(t.qbo_id),t.qbo_id LIMIT 1))) AS accepted_pricing,
+        ORDER BY t.txn_date NULLS LAST,length(t.qbo_id),t.qbo_id LIMIT 1)))` : "NULL::text"} AS accepted_pricing,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.tradeDraft.' || p5_project.id::text) AS trade_draft,
   (SELECT s.value::text FROM setting s WHERE s.key = 'finance.officeHours.' || p5_project.id::text) AS office_budget,
   (SELECT s.value->>'amount' FROM setting s WHERE s.key = 'finance.ownerLabor.' || p5_project.id::text) AS owner_labor_budget`;
+}
 
 type HeadRow = Record<string, string | null> & { etc_updated_at: Date | null };
 
@@ -497,7 +503,7 @@ export async function buildProject(h: ProjectHead, settings: FinanceSettings,ord
 }
 
 export async function loadProject(id: number, settings: FinanceSettings): Promise<ProjectView | null> {
-  const row = await queryOne<HeadRow>(`SELECT ${HEAD_COLS} FROM p5_project WHERE id = $1`, [id]);
+  const row = await queryOne<HeadRow>(`SELECT ${await headCols()} FROM p5_project WHERE id = $1`, [id]);
   if (!row) return null;
   return buildProject(head(row), settings);
 }
@@ -507,7 +513,7 @@ const OPEN_STATUSES = ["Draft", "Proposal", "Contract Pending", "Deposit Pending
 export async function loadPortfolio(settings: FinanceSettings, opts: { all?: boolean;orders?:OrderBalances } = {}): Promise<ProjectView[]> {
   const orders=opts.orders??await openOrderBalances();
   const rows = await query<HeadRow>(
-    `SELECT ${HEAD_COLS} FROM p5_project ${opts.all ? "" : "WHERE status = ANY($1)"}
+    `SELECT ${await headCols()} FROM p5_project ${opts.all ? "" : "WHERE status = ANY($1)"}
       ORDER BY (status = 'Active') DESC, p5_id DESC`,
     opts.all ? [] : [OPEN_STATUSES],
   );
