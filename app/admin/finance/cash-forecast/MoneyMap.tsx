@@ -18,6 +18,7 @@ import {CashRisk} from "./CashRisk.tsx";
 import {statementMatches} from "./bank-opening.ts";
 import {reviewLedger,cashOf} from "./job-register.ts";
 import {JobLedger,ExpensesLedger} from "./LedgerDetails.tsx";
+import {ProjectSheets,type BudgetState} from "./ProjectCostReview.tsx";
 import {MapLightbox} from "./MapLightbox.tsx";
 
 import {MapWhatIf} from "./MapWhatIf.tsx";
@@ -28,6 +29,7 @@ import "./map-overview.css";
 export type Selection={start:string;end:string;focus:Focus|"Forecast checks"|"Job totals"|"Company expenses";low?:boolean};
 
 type Props={
+ budgets:BudgetState;
  documents?:FinancialDetails["documents"];
  raw:Snapshot;projects:{off:number;active:boolean;summary:string;count:number;total:number;notes:string[];proposals:number};mapYear:string;setMapYear:(year:string)=>void;scope?:ReactNode;selected:Selection|null;setSelected:(selection:Selection|null)=>void;
  trigger:RefObject<HTMLElement|null>;more:boolean;toggle:(open:boolean)=>void;
@@ -42,7 +44,7 @@ function formatSync(value?:string){
  if(value.length===10)return stamp(value,true);
  return new Date(value).toLocaleString("en-US",{timeZone:"America/Boise",month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"})+" MT";
 }
-export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
+export function MoneyMap({budgets,documents,raw,projects,mapYear,setMapYear,scope,selected,setSelected,trigger,more,toggle,confirmed,view,d,f,book,scenario,mode,report,original,dirty,busy,preview,message,revision,alerts,activity,items,inspect,navigate,draftTools,planTools}:Props){
 
  const originalView=useMemo(()=>{
    if(!dirty&&!scenario&&!preview&&mode==="Expected")return null;
@@ -121,6 +123,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
     <span><span className="mm-plan">{planName}{mode!=="Expected"?" · "+mode:""}{dirty?" · Draft":""} · </span>{d.fresh?"QuickBooks":"Check QuickBooks"} · <time title={sync}>{sync}</time></span>
     {!broken&&<button className="mv-check" onClick={review}>{checks.length?"Review forecast":"Forecast checks"} ›</button>}
   </div>
+  <ProjectSheets state={budgets}/>
   {(!d.connected||!d.fresh||missing)&&<p className="mp-warning" role="alert">{!d.connected?"QuickBooks is disconnected.":missing?"Bank balances unavailable.":"Using the last saved figures."} <a href="/admin/finance/health">Check sync</a></p>}
   {!missing&&saving.tax===null&&<p className="mp-warning" role="alert">Check both savings accounts. Projected cash after savings is an estimate until the balances are verified.</p>}
   {alerts?.critical&&<a className="mp-red" href="/admin/finance/alerts">{alerts.critical} · See all {alerts.count}</a>}
@@ -246,7 +249,7 @@ export function MoneyMap({documents,raw,projects,mapYear,setMapYear,scope,select
    backLabel={selected.low?"Back to "+selected.focus:"Back to map"}
    secondary={selected.low?<MapDetails {...detailProps} row={detail} focus="Lowest cash after savings"/>:null}>
    <div className="mp-details">
-    {selected.focus==="Job totals"?<JobLedger audit={audit} register={d.register} current={!!d.budgetCoverage?.current} items={items} inspect={inspect} choose={()=>visit("project-list")}/>:
+    {selected.focus==="Job totals"?<JobLedger budgets={budgets} audit={audit} register={d.register} current={!!d.budgetCoverage?.current} items={items} inspect={inspect} choose={()=>visit("project-list")}/>:
      selected.focus==="Company expenses"?<ExpensesLedger audit={audit} items={items} edit={()=>visit("expenses")}/>:
      selected.focus==="Forecast checks"?
      <CoverageDetails notes={projects.notes} checks={checks} scope={scope} f={f} navigate={visit}/>:<>

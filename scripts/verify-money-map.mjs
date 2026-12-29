@@ -62,7 +62,7 @@ const code=await build({
      export const usePathname=()=>"/admin/finance",useRouter=()=>({refresh(){}}),StaffHelp=()=>null,Walkthrough=()=>null,LiveBooks=()=>null,useLiveBooks=()=>"";
      export default function Link({href,children,prefetch,...props}){return <a href={href} {...props}>{children}</a>}
      const no=async()=>null;
-     export const readProjectSheet=async()=>window.missingBudget?null:({
+     export const readProjectSheet=async()=>window.missingBudget?null:window.linkedSheet??({
        url:"https://docs.google.com/spreadsheets/d/example/edit",readAt:new Date().toISOString(),
        jobs:[{number:"TEST",tabId:7,totals:{budget:270000,price:300000,profit:24000,labor:16000,toP5:40000},
          lines:[
@@ -200,6 +200,35 @@ for(const [width,height,december,extra] of [[320,568,false,"proposals"],[390,844
       assert.equal(await choice.getAttribute("aria-checked"),"false");
       await toolBack.click();
       assert.match(await map.locator(".ps-close").innerText(),/74,890.00/);
+
+      // Simulate returning from Sheets with the job ledger closed. The same
+      // read updates the overview, cash plan and date drill-down.
+      const strip=map.locator(".pcr-overview");
+      await strip.locator("summary").click();
+      const loadSheet=async (budget,price,received,date)=>{
+        await p.evaluate(([budget,price,received,date])=>{
+          window.linkedSheet={readAt:new Date().toISOString(),url:"https://docs.google.com/spreadsheets/d/example/edit",
+            jobs:[{project:"Kitchen",planKind:"fixed",number:"TEST",tabId:7,lines:[],price,received,remaining:price-received,
+              totals:{budget,price,profit:price-budget,labor:0,toP5:price-budget},
+              draws:[{row:10,milestone:"Finish",date,amount:price,received,balance:price-received,status:""}]}]};
+          window.dispatchEvent(new Event("focus"));
+          document.dispatchEvent(new Event("visibilitychange"));
+        },[budget,price,received,date]);
+      };
+      await loadSheet(0,320000,20000,"2031-04-03");
+      await strip.getByText(/Next open draw/).waitFor();
+      assert.match(await strip.innerText(),/Apr 3/);
+      assert.match(await strip.locator("a").last().getAttribute("href"),/gid=7&range=D10/);
+      assert.match(await map.locator(".ps-close").innerText(),/77,890.00/);
+      await capture("sheet-open");
+      await loadSheet(195000,350000,55000,"2031-07-02");
+      await strip.getByText(/Jul 2/).waitFor();
+      for(const value of ["1,950.00","3,500.00","550.00","2,950.00"])assert.ok((await strip.innerText()).includes(value));
+      assert.match(await map.locator(".ps-close").innerText(),/77,840.00/);
+      await loadSheet(195000,350000,55000,null);
+      await strip.getByText(/still needs a date/).waitFor();
+      assert.match(await map.locator(".ps-close").innerText(),/74,890.00/);
+      await capture("sheet-undated");
     }
     assert.deepEqual(errors,[]);
     console.log("Money Map check verified",extra);

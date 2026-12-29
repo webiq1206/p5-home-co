@@ -6,6 +6,8 @@ import {useRouter} from "next/navigation";
 import {BookReview} from "./BookReview.tsx";
 import {Walkthrough} from "../../Walkthrough.tsx";
 import {scheduleChecks} from "./job-register.ts";
+import {useProjectBudgets} from "./ProjectCostReview.tsx";
+import {withSheetCash} from "./sheet-cash.ts";
 import {reviewGuide} from "./review-guide.ts";
 import type {ReviewData} from "../../../lib/finance/qbo/review.ts";
 import {committedView,decisions} from "./cfo.ts";
@@ -256,10 +258,17 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  const [opening,setOpening]=useState<{entry:Opening;revision:string}|null>(null);
  const revision=useMemo(()=>JSON.stringify([ledger.today,ledger.accounts,ledger.ownerDraw,ledger.cards,ledger.moves,ledger.jobs]),[ledger]);
  const [release,setRelease]=useState<{date:string;revision:string}|null>(null);
+ const budgets=useProjectBudgets(ledger.register,ledger.jobs.map(j=>j.id));
+ const {sheet}=budgets;
+ // Start with the bank ledger on every refresh. Never stack sheet adjustments
+ // or save them as a user override when editing an unrelated plan setting.
+ const linked=useMemo(()=>sheet?withSheetCash(ledger,sheet):{
+   ...ledger,integrityChecks:[...ledger.integrityChecks??[],"Project sheets not verified. Check the saved forecast before spending."]
+ },[ledger,sheet]);
  const raw=useMemo(()=>{
-   const source=release?.revision===revision&&ledger.bankRecord?{...ledger,holdRelease:release.date}:ledger;
+   const source=release?.revision===revision&&linked.bankRecord?{...linked,holdRelease:release.date}:linked;
    return previewOpening(source,opening?.revision===revision?opening.entry:undefined);
- },[ledger,opening,revision,release]);
+ },[linked,opening,revision,release]);
  const confirmedData=useMemo(()=>committedView(raw),[raw]);
  const [saved,setSaved]=useState(initial),[book,setBook]=useState(initial.book),[current,setCurrent]=useState("base");
  const available=useMemo(()=>visibleScenarios(book.cases),[book.cases]);
@@ -572,7 +581,7 @@ export default function Planner({data:ledger,initial,detail=null,reviews=null,hi
  {tab==="Overview"&&<div inert={busy}>
  {syncProblem&&<p role="alert" className="mp-warning">{syncProblem}</p>}
  <div className="mp-home"><MoneyMap documents={detail?.documents} selected={selected} setSelected={setSelected} trigger={trigger} more={menu} toggle={setMenu}
-   raw={raw} projects={selection} mapYear={mapYear} setMapYear={setMapYear}
+   raw={raw} budgets={budgets} projects={selection} mapYear={mapYear} setMapYear={setMapYear}
    scope={<div className="my-scope">{scopeSwitches}</div>}
    confirmed={confirmedData} view={view} d={d} f={f} book={book} scenario={scenario} mode={mode} report={reportFor} original={saved.book}
    alerts={alerts} activity={activity} dirty={dirty} busy={busy} preview={selection.active||privateDraft} revision={saved.version}

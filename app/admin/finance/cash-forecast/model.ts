@@ -160,7 +160,7 @@ export type Job = {
     constructionExcluded?:boolean;
     constructionReview?:boolean;
     previewHiddenPhases?:string[];
-    constructionPlan?:{provisionalAsOf?:string;quotePrice?:number;received?:number;number:string;price:number;cost:number;labor:number;scheduled:number;credit:number;linkedPending?:number;source:"guide"|"qbo"};
+    constructionPlan?:{sheetCosts?:boolean;provisionalAsOf?:string;quotePrice?:number;received?:number;number:string;price:number;cost:number;labor:number;scheduled:number;credit:number;linkedPending?:number;source:"guide"|"qbo"};
     phasePlans?:{phase:string;start:string;finish:string;revenue:number;direct:number;office:number;draft?:boolean}[];
     progressOriginals?:{id:string; amount:number}[];
     officePlan?:{management:number;admin:number;accounting:number;rate:number;total:number;included:number;draft:boolean;basis:string};

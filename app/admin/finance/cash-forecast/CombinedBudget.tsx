@@ -22,7 +22,7 @@ export function CombinedBudget({job,selected}:{job?:Job;selected:string[]}){
   {received!==undefined&&quotePrice!==undefined&&<>
     <b>Full project estimate</b>
     <dl>
-      <div><dt>QuickBooks price</dt><dd>{money(quotePrice)}</dd></div>
+      <div><dt>{plan.sheetCosts!==undefined?"Sheet price":"QuickBooks price"}</dt><dd>{money(quotePrice)}</dd></div>
       <div><dt>Advance already paid</dt><dd>{money(received)}</dd></div>
       <div><dt>Future deposits for both builds</dt><dd>{money(remaining)}</dd></div>
     </dl>
@@ -41,9 +41,9 @@ export function CombinedBudget({job,selected}:{job?:Job;selected:string[]}){
   <details className="combined-breakdown">
    <summary>Both phases and advance credit</summary>
    <div>
-    <small>{source==="guide"?"QuickBooks has a price only. Costs and labor come from the saved phase plan. Confirm the scope and costs before relying on the margin.":"QuickBooks supplies the combined cost estimate."}</small>
+    <small>{plan.sheetCosts?"Each phase uses its own budget, client price and labor from the project sheet.":source==="guide"?"QuickBooks has a price only. Costs and labor come from the saved phase plan. Confirm the scope and costs before relying on the margin.":"QuickBooks supplies the combined cost estimate."}</small>
     <small>The {money(cost)} budget includes {money(cost-labor)} for outside costs and {money(labor)} for P5 labor. The labor allowance is provisional.</small>
-    {source==="qbo"&&<small>Each phase uses its share of the original price and outside costs. The garage gets 25% of the labor allowance and the house gets 75%.</small>}
+    {!plan.sheetCosts&&source==="qbo"&&<small>Each phase uses its share of the original price and outside costs. The garage gets 25% of the labor allowance and the house gets 75%.</small>}
     <small>Both builds total {money(scheduled)} before credit. After applying {money(credit)} from the advance, scheduled deposits total {money(remaining)}.</small>
    </div>
   </details>
