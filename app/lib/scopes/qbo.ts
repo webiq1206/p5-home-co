@@ -16,7 +16,7 @@ import { isQboConfigured, isQboConnected } from "../finance/qbo/oauth.ts";
 import { EVERY_RECORD, upsertCustomer, type QboRow } from "../finance/qbo/sync.ts";
 import { qboWrite } from "../finance/qbo/write.ts";
 import { DIVISIONS } from "./divisions.ts";
-import { buildEstimatePayload, clientFieldsDiffer, compareEstimate, estimateStatus, qboAddress, type EstimatePayload } from "./estimate.ts";
+import { requiredEstimateItems, buildEstimatePayload, clientFieldsDiffer, compareEstimate, estimateStatus, qboAddress, type EstimatePayload } from "./estimate.ts";
 import type { ItemKey, PricingResult, ScopeDoc, ScopeSettings } from "./types.ts";
 import {
   applyEstimateStatus,
@@ -327,7 +327,7 @@ export async function buildPayloadFor(
 ): Promise<{ payload: EstimatePayload | null; missingItems: ItemKey[] }> {
   if (!(await itemsFresh())) await syncItems().catch(() => undefined);
   const { ids, missing } = await resolveItems(settings);
-  const needed = [...new Set(pricing.lines.filter((l) => !l.optional).map((l) => l.item))];
+  const needed = requiredEstimateItems(pricing);
   const missingItems = needed.filter((i) => missing.includes(i));
   if (missingItems.length || !p.qbo_customer_id) return { payload: null, missingItems };
   return {

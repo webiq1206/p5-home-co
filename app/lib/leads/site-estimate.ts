@@ -1,3 +1,4 @@
+import { cabinetSale } from "../scopes/cabinet-sales.ts";
 import {resolveProjectServiceLine} from "../../../lib/p5/projectServices.ts";
 /**
  * Site estimates into QuickBooks (owner decision, 13 and 17 November 2026):
@@ -196,10 +197,21 @@ export function siteEstimatePricing(brand: Brand, estimate: SiteEstimate): Prici
   const source: SiteEstimateLine[] = estimate.lines.length
     ? estimate.lines
     : [{ title: estimate.label ?? "Planning range", description: null, quantity: null, unit: null, amount: estimate.base, division: null }];
+  // Both document transports carry the canonical project type in the label.
+  // An ordinary cabinet trade by itself does not distinguish supply from install.
+  const cabinetService = estimate.kind === "document"
+    ? /^Document estimate, (cabinet-product|cabinet-install)$/.exec(estimate.label ?? "")?.[1]
+    : undefined;
   const lines: EstimateLine[] = source.map((line, index) => {
     const service=resolveProjectServiceLine(line);
     if(service&&line.amount!==service.amount)throw new Error("Project-service amounts must be rounded to cents.");
-    const division = service?"01":siteEstimateDivision(brand, line.division ?? (estimate.lines.length ? line.title : null));
+    const group = line.division ?? (estimate.lines.length ? line.title : null);
+    const cabinet = !service && cabinetService
+      ? cabinetSale(cabinetService, line.division ?? "12", line.title)
+      : !service && estimate.kind === "request-draft" && /^(?:Cabinet Product|Cabinet Installation|Cabinet Freight and Delivery)$/.test(group ?? "")
+        ? cabinetSale("cabinet-install", group ?? "", line.title)
+        : null;
+    const division = service ? "01" : cabinet ? "12" : siteEstimateDivision(brand, group);
     const rate = service?service.unitPrice:line.quantity ? round2(line.amount / line.quantity) : 0;
     const exact = Boolean(line.quantity) && rate > 0 && round2(rate * line.quantity!) === line.amount;
     const measure = line.quantity && !exact ? ` (${line.quantity}${line.unit ? ` ${line.unit}` : ""})` : "";
@@ -209,7 +221,7 @@ export function siteEstimatePricing(brand: Brand, estimate: SiteEstimate): Prici
       ...(service?{sku:service.sku,qboItemId:service.qboItemId}:{}),
       phase: defaultPhase(division),
       division,
-      item: service?"Direct Labor":siteEstimateItem(brand, line.division ?? (estimate.lines.length ? line.title : null)),
+      item: service ? "Direct Labor" : cabinet ?? siteEstimateItem(brand, group),
       title: line.title,
       description: `${line.description ?? line.title}${measure}`,
       quantity: service?service.quantity:exact ? line.quantity! : 1,

@@ -16,6 +16,7 @@
  *     may go under (`MINIMUM_NET_MARGIN` in lib/p5/netPricingPolicy.ts).
  */
 
+import { remainingReserve, type AcceptedCosts } from "./accepted-costs.ts";
 import { roundMoney } from "./engines.ts";
 
 const sum = (values: number[]): number => roundMoney(values.reduce((a, b) => a + b, 0));
@@ -146,12 +147,18 @@ const DIVISION = /\bdiv(?:ision)?\.?\s*(\d{2})\b/i;
  * item, class or description when that division has exactly one line. Anything
  * less certain is left for a person; a cost is never guessed onto a line.
  */
-export function matchCostToLine(cost: MatchCost, lines: MatchLine[], chosen?: number | null): CostMatch {
+export function matchCostToLine(cost: MatchCost, lines: MatchLine[], chosen?: number | null, service?: string): CostMatch {
   if (chosen && lines.some((l) => l.id === chosen)) {
     return { lineId: chosen, division: lines.find((l) => l.id === chosen)?.division ?? null, how: "person" };
   }
   const words = [cost.description, cost.itemName, cost.className, cost.accountName].filter(Boolean).join(" | ");
   const code = CODE.exec(words);
+  if (service) {
+    const hits=lines.filter(l=>l.costCode?.replace(/^PB-/,"")===service && !l.vendorId);
+    if(hits.length!==1 || (code && code.slice(1).join("-")!==service))
+      return {lineId:null, division:"01", how:"none"};
+    return {lineId:hits[0].id,division:hits[0].division,how:"cost code"};
+  }
   if (code) {
     const key = `${code[1]}-${code[2]}-${code[3]}`;
     const hits = lines.filter((l) => l.costCode === key);
@@ -270,6 +277,7 @@ export function lineFinancials(line: LineInput): LineResult {
 // ---------------------------------------------------------------------------
 
 export type ProjectInput = {
+  receipt?: AcceptedCosts; closed?: boolean;
   contract: number;
   approvedChangePrice: number;
   pendingChangePrice: number;
@@ -328,6 +336,7 @@ export type ProjectResult = {
   /** Collected less what has been paid out on the job. */
   jobCash: number;
   projectedGrossProfit: number;
+  remainingReserve?: number;
   projectedGrossPct: number | null;
   /** Earned so far less cost so far. */
   grossToDate: number;
@@ -377,7 +386,8 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
   const earned = roundMoney(revisedContract * percentComplete);
   const difference = roundMoney(input.invoiced - earned);
 
-  const projectedGrossProfit = roundMoney(revisedContract - estimateAtCompletion);
+  const allowance = input.receipt ? remainingReserve(input.receipt, estimateAtCompletion, !!input.closed) : 0;
+  const projectedGrossProfit = roundMoney(revisedContract - estimateAtCompletion - allowance);
   const hourly = input.officeAdjustment !== undefined;
   const validAllocation = hourly
     ? input.officeAdjustment != null && Number.isFinite(input.officeAdjustment) && input.officeAdjustment >= 0
@@ -418,6 +428,7 @@ export function projectFinancials(input: ProjectInput): ProjectResult {
     customerMoneyHeld: roundMoney(Math.max(0, input.collected - earned)),
     jobCash: roundMoney(input.collected - paidCost),
     projectedGrossProfit,
+    ...(input.receipt ? { remainingReserve: allowance } : {}),
     projectedGrossPct: pct(projectedGrossProfit, revisedContract),
     grossToDate,
     grossToDatePct: pct(grossToDate, earned),
@@ -445,6 +456,7 @@ export type MarginWarning = { level: "watch" | "bad"; text: string };
 
 export function marginWarnings(
   p: Pick<ProjectResult, "projectedNetPct" | "projectedGrossPct" | "targetNetPct" | "targetGrossPct" | "projectedGrossProfit" | "budgetVariance" | "revisedBudget">,
+  floorPct = NET_FLOOR_PCT,
 ): MarginWarning[] {
   const out: MarginWarning[] = [];
   const one = (n: number): string => `${n.toFixed(1)}%`;
@@ -452,12 +464,12 @@ export function marginWarnings(
     out.push({ level: "bad", text: "This job is set to lose money: it will cost more than the customer is paying." });
   }
   if (p.projectedNetPct !== null) {
-    if (p.projectedNetPct < NET_FLOOR_PCT) {
-      out.push({ level: "bad", text: `Profit is tracking at ${one(p.projectedNetPct)}, under the ${NET_FLOOR_PCT}% floor.` });
-    } else if (p.projectedNetPct < NET_FLOOR_PCT + NET_FLOOR_NEAR_POINTS) {
-      out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, within ${NET_FLOOR_NEAR_POINTS} points of the ${NET_FLOOR_PCT}% floor.` });
+    if (p.projectedNetPct < floorPct) {
+      out.push({ level: "bad", text: `Profit is tracking at ${one(p.projectedNetPct)}, under the ${floorPct}% floor.` });
+    } else if (p.projectedNetPct < floorPct + NET_FLOOR_NEAR_POINTS && (floorPct >= NET_FLOOR_PCT || p.projectedNetPct < (p.targetNetPct ?? floorPct))) {
+      out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, within ${NET_FLOOR_NEAR_POINTS} points of the ${floorPct}% floor.` });
     }
-    if (p.targetNetPct !== null && p.projectedNetPct < p.targetNetPct && p.projectedNetPct >= NET_FLOOR_PCT) {
+    if (p.targetNetPct !== null && p.projectedNetPct < p.targetNetPct && p.projectedNetPct >= floorPct) {
       out.push({ level: "watch", text: `Profit is tracking at ${one(p.projectedNetPct)}, below the internal target of ${one(p.targetNetPct)}.` });
     }
   }

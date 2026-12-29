@@ -17,6 +17,7 @@
  * labor when P5's own crew does the work.
  */
 
+import { cabinetSale } from "./cabinet-sales.ts";
 import { unitsAgree } from "./matching.ts";
 import {
   DEFAULT_FINANCE,
@@ -345,9 +346,14 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
     const entry = costBookEntry(task.costCode);
     const internal = task.performer === "internal";
 
+    // An explicit supplier quote replaces the book's installed assembly.
+    // Preserve the original classification on historical pricing releases.
+    const cabinet = current && (task.quote || task.allowance)
+      ? cabinetSale(ctx.service, task.division, task.title, task.performer === "supplier")
+      : null;
     // 1. Allowance: a fixed, approved direct amount.
     if (task.allowance) {
-      const item = entry ? itemForEntry(entry, ctx.service) : "Other Direct Cost";
+      const item = cabinet ?? (entry ? itemForEntry(entry, ctx.service) : "Other Direct Cost");
       const price = sell(task.allowance.amount);
       lines.push({
         id: `${task.id}:allowance`,
@@ -383,7 +389,7 @@ export function priceScope(doc: ScopeDoc, ctx: PricingContext): PricingResult {
 
     // 2. A written quote replaces the cost book price.
     if (task.quote && task.quote.amount > 0) {
-      const item: ItemKey = task.performer === "supplier" ? "Project Materials" : entry ? itemForEntry(entry, ctx.service) : "Subcontractor Work";
+      const item: ItemKey = cabinet ?? (task.performer === "supplier" ? "Project Materials" : entry ? itemForEntry(entry, ctx.service) : "Subcontractor Work");
       const price = sell(task.quote.amount);
       lines.push({
         id: `${task.id}:quote`,
