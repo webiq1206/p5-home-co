@@ -1,3 +1,4 @@
+import {advanceEvidence} from "./advance-evidence.ts";
 import {readJobRegister} from "./job-register-server.ts";
 import {startingValues,drawPosition,ownerIdentity} from "./starting-plan.ts";
 import {collectionHistory} from "./collection-history.ts";
@@ -55,7 +56,7 @@ const forecastHistory=cache(storedProfitAndLoss);
 export async function readSources(): Promise<Snapshot> {
     const {financeSyncEvidence}=await import("../../../lib/finance/qbo/recovery.ts");
     const first=await financeSyncEvidence().catch(()=>null);
-    const [{snapshot,projects,links},bank]=await Promise.all([loadSnapshot(first?.lastComplete??null),bankRecord().catch(()=>null)]);
+    const [{snapshot,projects,links,advanceChecks},bank]=await Promise.all([loadSnapshot(first?.lastComplete??null),bankRecord().catch(()=>null)]);
     const {readBankCheck}=await import("./statement-store.ts");
     const [bankCheck,register]=await Promise.all([
         readBankCheck(snapshot.today).catch(()=>undefined),readJobRegister(projects).catch(()=>undefined)
@@ -71,7 +72,7 @@ export async function readSources(): Promise<Snapshot> {
     if(!bankCheck)problems.push("Bank activity checks are unavailable.");
     else problems.push(...bankCheck.issues);
     if(!statementMatches({...snapshot,bankCheck}))problems.push("The QuickBooks balance has not been reconciled to today’s bank records.");
-    return applyRecord({...snapshot,register,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]},bank);
+    return applyRecord({...snapshot,advanceChecks:current?advanceChecks:[],register,evidence:evidence&&first?{...evidence,revision:first.revision}:evidence,budgetCoverage:coverage,bankCheck,integrityChecks:[...new Set([...(snapshot.integrityChecks??[]),...problems])]},bank);
 }
 
 async function loadSnapshot(lastComplete:string|null){
@@ -95,12 +96,14 @@ async function loadSnapshot(lastComplete:string|null){
             template: string | null;
             unapplied: string | null;
             links: {TxnId?:string;TxnType?:string}[] | null;
+            advance_raw:unknown;
             payment_lines:unknown;payment_links:unknown;
         }>(`
       SELECT t.txn_type,t.qbo_id,t.doc_number,t.due_date::text AS due,t.txn_date::text AS posted,t.customer_qbo_id,
       CASE WHEN t.txn_type IN ('Bill','BillPayment','Purchase') THEN v.display_name ELSE c.display_name END AS label,
       t.balance,t.total,coalesce(t.raw->>'PaymentType',t.raw->>'PayType') AS pay_type,t.raw->>'Credit'='true' AS credit,
       t.raw#>>'{RecurDataRef,value}' AS template,t.raw->>'UnappliedAmt' AS unapplied,
+      CASE WHEN t.txn_type IN ('SalesReceipt','Deposit') THEN t.raw END AS advance_raw,
       CASE WHEN t.txn_type='Payment' THEN t.raw->'Line' END AS payment_lines,
       CASE WHEN t.txn_type='Payment' THEN t.raw->'LinkedTxn' END AS payment_links,
       CASE WHEN t.txn_type IN ('Payment','BillPayment') THEN jsonb_path_query_array(t.raw,'$.Line[*].LinkedTxn[*]') END AS links
@@ -232,6 +235,12 @@ async function loadSnapshot(lastComplete:string|null){
             check(type + " does not reconcile to open documents. Check credits, unapplied money and the latest sync.");
     }
     const links=new Map((await sourceInfo().catch(()=>{check("Project links could not be checked. Refresh QuickBooks before relying on job totals.");return []})).map(row=>[Number(row.id),row] as const));
+    const advanceChecks=!fresh||!connection[0]?.same_company?[]:advanceEvidence(balances.accounts,rows,c.projects.flatMap(({head,books})=>{
+        const link=links.get(head.id);
+        return link?.unique_job&&link.leaf&&head.qboCustomerId&&books?.currentLink&&books.project&&
+            evidence.some(x=>Number(x.id)===head.id&&x.active)
+            ? [{job:head.id,customer:head.qboCustomerId,project:books.project}] : [];
+    }));
     const construction=new Map<number,ConstructionInput|null>();
     const jobs: Job[] = c.projects.map(project => {
         const { head:h, result:r, linesWithoutBudget,warnings:flags,labor }=project;
@@ -541,7 +550,7 @@ async function loadSnapshot(lastComplete:string|null){
         try{
             const schedule=openSchedule(start.salt);
             const settled=closedStageInvoices(documents,c.projects,schedule.asOf,today,id=>qboLink("Invoice",id)??undefined);
-            return {snapshot:progressSnapshot(snapshot,schedule,settled,construction),projects:c.projects,links};
+            return {snapshot:progressSnapshot(snapshot,schedule,settled,construction),projects:c.projects,links,advanceChecks};
         }
         catch{warnings.push("Project payment plan unavailable. Verify the expected checks before using cash projections.")}
     }
@@ -549,7 +558,7 @@ async function loadSnapshot(lastComplete:string|null){
         snapshot.progressFailed=true;
         snapshot.warnings=[...new Set(warnings)];
     }
-    return {snapshot,projects:c.projects,links};
+    return {snapshot,projects:c.projects,links,advanceChecks};
 }
 
 export type FinancialLine = {

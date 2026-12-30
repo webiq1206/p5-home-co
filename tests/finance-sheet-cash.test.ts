@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {advanceEvidence} from "../app/admin/finance/cash-forecast/advance-evidence.ts";
 import {withSheetCash} from "../app/admin/finance/cash-forecast/sheet-cash.ts";
 import {defaults,plan,sum,type Job,type Move,type Snapshot} from "../app/admin/finance/cash-forecast/model.ts";
 import {committedView} from "../app/admin/finance/cash-forecast/cfo.ts";
@@ -177,4 +178,69 @@ test("approved project with two pending estimates is selected once even before t
   const invalid=withSheetCash(original,sheet({...tab,draws:[draw(1,"Opening",12991,12991)]}));
   assert.ok(invalid.integrityChecks?.some(s=>s.includes("Assign $791.22")&&s.includes("prior plan")));
   assert.deepEqual(invalid.pipeline,original.pipeline);
+});
+
+const chart=[
+  {qbo_id:"80",acct_num:"1010",account_type:"Bank",sub_type:"Checking",liability:false},
+  {qbo_id:"70",acct_num:"2100",account_type:"Other Current Liability",sub_type:"OtherCurrentLiabilities",liability:true},
+];
+const projects=[{job:j.id,customer:"601",project:"3127"}];
+const firstDraw=draw(1,"Initial deposit",12991,12991,today);
+const opening=sheet({...tab,draws:[firstDraw,tab.draws![1]]});
+const posting={Id:"1",Amount:129.91,DetailType:"SalesItemLineDetail",SalesItemLineDetail:{ItemRef:{value:"502"},ItemAccountRef:{value:"70"}}};
+const subtotal={Amount:129.91,DetailType:"SubTotalLineDetail"};
+const raw={Id:"840",TxnDate:today,TotalAmt:129.91,CustomerRef:{value:"601"},ProjectRef:{value:"3127"},
+    DepositToAccountRef:{value:"80"},Line:[posting,subtotal]};
+const sale={txn_type:"SalesReceipt",qbo_id:raw.Id,posted:today,total:"129.91",customer_qbo_id:"601",advance_raw:raw};
+function deposit(Entity:unknown){
+  return {...sale,qbo_id:"841",txn_type:"Deposit",customer_qbo_id:null,advance_raw:{...raw,Id:"841",
+    CustomerRef:undefined,ProjectRef:undefined,Line:[{Id:"1",Amount:129.91,DetailType:"DepositLineDetail",
+        DepositLineDetail:{Entity,AccountRef:{value:"70"}}}]}};
+}
+const bankDeposit=deposit({Type:"Customer",EntityRef:{value:"601"}});
+const proof={job:j.id,date:today,amount:12991};
+const mismatch=(out:Snapshot)=>out.integrityChecks?.some(m=>m.includes("received per sheet"));
+
+test("a posted advance supports one paid draw without altering any amount, hold, movement or job",()=>{
+  const base=withSheetCash(snap,opening);
+  assert.equal(mismatch(base),true);
+  for(const row of [sale,bankDeposit,deposit({type:"CUSTOMER",value:"601"})]){
+    const advanceChecks=advanceEvidence(chart,[row],projects);
+    assert.deepEqual(advanceChecks,[proof]);
+    const got=withSheetCash({...snap,advanceChecks},opening);
+    assert.equal(mismatch(got),false);
+    assert.deepEqual(got,{...base,advanceChecks,integrityChecks:base.integrityChecks!.filter(m=>!m.includes("received per sheet"))});
+    assert.equal(plan(got,defaults(),"Expected").cash,snap.bank);
+  }
+});
+
+test("unverified, duplicated, linked or ambiguous receipts cannot clear the project warning",()=>{
+  for(const change of [
+    {Id:"1"},{TxnDate:date},{TotalAmt:129.90},{TxnStatus:"Voided"},{CurrencyRef:{value:"CAD"}},{Balance:1},
+    {CustomerRef:{value:"602"}},{ProjectRef:{value:"6123"}},{ProjectRef:undefined},{DepositToAccountRef:{value:"81"}},
+    {LinkedTxn:[{TxnType:"Payment"}]},{Line:[{...posting,LinkedTxn:[{TxnType:"Payment"}]}]},
+    {Line:[{...posting,SalesItemLineDetail:{ItemRef:{value:"502"}}}]},
+    {Line:[{...posting,SalesItemLineDetail:{ItemRef:{value:"502"},ItemAccountRef:{value:"2100"}}}]},
+    {Line:[{...posting,Amount:129.9}]},{Line:[posting,posting]},{Line:[posting,{...subtotal,Amount:120}]}
+  ]) assert.deepEqual(advanceEvidence(chart,[{...sale,advance_raw:{...raw,...change}}],projects),[]);
+  for(const rows of [[sale,sale],[sale,bankDeposit],[deposit({type:"VENDOR",value:"601"})],
+     [deposit({Type:"Customer",value:"602",EntityRef:{value:"601"}})],[deposit({value:"601"})]])
+    assert.deepEqual(advanceEvidence(chart,rows,projects),[]);
+  for(const contacts of [[],[...projects,...projects],[...projects,{job:17,customer:"500",project:"3127"}]])
+    assert.deepEqual(advanceEvidence(chart,[sale],contacts),[]);
+  for(const accounts of [[],chart.slice(1),[...chart,chart[0]],[...chart,chart[1]],[chart[0],{...chart[1],liability:false}]])
+    assert.deepEqual(advanceEvidence(accounts,[sale],projects),[]);
+});
+
+test("a receipt cannot cover the wrong date, amount, project, multiple draws, or a stale mirror",()=>{
+  const ledger={...snap,advanceChecks:[proof]};
+  for(const changes of [{fresh:false},{connected:false},{advanceChecks:[proof,proof]},{jobs:[{...j,collected:500}]},
+      ...[{date},{amount:12990},{job:15}].map(v=>({advanceChecks:[{...proof,...v}]}))]){
+    assert.equal(mismatch(withSheetCash({...ledger,...changes},opening)),true);
+  }
+  for(const draws of [[{...firstDraw,milestone:"Work"},draw(2,"Work",79122)],
+      [firstDraw,draw(2,"Work",79122,12991,today)],
+      [draw(1,"Deposit",13000,12991,today),draw(2,"Work",79113)]]){
+    assert.equal(mismatch(withSheetCash(ledger,sheet({...tab,draws}))),true);
+  }
 });

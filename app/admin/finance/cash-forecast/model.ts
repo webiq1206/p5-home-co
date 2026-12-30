@@ -203,6 +203,7 @@ export type Job = {
     notes: string[];
 };
 export type Snapshot = {
+    advanceChecks?:import("./advance-evidence.ts").AdvanceEvidence[];
     register?:import("./job-register.ts").Register;
     /** Local forecast switches only. Never part of a stored project, case or plan. */
     previewJobs?:{include:number[];exclude:number[]};
