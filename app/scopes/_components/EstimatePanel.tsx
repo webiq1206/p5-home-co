@@ -43,7 +43,7 @@ export default function EstimatePanel({ ws, onWorkspace, onScope, onPricing }: {
 
   const missingClient = CLIENT_FIELDS.filter(([k]) => !String(p[k] ?? "").trim()).map(([, l]) => l);
   const dirty = CLIENT_FIELDS.some(([k]) => (form[k] ?? "") !== String(p[k] ?? "")) || (billingDifferent ? form.billing_address : "") !== (p.billing_address ?? "");
-  const ready = ws.readiness.status === "ready";
+  const ready = ws.readiness.status === "ready" && !ws.priceLock?.needsReprice;
   const behind = e && ws.version && e.versionId !== ws.version.id;
 
   async function act(name: string, fn: () => Promise<void>) {

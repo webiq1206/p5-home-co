@@ -97,10 +97,15 @@ test("scope platform over Postgres", { skip: !url && "TEST_DATABASE_URL not set"
   const ws2 = (await loadWorkspace(id, { scopesOnly: false }))!;
   assert.equal(ws2.version!.versionNo, 2);
   assert.equal(ws2.readiness.status, "ready");
-  assert.equal(ws2.pricing.lines.find((l) => l.taskId === "base")!.quantity, 32);
+  // Owner rule (Jared, 29 December 2026): answering a quantity keeps the saved price until staff reprice.
+  assert.equal(ws2.pricing.lines.find((l) => l.taskId === "base")!.quantity, 30);
+  assert.equal(ws2.priceLock.needsReprice, true);
+  await engine.reprice(id, uid, "Repriced at staff request", { explicit: true });
+  const priced = (await loadWorkspace(id, { scopesOnly: false }))!;
+  assert.equal(priced.pricing.lines.find((l) => l.taskId === "base")!.quantity, 32);
 
   // Manual edit is marked and survives a proposal from regenerated material.
-  await engine.editScope(id, [{ op: "task", task: { ...ws2.doc.tasks.find((t) => t.id === "base")!, title: "Install owner-supplied baseboard" } }], uid);
+  await engine.editScope(id, [{ op: "task", task: { ...priced.doc.tasks.find((t) => t.id === "base")!, title: "Install owner-supplied baseboard" } }], uid);
   const current = (await engine.currentDoc((await store.getProject(id))!)).doc;
   assert.deepEqual(current.tasks.find((t) => t.id === "base")!.edited, ["title"]);
   const { diffScopes } = await import("../app/lib/scopes/merge.ts");

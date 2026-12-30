@@ -40,6 +40,30 @@ export default function PricingView({ ws, onDetails, onWorkspace }: { ws: Worksp
     <div className="sc-pricing">
       <section className="sc-card">
         <h2 className="sc-h2">Pricing summary</h2>
+        {ws.priceLock?.needsReprice && (
+          <div className="sc-alert sc-alert-warn">
+            <b>Saved price kept.</b> {ws.priceLock.message}
+            {ws.viewer.canManagePricing ? (
+              <p>
+                <button
+                  type="button"
+                  className="sc-btn sc-btn-primary"
+                  onClick={async () => {
+                    const { workspace } = await api<{ workspace: Workspace }>(`/api/scopes/${ws.project.id}/scope`, {
+                      method: "POST",
+                      json: { action: "reprice" },
+                    });
+                    onWorkspace(workspace);
+                  }}
+                >
+                  Reprice this scope
+                </button>
+              </p>
+            ) : (
+              <p>An administrator or owner must reprice it.</p>
+            )}
+          </div>
+        )}
         <dl className="sc-totals">
           <div><dt>Base estimate</dt><dd>{money(p.totals.basePrice)}</dd></div>
           <div><dt>Optional upgrades (separate)</dt><dd>{money(p.totals.optionalPrice)}</dd></div>

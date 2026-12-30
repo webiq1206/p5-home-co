@@ -26,6 +26,9 @@ export async function GET(request: Request, { params }: Ctx) {
   const ws = Number.isSafeInteger(id) && id > 0 ? await loadWorkspace(id, g.user) : null;
   if (!ws) return fail(new Error("Project not found."), 404);
   if (!ws.pricing.lines.length) return fail(new Error("There is no priced scope to print yet."), 409);
+  if (kind === "client" && ws.priceLock?.needsReprice) {
+    return fail(new Error(ws.priceLock.message || "The scope changed after this price was saved. An administrator or owner must reprice it explicitly before a new price can be sent."), 409);
+  }
   // A client file with a total must hold the whole job: work still waiting on a
   // price or a quantity would be missing from it, with nothing to say so.
   if (kind === "client" && ws.readiness.status !== "ready") {
@@ -46,6 +49,7 @@ export async function GET(request: Request, { params }: Ctx) {
       dateLabel: new Intl.DateTimeFormat("en-US", { timeZone: "America/Boise", dateStyle: "long" }).format(new Date()),
       doc: ws.doc,
       pricing: ws.pricing,
+      lockNote: ws.priceLock?.needsReprice ? ws.priceLock.message : null,
       // The site the job came from: its logo, accent and contacts.
       brand: await projectLetterhead(id),
     });

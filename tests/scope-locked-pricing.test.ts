@@ -16,8 +16,9 @@ test("a version priced on an earlier cost book keeps its saved prices", async ()
   assert.equal(await lockedPricing(version), (version as { pricing: unknown }).pricing);
 });
 
-test("a version priced on the current cost book is not locked", async () => {
-  assert.equal(await lockedPricing(priced(COST_BOOK_VERSION)), null);
+test("a legacy version with no recorded release is locked, even on the current cost book", async () => {
+  const version = priced(COST_BOOK_VERSION);
+  assert.equal(await lockedPricing(version), (version as { pricing: unknown }).pricing);
 });
 
 test("a version with no pricing yet is not locked", async () => {
