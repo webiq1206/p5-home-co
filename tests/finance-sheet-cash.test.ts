@@ -221,6 +221,7 @@ test("unverified, duplicated, linked or ambiguous receipts cannot clear the proj
     {LinkedTxn:[{TxnType:"Payment"}]},{Line:[{...posting,LinkedTxn:[{TxnType:"Payment"}]}]},
     {Line:[{...posting,SalesItemLineDetail:{ItemRef:{value:"502"}}}]},
     {Line:[{...posting,SalesItemLineDetail:{ItemRef:{value:"502"},ItemAccountRef:{value:"2100"}}}]},
+    {Line:[{...posting,ProjectRef:{value:"3128"}}]},{Line:[{...posting,CustomerRef:{value:"602"}}]},
     {Line:[{...posting,Amount:129.9}]},{Line:[posting,posting]},{Line:[posting,{...subtotal,Amount:120}]}
   ]) assert.deepEqual(advanceEvidence(chart,[{...sale,advance_raw:{...raw,...change}}],projects),[]);
   for(const rows of [[sale,sale],[sale,bankDeposit],[deposit({type:"VENDOR",value:"601"})],
@@ -243,4 +244,13 @@ test("a receipt cannot cover the wrong date, amount, project, multiple draws, or
       [draw(1,"Deposit",13000,12991,today),draw(2,"Work",79113)]]){
     assert.equal(mismatch(withSheetCash(ledger,sheet({...tab,draws}))),true);
   }
+});
+
+test("possible refunds leave the advance warning open without counting an unrelated refund",()=>{
+  const refund={...sale,txn_type:"RefundReceipt",qbo_id:"842",advance_raw:null};
+  for(const row of [refund,{...refund,total:"20.00"},{...refund,customer_qbo_id:null}]){
+    assert.deepEqual(advanceEvidence(chart,[sale,row],projects),[]);
+    assert.deepEqual(advanceEvidence(chart,[bankDeposit,row],projects),[]);
+  }
+  assert.deepEqual(advanceEvidence(chart,[sale,{...refund,customer_qbo_id:"602"}],projects),[proof]);
 });

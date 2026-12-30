@@ -13,6 +13,7 @@ const party=z.object({Type:z.string().optional(),type:z.string().optional(),
     EntityRef:ref.optional(),value:id.optional()});
 const detail=z.object({ProjectRef:ref.optional(),CustomerRef:ref.optional(),LinkedTxn:none});
 const line=z.object({
+    ProjectRef:ref.optional(),CustomerRef:ref.optional(),
     Id:z.string().regex(/^\d+$/).optional(),Amount:z.number().positive(),DetailType:z.string(),LinkedTxn:none,
     SalesItemLineDetail:detail.extend({ItemRef:ref,ItemAccountRef:ref}).optional(),
     DepositLineDetail:detail.extend({AccountRef:ref,Entity:party.optional()}).optional()
@@ -57,12 +58,16 @@ export function advanceEvidence(accounts:Account[],rows:Row[],projects:Project[]
         if(entity&&(!(entity.Type||entity.type)||[entity.Type,entity.type].some(t=>t!==undefined&&t.toLowerCase()!=="customer")||
            !(entity.value||entity.EntityRef)))continue;
         const customer=sale?r.CustomerRef?.value:d?.CustomerRef?.value??entity?.EntityRef?.value??entity?.value;
-        if(!customer||[row.customer_qbo_id,r.CustomerRef?.value,s?.CustomerRef?.value,entity?.value,entity?.EntityRef?.value]
+        if(!customer||[row.customer_qbo_id,r.CustomerRef?.value,item.CustomerRef?.value,s?.CustomerRef?.value,entity?.value,entity?.EntityRef?.value]
             .some(c=>c!=null&&c!==customer))continue;
         const links=projects.filter(p=>p.customer===customer);
         if(links.length!==1||!links[0].project||projects.filter(p=>p.job===links[0].job).length!==1||
            projects.filter(p=>p.project===links[0].project).length!==1||
-           [r.ProjectRef,s?.ProjectRef,d?.ProjectRef].some(p=>p&&p.value!==links[0].project))continue;
+           [r.ProjectRef,item.ProjectRef,s?.ProjectRef,d?.ProjectRef].some(p=>p&&p.value!==links[0].project))continue;
+        // A same-day or later refund may reverse all or part of this advance.
+        // A refund with no customer also needs review before clearing the warning.
+        if(rows.some(x=>x.txn_type==="RefundReceipt"&&x.posted>=r.TxnDate&&
+            (!x.customer_qbo_id||x.customer_qbo_id===customer)))continue;
         matches.push({job:links[0].job,date:r.TxnDate,amount});
     }
     // Never choose among duplicate IDs, two standalone advances or both
