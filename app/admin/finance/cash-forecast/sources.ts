@@ -1,3 +1,4 @@
+import {ledgerSql} from "../../../lib/finance/qbo/txn-store.ts";
 import {advanceEvidence} from "./advance-evidence.ts";
 import {readJobRegister} from "./job-register-server.ts";
 import {startingValues,drawPosition,ownerIdentity} from "./starting-plan.ts";
@@ -107,7 +108,7 @@ async function loadSnapshot(lastComplete:string|null){
       CASE WHEN t.txn_type='Payment' THEN t.raw->'Line' END AS payment_lines,
       CASE WHEN t.txn_type='Payment' THEN t.raw->'LinkedTxn' END AS payment_links,
       CASE WHEN t.txn_type IN ('Payment','BillPayment') THEN jsonb_path_query_array(t.raw,'$.Line[*].LinkedTxn[*]') END AS links
-      FROM qbo_txn t LEFT JOIN qbo_customer c ON c.qbo_id=t.customer_qbo_id LEFT JOIN qbo_vendor v ON v.qbo_id=t.vendor_qbo_id
+      FROM ${ledgerSql} t LEFT JOIN qbo_customer c ON c.qbo_id=t.customer_qbo_id LEFT JOIN qbo_vendor v ON v.qbo_id=t.vendor_qbo_id
       WHERE (t.txn_type IN ('Invoice','Bill') AND t.balance>0) OR
       (t.txn_type IN ('BillPayment','Payment','Purchase','Deposit','Transfer','Estimate','SalesReceipt','RefundReceipt') AND t.txn_date BETWEEN $1 AND $2 AND t.total>0 AND
       (t.txn_type<>'Estimate' OR t.raw->>'TxnStatus'='Pending')) ORDER BY t.txn_date DESC,t.qbo_id`, [historyFrom, today]),

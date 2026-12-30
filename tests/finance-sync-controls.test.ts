@@ -1,3 +1,5 @@
+import {currentActivity} from "../app/admin/finance/cash-forecast/map-bank-server.ts";
+import {ledgerFor} from "../app/admin/finance/cash-forecast/statement-store.ts";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {PGlite} from "@electric-sql/pglite";
@@ -30,7 +32,7 @@ test("isolated planner refresh reconciles amounts, jobs and deletions without pu
     process.env.QBO_TOKEN_KEY=randomBytes(32).toString("base64");
     const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
     globalThis.__p5Pool=pool as unknown as typeof old;
-    for(const migration of ["001_init","003_finance","005_webhooks","006_lender_draws","009_assets_subcontracts","024_scope_platform","034_finance_dashboard"])
+    for(const migration of ["001_init","003_finance","040_qbo_receipts","005_webhooks","006_lender_draws","009_assets_subcontracts","024_scope_platform","034_finance_dashboard"])
       await db.exec(readFileSync(new URL("../migrations/"+migration+".sql",import.meta.url),"utf8"));
     await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES('test',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("sample")]);
     const date=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Boise",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
@@ -45,6 +47,8 @@ test("isolated planner refresh reconciles amounts, jobs and deletions without pu
       Vendor:[{Id:"7",DisplayName:"Fixture vendor"}],
       Estimate:[{...sale,Id:"1",DocNumber:"1060",TxnStatus:"Accepted",ProjectRef:{value:"801"}}],
       Invoice:[{...sale,Id:"2",DocNumber:"1100",Balance:65,DueDate:date},{...sale,Id:"3",DocNumber:"1101",TxnStatus:"Voided",Balance:99}],
+      SalesReceipt:[{...sale,Id:"41",DepositToAccountRef:{value:"1"}}],
+      RefundReceipt:[{...sale,Id:"42",TotalAmt:20,DepositToAccountRef:{value:"1"}}],
       Payment:[{Id:"4",TxnDate:date,CustomerRef:client,TotalAmt:35,Line:[{Amount:35,LinkedTxn:[{TxnType:"Invoice",TxnId:"2"}]}]}],
       Purchase:[{...spend,Id:"5",RecurDataRef:{value:"8"}},{...spend,Id:"6",Credit:true},
         {...spend,Id:"7",TotalAmt:50,Line:[cost("40"),cost("60")]}],
@@ -94,6 +98,16 @@ test("isolated planner refresh reconciles amounts, jobs and deletions without pu
     assert.equal((await latestWatch())?.stale,true);
     assert.deepEqual(await planAtRevision(String(revision.id)),JSON.parse(JSON.stringify(base.book)));
     assert.equal(await planAtRevision("not-an-id"),null);
+    assert.equal(pull.counts.SalesReceipt,1);
+    assert.equal(pull.counts.RefundReceipt,1);
+    assert.equal(d.actuals.find(m=>m.id==="SalesReceipt:41")?.amount,10000);
+    assert.equal(d.actuals.find(m=>m.id==="RefundReceipt:42")?.amount,-2000);
+    assert.equal(d.moves.some(m=>m.id.includes("Receipt:")),false);
+    const posted=async()=> (await ledgerFor({account:"1",from:date,to:date})).lines
+      .filter(l=>l.key.includes("Receipt")).map(l=>l.amount).sort((a,b)=>a-b);
+    assert.deepEqual(await posted(),[-2000,10000]);
+    const activity=await currentActivity(d);
+    assert.deepEqual(activity?.items.filter(i=>i.id.includes("Receipt:")).map(i=>i.amount).sort((a,b)=>a-b),[-2000,10000]);
     assert.equal(d.ar,6500);
     assert.equal(d.ap,4000);
     assert.equal(d.moves.find(m=>m.id==="Invoice:2")?.faceAmount,10000);
@@ -117,6 +131,8 @@ test("isolated planner refresh reconciles amounts, jobs and deletions without pu
     deleted=true;
     assert.equal((await refreshForecastMirror()).counts.Deleted,1);
     assert.equal((await kept()).rows.length,0);
+    assert.deepEqual(await posted(),[-2000,10000]);
+    assert.equal((await db.query("SELECT * FROM qbo_receipt")).rows.length,2);
     docs.Purchase[0]={...spend,Id:"6",Line:[cost("60")]};
     await refreshProject(1);
     const moved=await db.query("SELECT customer_qbo_id FROM qbo_txn_line WHERE txn_type='Purchase' AND qbo_id='6'");

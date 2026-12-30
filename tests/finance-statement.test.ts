@@ -37,7 +37,7 @@ test("bank evidence records a comparison only, checks dates, rejects duplicate a
   process.env.DATABASE_URL="postgres://isolated";
   const pool={query:(sql:string,p?:unknown[])=>db.query(sql,p),connect:async()=>({...pool,release(){}})};
   globalThis.__p5Pool=pool as unknown as typeof old;
-  for(const name of ["001_init","003_finance"])await db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
+  for(const name of ["001_init","003_finance","040_qbo_receipts"])await db.exec(readFileSync(new URL("../migrations/"+name+".sql",import.meta.url),"utf8"));
   await db.exec(`INSERT INTO app_user(email,full_name,role) VALUES('a@example.invalid','A','administrator');
     INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at)
        VALUES('test','x','y',now(),now()+interval '1 day');

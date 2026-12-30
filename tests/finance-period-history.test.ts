@@ -85,7 +85,7 @@ test("month lock, audited corrections, optimistic concurrency and private-plan i
     process.env.DATABASE_URL="postgres://isolated";
     const pool={query:(sql:string,params?:unknown[])=>db.query(sql,params),connect:async()=>({...pool,release(){}})};
     globalThis.__p5Pool=pool as unknown as typeof old;
-    for(const f of ["001_init","003_finance"])await db.exec(readFileSync(new URL("../migrations/"+f+".sql",import.meta.url),"utf8"));
+    for(const f of ["001_init","003_finance","040_qbo_receipts"])await db.exec(readFileSync(new URL("../migrations/"+f+".sql",import.meta.url),"utf8"));
     await db.exec(`INSERT INTO app_user(email,full_name,role) VALUES ('a@example.invalid','A','administrator'),
       ('b@example.invalid','B','administrator'),('c@example.invalid','C','manager'),('d@example.invalid','D','sales_rep');
       INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at)

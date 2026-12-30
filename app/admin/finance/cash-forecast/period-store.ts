@@ -1,3 +1,4 @@
+import {ledgerSql} from "../../../lib/finance/qbo/txn-store.ts";
 import {createHash} from "node:crypto";
 import type {PoolClient} from "pg";
 import {z} from "zod";
@@ -100,7 +101,7 @@ type Basis=Pick<Snapshot,"today"|"bank"|"balanceSync"|"savings"|"tax"|"held"|"re
 async function capture(db:PoolClient,period:string,realm:string,d:Basis,version:string):Promise<Capture>{
   const bankRows=await db.query<{id:string}>("SELECT qbo_id AS id FROM qbo_account WHERE active AND account_type='Bank' AND sub_type IS DISTINCT FROM 'UndepositedFunds' ORDER BY qbo_id");
   const ledger=await db.query<Txn>(`SELECT txn_type,qbo_id,txn_date::text AS date,total::text AS amount,raw
-    FROM qbo_txn WHERE txn_date BETWEEN $1::date AND $2::date
+    FROM ${ledgerSql} ledger WHERE txn_date BETWEEN $1::date AND $2::date
     AND txn_type NOT IN ('Estimate','PurchaseOrder','Bill','Invoice','CreditMemo','VendorCredit')
     ORDER BY txn_date,txn_type,qbo_id`,[period+"-01",d.today]);
   const balance=d.fresh&&d.balanceSync&&!d.evidence?.pending&&Number.isSafeInteger(d.bank)?d.bank:null;

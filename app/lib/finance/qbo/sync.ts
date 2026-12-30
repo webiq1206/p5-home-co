@@ -1,3 +1,4 @@
+import {ledgerSql} from "./txn-store.ts";
 import {estimateDetail} from "./estimate-detail.ts";
 /**
  * QBO -> read model sync (S155).
@@ -266,7 +267,7 @@ async function claim(ctx:Context,trigger:Trigger,scheduled:boolean,operations:bo
         status='succeeded' AND finished_at>now()-interval '15 minutes'
         AND NOT EXISTS(SELECT 1 FROM qbo_webhook_event e WHERE e.realm_id=$2 AND
           (e.received_at>r.started_at OR e.processed_at>r.finished_at))
-        AND NOT EXISTS(SELECT 1 FROM qbo_txn WHERE synced_at>r.finished_at)
+        AND NOT EXISTS(SELECT 1 FROM ${ledgerSql} ledger WHERE synced_at>r.finished_at)
         AND NOT EXISTS(SELECT 1 FROM qbo_sync_run x WHERE x.id>r.id AND x.status='failed')
       ))) LIMIT 1`,[ctx.connection,ctx.realm,scheduled,operations]);
     if(recent.rows.length)return null;
@@ -289,7 +290,7 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
     run=await claim(ctx,trigger,scheduled,operations);
     if(!run)return null;
     const asOf=new Date();
-    const previous=await query<TxnKey>("SELECT txn_type,qbo_id FROM qbo_txn");
+    const previous=await query<TxnKey>(`SELECT txn_type,qbo_id FROM ${ledgerSql} ledger`);
     source="accounts and contacts";
     const names=[
       ["Account",await qboQueryAll<QboRow>("Account",EVERY_RECORD,ctx.realm),upsertAccount],
@@ -357,7 +358,7 @@ async function load(trigger:Trigger,scheduled:boolean,operations:boolean):Promis
         AND NOT EXISTS(SELECT 1 FROM qbo_sync_run newer WHERE newer.id>$1)
         AND NOT EXISTS(SELECT 1 FROM qbo_webhook_event WHERE realm_id=$2 AND
           (received_at>$3::timestamptz OR processed_at>$3::timestamptz))
-        AND NOT EXISTS(SELECT 1 FROM qbo_txn WHERE synced_at>$3::timestamptz)
+        AND NOT EXISTS(SELECT 1 FROM ${ledgerSql} ledger WHERE synced_at>$3::timestamptz)
         AND NOT EXISTS(SELECT 1 FROM qbo_report WHERE synced_at>$3::timestamptz
           AND (report_key IN ('cash-balance','pnl-monthly-accrual','cash-recurring:'||$2)
             OR report_key LIKE 'project-budget:'||$2||':%'))

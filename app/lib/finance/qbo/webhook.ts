@@ -1,3 +1,4 @@
+import {mirrorTable} from "./txn-store.ts";
 /**
  * QuickBooks webhooks (S155, S201).
  *
@@ -188,7 +189,7 @@ async function applyEvent(e:Change){
         if(!await mirrorTransaction(client,name as Entity,row,ctx.started))throw Error("Read a newer version.");
       }else{
         const removed=await removeTransaction(client,{txn_type:name as Entity,qbo_id:id},ctx.started);
-        if(!removed&&(await client.query("SELECT 1 FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2",[name,id])).rows.length)
+        if(!removed&&(await client.query(`SELECT 1 FROM ${mirrorTable(name as Entity)} WHERE txn_type=$1 AND qbo_id=$2`,[name,id])).rows.length)
           throw Error("Recheck a newer version.");
       }
     }else if(row){
