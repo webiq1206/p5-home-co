@@ -24,7 +24,7 @@ test("scheduled recovery, alerts, webhook replay and ambiguous saves use an isol
     process.env.QBO_TOKEN_KEY=randomBytes(32).toString("base64");
     const pool={query:(sql:string,args?:unknown[])=>db.query(sql,args),connect:async()=>({...pool,release(){}})};
     globalThis.__p5Pool=pool as unknown as typeof old;
-    for(const migration of ["001_init","003_finance","005_webhooks","006_lender_draws","008_qbo_writes","009_assets_subcontracts","024_scope_platform","034_finance_dashboard"])
+    for(const migration of ["001_init","003_finance","040_qbo_receipts","005_webhooks","006_lender_draws","008_qbo_writes","009_assets_subcontracts","024_scope_platform","034_finance_dashboard"])
       await db.exec(readFileSync(new URL("../migrations/"+migration+".sql",import.meta.url),"utf8"));
     await db.query("INSERT INTO qbo_connection(realm_id,access_cipher,refresh_cipher,access_expires_at,refresh_expires_at) VALUES('test',$1,'unused',now()+interval '1 hour',now()+interval '3 days')",[encryptSecret("sample")]);
     const date=pnlWindow(new Date()).end;

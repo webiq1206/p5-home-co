@@ -1,3 +1,4 @@
+import {mirrorTable} from "./txn-store.ts";
 /** Local transaction mirror only. No operational hooks or QuickBooks writes. */
 import type {PoolClient} from "pg";
 import {query} from "../../db.ts";
@@ -29,7 +30,7 @@ export async function mirrorTransaction(client: PoolClient, type:Entity, source:
   const r=normalizeVoid(source);
   const vendor=ref(r.VendorRef) ?? ref(r.EntityRef);
   const result=await client.query(
-    `INSERT INTO qbo_txn(qbo_id,txn_type,txn_date,due_date,total,balance,customer_qbo_id,vendor_qbo_id,doc_number,po_status,raw,synced_at)
+    `INSERT INTO ${mirrorTable(type)} AS qbo_txn(qbo_id,txn_type,txn_date,due_date,total,balance,customer_qbo_id,vendor_qbo_id,doc_number,po_status,raw,synced_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,clock_timestamp())
      ON CONFLICT(txn_type,qbo_id) DO UPDATE SET
       txn_date=EXCLUDED.txn_date,due_date=EXCLUDED.due_date,total=EXCLUDED.total,balance=EXCLUDED.balance,
@@ -79,9 +80,9 @@ export async function confirmedMissing(type:Entity,live:Set<string>,previous:Txn
 export async function removeTransaction(client:PoolClient,key:TxnKey,started?:string) {
   const ids=[key.txn_type,key.qbo_id];
   await client.query("SELECT pg_advisory_xact_lock(hashtext('p5_qbo_ledger'))");
-  const removed=await client.query(`DELETE FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2
+  const removed=await client.query(`DELETE FROM ${mirrorTable(key.txn_type)} WHERE txn_type=$1 AND qbo_id=$2
     AND ($3::timestamptz IS NULL OR synced_at<=$3) RETURNING qbo_id`,[...ids,started??null]);
-  if(removed.rows.length || !(await client.query("SELECT 1 FROM qbo_txn WHERE txn_type=$1 AND qbo_id=$2",ids)).rows.length){
+  if(removed.rows.length || !(await client.query(`SELECT 1 FROM ${mirrorTable(key.txn_type)} WHERE txn_type=$1 AND qbo_id=$2`,ids)).rows.length){
     await client.query("DELETE FROM qbo_txn_line WHERE txn_type=$1 AND qbo_id=$2",ids);
     await client.query(`INSERT INTO qbo_report(report_key,raw,synced_at)
         SELECT 'removed:'||realm_id||':'||$1::text||':'||$2::text,'{"source":"CDC"}'::jsonb,clock_timestamp()

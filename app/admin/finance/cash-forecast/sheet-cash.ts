@@ -100,7 +100,7 @@ function costs(job:Job,prior:Move[],target:number,phase:Phase,warn:Warn):Move[] 
   });
 }
 
-function applyProject(j:Job,tab:SheetJob,prior:Move[],today:string,warn:Warn){
+function applyProject(j:Job,tab:SheetJob,prior:Move[],today:string,warn:Warn,checks:Snapshot["advanceChecks"]){
   const draws=tab.draws,price=tab.price??tab.totals?.price;
   if(tab.pricingIssue)warn(tab.pricingIssue);
   if(tab.drawIssue||!draws?.length||!price||!amount(price)||
@@ -119,7 +119,13 @@ function applyProject(j:Job,tab:SheetJob,prior:Move[],today:string,warn:Warn){
        (m.source==="QuickBooks"||m.committed||m.issuedOn))){
     warn("New billing or receipts need matching. Existing invoice and payment plan retained.");return;
   }
-  if(collected>j.collected)warn(money(collected-j.collected)+" received per sheet. Match in QuickBooks without adding another deposit.");
+  // Evidence only. Require one fully paid opening deposit and no other
+  // receipts, so the same advance cannot explain a second draw or payment.
+  const first=draws[0], proofs=checks?.filter(x=>x.job===j.id);
+  const verified=approved&&j.uniqueCustomer===true&&j.collected===0&&first.received===collected&&
+    first.balance===0&&first.date&&first.date<=today&&/^(initial )?deposit$/i.test(first.milestone)&&
+    proofs?.length===1&&proofs[0].date===first.date&&proofs[0].amount===collected;
+  if(collected>j.collected&&!verified)warn(money(collected-j.collected)+" received per sheet. Match in QuickBooks without adding another deposit.");
   if(draws.some(d=>d.balance>0&&(!d.date||d.date<today)))warn("Undated or past-due receipts are outside scheduled cash.");
   const slots=slotsFor(tab,j,draws,prior,warn);
   if(!slots)return;
@@ -275,7 +281,8 @@ export function withSheetCash(input:Snapshot,sheet:ProjectSheet|null|undefined):
     if(["Closed","Warranty","Cancelled"].includes(j.status)||j.stage==="Completed"||j.stage==="Cancelled")continue;
     // Project approval is independent of the two estimates' pending pricing.
     // Supersede a stale proposal choice, but never edit the actual register.
-    const update=applyProject(j,tab,moves.filter(m=>m.job===j.id),input.today,warn);
+    const update=applyProject(j,tab,moves.filter(m=>m.job===j.id),input.today,warn,
+      input.fresh&&input.connected?input.advanceChecks:undefined);
     if(!update)continue;
     if(tab.planKind==="approved"){
       update.job.stage=j.start>input.today?"Upcoming":"Active";

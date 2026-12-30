@@ -1,3 +1,4 @@
+import {ledgerSql} from "./txn-store.ts";
 /** The scheduled worker and the owner view share this read-only evidence.
  * The browser only receives timestamps, counts and an opaque change key. */
 import {createHash} from "node:crypto";
@@ -82,7 +83,7 @@ export async function financeSyncEvidence():Promise<FinanceSyncEvidence>{
           AND report_key NOT LIKE 'project-budget:%' AND report_key NOT LIKE 'project-directory:%'
           AND report_key NOT LIKE 'project-access:%') AS stamp
        FROM qbo_report JOIN company ON synced_at>=connected_at),
-    transactions AS (SELECT max(synced_at) AS stamp FROM qbo_txn)
+    transactions AS (SELECT max(synced_at) AS stamp FROM ${ledgerSql} ledger)
     SELECT c.live AS connected,c.connected_at::text AS connection,r.status AS last_status,r.id::text AS last_run,
       r.error AS last_error,g.finished_at::text AS last_complete,g.finished_at<now()-interval '30 minutes' AS is_old,
       ev.stamp::text AS latest_event,ev.pending,ev.waiting,w.uncertain,w.stamp::text AS latest_write,t.stamp::text AS txns,

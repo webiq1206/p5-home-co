@@ -134,7 +134,7 @@ test("the isolated QuickBooks mirror and debt registry create a single payoff pe
         process.env.DATABASE_URL = "postgres://isolated";
         const pool = { query: (sql: string, args?: unknown[]) => db.query(sql, args) };
         globalThis.__p5Pool = pool as unknown as typeof old;
-        for (const f of ["001_init", "003_finance", "005_webhooks", "006_lender_draws", "008_qbo_writes", "009_assets_subcontracts", "034_finance_dashboard"])
+        for (const f of ["001_init", "003_finance","040_qbo_receipts", "005_webhooks", "006_lender_draws", "008_qbo_writes", "009_assets_subcontracts", "034_finance_dashboard"])
             await db.exec(readFileSync(new URL("../migrations/" + f + ".sql", import.meta.url), "utf8"));
         await db.exec(`
           SET TIME ZONE 'America/Boise';

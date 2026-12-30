@@ -1,3 +1,4 @@
+import {ledgerSql} from "../../../lib/finance/qbo/txn-store.ts";
 import {createHash} from "node:crypto";
 import {z} from "zod";
 import {query,transaction} from "../../../lib/db.ts";
@@ -18,7 +19,7 @@ async function extract(db:PoolClient,p:Range){
  a.account_type IN ('Bank','Credit Card') AND $2::date<=(now() AT TIME ZONE 'America/Boise')::date
  AND c.refresh_expires_at>now() FOR SHARE`,[p.account,p.to])).rows[0];
  if(!a)throw Error("Check the account.");
- const rows=(await db.query<Txn>(`SELECT txn_type,qbo_id,txn_date::text AS date,total::text AS amount,raw FROM qbo_txn
+ const rows=(await db.query<Txn>(`SELECT txn_type,qbo_id,txn_date::text AS date,total::text AS amount,raw FROM ${ledgerSql} ledger
    WHERE txn_date BETWEEN $1::date AND $2::date AND txn_type NOT IN ('Estimate','PurchaseOrder','Bill','Invoice','CreditMemo','VendorCredit')
    ORDER BY txn_date,txn_type,qbo_id LIMIT 5001`,[p.from,p.to])).rows;
  const lines:Ledger["lines"]=[],affected:Txn[]=[];
